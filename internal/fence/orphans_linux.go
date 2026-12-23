@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"path"
 	"strconv"
 	"time"
 )
@@ -32,7 +33,8 @@ func (f *Fence) endOrphans() error {
 				continue
 			}
 			line, err := os.ReadFile("/proc/" + e.Name() + "/cmdline")
-			if err == nil && bytes.HasPrefix(line, []byte("bwrap\x00")) && bytes.Contains(line, mark) {
+			name, _, _ := bytes.Cut(line, []byte{0}) // with its folder if systemd started it
+			if err == nil && path.Base(string(name)) == "bwrap" && bytes.Contains(line, mark) {
 				p.Kill()
 				left++
 			}
