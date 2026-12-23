@@ -537,7 +537,7 @@ func crash() {
 
 // rules checks what must happen when things go differently.
 func rules() {
-	fmt.Println("rules: stop, failure, messages while busy, repeats, clients that are lost")
+	fmt.Println("rules: stop, failure, a full disk, messages while busy, repeats, clients that are lost")
 	s := begin()
 	defer s.finish()
 	wait := func(id string, want string) wire.Session {
@@ -592,6 +592,26 @@ func rules() {
 	}
 	if _, err := s.c.Send(bg, "nobody", "", "x"); !errors.As(err, &no) || no.Code != 404 {
 		wrong("rules: an unknown session was not refused: %v", err)
+	}
+	// A disk that refuses writes for a while loses nothing.
+	const script = "script/tokens=30&rate=60&steps=3"
+	disk := s.sessions(20, "disk", script)
+	each(20, func(i int) { must(s.c.Send(bg, disk[i], "", "d")) })
+	limit := func(to string) {
+		if out, err := exec.Command("prlimit", "--pid", fmt.Sprint(s.cmd.Process.Pid), "--fsize="+to+":").CombinedOutput(); err != nil {
+			wrong("rules: prlimit: %s", out)
+		}
+	}
+	time.Sleep(200 * time.Millisecond)
+	limit("0")
+	time.Sleep(1200 * time.Millisecond)
+	if s.c.Set(bg, "full", true) == nil {
+		wrong("rules: Swarm said a change was saved while the disk refused it")
+	}
+	limit("unlimited")
+	for _, id := range disk {
+		wait(id, wire.Idle)
+		verify(s, id, script, []string{"d"})
 	}
 	// A client from another database is told to start over.
 	ctx, stop := context.WithTimeout(bg, 3*time.Second)
