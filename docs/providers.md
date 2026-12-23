@@ -35,6 +35,8 @@ results as the news of the next step.
   to the same provider. Keep signed thinking and conversation IDs there.
 - Errors are a `provider.Error` whose kind says what can be done. Trying again
   inside a step is the provider's job, because only it knows the service.
+- `Reply.Model` is the model that answered, as the service names it, or empty if it
+  does not say. A name that is asked for can stand for another model.
 - Keys and sign-ins never go into errors, `State` or logs.
 
 ## Not there yet

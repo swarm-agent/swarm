@@ -95,6 +95,30 @@ alter table sessions add column branch text not null default '';   -- holds its 
 alter table sessions add column pending integer not null default 0; -- calls of the last step without an answer
 -- What the assistant asked for, or for a message of the tools, what it answers.
 alter table messages add column calls text not null default '';
+`, `
+-- The model that answered, by the name its maker gives it.
+alter table steps add column served text not null default '';
+-- Projects and environments, as JSON.
+create table cards(
+	id text primary key,
+	kind text not null,
+	name text not null,
+	data text not null
+) without rowid;
+-- A chat with the Orchestrator owns tasks.
+alter table sessions add column kind text not null default '';          -- chat, task or empty
+alter table sessions add column chat text not null default '';          -- of a task: hears when it ends
+alter table sessions add column project text not null default '';
+alter table sessions add column environment text not null default '';
+create table wakeups(
+	id text primary key,
+	chat text not null,
+	note text not null,
+	at integer not null,
+	every integer not null, -- 0: only once
+	until integer not null  -- 0: no end
+) without rowid;
+create index sessions_tasks on sessions(chat, updated desc) where kind = 'task';
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

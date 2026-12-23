@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"slices"
@@ -27,6 +28,7 @@ type Refused struct{ error }
 var (
 	ErrNotFound = errors.New("not found")
 	errStopped  = errors.New("stopped")
+	errDropped  = fmt.Errorf("%w by its chat", errStopped)
 	errClosing  = errors.New("closing")
 )
 
@@ -35,12 +37,14 @@ type Core struct {
 	wdb, r    *sql.DB
 	providers provider.Set
 	workshop  Workshop
+	desk      Desk
 	place     string
 	hub       hub
 	ops       chan *op
 	quit      chan struct{} // the writer finishes what is queued and ends
 	written   chan struct{} // the writer has ended
 	closed    chan struct{} // Close has begun: stop trying again
+	bell      chan struct{} // a new wake-up may be the next one
 
 	mu      sync.Mutex
 	runs    map[string]*run
@@ -53,14 +57,14 @@ type run struct {
 }
 
 // Open starts the core and carries on with every step that was cut off.
-func Open(dir string, providers provider.Set, workshop Workshop) (*Core, error) {
+func Open(dir string, providers provider.Set, workshop Workshop, desk Desk) (*Core, error) {
 	w, wdb, r, err := openDB(dir)
 	if err != nil {
 		return nil, err
 	}
 	place, _ := os.Hostname()
-	c := &Core{w: w, wdb: wdb, r: r, providers: providers, workshop: workshop, place: place, ops: make(chan *op, 1024),
-		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), runs: map[string]*run{}}
+	c := &Core{w: w, wdb: wdb, r: r, providers: providers, workshop: workshop, desk: desk, place: place, ops: make(chan *op, 1024),
+		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), bell: make(chan struct{}, 1), runs: map[string]*run{}}
 	c.hub = hub{c: c, subs: map[*Sub]struct{}{}, lives: map[string]*Live{}}
 	if c.hub.head, err = head(r); err != nil {
 		wdb.Close()
@@ -74,6 +78,7 @@ func Open(dir string, providers provider.Set, workshop Workshop) (*Core, error) 
 		return nil, err
 	}
 	go c.prune()
+	go c.ring()
 	return c, nil
 }
 
@@ -120,15 +125,50 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 	if err != nil {
 		return wire.Session{}, err
 	}
+	was := s.Status
 	if err := f(&s); err != nil {
 		return wire.Session{}, err
 	}
 	s.Updated = t.now
-	if _, err := t.exec("update sessions set title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=? where id=?",
-		s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, id); err != nil {
+	if _, err := t.exec("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=? where id=?",
+		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, id); err != nil {
 		return wire.Session{}, err
 	}
-	return s.Session, t.event(wire.Event{Session: &s.Session})
+	if err := t.event(wire.Event{Session: &s.Session}); err != nil {
+		return wire.Session{}, err
+	}
+	if s.Chat != "" && was == wire.Running && s.Status != wire.Running && !s.knows {
+		err = t.tell(s.Session)
+	}
+	return s.Session, err
+}
+
+func (t *Tx) newSession(s wire.Session, key, base string) error {
+	s.Status, s.Created, s.Updated = wire.Idle, t.now, t.now
+	if _, err := t.exec("insert into sessions(id,key,kind,chat,project,environment,title,model,effort,repo,base,status,created,updated) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		s.ID, nullable(key), s.Kind, s.Chat, s.Project, s.Environment, s.Title, s.Model, s.Effort, s.Repo, base, s.Status, s.Created, s.Updated); err != nil {
+		return err
+	}
+	return t.event(wire.Event{Session: &s})
+}
+
+// hear adds a message that an agent did not write itself. With wake, the agent
+// starts if it is not working. A busy one sees it at its next step.
+func (t *Tx) hear(id, role, key, text string, wake bool) (m wire.Message, err error) {
+	_, err = t.change(id, func(s *sessionRow) error {
+		s.Messages++
+		step := s.Steps + 1
+		if s.Status == wire.Running && s.pending == 0 {
+			step++ // the model is writing: it sees this at its next step
+		}
+		m = wire.Message{Session: id, N: s.Messages, Step: step, Role: role, Text: text}
+		if wake && s.Status != wire.Running {
+			s.Status, s.Error = wire.Running, ""
+			t.wake = append(t.wake, id)
+		}
+		return t.addMessage(&m, key, nil)
+	})
+	return m, err
 }
 
 // addMessage saves a message once and tells clients about it without its text.
@@ -165,6 +205,25 @@ func nullable(s string) any {
 
 // Create makes a session. The same key gives back the same session.
 func (c *Core) Create(ctx context.Context, in wire.NewSession) (s wire.Session, err error) {
+	switch in.Kind {
+	case "":
+	case wire.Chat:
+		if in.Repo != "" {
+			return s, refuse("a chat works in no folder: its tasks do")
+		}
+		if in.Model == "" {
+			a, err := c.agent(ctx, "orchestrator")
+			if err != nil {
+				return s, err
+			}
+			in.Model = a.Model
+			if in.Effort == "" {
+				in.Effort = a.Effort
+			}
+		}
+	default:
+		return s, refuse("there is no kind of session called %q", in.Kind)
+	}
 	if err := c.providers.Check(in.Model); err != nil {
 		return s, Refused{err}
 	}
@@ -182,12 +241,8 @@ func (c *Core) Create(ctx context.Context, in wire.NewSession) (s wire.Session, 
 				return err
 			}
 		}
-		s = wire.Session{ID: newID("s"), Title: in.Title, Model: in.Model, Effort: in.Effort, Repo: in.Repo, Status: wire.Idle, Created: t.now, Updated: t.now}
-		if _, err := t.exec("insert into sessions(id,key,title,model,effort,repo,base,status,created,updated) values(?,?,?,?,?,?,?,?,?,?)",
-			s.ID, nullable(in.Key), s.Title, s.Model, s.Effort, s.Repo, base, s.Status, s.Created, s.Updated); err != nil {
-			return err
-		}
-		return t.event(wire.Event{Session: &s})
+		s = wire.Session{ID: newID("s"), Kind: in.Kind, Title: in.Title, Model: in.Model, Effort: in.Effort, Repo: in.Repo, Status: wire.Idle, Created: t.now, Updated: t.now}
+		return t.newSession(s, in.Key, base)
 	})
 	return s, err
 }
@@ -195,9 +250,7 @@ func (c *Core) Create(ctx context.Context, in wire.NewSession) (s wire.Session, 
 // Send adds a message from the person and starts the agent if it is not
 // working. The same key gives back the same message.
 func (c *Core) Send(ctx context.Context, session, key, text string) (m wire.Message, err error) {
-	start := false
 	err = c.write(ctx, nil, func(t *Tx) error {
-		start = false
 		if key != "" {
 			old, err := scanMessage(t.row(messageCols+" where session=? and key=?", session, key))
 			if err != ErrNotFound {
@@ -205,28 +258,18 @@ func (c *Core) Send(ctx context.Context, session, key, text string) (m wire.Mess
 				return err
 			}
 		}
-		_, err := t.change(session, func(s *sessionRow) error {
-			s.Messages++
-			step := s.Steps + 1
-			if s.Status == wire.Running && s.pending == 0 {
-				step++ // the model is writing: it sees this at its next step
-			}
-			m = wire.Message{Session: session, N: s.Messages, Step: step, Role: "user", Text: text}
-			if s.Status != wire.Running {
-				s.Status, s.Error, start = wire.Running, "", true
-			}
-			return t.addMessage(&m, key, nil)
-		})
+		m, err = t.hear(session, string(provider.User), key, text, true)
 		return err
 	})
-	if err == nil && start {
-		c.start(session, nil)
-	}
 	return m, err
 }
 
 // Stop ends the step that is running and keeps what it wrote so far.
 func (c *Core) Stop(ctx context.Context, session string) error {
+	return c.stop(ctx, session, errStopped)
+}
+
+func (c *Core) stop(ctx context.Context, session string, why error) error {
 	var r *run
 	for r == nil {
 		s, err := c.Session(ctx, session)
@@ -237,10 +280,13 @@ func (c *Core) Stop(ctx context.Context, session string) error {
 		r = c.runs[session]
 		c.mu.Unlock()
 		if r == nil { // it is just starting
+			if c.isClosing() {
+				return ErrClosed
+			}
 			time.Sleep(5 * time.Millisecond)
 		}
 	}
-	r.cancel(errStopped)
+	r.cancel(why)
 	select {
 	case <-r.done:
 		return nil
@@ -250,12 +296,48 @@ func (c *Core) Stop(ctx context.Context, session string) error {
 }
 
 func (c *Core) SetSetting(ctx context.Context, s wire.Setting) error {
-	return c.write(ctx, nil, func(t *Tx) error {
-		if _, err := t.exec("insert into settings values(?,?) on conflict(key) do update set value=excluded.value", s.Key, string(s.Value)); err != nil {
+	if err := c.checkSetting(s); err != nil {
+		return err
+	}
+	return c.write(ctx, nil, func(t *Tx) error { return t.setting(s) })
+}
+
+// checkSetting refuses a value that Swarm itself could not use later.
+func (c *Core) checkSetting(s wire.Setting) error {
+	into := func(v any) error {
+		if err := json.Unmarshal(s.Value, v); err != nil {
+			return refuse("the setting %q cannot have this value: %v", s.Key, err)
+		}
+		return nil
+	}
+	switch s.Key {
+	case remembered:
+		var list []string
+		if err := into(&list); err != nil {
 			return err
 		}
-		return t.event(wire.Event{Setting: &s})
-	})
+		list, err := add("the memory", nil, list, mostNote)
+		if err != nil {
+			return err
+		}
+		return noSecret(list...)
+	case "orchestrator", "tasks":
+		var a wire.Agent
+		if err := into(&a); err != nil || a.Model == "" {
+			return err
+		}
+		if err := c.providers.Check(a.Model); err != nil {
+			return Refused{err}
+		}
+	}
+	return nil
+}
+
+func (t *Tx) setting(s wire.Setting) error {
+	if _, err := t.exec("insert into settings values(?,?) on conflict(key) do update set value=excluded.value", s.Key, string(s.Value)); err != nil {
+		return err
+	}
+	return t.event(wire.Event{Setting: &s})
 }
 
 // prune forgets old events, a little at a time.

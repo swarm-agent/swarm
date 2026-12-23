@@ -28,6 +28,9 @@ type Plan struct {
 	Redo          int // the step that starts again halfway
 	Wait          int // milliseconds before each step
 	Calls         int // 1: the message says which tools to use; see Calls
+	// One for each message, and the last one for all after it: calls like those that
+	// Calls makes, and the text to end with.
+	Do, Say []string
 }
 
 func Parse(model string) (Plan, error) {
@@ -41,7 +44,7 @@ func Parse(model string) (Plan, error) {
 		}
 		return def
 	}
-	p := Plan{num("tokens", 20), num("think", 0), num("rate", 50), num("steps", 1), num("fail", 0), num("redo", 0), num("wait", 0), num("calls", 0)}
+	p := Plan{num("tokens", 20), num("think", 0), num("rate", 50), num("steps", 1), num("fail", 0), num("redo", 0), num("wait", 0), num("calls", 0), v["do"], v["say"]}
 	if p.Rate == 0 {
 		return p, errors.New("the script's rate must be above 0")
 	}
@@ -92,6 +95,7 @@ type chat struct {
 	to    string // the message it answers
 	step  int    // steps done in answer to it
 	heard int
+	asked int // messages it got
 	calls [][]provider.Call
 }
 
@@ -100,10 +104,23 @@ func (c *chat) hear(news []provider.Message) {
 		c.heard++
 		switch m.Role {
 		case provider.User:
-			c.to, c.step = m.Text, 0
-			if c.plan.Calls > 0 {
-				c.to, c.calls = "done", nil
-				json.Unmarshal([]byte(m.Text), &c.calls)
+			c.asked++
+			if c.plan.Calls == 0 {
+				c.to, c.step, c.calls = m.Text, 0, nil
+				if n := len(c.plan.Do); n > 0 {
+					json.Unmarshal([]byte(c.plan.Do[min(c.asked, n)-1]), &c.calls)
+				}
+				continue
+			}
+			// A chat puts the time above the message, and a brief has words below it.
+			// News that asks for nothing does not cut off what the script is doing.
+			c.to = "done"
+			for _, l := range strings.Split(m.Text, "\n") {
+				var calls [][]provider.Call
+				if strings.HasPrefix(l, "[[") && json.Unmarshal([]byte(l), &calls) == nil {
+					c.step, c.calls = 0, calls
+					break
+				}
 			}
 		case provider.Assistant:
 			c.step++
@@ -115,6 +132,9 @@ func (c *chat) Step(ctx context.Context, news []provider.Message, out provider.O
 	c.hear(news)
 	c.step++
 	p, step, start := c.plan, c.step, time.Now().Add(time.Duration(c.plan.Wait)*time.Millisecond)
+	if len(p.Say) > 0 {
+		p.Tokens, p.Think = 0, 0
+	}
 	total := p.Think + p.Tokens
 	write := func(from, to int) error {
 		for i := from; i < to; i++ {
@@ -149,7 +169,15 @@ func (c *chat) Step(ctx context.Context, news []provider.Message, out provider.O
 	if err := write(0, total); err != nil {
 		return provider.Reply{}, err
 	}
-	r := provider.Reply{More: step < p.Steps, Usage: provider.Usage{Input: int64(c.heard), Output: int64(total)}}
+	if len(p.Say) > 0 && step > len(c.calls) {
+		select {
+		case <-time.After(time.Until(start)):
+		case <-ctx.Done():
+			return provider.Reply{}, context.Cause(ctx)
+		}
+		out.Text(p.Say[min(max(c.asked, 1), len(p.Say))-1])
+	}
+	r := provider.Reply{Model: "script", More: step < p.Steps, Usage: provider.Usage{Input: int64(c.heard), Output: int64(total)}}
 	if step <= len(c.calls) {
 		for i, k := range c.calls[step-1] {
 			k.ID = fmt.Sprintf("call-%d-%d-%d", c.heard, step, i)

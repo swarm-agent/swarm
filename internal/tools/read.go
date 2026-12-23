@@ -13,13 +13,13 @@ const (
 	readBytes = 60_000
 )
 
-var read = tool("read", "Read a file, or list a folder. A long file comes in parts: the end says how to go on.",
+var Read = New("read", "Read a file, or list a folder. A long file comes in parts: the end says how to go on.",
 	`{"type":"object","properties":{
 		"path":{"type":"string"},
 		"from":{"type":"integer","description":"first line to read, from 1"},
 		"lines":{"type":"integer","description":"how many lines, at most 2000"}},
 	"required":["path"],"additionalProperties":false}`,
-	func(ctx context.Context, at Place, in struct {
+	func(ctx context.Context, at Reader, in struct {
 		Path        string
 		From, Lines int
 	}) (string, error) {

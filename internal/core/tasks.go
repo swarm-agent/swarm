@@ -1,0 +1,359 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"swarm/internal/provider"
+	"swarm/wire"
+)
+
+// Desk gives a chat with the Orchestrator its tools and tells it what it has to
+// know. The core knows nothing about either.
+type Desk interface {
+	Open(ctx context.Context, c *Core, chat wire.Session) (Bench, error)
+}
+
+// StartTask makes a task and starts its agent. Both are saved in one go, so a
+// crash leaves no task without its brief.
+func (c *Core) StartTask(ctx context.Context, in wire.NewTask) (s wire.Session, err error) {
+	if strings.TrimSpace(in.Brief) == "" {
+		return s, refuse("the task has no brief")
+	}
+	if err := noSecret(in.Title, in.Brief); err != nil {
+		return s, err
+	}
+	all, err := c.Projects(ctx)
+	if err != nil {
+		return s, err
+	}
+	p, err := FindProject(all, in.Project)
+	if err != nil {
+		return s, err
+	}
+	folder := in.Folder
+	if folder == "" {
+		if len(p.Folders) != 1 {
+			return s, refuse("%s has several folders, and a task works in one of them. Name it: %s", p.Name, strings.Join(p.Folders, ", "))
+		}
+		folder = p.Folders[0]
+	}
+	top, base, err := c.workshop.Check(ctx, folder)
+	if err != nil {
+		return s, Refused{err}
+	}
+	if !slices.Contains(p.Folders, top) {
+		return s, refuse("%s is not a folder of %s. It has: %s", top, p.Name, strings.Join(p.Folders, ", "))
+	}
+	env := ""
+	if in.Environment != "" {
+		envs, err := c.Environments(ctx)
+		if err != nil {
+			return s, err
+		}
+		e, err := FindEnvironment(envs, in.Environment)
+		if err != nil {
+			return s, err
+		}
+		if e.Server != "" {
+			return s, refuse("the environment %s is on %s, and tasks cannot run on other computers yet", e.Name, e.Server)
+		}
+		if !holds(e.Projects, p.ID) {
+			return s, refuse("the environment %s does not belong to the project %s", e.Name, p.Name)
+		}
+		env = e.ID
+	}
+	model := wire.Agent{Model: in.Model, Effort: in.Effort}
+	if model.Model == "" {
+		if model, err = c.taskModel(ctx, in.Chat); err != nil {
+			return s, err
+		}
+		if in.Effort != "" {
+			model.Effort = in.Effort
+		}
+	}
+	if err := c.providers.Check(model.Model); err != nil {
+		return s, Refused{err}
+	}
+	title, err := line("the title", in.Title, 200)
+	if err != nil {
+		return s, err
+	}
+	err = c.write(ctx, nil, func(t *Tx) error {
+		if in.Key != "" {
+			old, err := scanSession(t.row(sessionCols+" where key=?", in.Key))
+			if err != ErrNotFound {
+				s = old.Session
+				return err
+			}
+		}
+		if in.Chat != "" {
+			chat, err := scanSession(t.row(sessionCols+" where id=?", in.Chat))
+			if err != nil {
+				return err
+			}
+			if chat.Kind != wire.Chat {
+				return refuse("%s is not a chat", in.Chat)
+			}
+		}
+		id := newID("t")
+		if err := t.newSession(wire.Session{ID: id, Kind: wire.Task, Title: title, Model: model.Model, Effort: model.Effort, Repo: top,
+			Chat: in.Chat, Project: p.ID, Environment: env}, in.Key, base); err != nil {
+			return err
+		}
+		if _, err := t.hear(id, string(provider.User), "", in.Brief, true); err != nil {
+			return err
+		}
+		now, err := scanSession(t.row(sessionCols+" where id=?", id))
+		s = now.Session
+		return err
+	})
+	return s, err
+}
+
+func (c *Core) taskModel(ctx context.Context, chat string) (a wire.Agent, err error) {
+	if a, err = c.agent(ctx, "tasks"); err != nil || a.Model != "" {
+		return a, err
+	}
+	if chat == "" {
+		return a, refuse(`no model is chosen for tasks: name one, or set "tasks"`)
+	}
+	s, err := c.Session(ctx, chat)
+	return wire.Agent{Model: s.Model, Effort: s.Effort}, err
+}
+
+// agent reads one of the two settings that choose a model.
+func (c *Core) agent(ctx context.Context, key string) (a wire.Agent, err error) {
+	list, err := c.Settings(ctx)
+	if err != nil {
+		return a, err
+	}
+	for _, s := range list {
+		if s.Key == key {
+			if err := json.Unmarshal(s.Value, &a); err != nil {
+				return a, refuse("the setting %q cannot be read: %v", key, err)
+			}
+		}
+	}
+	return a, nil
+}
+
+// Tasks lists the tasks of one chat, or of all with an empty chat, newest first.
+func (c *Core) Tasks(ctx context.Context, chat string, limit int) ([]wire.Session, error) {
+	q, args := sessionCols+" where kind='task'", []any{}
+	if chat != "" {
+		q, args = q+" and chat=?", append(args, chat)
+	}
+	rows, err := c.r.QueryContext(ctx, q+" order by updated desc,id limit ?", append(args, limit)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []wire.Session{}
+	for rows.Next() {
+		s, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, s.Session)
+	}
+	return list, rows.Err()
+}
+
+// TakeTasks gives tasks to another chat, which hears about them from then on. The
+// chats that had them get a line, but do not wake up for it.
+func (c *Core) TakeTasks(ctx context.Context, chat string, ids []string) (list []wire.Session, err error) {
+	if len(ids) == 0 {
+		return nil, refuse("name the tasks")
+	}
+	err = c.write(ctx, nil, func(t *Tx) error {
+		list = nil
+		to, err := scanSession(t.row(sessionCols+" where id=?", chat))
+		if err != nil {
+			return err
+		}
+		if to.Kind != wire.Chat {
+			return refuse("%s is not a chat", chat)
+		}
+		for _, id := range ids {
+			before := ""
+			s, err := t.change(id, func(s *sessionRow) error {
+				if s.Kind != wire.Task {
+					return refuse("%s is not a task", id)
+				}
+				before, s.Chat = s.Chat, chat
+				return nil
+			})
+			if errors.Is(err, ErrNotFound) {
+				return notThere{fmt.Errorf("there is no task %s", id)}
+			} else if err != nil {
+				return err
+			}
+			list = append(list, s)
+			if before != "" && before != chat {
+				if _, err := t.hear(before, update, "", fmt.Sprintf("The chat %q took over the task %s, %q. You no longer hear about it.", to.Title, id, s.Title), false); err != nil && err != ErrNotFound {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	return list, err
+}
+
+// update is the role of a message that Swarm itself writes into a chat.
+const update = wire.Update
+
+const mostReport = 6000 // bytes of a task's last words that its chat gets
+
+// tell lets the chat of a task know that the task has ended. It is part of the
+// change that ends the task, so neither a crash nor a busy chat can lose it. One
+// that the person stopped is only noted, for when the chat works again.
+func (t *Tx) tell(s wire.Session) error {
+	// What it said before it was sent back is no report about what it did since.
+	var report string
+	if err := t.row(`select coalesce((select text from messages where session=?1 and role='assistant' and text<>''
+		and n>(select max(n) from messages where session=?1 and role='user') order by n desc limit 1),'')`, s.ID).Scan(&report); err != nil {
+		return err
+	}
+	how := "ended"
+	switch s.Status {
+	case wire.Failed:
+		how = "failed (" + strings.Join(strings.Fields(s.Error), " ") + ")"
+	case wire.Stopped:
+		how = "been stopped by the person"
+	}
+	where := "It has changed nothing."
+	if s.Branch != "" {
+		where = "Its work is on the branch " + s.Branch + "."
+	}
+	if report = tail(report); report == "" {
+		report = "(none)"
+	}
+	_, err := t.hear(s.Chat, update, "", fmt.Sprintf("The task %s, %q, has %s. %s\n\nIts report:\n%s", s.ID, s.Title, how, where, Quote(report)), s.Status != wire.Stopped)
+	if err == ErrNotFound {
+		return nil
+	}
+	return err
+}
+
+// Quote marks every line of what somebody else wrote. A chat tells the person from
+// Swarm by the first line of a message, and no text inside one may look like that.
+func Quote(s string) string { return "> " + strings.ReplaceAll(s, "\n", "\n> ") }
+
+// tail keeps the end, where a report says what came out.
+func tail(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > mostReport {
+		s = "(the start is left out)\n" + strings.ToValidUTF8(s[len(s)-mostReport:], "")
+	}
+	return s
+}
+
+// Report is the last thing an agent said.
+func (c *Core) Report(ctx context.Context, id string) (text string, err error) {
+	err = c.r.QueryRowContext(ctx, "select coalesce((select text from messages where session=? and role='assistant' and text<>'' order by n desc limit 1),'')", id).Scan(&text)
+	return tail(text), err
+}
+
+// about gathers what an agent has to know about its project and environment.
+func (c *Core) about(ctx context.Context, s sessionRow) (Job, error) {
+	j := Job{Session: s.ID, Title: s.Title, Repo: s.Repo, Base: s.base}
+	if s.Project != "" {
+		all, err := c.Projects(ctx)
+		if err != nil {
+			return j, err
+		}
+		if p, err := FindProject(all, s.Project); err == nil { // it can be deleted while the task lives
+			j.Project = &p
+		}
+	}
+	if s.Environment != "" {
+		all, err := c.Environments(ctx)
+		if err != nil {
+			return j, err
+		}
+		switch e, err := FindEnvironment(all, s.Environment); {
+		case err != nil:
+			j.Lost = "The environment that you were given was deleted since."
+		case e.Server != "":
+			j.Lost = "The environment that you were given, " + e.Name + ", is on another computer now."
+		default:
+			j.Environment = &e
+		}
+	}
+	return j, nil
+}
+
+// Asked is what the person said in the turn that a chat is working on, as far as
+// the model has read it, and without any key in it. It is empty when something else
+// began the turn, such as the end of a task: older words can be about anything.
+func (c *Core) Asked(ctx context.Context, chat string) (text string, err error) {
+	err = c.r.QueryRowContext(ctx, `with now as (select steps from sessions where id=?1)
+		select coalesce(group_concat(text,char(10)),'') from (select text from messages where session=?1 and role='user' and step<=(select steps from now)
+		and n>coalesce((select max(n) from messages where session=?1 and role='assistant' and calls='' and step<(select steps from now)),0) order by n)`, chat).Scan(&text)
+	return withoutSecrets(text), err
+}
+
+// Base is the commit that a session's work started from.
+func (c *Core) Base(ctx context.Context, id string) (string, error) {
+	s, err := c.session(ctx, id)
+	return s.base, err
+}
+
+// own refuses what a chat wants with a task that is not its own.
+func own(chat string, s wire.Session) error {
+	switch {
+	case s.Kind != wire.Task:
+		return refuse("%s is not a task", s.ID)
+	case s.Chat != chat:
+		return refuse("the task %s belongs to another chat, and only that one directs it. Take it over first, if the person wants that", s.ID)
+	}
+	return nil
+}
+
+// MessageTask gives a task of the chat something to read. A task that has ended
+// goes on from where it was.
+func (c *Core) MessageTask(ctx context.Context, chat, task, text string) (before wire.Session, err error) {
+	if strings.TrimSpace(text) == "" {
+		return before, refuse("the message has no text")
+	}
+	if err := noSecret(text); err != nil {
+		return before, err
+	}
+	err = c.write(ctx, nil, func(t *Tx) error {
+		s, err := scanSession(t.row(sessionCols+" where id=?", task))
+		if err == ErrNotFound {
+			return notThere{fmt.Errorf("there is no task %s", task)}
+		} else if err != nil {
+			return err
+		}
+		if before = s.Session; own(chat, before) != nil {
+			return own(chat, before)
+		}
+		_, err = t.hear(task, string(provider.User), "", text, true)
+		return err
+	})
+	return before, err
+}
+
+// StopTask stops a task of the chat.
+func (c *Core) StopTask(ctx context.Context, chat, task string) (wire.Session, error) {
+	s, err := c.Session(ctx, task)
+	if err == ErrNotFound {
+		return s, notThere{fmt.Errorf("there is no task %s", task)}
+	} else if err != nil {
+		return s, err
+	}
+	if err := own(chat, s); err != nil {
+		return s, err
+	}
+	if err := c.stop(ctx, task, errDropped); err != nil {
+		return s, err
+	}
+	return c.Session(ctx, task)
+}

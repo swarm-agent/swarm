@@ -228,48 +228,12 @@ const searchTime = 30 * time.Second
 func (c *Copy) Search(ctx context.Context, pattern, dir, files string) ([]Match, error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, searchTime, errors.New("the search took too long: narrow it down"))
 	defer cancel()
-	where := only(dir)
-	if files != "" {
-		where = ":(top,glob)"
-		if dir != "." {
-			where += globQuote.Replace(dir) + "/"
-		}
-		where += "**/" + strings.TrimPrefix(files, "**/")
-	}
-	grep := func(more ...string) ([]Match, error) {
-		var out string
-		var err error
-		for _, kind := range []string{"-P", "-E"} { // not every Git has Perl's expressions
-			out, err = c.behind(ctx, false, slices.Concat([]string{"grep", "-I", "-n", "-z", "--full-name", "--max-count=100", kind}, more, []string{"-e", pattern, "--", where})...)
-			var e *exitError
-			if errors.As(err, &e) {
-				if e.code == 1 { // nothing found
-					return nil, nil
-				}
-				if strings.Contains(e.said, "Perl-compatible") {
-					continue
-				}
-			}
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
-		var list []Match
-		for _, l := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
-			file, rest, ok := strings.Cut(l, "\x00")
-			n, text, ok2 := strings.Cut(strings.Replace(rest, "\x00", ":", 1), ":")
-			if ok && ok2 {
-				list = append(list, Match{file, n, text})
-			}
-		}
-		return list, nil
-	}
-	list, err := grep("--untracked") // what is on the disk
+	run := func(args ...string) (string, error) { return c.behind(ctx, false, args...) }
+	list, err := grep(run, pattern, dir, files, "--untracked") // what is on the disk
 	if err != nil || c.full {
 		return list, err
 	}
-	rest, err := grep("--cached")
+	rest, err := grep(run, pattern, dir, files, "--cached")
 	if err != nil {
 		return nil, err
 	}
@@ -286,6 +250,45 @@ func (c *Copy) Search(ctx context.Context, pattern, dir, files string) ([]Match,
 		}
 	}
 	slices.SortStableFunc(list, func(a, b Match) int { return strings.Compare(a.File, b.File) })
+	return list, nil
+}
+
+// grep searches with Git, however run runs it.
+func grep(run func(args ...string) (string, error), pattern, dir, files, which string) ([]Match, error) {
+	where := only(dir)
+	if files != "" {
+		where = ":(top,glob)"
+		if dir != "." {
+			where += globQuote.Replace(dir) + "/"
+		}
+		where += "**/" + strings.TrimPrefix(files, "**/")
+	}
+	var out string
+	var err error
+	for _, kind := range []string{"-P", "-E"} { // not every Git has Perl's expressions
+		out, err = run("grep", "--no-color", "--no-column", "--no-recurse-submodules", "-I", "-n", "-z", "--full-name", "--max-count=100", kind, which, "-e", pattern, "--", where)
+		var e *exitError
+		if errors.As(err, &e) {
+			if e.code == 1 { // nothing found
+				return nil, nil
+			}
+			if strings.Contains(e.said, "Perl-compatible") {
+				continue
+			}
+		}
+		break
+	}
+	if err != nil {
+		return nil, err
+	}
+	var list []Match
+	for _, l := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
+		file, rest, ok := strings.Cut(l, "\x00")
+		n, text, ok2 := strings.Cut(strings.Replace(rest, "\x00", ":", 1), ":")
+		if ok && ok2 {
+			list = append(list, Match{file, n, text})
+		}
+	}
 	return list, nil
 }
 

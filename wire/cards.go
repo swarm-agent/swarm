@@ -1,0 +1,84 @@
+package wire
+
+// Project is a short card: what the person calls it, what it is, and where.
+type Project struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Nicknames []string `json:"nicknames,omitempty"` // what else the person calls it
+	About     string   `json:"about"`               // one sentence
+	Folders   []string `json:"folders"`             // the top folder of each of its repositories
+	Notes     []string `json:"notes,omitempty"`     // what an agent has to know and cannot see in the code
+	Created   int64    `json:"created"`
+	Updated   int64    `json:"updated"`
+}
+
+// ProjectChange changes only what is in it.
+type ProjectChange struct {
+	Name            *string  `json:"name,omitempty"`
+	About           *string  `json:"about,omitempty"`
+	AddNicknames    []string `json:"add_nicknames,omitempty"`
+	RemoveNicknames []string `json:"remove_nicknames,omitempty"`
+	AddFolders      []string `json:"add_folders,omitempty"`
+	RemoveFolders   []string `json:"remove_folders,omitempty"`
+	AddNotes        []string `json:"add_notes,omitempty"`
+	RemoveNotes     []string `json:"remove_notes,omitempty"`
+}
+
+// Environment is what a project needs to run: how a fresh copy of the code is made
+// ready, and what its commands find in their environment. Every task that uses it
+// gets its own.
+type Environment struct {
+	ID        string            `json:"id"`
+	Name      string            `json:"name"`
+	About     string            `json:"about"`
+	Projects  []string          `json:"projects"`            // their IDs
+	Setup     string            `json:"setup,omitempty"`     // shell, run once in each new copy before the first command
+	Check     string            `json:"check,omitempty"`     // shell that proves that it works
+	Variables map[string]string `json:"variables,omitempty"` // never a secret
+	Server    string            `json:"server,omitempty"`    // where it is, if not on this computer; tasks cannot run there yet
+	Created   int64             `json:"created"`
+	Updated   int64             `json:"updated"`
+}
+
+// EnvironmentChange changes only what is in it. An empty text clears a field.
+type EnvironmentChange struct {
+	Name            *string           `json:"name,omitempty"`
+	About           *string           `json:"about,omitempty"`
+	Setup           *string           `json:"setup,omitempty"`
+	Check           *string           `json:"check,omitempty"`
+	Server          *string           `json:"server,omitempty"`
+	AddProjects     []string          `json:"add_projects,omitempty"`
+	RemoveProjects  []string          `json:"remove_projects,omitempty"`
+	SetVariables    map[string]string `json:"set_variables,omitempty"`
+	RemoveVariables []string          `json:"remove_variables,omitempty"`
+}
+
+// NewTask asks an agent to do something in a project. The same Key gives back the
+// same task.
+type NewTask struct {
+	Key         string `json:"key,omitempty"`
+	Chat        string `json:"chat,omitempty"`        // hears when the task ends
+	Project     string `json:"project"`               // ID, name or nickname
+	Folder      string `json:"folder,omitempty"`      // which repository, if the project has several
+	Environment string `json:"environment,omitempty"` // ID or name
+	Title       string `json:"title"`
+	Brief       string `json:"brief"`
+	Model       string `json:"model,omitempty"` // empty: the setting "tasks", or else the model of the chat
+	Effort      string `json:"effort,omitempty"`
+}
+
+// Agent is the value of the settings "orchestrator" and "tasks".
+type Agent struct {
+	Model  string `json:"model"`
+	Effort string `json:"effort,omitempty"`
+}
+
+// Wakeup starts a chat again at a set time, with a note of what to do.
+type Wakeup struct {
+	ID    string `json:"id"`
+	Chat  string `json:"chat"`
+	Note  string `json:"note"`
+	At    int64  `json:"at"`              // the next time
+	Every int64  `json:"every,omitempty"` // milliseconds; 0 is only once
+	Until int64  `json:"until,omitempty"` // a repeating one ends then
+}

@@ -108,7 +108,7 @@ func (f *Fence) arguments(j Job) []string {
 		run = append([]string{helperInside, insideWord}, run...)
 	}
 	for _, kv := range env {
-		if k, v, _ := strings.Cut(kv, "="); v != "" {
+		if k, v, _ := strings.Cut(kv, "="); v != "" || slices.Contains(j.Env, kv) {
 			a = append(a, "--setenv", k, v)
 		}
 	}

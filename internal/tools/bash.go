@@ -12,7 +12,7 @@ const (
 	bashMost = 30 * time.Minute
 )
 
-var bash = tool("bash", "Run a shell command at the top of the repository, such as a build or a test. Each one starts fresh: cd, variables and programs left in the background end with it.",
+var bash = New("bash", "Run a shell command at the top of the repository, such as a build or a test. Each one starts fresh: cd, variables and programs left in the background end with it.",
 	`{"type":"object","properties":{
 		"command":{"type":"string"},
 		"seconds":{"type":"integer","description":"how long it may take; 120 if left out, at most 1800"}},

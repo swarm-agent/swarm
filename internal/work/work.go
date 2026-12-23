@@ -101,7 +101,7 @@ func (w *Workshop) Open(ctx context.Context, job core.Job) (core.Bench, error) {
 	if err := w.room(); err != nil {
 		return nil, err
 	}
-	b := &bench{w: w, title: job.Title, home: w.homeOf(r)}
+	b := &bench{w: w, title: job.Title, env: job.Environment, home: w.homeOf(r)}
 	w.useHome(b.home, 1)
 	if err = furnish(b.home); err == nil {
 		b.copy, err = r.Open(ctx, w.fence, filepath.Join(w.dir, "copies", job.Session), branch(job), job.Base)
@@ -110,7 +110,7 @@ func (w *Workshop) Open(ctx context.Context, job core.Job) (core.Bench, error) {
 		w.useHome(b.home, -1)
 		return nil, fmt.Errorf("make a copy of %s: %w", r.Root, err)
 	}
-	b.system = system(ctx, b.copy)
+	b.system = system(ctx, b.copy, job)
 	return b, nil
 }
 

@@ -17,6 +17,7 @@ type Tx struct {
 	conn *sql.Conn
 	st   map[string]*sql.Stmt
 	evs  []wire.Event
+	wake []string // sessions whose agents start once this is saved
 	now  int64
 }
 
@@ -170,6 +171,9 @@ func (c *Core) writer() {
 			if len(tx.evs) > 0 || len(ended) > 0 {
 				c.hub.publish(tx.evs, ended)
 			}
+			for _, id := range tx.wake {
+				c.start(id, nil)
+			}
 		}
 		for _, o := range batch {
 			if err != nil {
@@ -195,9 +199,9 @@ func (t *Tx) commit(batch []*op) (err error) {
 		if _, err = t.exec("savepoint one"); err != nil {
 			return err
 		}
-		mark := len(t.evs)
+		mark, wakes := len(t.evs), len(t.wake)
 		if o.err = o.do(t); o.err != nil {
-			t.evs = t.evs[:mark]
+			t.evs, t.wake = t.evs[:mark], t.wake[:wakes]
 			if _, err = t.exec("rollback to one"); err != nil {
 				return err
 			}

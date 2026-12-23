@@ -1,0 +1,71 @@
+// Package orchestrator is what the person talks to: a chat that knows every
+// project and hands out work. Here is only what it is told and what it can do; the
+// core runs it like any other agent.
+//
+// Each group of tools is one file. A tool changes nothing itself: it asks the core,
+// which other clients use through the API in the same way.
+package orchestrator
+
+import (
+	"context"
+
+	"swarm/internal/core"
+	"swarm/internal/provider"
+	"swarm/internal/tools"
+	"swarm/wire"
+)
+
+// Desk is where all chats work.
+type Desk struct{ pc pc }
+
+// New makes the desk. home is the folder below which the person keeps projects.
+func New(home string) (*Desk, error) {
+	p, err := newPC(home)
+	return &Desk{p}, err
+}
+
+// all is everything the Orchestrator can do.
+var all = join(projectTools, environmentTools, taskTools, laterTools, lookTools)
+
+func join(groups ...[]tools.Tool[*bench]) (list []tools.Tool[*bench]) {
+	for _, g := range groups {
+		list = append(list, g...)
+	}
+	return
+}
+
+// bench is the place of one chat.
+type bench struct {
+	*Desk
+	pc     pc // like the desk's, and with the projects that are elsewhere
+	core   *core.Core
+	chat   wire.Session
+	system string
+}
+
+func (d *Desk) Open(ctx context.Context, c *core.Core, chat wire.Session) (core.Bench, error) {
+	b := &bench{Desk: d, pc: d.pc, core: c, chat: chat}
+	b.pc.elsewhere = func(ctx context.Context) (folders []string) {
+		list, _ := c.Projects(ctx) // without them, less can be read
+		for _, p := range list {
+			folders = append(folders, p.Folders...)
+		}
+		return
+	}
+	var err error
+	b.system, err = b.prompt(ctx)
+	return b, err
+}
+
+func (b *bench) Branch() string         { return "" }
+func (b *bench) System() string         { return b.system }
+func (b *bench) Tools() []provider.Tool { return tools.Offer(all) }
+
+func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
+	return tools.Run(ctx, all, b, call)
+}
+
+// Everything a chat does is saved at once, so there is nothing to clean up.
+
+func (b *bench) Save(context.Context) (bool, error) { return false, nil }
+func (b *bench) Leave() error                       { return nil }

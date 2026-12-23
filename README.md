@@ -3,14 +3,17 @@
 Runs many AI agents in parallel, in the background. Everything it does goes
 through one API; the app, the command line and other programs are all clients.
 
+You talk to the Orchestrator. It knows your projects, starts agents for what you ask,
+and tells you when they are done.
+
 Agents use Claude through the Claude Code program you are signed in to. Each one
 works in its own copy of your repository, behind a fence, and leaves its work on a
 branch. This needs Linux with bubblewrap.
 
     go build -o swarm ./cmd/swarm
     ./swarm daemon      # everything is kept in ~/.swarm
-    cd ~/my-project
-    swarm do --model claude/opus "fix the failing test"
+    swarm chat --model claude/opus      # talk to the Orchestrator
+    swarm do --model claude/opus "fix the failing test"   # or one agent, in this folder
     swarm status
     swarm check         # looks for damage, with Swarm stopped
 
@@ -20,6 +23,7 @@ branch. This needs Linux with bubblewrap.
 | --- | --- |
 | `cmd/swarm` | the command: starts the daemon |
 | `internal/core` | storage, live text, running agents, telling clients |
+| `internal/orchestrator` | the rules and tools of the chat that starts the others |
 | `internal/work` | gives each agent its place, and shares out turns and disk space |
 | `internal/repo` | an agent's own copy of a repository |
 | `internal/fence` | runs commands that reach only what they are given |
@@ -30,9 +34,12 @@ branch. This needs Linux with bubblewrap.
 | `client` | a Go client |
 | `bench/core` | checks storage and streaming; results in `bench/results` |
 | `bench/work` | checks copies, tools and the fence, with a script instead of an AI |
+| `bench/chat` | checks projects, tasks, reports and wake-ups, with a script instead of an AI |
+| `bench/orchestrator` | how well a real model does what a person asks |
 | `bench/provider` | checks a provider with real calls; the same checks for every one |
 | `bench/claudecode` | breaks the connection of Claude Code on purpose; free |
 | `docs/api.md` | the API for client authors |
+| `docs/orchestrator.md` | projects, environments, tasks, wake-ups |
 | `docs/providers.md` | how to add a provider |
 | `docs/sandbox.md` | where agents work, what they can reach, how to add a tool |
 
@@ -55,12 +62,15 @@ branch. This needs Linux with bubblewrap.
 8. What a tool answers is saved before the next one runs. A tool that was running
    in a crash is not run again: the agent is told, and looks for itself.
 9. The work is on its branch before anybody hears that the agent is done.
+10. The chat that started a task is told of its end in the same change that ends it.
 
 ## Rules for changes
 
 - No unit tests. The benchmark says whether a part works and how fast. Run
-  `go run ./bench/core` and `go run ./bench/work` before a commit, one after the
-  other; each takes about a minute.
+  `go run ./bench/core`, `go run ./bench/work` and `go run ./bench/chat` before a
+  commit, one after the other; each takes about a minute.
+- After a change to the Orchestrator's rules or tools, run `go run ./bench/orchestrator`.
+  It uses your plan.
 - After a change to a provider, run `go run ./bench/provider` with one of its
   cheap models, which uses a little of your plan. For Claude Code also run
   `go run ./bench/claudecode`, which is free.

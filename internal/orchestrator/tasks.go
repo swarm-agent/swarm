@@ -1,0 +1,253 @@
+package orchestrator
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"swarm/internal/repo"
+	"swarm/internal/tools"
+	"swarm/wire"
+)
+
+const (
+	mostAsked = 4_000  // bytes of the person's message that go with a brief
+	mostDiff  = 60_000 // bytes
+)
+
+const oneTask = `{"type":"object","properties":{"task":{"type":"string","description":"its ID"}},"required":["task"],"additionalProperties":false}`
+
+var taskTools = []tools.Tool[*bench]{
+	tools.New("start_task", "Give an agent something to do in one repository of a project. It starts at once; you hear when it ends.",
+		`{"type":"object","properties":{
+			"project":{"type":"string","description":"name or nickname"},
+			"folder":{"type":"string","description":"which repository, if the project has several"},
+			"environment":{"type":"string"},
+			"title":{"type":"string","description":"a few words"},
+			"brief":{"type":"string","description":"the goal, what counts as done, and what it cannot find in the code"}},
+		"required":["project","title","brief"],"additionalProperties":false}`,
+		func(ctx context.Context, b *bench, in struct{ Project, Folder, Environment, Title, Brief string }) (string, error) {
+			var err error
+			if in.Folder != "" {
+				if in.Folder, err = b.pc.full(in.Folder); err != nil {
+					return "", err
+				}
+			}
+			asked, err := b.core.Asked(ctx, b.chat.ID)
+			if err != nil {
+				return "", err
+			}
+			if len(asked) > mostAsked {
+				asked = strings.ToValidUTF8(asked[:mostAsked], "") + "\n(cut here)"
+			}
+			if asked != "" {
+				in.Brief += "\n\nFor context, the person's own words. Parts that the brief leaves out are done elsewhere:\n> " + strings.ReplaceAll(asked, "\n", "\n> ")
+			}
+			t, err := b.core.StartTask(ctx, wire.NewTask{Chat: b.chat.ID, Project: in.Project, Folder: in.Folder, Environment: in.Environment, Title: in.Title, Brief: in.Brief})
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("Started %s in %s.", t.ID, b.pc.short(t.Repo)), nil
+		}),
+	tools.New("list_tasks", "The tasks of this chat, or of every chat, the newest first.",
+		`{"type":"object","properties":{
+			"every_chat":{"type":"boolean"},
+			"project":{"type":"string"},
+			"status":{"type":"string","enum":["running","ended","failed","stopped"]}},"additionalProperties":false}`,
+		func(ctx context.Context, b *bench, in struct {
+			Every           bool `json:"every_chat"`
+			Project, Status string
+		}) (string, error) {
+			chat := b.chat.ID
+			if in.Every {
+				chat = ""
+			}
+			id := ""
+			if in.Project != "" {
+				p, err := b.project(ctx, in.Project)
+				if err != nil {
+					return "", err
+				}
+				id = p.ID
+			}
+			all, err := b.core.Tasks(ctx, chat, 1000)
+			if err != nil {
+				return "", err
+			}
+			var some []wire.Session
+			for _, t := range all {
+				if (id == "" || t.Project == id) && (in.Status == "" || said(t) == in.Status) {
+					some = append(some, t)
+				}
+			}
+			if len(some) == 0 {
+				return "no such task", nil
+			}
+			more := ""
+			if n := len(some) - 60; n > 0 {
+				some, more = some[:60], fmt.Sprintf("\n(and %d older)", n)
+			}
+			lines, err := b.lines(ctx, some)
+			return lines + more, err
+		}),
+	tools.New("read_task", "One task of any chat: its state, brief, last words and which files it changed.",
+		`{"type":"object","properties":{
+			"task":{"type":"string","description":"its ID"},
+			"diff":{"type":"boolean","description":"every changed line instead"}},
+		"required":["task"],"additionalProperties":false}`,
+		func(ctx context.Context, b *bench, in struct {
+			Task string
+			Diff bool
+		}) (string, error) {
+			t, err := b.core.Session(ctx, in.Task)
+			if err != nil || t.Kind != wire.Task {
+				return "", fmt.Errorf("there is no task %s", in.Task)
+			}
+			if in.Diff {
+				return b.changes(ctx, t, true)
+			}
+			return b.task(ctx, t)
+		}),
+	tools.New("message_task", "Tell a task of this chat something: an answer, a correction, more to do. One that has ended goes on from where it was, with all its work.",
+		`{"type":"object","properties":{"task":{"type":"string","description":"its ID"},"text":{"type":"string"}},"required":["task","text"],"additionalProperties":false}`,
+		func(ctx context.Context, b *bench, in struct{ Task, Text string }) (string, error) {
+			t, err := b.core.MessageTask(ctx, b.chat.ID, in.Task, in.Text)
+			if err != nil {
+				return "", err
+			}
+			if t.Status == wire.Running {
+				return "Sent. It is working and sees this at its next step.", nil
+			}
+			return "Sent. It goes on now.", nil
+		}),
+	tools.New("stop_task", "Stop a task of this chat. Its work so far stays on its branch, and a message starts it again.", oneTask,
+		func(ctx context.Context, b *bench, in struct{ Task string }) (string, error) {
+			t, err := b.core.StopTask(ctx, b.chat.ID, in.Task)
+			if err != nil {
+				return "", err
+			}
+			return b.lines(ctx, []wire.Session{t})
+		}),
+	tools.New("take_tasks", "Take over tasks from another chat, only when the person asks. They go on undisturbed, and you hear when they end.",
+		`{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"string"},"description":"IDs"}},"required":["tasks"],"additionalProperties":false}`,
+		func(ctx context.Context, b *bench, in struct{ Tasks []string }) (string, error) {
+			if len(in.Tasks) == 0 {
+				return "", errors.New("name the tasks")
+			}
+			list, err := b.core.TakeTasks(ctx, b.chat.ID, in.Tasks)
+			if err != nil {
+				return "", err
+			}
+			s := "They are yours now."
+			for _, t := range list {
+				one, err := b.task(ctx, t)
+				if err != nil {
+					return "", err
+				}
+				s += "\n\n" + one
+			}
+			return s, nil
+		}),
+}
+
+// said is a task's status in the words the model gets. An idle task has ended: it
+// is done, or it has a question.
+func said(t wire.Session) string {
+	if t.Status == wire.Idle {
+		return "ended"
+	}
+	return t.Status
+}
+
+// lines shows tasks, one line each.
+func (b *bench) lines(ctx context.Context, tasks []wire.Session) (string, error) {
+	projects, err := b.core.Projects(ctx)
+	if err != nil {
+		return "", err
+	}
+	names := map[string]string{}
+	for _, p := range projects {
+		names[p.ID] = p.Name
+	}
+	chats := map[string]string{b.chat.ID: "", "": ", no chat"}
+	var s []string
+	for _, t := range tasks {
+		where := names[t.Project]
+		if where == "" {
+			where = b.pc.short(t.Repo) + " (no longer a project)"
+		}
+		chat, ok := chats[t.Chat]
+		if !ok {
+			if c, err := b.core.Session(ctx, t.Chat); err == nil {
+				chat = fmt.Sprintf(", chat %q", c.Title)
+			}
+			chats[t.Chat] = chat
+		}
+		s = append(s, fmt.Sprintf("%s %s: %q in %s, %s%s", t.ID, said(t), t.Title, where, ago(t.Updated), chat))
+	}
+	return strings.Join(s, "\n"), nil
+}
+
+func ago(at int64) string {
+	d := time.Since(time.UnixMilli(at))
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return fmt.Sprintf("%d min ago", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%d h ago", int(d.Hours()))
+	}
+	return fmt.Sprintf("%d days ago", int(d.Hours()/24))
+}
+
+func (b *bench) task(ctx context.Context, t wire.Session) (string, error) {
+	s, err := b.lines(ctx, []wire.Session{t})
+	if err != nil {
+		return "", err
+	}
+	if t.Error != "" {
+		s += "\nError: " + t.Error
+	}
+	if first, err := b.core.Messages(ctx, t.ID, 0, 1); err != nil {
+		return "", err
+	} else if len(first) > 0 {
+		s += "\nBrief: " + first[0].Text
+	}
+	report, err := b.core.Report(ctx, t.ID)
+	if err != nil {
+		return "", err
+	}
+	if report != "" {
+		s += "\nIts last words:\n" + report
+	}
+	if t.Branch != "" {
+		changed, err := b.changes(ctx, t, false)
+		if err != nil {
+			changed = err.Error()
+		}
+		s += "\nBranch " + t.Branch + ":\n" + changed
+	}
+	return s, nil
+}
+
+func (b *bench) changes(ctx context.Context, t wire.Session, whole bool) (string, error) {
+	if t.Branch == "" {
+		return "it has saved no changes yet", nil
+	}
+	r, err := repo.Find(ctx, t.Repo)
+	if err != nil {
+		return "", err
+	}
+	base, err := b.core.Base(ctx, t.ID)
+	if err != nil {
+		return "", err
+	}
+	s, err := r.Changes(ctx, base, t.Branch, whole)
+	if len(s) > mostDiff {
+		s = strings.ToValidUTF8(s[:mostDiff], "") + "\n(cut here)"
+	}
+	return s, err
+}

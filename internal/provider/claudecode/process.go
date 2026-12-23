@@ -79,8 +79,11 @@ type line struct {
 			Type, Text, Thinking string
 			StopReason           string `json:"stop_reason"`
 		}
-		Message struct{ Usage usage } // message_start
-		Usage   usage                 // message_delta
+		Message struct { // message_start
+			Model string
+			Usage usage
+		}
+		Usage usage // message_delta
 	}
 	Message struct { // assistant: a finished piece of the model's message
 		Content json.RawMessage

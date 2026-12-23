@@ -15,8 +15,16 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | `GET /v1/sessions/{id}/messages?after=0&limit=200` | messages with a number above `after` |
 | `POST /v1/sessions/{id}/messages` `{key, text}` | sends a message and starts the agent. A busy agent sees it at its next step. If it had ended, it gets its copy back with all its work |
 | `POST /v1/sessions/{id}/stop` | stops the agent and what it runs, and keeps its text and work so far |
+| `GET /v1/projects`, `POST /v1/projects` `{name, nicknames, about, folders, notes}` | the project cards; `folders` are Git repositories on this computer |
+| `GET`, `PATCH`, `DELETE /v1/projects/{ref}` | one card, by its ID, name or nickname. `PATCH` changes only what it has: `name`, `about`, and `add_` or `remove_` with `nicknames`, `folders` or `notes`. Removing a card touches no file |
+| `GET /v1/environments`, `POST /v1/environments` `{name, about, projects, setup, check, variables, server}` | the environment cards; see [orchestrator.md](orchestrator.md) |
+| `GET`, `PATCH`, `DELETE /v1/environments/{ref}` | one card, by ID or name. `PATCH` has `name`, `about`, `setup`, `check`, `server`, `add_projects`, `remove_projects`, `set_variables`, `remove_variables` |
+| `GET /v1/tasks?chat=ID&limit=100` | tasks, of one chat or of all |
+| `POST /v1/tasks` `{key, chat, project, folder, environment, title, brief, model, effort}` | starts a task. `folder` is needed if the project has several. With `chat`, that chat hears when it ends |
+| `POST /v1/chats/{id}/take` `{tasks}` | gives tasks to this chat |
+| `GET /v1/wakeups?chat=ID`, `POST /v1/wakeups` `{chat, note, at, every, until}`, `DELETE /v1/wakeups/{id}` | wake-ups; `every` is in milliseconds, and 0 means once |
 | `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value |
-| `GET /v1/usage?since=0&by=day,model` | totals of finished steps, split by `day`, `session`, `model`, `place` or `result`. `input` is everything the model read, including `cache_read` and `cache_write`. A million steps take over a second, so give `since` when you can |
+| `GET /v1/usage?since=0&by=day,model` | totals of finished steps, split by `day`, `session`, `model`, `served`, `place` or `result`. `model` is what was asked for, `served` is the model that answered, if the provider says so. `input` is everything the model read, including `cache_read` and `cache_write`. A million steps take over a second, so give `since` when you can |
 | `GET /v1/events?after=123&text=all` | the live stream |
 
 **Errors** are `{"error": "why"}`: 400 for a bad request, 404 if it does not
@@ -51,11 +59,22 @@ Each `data` line is one update. Apply `text` first, then `events`.
   - `message`: a finished message without its text. If your live copy has the
     same `step` and `try` and as many bytes as `text_bytes` and `think_bytes`,
     it is the message. If not, get it with `after=n-1&limit=1`.
+  - `project`, `environment` or `wakeup`: the card or wake-up as it is now.
+  - `gone`: the `kind` and `id` of a project, environment or wake-up that was removed.
   - `setting`: the new value.
 - `reset`: you are too far behind (changes are kept for 7 days). Load
   everything again and go on from this update's `id`.
 
 Show messages by `step`, then `n`.
+
+## Chats and tasks
+
+A session has a `kind`: `chat` for the Orchestrator, `task` for one that was started
+in a project, or none. A task has `chat`, the one it belongs to, and `project` and
+`environment`. Make a chat with `POST /v1/sessions` `{"kind": "chat", ...}`.
+
+A message with the role `update` is from Swarm, not from the person: a task that
+ended or was stopped by the person, or a wake-up.
 
 ## Tools
 

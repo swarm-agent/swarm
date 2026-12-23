@@ -2,7 +2,7 @@ package tools
 
 import "context"
 
-var write = tool("write", "Make a new file, or replace a whole one. Folders are made too. To change part of a file, use edit.",
+var write = New("write", "Make a new file, or replace a whole one. Folders are made too. To change part of a file, use edit.",
 	`{"type":"object","properties":{
 		"path":{"type":"string"},
 		"text":{"type":"string"}},

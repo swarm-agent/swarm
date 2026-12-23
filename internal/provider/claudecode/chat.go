@@ -113,7 +113,7 @@ func (c *chat) step(ctx context.Context, news []provider.Message, out provider.O
 				}
 				count()
 				// Calls of a message before this one were answered by Claude Code itself.
-				writing, used, r.Calls = true, l.Event.Message.Usage, nil
+				writing, used, r.Calls, r.Model = true, l.Event.Message.Usage, nil, l.Event.Message.Model
 			case "content_block_start":
 				if e.ContentBlock.Type == "text" && wrote[0] {
 					out.Text("\n\n")

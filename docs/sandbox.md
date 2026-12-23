@@ -87,6 +87,6 @@ and run `sudo systemctl reload apparmor`.
 
 ## Adding a tool
 
-Write one file in `internal/tools` and add it to the list in `tools.go`. A tool does
-nothing by itself: it asks its `Place`, which knows what the agent may reach. Then
+Write one file in `internal/tools`, make the tool with `New`, and add it to the list
+`Task` in `tools.go`. A tool does nothing by itself: it asks its `Place`, which knows what the agent may reach. Then
 add a call of it to `bench/work`.

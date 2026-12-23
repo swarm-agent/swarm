@@ -100,6 +100,7 @@ func Handler(c *core.Core) http.Handler {
 		list, err := c.Usage(r.Context(), since, by)
 		return map[string]any{"usage": list}, err
 	})
+	cards(c, on)
 	on("/", func(r *http.Request) (any, error) {
 		return nil, fmt.Errorf("%s %s: %w", r.Method, r.URL.Path, core.ErrNotFound)
 	})

@@ -17,6 +17,7 @@ import (
 	"swarm/internal/provider"
 	"swarm/internal/repo"
 	"swarm/internal/tools"
+	"swarm/wire"
 )
 
 // bench is one agent's place.
@@ -25,6 +26,7 @@ type bench struct {
 	title  string
 	home   string
 	system string
+	env    *wire.Environment // nil without one
 
 	mu   sync.Mutex // the copy is also shrunk while the agent thinks
 	copy *repo.Copy
@@ -37,7 +39,7 @@ func (b *bench) System() string         { return b.system }
 func (b *bench) Tools() []provider.Tool { return tools.Offer(tools.Task) }
 
 func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
-	return tools.Run(ctx, tools.Task, b, call)
+	return tools.Run[tools.Place](ctx, tools.Task, b, call)
 }
 
 // Save puts all work on the branch. It says whether there is any.
@@ -187,6 +189,41 @@ func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (
 		return "", err
 	}
 	b.w.opened(b)
+	problem, err := b.setUp(ctx)
+	if err != nil {
+		return "", err
+	}
+	text, err := b.shell(ctx, line, limit)
+	return problem + text, err
+}
+
+const setupTime = 20 * time.Minute
+
+// setUp runs the setup of the environment once in a new copy. If that fails, the
+// agent hears why, together with what its own command did: it may be able to help.
+func (b *bench) setUp(ctx context.Context) (problem string, err error) {
+	if b.env == nil || b.env.Setup == "" {
+		return "", nil
+	}
+	mark := b.copy.Tmp + ".setup" // beside what the agent can change, gone with the copy
+	if done, err := os.ReadFile(mark); err == nil && string(done) == b.env.Setup {
+		return "", nil
+	}
+	text, failed := b.shell(ctx, b.env.Setup, setupTime)
+	if ctx.Err() != nil {
+		return "", context.Cause(ctx)
+	}
+	if err := os.WriteFile(mark, []byte(b.env.Setup), 0o600); err != nil {
+		return "", err
+	}
+	if failed != nil {
+		problem = fmt.Sprintf("(the setup of the environment %s failed: %v)\n%s\n(your command:)\n", b.env.Name, failed, text)
+	}
+	return problem, nil
+}
+
+// shell runs lines behind the fence, in a copy that is open.
+func (b *bench) shell(ctx context.Context, line string, limit time.Duration) (string, error) {
 	b.outs++
 	out, err := newOutput(b.copy.Tmp, fmt.Sprintf("output-%d.txt", b.outs))
 	if err != nil {
@@ -194,6 +231,12 @@ func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (
 	}
 	in, cancel := context.WithTimeoutCause(ctx, limit, errTime)
 	defer cancel()
+	env := []string{"NO_COLOR=1", "PAGER=cat", "GIT_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "DEBIAN_FRONTEND=noninteractive"}
+	if b.env != nil {
+		for k, v := range b.env.Variables {
+			env = append(env, k+"="+v)
+		}
+	}
 	code, err := b.w.fence.Run(in, fence.Job{
 		Args:  []string{"bash", "-c", line},
 		Dir:   b.copy.Dir,
@@ -201,7 +244,7 @@ func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (
 		Mounts: append(b.copy.Mounts(false),
 			fence.Mount{From: b.home, To: b.w.fence.Home(), Write: true},
 			fence.Mount{From: b.copy.Tmp, To: "/tmp", Write: true}),
-		Env: []string{"NO_COLOR=1", "PAGER=cat", "GIT_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "DEBIAN_FRONTEND=noninteractive"},
+		Env: env,
 		Out: out, Online: true, Heavy: true,
 	})
 	text := out.done()

@@ -121,6 +121,8 @@ func show(ctx context.Context, c *client.Client, id string, n int, seq int64) er
 
 func print1(m wire.Message) {
 	switch m.Role {
+	case wire.Update:
+		fmt.Printf("\n  * %s\n", short(m.Text, 160))
 	case "assistant":
 		if t := strings.TrimSpace(m.Text); t != "" {
 			fmt.Printf("\n%s\n", t)

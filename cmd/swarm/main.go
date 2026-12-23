@@ -21,6 +21,7 @@ import (
 	"swarm/internal/api"
 	"swarm/internal/core"
 	"swarm/internal/fence"
+	"swarm/internal/orchestrator"
 	"swarm/internal/provider"
 	"swarm/internal/provider/claudecode"
 	"swarm/internal/provider/script"
@@ -30,7 +31,11 @@ import (
 const usage = `swarm runs AI agents in parallel.
 
   swarm daemon   run Swarm (stop it with Ctrl+C; running work carries on at the next start)
-  swarm do       give an agent a task in the Git repository of this folder:
+  swarm chat     talk to the Orchestrator, which knows your projects and gives work
+                 to agents: swarm chat --model claude/sonnet
+                 With --session ID it is an earlier chat. With a message after
+                 it, it answers and ends
+  swarm do       give one agent a task in the Git repository of this folder:
                  swarm do --model claude/opus "fix the failing test"
                  It works in its own copy; the result is a new branch. With
                  --session ID it is a message to an agent that worked before
@@ -38,6 +43,7 @@ const usage = `swarm runs AI agents in parallel.
   swarm check    look for damage in the database, with Swarm stopped
 
 Everything is in ~/.swarm. Use --dir for another folder.
+The Orchestrator looks for projects in your home folder; swarm daemon --home changes that.
 `
 
 func main() {
@@ -51,6 +57,7 @@ func main() {
 	f.Usage = func() { fmt.Print(usage) }
 	dir := f.String("dir", filepath.Join(home, ".swarm"), "")
 	scripted := f.Bool("script-model", false, "")
+	projects := f.String("home", home, "")
 	model := f.String("model", "", "")
 	effort := f.String("effort", "", "")
 	session := f.String("session", "", "")
@@ -58,7 +65,9 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "daemon":
-		err = daemon(*dir, *scripted)
+		err = daemon(*dir, *projects, *scripted)
+	case "chat":
+		err = chat(*dir, *model, *effort, *session, strings.Join(f.Args(), " "))
 	case "do":
 		err = do(*dir, *model, *effort, *session, strings.Join(f.Args(), " "))
 	case "status":
@@ -100,7 +109,7 @@ func lock(dir string) (*os.File, error) {
 // 32 MB of garbage or more, instead of many times a second while little is in use.
 var spare = make([]byte, 32<<20)
 
-func daemon(dir string, scripted bool) error {
+func daemon(dir, home string, scripted bool) error {
 	syscall.Umask(0o077) // everything Swarm makes is for this user only
 	l, err := lock(dir)
 	if err != nil {
@@ -117,7 +126,11 @@ func daemon(dir string, scripted bool) error {
 		return err
 	}
 	defer shop.Close()
-	c, err := core.Open(dir, providers, shop)
+	desk, err := orchestrator.New(home)
+	if err != nil {
+		return err
+	}
+	c, err := core.Open(dir, providers, shop, desk)
 	if err != nil {
 		return err
 	}

@@ -12,13 +12,13 @@ const (
 	searchWidth = 300
 )
 
-var search = tool("search", "Search the whole repository for a regular expression, quicker than with bash. Gives file:line:text. Leaves out what Git ignores.",
+var Search = New("search", "Search the whole repository for a regular expression, quicker than with bash. Gives file:line:text. Leaves out what Git ignores.",
 	`{"type":"object","properties":{
 		"pattern":{"type":"string","description":"Perl style; (?i) at the start ignores case"},
 		"path":{"type":"string","description":"only this folder or file"},
 		"files":{"type":"string","description":"only files with such a name, like *.go"}},
 	"required":["pattern"],"additionalProperties":false}`,
-	func(ctx context.Context, at Place, in struct{ Pattern, Path, Files string }) (string, error) {
+	func(ctx context.Context, at Reader, in struct{ Pattern, Path, Files string }) (string, error) {
 		if in.Pattern == "" {
 			return "", errors.New("the pattern is empty")
 		}

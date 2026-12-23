@@ -10,7 +10,7 @@ import (
 // maxFile is the most that an edit makes of a file.
 const maxFile = 32 << 20
 
-var edit = tool("edit", "Replace text in a file. `old` has to be in the file exactly once, with the same spaces; add lines around it until it is.",
+var edit = New("edit", "Replace text in a file. `old` has to be in the file exactly once, with the same spaces; add lines around it until it is.",
 	`{"type":"object","properties":{
 		"path":{"type":"string"},
 		"old":{"type":"string"},

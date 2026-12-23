@@ -20,30 +20,47 @@ import (
 
 // Place is where an agent works. Paths are as the agent gives them.
 type Place interface {
-	Read(ctx context.Context, path string) (string, error)
+	Reader
 	Write(ctx context.Context, path, text string) error
-	List(ctx context.Context, path string) ([]string, error)
-	IsDir(ctx context.Context, path string) bool
-	// Search gives lines as file:line:text.
-	Search(ctx context.Context, pattern, path, files string) ([]string, error)
 	// Command runs a line of shell. It gives what the line wrote, and an error if
 	// the line failed or did not run.
 	Command(ctx context.Context, line string, limit time.Duration) (string, error)
 }
 
-// Tool is one thing a model can ask for.
-type Tool struct {
+// Reader is what can only be looked at.
+type Reader interface {
+	Read(ctx context.Context, path string) (string, error)
+	List(ctx context.Context, path string) ([]string, error)
+	IsDir(ctx context.Context, path string) bool
+	// Search gives lines as file:line:text.
+	Search(ctx context.Context, pattern, path, files string) ([]string, error)
+}
+
+// Tool is one thing a model can ask for. P is what the tool works on.
+type Tool[P any] struct {
 	provider.Tool
-	run func(ctx context.Context, at Place, input []byte) (string, error)
+	run func(ctx context.Context, at P, input []byte) (string, error)
 }
 
 // Task is what an agent on a task has.
-var Task = []Tool{read, search, edit, write, bash}
+var Task = []Tool[Place]{Lend(Read, "", reader), Lend(Search, "", reader), edit, write, bash}
 
-// tool makes a Tool from a function that takes its input as a struct.
-func tool[In any](name, about, schema string, run func(ctx context.Context, at Place, in In) (string, error)) Tool {
-	return Tool{provider.Tool{Name: name, Description: about, Schema: json.RawMessage(schema)},
-		func(ctx context.Context, at Place, input []byte) (string, error) {
+func reader(p Place) Reader { return p }
+
+// Lend gives a tool to an agent whose place is another one. about replaces what
+// the model is told, unless it is empty.
+func Lend[P, Q any](t Tool[P], about string, place func(Q) P) Tool[Q] {
+	l := Tool[Q]{t.Tool, func(ctx context.Context, at Q, input []byte) (string, error) { return t.run(ctx, place(at), input) }}
+	if about != "" {
+		l.Description = about
+	}
+	return l
+}
+
+// New makes a Tool from a function that takes its input as a struct.
+func New[In, P any](name, about, schema string, run func(ctx context.Context, at P, in In) (string, error)) Tool[P] {
+	return Tool[P]{provider.Tool{Name: name, Description: about, Schema: json.RawMessage(schema)},
+		func(ctx context.Context, at P, input []byte) (string, error) {
 			var in In
 			d := json.NewDecoder(bytes.NewReader(input))
 			d.DisallowUnknownFields() // a wrong name would be left out without a word
@@ -55,7 +72,7 @@ func tool[In any](name, about, schema string, run func(ctx context.Context, at P
 }
 
 // Offer gives the tools as a provider wants them.
-func Offer(list []Tool) (offer []provider.Tool) {
+func Offer[P any](list []Tool[P]) (offer []provider.Tool) {
 	for _, t := range list {
 		offer = append(offer, t.Tool)
 	}
@@ -63,7 +80,7 @@ func Offer(list []Tool) (offer []provider.Tool) {
 }
 
 // Run answers a call. What goes wrong is an answer too: the model reads it.
-func Run(ctx context.Context, list []Tool, at Place, call provider.Call) provider.Result {
+func Run[P any](ctx context.Context, list []Tool[P], at P, call provider.Call) provider.Result {
 	r := provider.Result{ID: call.ID, Name: call.Name}
 	var err error = fmt.Errorf("there is no tool called %q", call.Name)
 	for _, t := range list {

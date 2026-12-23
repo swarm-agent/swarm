@@ -16,16 +16,17 @@ type sessionRow struct {
 	wire.Session
 	try     int
 	base    string
-	pending int // calls of the last step that have no answer yet
+	pending int  // calls of the last step that have no answer yet
+	knows   bool // not saved: the chat of this task stopped it itself
 }
 
 const (
-	sessionCols = "select id,title,model,effort,repo,branch,status,error,messages,steps,try,base,pending,created,updated from sessions"
+	sessionCols = "select id,kind,chat,project,environment,title,model,effort,repo,branch,status,error,messages,steps,try,base,pending,created,updated from sessions"
 	messageCols = "select session,n,step,try,role,model,text,think,calls,cut,at from messages"
 )
 
 func scanSession(r scanner) (s sessionRow, err error) {
-	err = r.Scan(&s.ID, &s.Title, &s.Model, &s.Effort, &s.Repo, &s.Branch, &s.Status, &s.Error, &s.Messages, &s.Steps, &s.try, &s.base, &s.pending, &s.Created, &s.Updated)
+	err = r.Scan(&s.ID, &s.Kind, &s.Chat, &s.Project, &s.Environment, &s.Title, &s.Model, &s.Effort, &s.Repo, &s.Branch, &s.Status, &s.Error, &s.Messages, &s.Steps, &s.try, &s.base, &s.pending, &s.Created, &s.Updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -161,7 +162,7 @@ func (c *Core) Settings(ctx context.Context) ([]wire.Setting, error) {
 }
 
 var usageBy = map[string]string{
-	"day": "date(ended/1000,'unixepoch','localtime')", "session": "session", "model": "model", "place": "place", "result": "result",
+	"day": "date(ended/1000,'unixepoch','localtime')", "session": "session", "model": "model", "served": "served", "place": "place", "result": "result",
 }
 
 // Usage adds up the finished steps since a time.

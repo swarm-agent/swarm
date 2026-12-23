@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"maps"
 	"time"
@@ -151,12 +152,20 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 	var bench Bench
 	var noBench error
 	var set provider.Setup
-	if s.Repo != "" {
-		if bench, noBench = c.workshop.Open(ctx, s.job()); noBench == nil {
-			set.System, set.Tools = bench.System(), bench.Tools()
-		} else {
-			bench = nil
+	switch {
+	case s.Kind == wire.Chat:
+		bench, noBench = c.desk.Open(ctx, c, s.Session)
+	case s.Repo != "":
+		job, err := c.about(context.WithoutCancel(ctx), s) // a stop is dealt with below
+		if err != nil {
+			return err
 		}
+		bench, noBench = c.workshop.Open(ctx, job)
+	}
+	if noBench != nil {
+		bench = nil
+	} else if bench != nil {
+		set.System, set.Tools = bench.System(), bench.Tools()
 	}
 	set.Model, set.Effort = s.Model, s.Effort
 	defer func() {
@@ -166,7 +175,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		c.hub.mu.Unlock()
 	}()
 	for step := s.Steps + 1; ; step++ {
-		news, err := c.talk(ctx, id, s.Model, step, step)
+		news, err := c.talk(ctx, s.Session, step, step)
 		if err != nil {
 			return err
 		}
@@ -174,7 +183,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		var reply provider.Reply
 		failed := noBench
 		if failed == nil && chat == nil {
-			history, err := c.talk(ctx, id, s.Model, 0, step-1)
+			history, err := c.talk(ctx, s.Session, 0, step-1)
 			if err != nil {
 				return err
 			}
@@ -260,6 +269,7 @@ func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed err
 			switch {
 			case errors.Is(failed, errStopped):
 				s.Status, result = wire.Stopped, "stopped"
+				s.knows = errors.Is(failed, errDropped)
 			case failed != nil:
 				s.Error, result = failed.Error(), "failed"
 				if !waiting {
@@ -282,8 +292,8 @@ func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed err
 			if _, err := t.exec("delete from partial where session=? and step<=?", m.Session, m.Step); err != nil {
 				return err
 			}
-			_, err := t.exec("insert into steps values(?,?,?,?,?,?,?,?,?,?,?,?,?)", newID("t"), m.Session, m.Step, m.Try,
-				s.Model, c.place, result, started.UnixMilli(), t.now, reply.Usage.Input, reply.Usage.CacheRead, reply.Usage.CacheWrite, reply.Usage.Output)
+			_, err := t.exec("insert into steps values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", newID("t"), m.Session, m.Step, m.Try,
+				s.Model, c.place, result, started.UnixMilli(), t.now, reply.Usage.Input, reply.Usage.CacheRead, reply.Usage.CacheWrite, reply.Usage.Output, reply.Model)
 			return err
 		})
 		return err
@@ -292,8 +302,8 @@ func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed err
 }
 
 // talk reads the messages of some steps in the order the model should see them.
-func (c *Core) talk(ctx context.Context, id, model string, from, to int) ([]provider.Message, error) {
-	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,model,state,calls from messages where session=? and step between ? and ? order by step,role<>'tools',n", id, from, to)
+func (c *Core) talk(ctx context.Context, s wire.Session, from, to int) ([]provider.Message, error) {
+	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,model,state,calls,at from messages where session=? and step between ? and ? order by step,role<>'tools',n", s.ID, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -304,8 +314,18 @@ func (c *Core) talk(ctx context.Context, id, model string, from, to int) ([]prov
 		var by string
 		var state []byte
 		var asked string
-		if err := rows.Scan(&m.Role, &m.Text, &by, &state, &asked); err != nil {
+		var at int64
+		if err := rows.Scan(&m.Role, &m.Text, &by, &state, &asked, &at); err != nil {
 			return nil, err
+		}
+		if m.Role == update || m.Role == provider.User && s.Kind == wire.Chat {
+			// A chat plans by the clock. The time is part of the message, not of the
+			// system prompt, so what the provider has cached stays valid.
+			from := "the person"
+			if m.Role == update {
+				from = "Swarm, not the person"
+			}
+			m.Role, m.Text = provider.User, fmt.Sprintf("[%s, from %s]\n%s", time.UnixMilli(at).Format("Monday 2006-01-02 15:04"), from, m.Text)
 		}
 		var calls []wire.Call
 		if asked != "" {
@@ -328,7 +348,7 @@ func (c *Core) talk(ctx context.Context, id, model string, from, to int) ([]prov
 		for _, k := range calls {
 			m.Calls = append(m.Calls, provider.Call{ID: k.ID, Name: k.Name, Input: k.Input})
 		}
-		if provider.Same(by, model) {
+		if provider.Same(by, s.Model) {
 			m.State = state
 		}
 		if m.Text != "" || m.State != nil || m.Calls != nil {

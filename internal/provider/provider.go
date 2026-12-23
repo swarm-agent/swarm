@@ -98,6 +98,9 @@ type Reply struct {
 	Calls []Call
 	More  bool // no calls, but the model has more to say: do another step
 	Usage Usage
+	// Model is the one that answered, by the name its maker gives it. A short name
+	// like "opus" can mean another one tomorrow. Empty if it is not known.
+	Model string
 	// State is the provider's own note about this step, such as signed thinking
 	// or where to continue. Swarm saves it and hands it back in Setup.History.
 	State json.RawMessage

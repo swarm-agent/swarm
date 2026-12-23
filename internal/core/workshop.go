@@ -23,8 +23,15 @@ type Workshop interface {
 	Left() []string
 }
 
-// Job is what a place is for. It never changes in a session's life.
-type Job struct{ Session, Title, Repo, Base string }
+// Job is what a place is for. Only the project and the environment can change in a
+// session's life.
+type Job struct {
+	Session, Title, Repo, Base string
+
+	Project     *wire.Project     // if the agent works for one
+	Environment *wire.Environment // if it has one
+	Lost        string            // what became of the environment it had, if it is not there any more
+}
 
 // Bench is the place of one agent. One goroutine uses it at a time.
 type Bench interface {
@@ -38,8 +45,6 @@ type Bench interface {
 	// Leave gives the place back. What was not saved is lost.
 	Leave() error
 }
-
-func (s sessionRow) job() Job { return Job{s.ID, s.Title, s.Repo, s.base} }
 
 // saved is what became of an agent's work when it stops.
 type saved struct {
@@ -121,6 +126,7 @@ func (c *Core) answer(ctx context.Context, id string, step int, calls []provider
 				s.pending = left
 				if left == 0 && cause != nil {
 					s.Status = wire.Stopped
+					s.knows = errors.Is(cause, errDropped)
 					work.note(s)
 				}
 				return t.addAnswer(s, step+1, r)
@@ -185,7 +191,11 @@ func (c *Core) sweep() {
 		wg.Go(func() {
 			few <- struct{}{}
 			defer func() { <-few }()
-			b, err := c.workshop.Open(context.Background(), s.job())
+			job, err := c.about(context.Background(), s)
+			var b Bench
+			if err == nil {
+				b, err = c.workshop.Open(context.Background(), job)
+			}
 			if err != nil {
 				log.Printf("session %s: its copy stays: %v", id, err)
 				return

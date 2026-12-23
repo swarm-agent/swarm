@@ -124,6 +124,12 @@ func (c *Client) Messages(ctx context.Context, session string, after, limit int)
 	return out.Messages, err
 }
 
+// Settings loads all settings into a list of wire.Setting or of something like it.
+func (c *Client) Settings(ctx context.Context, into any) error {
+	out := struct{ Settings any }{into}
+	return c.call(ctx, "GET", "/settings", nil, &out)
+}
+
 func (c *Client) Set(ctx context.Context, key string, value any) error {
 	return c.call(ctx, "PUT", "/settings/"+url.PathEscape(key), value, nil)
 }
