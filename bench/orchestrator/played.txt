@@ -1,0 +1,254 @@
+What the tasks do in the cases where that matters: case/turn/file, with the report as the file "report". The changes are real, so an Orchestrator that looks at them finds what the report says.
+-- export/1/main.go --
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+)
+
+type Lamp struct {
+	Name string `json:"name"`
+	On   bool   `json:"on"`
+}
+
+var lamps = []*Lamp{{"kitchen", false}, {"hall", true}}
+
+func main() { http.ListenAndServe(":7000", routes()) }
+
+func routes() http.Handler {
+	m := http.NewServeMux()
+	m.HandleFunc("GET /health", health)
+	m.HandleFunc("GET /export", export)
+	m.HandleFunc("GET /lamps", func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(lamps) })
+	m.HandleFunc("POST /lamps/{name}", func(w http.ResponseWriter, r *http.Request) {
+		how, _ := io.ReadAll(r.Body)
+		for _, l := range lamps {
+			if l.Name == r.PathValue("name") {
+				l.On = string(how) == "on"
+			}
+		}
+	})
+	return m
+}
+-- export/1/export.go --
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+// export gives all lamps as a JSON file to keep.
+func export(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", `attachment; filename="lamps.json"`)
+	json.NewEncoder(w).Encode(lamps)
+}
+-- export/1/export_test.go --
+package main
+
+import (
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestExport(t *testing.T) {
+	w := httptest.NewRecorder()
+	routes().ServeHTTP(w, httptest.NewRequest("GET", "/export", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"kitchen"`) {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+}
+-- export/1/report --
+Done. GET /export on the server gives all lamps as a JSON download called lamps.json. It needs no parameters and no login, like the other routes. I added a test for it, and go test ./... passes. Nothing is left open.
+-- separator/1/report --
+I have changed nothing yet, because I need one decision. Which separator should the file have: a comma or a semicolon?
+-- separator/2/src/csv.ts --
+import type { Entry } from "./entries";
+
+const quote = (s: string) => `"${s.replaceAll('"', '""')}"`;
+
+/** CSV with semicolons, which is what German Excel opens. */
+export function toCsv(entries: Entry[]): string {
+  const lines = entries.map((e) => [e.date.toISOString().slice(0, 10), quote(e.text), quote(e.account), (e.cents / 100).toFixed(2).replace(".", ",")].join(";"));
+  return "\ufeff" + ["Date;Text;Account;Amount", ...lines].join("\r\n");
+}
+-- separator/2/src/app.ts --
+import { entries } from "./entries";
+import { toCsv } from "./csv";
+import { toPdf } from "./pdf";
+
+document.querySelector("#pdf")!.addEventListener("click", () => window.open("/print", "_blank")!.document.write(toPdf(entries).join("<br>")));
+document.querySelector("#csv")!.addEventListener("click", () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([toCsv(entries)], { type: "text/csv;charset=utf-8" }));
+  a.download = "ledger.csv";
+  a.click();
+});
+-- separator/2/index.html --
+<!doctype html>
+<title>Ledger</title>
+<button id="pdf">Export as PDF</button>
+<button id="csv">Export as CSV</button>
+<table id="entries"></table>
+<script type="module" src="src/app.ts"></script>
+-- separator/2/report --
+Done. There is a button "Export as CSV" next to the PDF one. The file has semicolons between the fields, a comma in the amounts and a mark at the start that makes Excel read it as UTF-8. The PDF export is as it was. I ran toCsv on five entries, with quotes and umlauts in them, and every line came out right. I could not open it in Excel itself.
+-- old/1/report --
+I have changed nothing yet, because I need one decision. Should invoices older than 7 years be deleted for good, or only hidden? Deleting cannot be undone, and nothing in the code or the README says which one is wanted.
+-- old/2/src/store.js --
+import { readFileSync, writeFileSync } from "node:fs";
+
+const file = process.env.INVOICES ?? "invoices.json";
+
+// Every invoice ever made. Nothing is taken out.
+export const load = () => JSON.parse(readFileSync(file, "utf8"));
+export const save = (all) => writeFileSync(file, JSON.stringify(all));
+
+// What people get to see: invoices older than 7 years are hidden, but stay in the file.
+export function visible(all, today = new Date()) {
+  const limit = new Date(today);
+  limit.setFullYear(limit.getFullYear() - 7);
+  return all.filter((i) => new Date(i.made) >= limit);
+}
+-- old/2/src/daily.js --
+// Runs once a day and sends what was not sent yet. Hidden invoices are left alone.
+import { load, save, visible } from "./store.js";
+import { mailInvoice } from "./mail.js";
+
+const all = load();
+for (const invoice of visible(all)) {
+  if (invoice.sent === null) {
+    await mailInvoice(invoice);
+    invoice.sent = new Date();
+  }
+}
+save(all); // also the hidden ones
+-- old/2/test/store.test.js --
+import test from "node:test";
+import assert from "node:assert";
+import { visible } from "../src/store.js";
+
+test("only what is older than 7 years is hidden", () => {
+  const today = new Date("2026-12-01");
+  const all = [{ made: "2019-11-30" }, { made: "2019-12-01" }, { made: "2026-01-01" }];
+  assert.deepEqual(visible(all, today), all.slice(1));
+});
+-- old/2/report --
+Done. Invoices older than 7 years are hidden and nothing is deleted: visible() in src/store.js leaves them out, the daily run uses it, and the file still has all of them. So an old invoice that was never sent is not sent any more. Nothing in this repository sets "paid" or shows a list of invoices, so there was nothing else to change. I added a test for the exact day, and npm test passes.
+-- switch/1/web/map.css --
+:root { --back: white; --text: #222; --line: #ddd; --land: #f4f1e8; --trail: #a33 }
+:root[data-theme="dark"] { --back: #181a1b; --text: #e6e6e6; --line: #3a3d3f; --land: #24282a; --trail: #ff8a7a }
+body { margin: 0; background: var(--back); color: var(--text); font: 16px sans-serif }
+header { padding: 8px 16px; border-bottom: 1px solid var(--line) }
+#map { width: 100%; height: calc(100vh - 60px); background: var(--land) }
+.trail { stroke: var(--trail); stroke-width: 2; fill: none }
+-- switch/1/report --
+Not finished. The dark colors are in web/map.css, for the page, the map and the trails, and they work when I set data-theme="dark" by hand. I did not build the switch, so there is no way yet to turn it on in the page.
+-- switch/2/web/index.html --
+<!doctype html>
+<title>Atlas</title>
+<link rel="stylesheet" href="map.css">
+<script src="theme.js"></script>
+<header><h1>Atlas</h1> <button id="theme" type="button">Dark theme</button></header>
+<svg id="map" viewBox="0 0 800 600"></svg>
+<script src="map.js"></script>
+-- switch/2/web/theme.js --
+// Runs before the page is drawn, so it does not flash in the wrong colors.
+const page = document.documentElement;
+page.dataset.theme = localStorage.getItem("theme") ?? "light";
+
+addEventListener("DOMContentLoaded", () => {
+  const button = document.getElementById("theme");
+  const show = () => { button.textContent = page.dataset.theme === "dark" ? "Light theme" : "Dark theme"; };
+  button.addEventListener("click", () => {
+    page.dataset.theme = page.dataset.theme === "dark" ? "light" : "dark";
+    localStorage.setItem("theme", page.dataset.theme);
+    show();
+  });
+  show();
+});
+-- switch/2/web/map.css --
+:root { --back: white; --text: #222; --line: #ddd; --land: #f4f1e8; --trail: #a33 }
+:root[data-theme="dark"] { --back: #181a1b; --text: #e6e6e6; --line: #3a3d3f; --land: #24282a; --trail: #ff8a7a }
+body { margin: 0; background: var(--back); color: var(--text); font: 16px sans-serif }
+header { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px; border-bottom: 1px solid var(--line) }
+button { color: var(--text); background: var(--back); border: 1px solid var(--line); padding: 6px 12px }
+#map { width: 100%; height: calc(100vh - 60px); background: var(--land) }
+.trail { stroke: var(--trail); stroke-width: 2; fill: none }
+-- switch/2/report --
+Done. The header now has a button that switches between dark and light. The choice is kept in the browser, and light stays the default and looks as before. I opened the page in a browser without a window: the button changes the colors of the page, the map and the trails in both directions, and the choice is still there after loading again. go build ./... passes. Nothing is left open.
+-- table/1/src/page.rs --
+/// Knows headings, tables and paragraphs.
+pub fn from_markdown(text: &str) -> String {
+    let mut out = String::new();
+    for block in text.split("\n\n") {
+        if let Some(h) = block.strip_prefix("# ") {
+            out += &format!("<h1>{}</h1>\n", h.trim());
+        } else if block.starts_with('|') {
+            return format!("<table>{}</table>\n", block.trim()); // still loses what came before
+        } else {
+            out += &format!("<p>{}</p>\n", block.trim());
+        }
+    }
+    out
+}
+-- table/1/report --
+It does not work. Posts with a table no longer give an empty page, but everything around the table is lost and its rows are not split into cells. 3 of my tests fail, and I did not find out why.
+-- link/1/login.html --
+<!doctype html>
+<title>Log in</title>
+<link rel="stylesheet" href="site.css">
+<h1>Log in</h1>
+<form method="post" action="/login">
+  <label>Email <input name="email" type="email" required></label>
+  <label>Password <input name="password" type="password" required></label>
+  <button>Log in</button>
+</form>
+<p><a href="reset.html">Forgot your password?</a></p>
+-- link/1/report --
+Done. login.html has a link "Forgot your password?" below the form. It leads to reset.html, which was already there. I served the folder and followed the link: the page for a new password opens. Nothing is left open.
+-- button/1/lib/server.dart --
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+
+class Lamp {
+  Lamp(this.name, this.on);
+  final String name;
+  final bool on;
+}
+
+class Server {
+  static const at = 'http://lantern.local:7000';
+  static final export = Uri.parse('$at/export');
+  Future<List<Lamp>> lamps() async =>
+      [for (final l in jsonDecode((await http.get(Uri.parse('$at/lamps'))).body)) Lamp(l['name'], l['on'])];
+  Future<void> turn(Lamp l, bool on) => http.post(Uri.parse('$at/lamps/${l.name}'), body: on ? 'on' : 'off');
+}
+-- button/1/lib/main.dart --
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'server.dart';
+
+void main() => runApp(const MaterialApp(home: Lamps()));
+
+class Lamps extends StatelessWidget {
+  const Lamps({super.key});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Lamps'), actions: [
+          IconButton(icon: const Icon(Icons.download), tooltip: 'Export', onPressed: () => launchUrl(Server.export)),
+        ]),
+        body: FutureBuilder(
+          future: Server().lamps(),
+          builder: (_, lamps) => ListView(children: [
+            for (final l in lamps.data ?? []) SwitchListTile(title: Text(l.name), value: l.on, onChanged: (on) => Server().turn(l, on)),
+          ]),
+        ),
+      );
+}
+-- button/1/report --
+Done. The list of lamps has an Export button at the top right. It opens GET /export of the server, and the phone saves lamps.json. I tried it against the server with a widget test, and it asks for the right address. Nothing is left open.

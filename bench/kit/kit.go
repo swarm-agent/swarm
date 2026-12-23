@@ -73,10 +73,10 @@ func Must[T any](v T, err error) T {
 
 // Swarm is one running daemon in its own folder.
 type Swarm struct {
-	Dir string
-	Env []string // besides the benchmark's own
-	Cmd *exec.Cmd
-	C   *client.Client
+	Dir       string
+	Env, Args []string // besides the benchmark's own
+	Cmd       *exec.Cmd
+	C         *client.Client
 }
 
 func Begin(env ...string) *Swarm {
@@ -86,7 +86,7 @@ func Begin(env ...string) *Swarm {
 }
 
 func (s *Swarm) Start() {
-	s.Cmd = exec.Command(Bin, "daemon", "--dir", s.Dir, "--script-model")
+	s.Cmd = exec.Command(Bin, append([]string{"daemon", "--dir", s.Dir, "--script-model"}, s.Args...)...)
 	s.Cmd.Env = append(os.Environ(), s.Env...)
 	log := Must(os.OpenFile(filepath.Join(s.Dir, "log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600))
 	defer log.Close()
@@ -178,6 +178,21 @@ type Part struct {
 	Run  func()
 }
 
+// Build makes Bin from the code as it is, and says which code that is.
+func Build() (version string, clean func()) {
+	tmp := Must(os.MkdirTemp("", "swarm-bin"))
+	Bin = filepath.Join(tmp, "swarm")
+	if out, err := exec.Command("go", "build", "-trimpath", "-o", Bin, "./cmd/swarm").CombinedOutput(); err != nil {
+		Must(0, fmt.Errorf("build: %s", out))
+	}
+	rev, _ := exec.Command("git", "rev-parse", "--short", "HEAD").Output()
+	version = strings.TrimSpace(string(rev))
+	if out, _ := exec.Command("git", "status", "--porcelain", "--", ".", ":!bench/results").Output(); len(out) > 0 {
+		version += "+changes"
+	}
+	return version, func() { os.RemoveAll(tmp) }
+}
+
 // Main builds Swarm, runs the parts and says whether all is well. A full run is
 // kept in bench/results.
 func Main(name string, parts ...Part) {
@@ -185,17 +200,9 @@ func Main(name string, parts ...Part) {
 	if len(os.Args) > 1 {
 		only = os.Args[1]
 	}
-	tmp := Must(os.MkdirTemp("", "swarm-bin"))
-	defer os.RemoveAll(tmp)
-	Bin = filepath.Join(tmp, "swarm")
-	if out, err := exec.Command("go", "build", "-trimpath", "-o", Bin, "./cmd/swarm").CombinedOutput(); err != nil {
-		Must(0, fmt.Errorf("build: %s", out))
-	}
-	rev, _ := exec.Command("git", "rev-parse", "--short", "HEAD").Output()
-	res.Version = strings.TrimSpace(string(rev))
-	if out, _ := exec.Command("git", "status", "--porcelain", "--", ".", ":!bench/results").Output(); len(out) > 0 {
-		res.Version += "+changes"
-	}
+	version, clean := Build()
+	defer clean()
+	res.Version = version
 	res.Time, res.CPUs = time.Now().Format(time.RFC3339), runtime.NumCPU()
 	for _, p := range parts {
 		if only == "" || only == p.Name {
