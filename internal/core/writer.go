@@ -47,6 +47,34 @@ func (t *Tx) row(q string, args ...any) scanner {
 	return s.QueryRow(args...)
 }
 
+// calls reads a list of calls from every row of an answer.
+func (t *Tx) calls(q string, args ...any) (list []wire.Call, err error) {
+	s, err := t.stmt(q + " order by n")
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.Query(args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var text string
+		if err := rows.Scan(&text); err != nil {
+			return nil, err
+		}
+		if text == "" {
+			continue
+		}
+		var some []wire.Call
+		if err := json.Unmarshal([]byte(text), &some); err != nil {
+			return nil, err
+		}
+		list = append(list, some...)
+	}
+	return list, rows.Err()
+}
+
 type scanner interface{ Scan(...any) error }
 type badRow struct{ err error }
 

@@ -14,16 +14,18 @@ import (
 
 type sessionRow struct {
 	wire.Session
-	try int
+	try     int
+	base    string
+	pending int // calls of the last step that have no answer yet
 }
 
 const (
-	sessionCols = "select id,title,model,effort,status,error,messages,steps,try,created,updated from sessions"
-	messageCols = "select session,n,step,try,role,model,text,think,cut,at from messages"
+	sessionCols = "select id,title,model,effort,repo,branch,status,error,messages,steps,try,base,pending,created,updated from sessions"
+	messageCols = "select session,n,step,try,role,model,text,think,calls,cut,at from messages"
 )
 
 func scanSession(r scanner) (s sessionRow, err error) {
-	err = r.Scan(&s.ID, &s.Title, &s.Model, &s.Effort, &s.Status, &s.Error, &s.Messages, &s.Steps, &s.try, &s.Created, &s.Updated)
+	err = r.Scan(&s.ID, &s.Title, &s.Model, &s.Effort, &s.Repo, &s.Branch, &s.Status, &s.Error, &s.Messages, &s.Steps, &s.try, &s.base, &s.pending, &s.Created, &s.Updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -31,7 +33,11 @@ func scanSession(r scanner) (s sessionRow, err error) {
 }
 
 func scanMessage(r scanner) (m wire.Message, err error) {
-	err = r.Scan(&m.Session, &m.N, &m.Step, &m.Try, &m.Role, &m.Model, &m.Text, &m.Think, &m.Cut, &m.At)
+	var calls string
+	err = r.Scan(&m.Session, &m.N, &m.Step, &m.Try, &m.Role, &m.Model, &m.Text, &m.Think, &calls, &m.Cut, &m.At)
+	if err == nil && calls != "" {
+		err = json.Unmarshal([]byte(calls), &m.Calls)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}

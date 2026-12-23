@@ -3,13 +3,16 @@
 Runs many AI agents in parallel, in the background. Everything it does goes
 through one API; the app, the command line and other programs are all clients.
 
-Agents can talk to Claude through the Claude Code program you are signed in to.
-They have no tools yet.
+Agents use Claude through the Claude Code program you are signed in to. Each one
+works in its own copy of your repository, behind a fence, and leaves its work on a
+branch. This needs Linux with bubblewrap.
 
     go build -o swarm ./cmd/swarm
     ./swarm daemon      # everything is kept in ~/.swarm
-    ./swarm status
-    ./swarm check       # looks for damage, with Swarm stopped
+    cd ~/my-project
+    swarm do --model claude/opus "fix the failing test"
+    swarm status
+    swarm check         # looks for damage, with Swarm stopped
 
 ## Where things are
 
@@ -17,15 +20,21 @@ They have no tools yet.
 | --- | --- |
 | `cmd/swarm` | the command: starts the daemon |
 | `internal/core` | storage, live text, running agents, telling clients |
+| `internal/work` | gives each agent its place, and shares out turns and disk space |
+| `internal/repo` | an agent's own copy of a repository |
+| `internal/fence` | runs commands that reach only what they are given |
+| `internal/tools` | what an agent can do; one file for each tool |
 | `internal/provider` | the one way to an AI; one folder for each provider |
 | `internal/api` | the HTTP API |
 | `wire` | the JSON clients see |
 | `client` | a Go client |
-| `bench/core` | the benchmark; results in `bench/results/core.jsonl` |
+| `bench/core` | checks storage and streaming; results in `bench/results` |
+| `bench/work` | checks copies, tools and the fence, with a script instead of an AI |
 | `bench/provider` | checks a provider with real calls; the same checks for every one |
 | `bench/claudecode` | breaks the connection of Claude Code on purpose; free |
 | `docs/api.md` | the API for client authors |
 | `docs/providers.md` | how to add a provider |
+| `docs/sandbox.md` | where agents work, what they can reach, how to add a tool |
 
 ## How the core works
 
@@ -43,11 +52,15 @@ They have no tools yet.
    never slows the agents or other clients.
 7. After a crash, a restart or an update, steps that were running are made
    again under the next try.
+8. What a tool answers is saved before the next one runs. A tool that was running
+   in a crash is not run again: the agent is told, and looks for itself.
+9. The work is on its branch before anybody hears that the agent is done.
 
 ## Rules for changes
 
 - No unit tests. The benchmark says whether a part works and how fast. Run
-  `go run ./bench/core` before a commit; it takes about a minute.
+  `go run ./bench/core` and `go run ./bench/work` before a commit, one after the
+  other; each takes about a minute.
 - After a change to a provider, run `go run ./bench/provider` with one of its
   cheap models, which uses a little of your plan. For Claude Code also run
   `go run ./bench/claudecode`, which is free.

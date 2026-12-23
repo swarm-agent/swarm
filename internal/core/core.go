@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +18,8 @@ import (
 )
 
 const keepEvents = 7 * 24 * time.Hour // a client away for longer loads everything again
+
+const shortInput = 1000 // bytes; longer inputs of a call are left out of events
 
 // Refused is an error the caller can fix.
 type Refused struct{ error }
@@ -30,6 +34,7 @@ type Core struct {
 	w         *sql.Conn
 	wdb, r    *sql.DB
 	providers provider.Set
+	workshop  Workshop
 	place     string
 	hub       hub
 	ops       chan *op
@@ -48,13 +53,13 @@ type run struct {
 }
 
 // Open starts the core and carries on with every step that was cut off.
-func Open(dir string, providers provider.Set) (*Core, error) {
+func Open(dir string, providers provider.Set, workshop Workshop) (*Core, error) {
 	w, wdb, r, err := openDB(dir)
 	if err != nil {
 		return nil, err
 	}
 	place, _ := os.Hostname()
-	c := &Core{w: w, wdb: wdb, r: r, providers: providers, place: place, ops: make(chan *op, 1024),
+	c := &Core{w: w, wdb: wdb, r: r, providers: providers, workshop: workshop, place: place, ops: make(chan *op, 1024),
 		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), runs: map[string]*run{}}
 	c.hub = hub{c: c, subs: map[*Sub]struct{}{}, lives: map[string]*Live{}}
 	if c.hub.head, err = head(r); err != nil {
@@ -63,6 +68,7 @@ func Open(dir string, providers provider.Set) (*Core, error) {
 		return nil, err
 	}
 	go c.writer()
+	c.sweep()
 	if err := c.resume(); err != nil {
 		c.Close()
 		return nil, err
@@ -118,8 +124,8 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		return wire.Session{}, err
 	}
 	s.Updated = t.now
-	if _, err := t.exec("update sessions set title=?,model=?,effort=?,status=?,error=?,messages=?,steps=?,try=?,updated=? where id=?",
-		s.Title, s.Model, s.Effort, s.Status, s.Error, s.Messages, s.Steps, s.try, s.Updated, id); err != nil {
+	if _, err := t.exec("update sessions set title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=? where id=?",
+		s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, id); err != nil {
 		return wire.Session{}, err
 	}
 	return s.Session, t.event(wire.Event{Session: &s.Session})
@@ -128,12 +134,25 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 // addMessage saves a message once and tells clients about it without its text.
 func (t *Tx) addMessage(m *wire.Message, key string, state []byte) error {
 	m.At, m.TextBytes, m.ThinkBytes = t.now, len(m.Text), len(m.Think)
-	if _, err := t.exec("insert into messages(session,n,step,try,role,model,text,think,cut,at,key,state) values(?,?,?,?,?,?,?,?,?,?,?,?)",
-		m.Session, m.N, m.Step, m.Try, m.Role, m.Model, m.Text, m.Think, m.Cut, m.At, nullable(key), state); err != nil {
+	calls := ""
+	if len(m.Calls) > 0 {
+		b, err := json.Marshal(m.Calls)
+		if err != nil {
+			return err
+		}
+		calls = string(b)
+	}
+	if _, err := t.exec("insert into messages(session,n,step,try,role,model,text,think,calls,cut,at,key,state) values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		m.Session, m.N, m.Step, m.Try, m.Role, m.Model, m.Text, m.Think, calls, m.Cut, m.At, nullable(key), state); err != nil {
 		return err
 	}
 	e := *m
-	e.Text, e.Think = "", ""
+	e.Text, e.Think, e.Calls = "", "", slices.Clone(m.Calls)
+	for i := range e.Calls {
+		if len(e.Calls[i].Input) > shortInput {
+			e.Calls[i].Input = nil
+		}
+	}
 	return t.event(wire.Event{Message: &e})
 }
 
@@ -149,6 +168,12 @@ func (c *Core) Create(ctx context.Context, in wire.NewSession) (s wire.Session, 
 	if err := c.providers.Check(in.Model); err != nil {
 		return s, Refused{err}
 	}
+	var base string
+	if in.Repo != "" {
+		if in.Repo, base, err = c.workshop.Check(ctx, in.Repo); err != nil {
+			return s, Refused{err}
+		}
+	}
 	err = c.write(ctx, nil, func(t *Tx) error {
 		if in.Key != "" {
 			old, err := scanSession(t.row(sessionCols+" where key=?", in.Key))
@@ -157,9 +182,9 @@ func (c *Core) Create(ctx context.Context, in wire.NewSession) (s wire.Session, 
 				return err
 			}
 		}
-		s = wire.Session{ID: newID("s"), Title: in.Title, Model: in.Model, Effort: in.Effort, Status: wire.Idle, Created: t.now, Updated: t.now}
-		if _, err := t.exec("insert into sessions(id,key,title,model,effort,status,created,updated) values(?,?,?,?,?,?,?,?)",
-			s.ID, nullable(in.Key), s.Title, s.Model, s.Effort, s.Status, s.Created, s.Updated); err != nil {
+		s = wire.Session{ID: newID("s"), Title: in.Title, Model: in.Model, Effort: in.Effort, Repo: in.Repo, Status: wire.Idle, Created: t.now, Updated: t.now}
+		if _, err := t.exec("insert into sessions(id,key,title,model,effort,repo,base,status,created,updated) values(?,?,?,?,?,?,?,?,?,?)",
+			s.ID, nullable(in.Key), s.Title, s.Model, s.Effort, s.Repo, base, s.Status, s.Created, s.Updated); err != nil {
 			return err
 		}
 		return t.event(wire.Event{Session: &s})
@@ -183,8 +208,8 @@ func (c *Core) Send(ctx context.Context, session, key, text string) (m wire.Mess
 		_, err := t.change(session, func(s *sessionRow) error {
 			s.Messages++
 			step := s.Steps + 1
-			if s.Status == wire.Running {
-				step++ // the agent sees it at its next step
+			if s.Status == wire.Running && s.pending == 0 {
+				step++ // the model is writing: it sees this at its next step
 			}
 			m = wire.Message{Session: session, N: s.Messages, Step: step, Role: "user", Text: text}
 			if s.Status != wire.Running {

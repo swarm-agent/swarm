@@ -87,6 +87,14 @@ create table events(
 );
 
 create table settings(key text primary key, value text not null) without rowid;
+`, `
+-- An agent can work in a repository.
+alter table sessions add column repo text not null default '';
+alter table sessions add column base text not null default '';     -- the commit it started from
+alter table sessions add column branch text not null default '';   -- holds its work, if there is any
+alter table sessions add column pending integer not null default 0; -- calls of the last step without an answer
+-- What the assistant asked for, or for a message of the tools, what it answers.
+alter table messages add column calls text not null default '';
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
@@ -145,7 +153,12 @@ func Check(dir string) ([]string, error) {
 		union all select 'session '||id||' counts '||steps||' steps but has '||(select count(*) from steps where session=s.id)
 			from sessions s where steps <> (select count(*) from steps where session=s.id)
 		union all select distinct 'session '||p.session||' has leftover text of finished step '||p.step
-			from partial p join sessions s on s.id=p.session where p.step <= s.steps`)
+			from partial p join sessions s on s.id=p.session where p.step <= s.steps
+		union all select 'session '||session||' has '||asked||' calls in step '||step||' but '||answered||' answers' from (
+			select m.session, m.step, json_array_length(m.calls) asked, case when s.steps=m.step then s.pending else 0 end pending,
+				(select count(*) from messages r where r.session=m.session and r.step=m.step+1 and r.role='tools') answered
+			from messages m join sessions s on s.id=m.session where m.role='assistant' and m.calls <> '')
+			where asked <> answered+pending`)
 	if err != nil {
 		return nil, err
 	}

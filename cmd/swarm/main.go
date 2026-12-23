@@ -13,20 +13,27 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
 	"swarm/client"
 	"swarm/internal/api"
 	"swarm/internal/core"
+	"swarm/internal/fence"
 	"swarm/internal/provider"
 	"swarm/internal/provider/claudecode"
 	"swarm/internal/provider/script"
+	"swarm/internal/work"
 )
 
 const usage = `swarm runs AI agents in parallel.
 
   swarm daemon   run Swarm (stop it with Ctrl+C; running work carries on at the next start)
+  swarm do       give an agent a task in the Git repository of this folder:
+                 swarm do --model claude/opus "fix the failing test"
+                 It works in its own copy; the result is a new branch. With
+                 --session ID it is a message to an agent that worked before
   swarm status   show whether Swarm is running
   swarm check    look for damage in the database, with Swarm stopped
 
@@ -34,6 +41,7 @@ Everything is in ~/.swarm. Use --dir for another folder.
 `
 
 func main() {
+	fence.Inside() // Swarm is also the first program behind its own fence
 	if len(os.Args) < 2 {
 		fmt.Print(usage)
 		os.Exit(2)
@@ -43,11 +51,16 @@ func main() {
 	f.Usage = func() { fmt.Print(usage) }
 	dir := f.String("dir", filepath.Join(home, ".swarm"), "")
 	scripted := f.Bool("script-model", false, "")
+	model := f.String("model", "", "")
+	effort := f.String("effort", "", "")
+	session := f.String("session", "", "")
 	f.Parse(os.Args[2:])
 	var err error
 	switch os.Args[1] {
 	case "daemon":
 		err = daemon(*dir, *scripted)
+	case "do":
+		err = do(*dir, *model, *effort, *session, strings.Join(f.Args(), " "))
 	case "status":
 		err = status(*dir)
 	case "check":
@@ -95,7 +108,12 @@ func daemon(dir string, scripted bool) error {
 	if scripted {
 		providers["script"] = script.Provider{}
 	}
-	c, err := core.Open(dir, providers)
+	shop, err := work.New(filepath.Join(dir, "work"))
+	if err != nil {
+		return err
+	}
+	defer shop.Close()
+	c, err := core.Open(dir, providers, shop)
 	if err != nil {
 		return err
 	}

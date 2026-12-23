@@ -1,0 +1,227 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"log"
+	"sync"
+	"time"
+
+	"swarm/internal/provider"
+	"swarm/wire"
+)
+
+// Workshop gives agents a place to work and the tools for it. The core knows
+// nothing about Git, sandboxes or what a tool does.
+type Workshop interface {
+	// Check looks at a folder that an agent should work in. It gives the
+	// repository's top folder and the commit that work starts from.
+	Check(ctx context.Context, folder string) (repo, base string, err error)
+	// Open gives an agent its place, with everything it did so far.
+	Open(ctx context.Context, job Job) (Bench, error)
+	// Left names the sessions whose place was not given back.
+	Left() []string
+}
+
+// Job is what a place is for. It never changes in a session's life.
+type Job struct{ Session, Title, Repo, Base string }
+
+// Bench is the place of one agent. One goroutine uses it at a time.
+type Bench interface {
+	Branch() string // where the work goes
+	System() string // what the agent has to know about the place
+	Tools() []provider.Tool
+	// Run does what the model asks. A failure is an answer too.
+	Run(ctx context.Context, call provider.Call) provider.Result
+	// Save makes the work safe on its branch, and says whether there is any.
+	Save(ctx context.Context) (bool, error)
+	// Leave gives the place back. What was not saved is lost.
+	Leave() error
+}
+
+func (s sessionRow) job() Job { return Job{s.ID, s.Title, s.Repo, s.base} }
+
+// saved is what became of an agent's work when it stops.
+type saved struct {
+	branch string // empty if it changed nothing
+	err    error
+}
+
+// put saves the work on a bench. Without a bench there is nothing to save.
+func put(b Bench) (w saved) {
+	if b == nil {
+		return
+	}
+	some, err := b.Save(context.Background()) // also when the person stopped the agent
+	if some {
+		w.branch = b.Branch()
+	}
+	w.err = err
+	return
+}
+
+// note writes it into the session.
+func (w saved) note(s *sessionRow) {
+	if w.branch != "" {
+		s.Branch = w.branch
+	}
+	if w.err != nil {
+		if s.Error != "" {
+			s.Error += "; "
+		}
+		s.Error += w.err.Error()
+		if s.Status != wire.Running {
+			s.Status = wire.Failed
+		}
+	}
+}
+
+// leave gives a bench back, unless there is work on it that could not be saved.
+func (w saved) leave(b Bench) {
+	if b == nil || w.err != nil {
+		return
+	}
+	if err := b.Leave(); err != nil {
+		log.Printf("clean up after an agent: %v", err)
+	}
+}
+
+// answer runs the calls of a step that was saved, one after another, and saves
+// each answer at once. It says whether the agent goes on.
+func (c *Core) answer(ctx context.Context, id string, step int, calls []provider.Call, bench Bench) (more bool, err error) {
+	for i, call := range calls {
+		r := provider.Result{ID: call.ID, Name: call.Name, Failed: true}
+		switch {
+		case ctx.Err() != nil: // stopped before it began
+		case bench == nil:
+			r.Text = "there are no tools here"
+		default:
+			r = bench.Run(ctx, call)
+		}
+		cause := context.Cause(ctx)
+		if errors.Is(cause, errClosing) {
+			return false, cause // the next start says that it was cut off
+		}
+		if cause != nil {
+			r.Failed = true
+			if r.Text != "" && r.Text != cause.Error() {
+				r.Text += "\n"
+			} else {
+				r.Text = ""
+			}
+			r.Text += "(stopped by the person)"
+		}
+		left := len(calls) - i - 1
+		var work saved
+		if left == 0 && cause != nil {
+			work = put(bench)
+		}
+		if err := c.insist(nil, id, func(t *Tx) error {
+			_, err := t.change(id, func(s *sessionRow) error {
+				s.pending = left
+				if left == 0 && cause != nil {
+					s.Status = wire.Stopped
+					work.note(s)
+				}
+				return t.addAnswer(s, step+1, r)
+			})
+			return err
+		}); err != nil {
+			return false, err
+		}
+		if left == 0 && cause != nil {
+			work.leave(bench)
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// addAnswer saves what a tool answered as a message of the step that will read it.
+func (t *Tx) addAnswer(s *sessionRow, step int, r provider.Result) error {
+	s.Messages++
+	return t.addMessage(&wire.Message{Session: s.ID, N: s.Messages, Step: step, Role: string(provider.Tools), Text: r.Text,
+		Calls: []wire.Call{{ID: r.ID, Name: r.Name, Failed: r.Failed}}}, "", nil)
+}
+
+// interrupted answers the calls that were running when Swarm ended. They are not
+// run again: nobody knows how far they got.
+func (t *Tx) interrupted(id string) error {
+	_, err := t.change(id, func(s *sessionRow) error {
+		asked, err := t.calls("select calls from messages where session=? and step=? and role='assistant'", id, s.Steps)
+		if err != nil {
+			return err
+		}
+		done, err := t.calls("select calls from messages where session=? and step=? and role='tools'", id, s.Steps+1)
+		if err != nil {
+			return err
+		}
+		for _, a := range asked[min(len(done), len(asked)):] { // they are answered in order
+			if err := t.addAnswer(s, s.Steps+1, provider.Result{ID: a.ID, Name: a.Name, Failed: true,
+				Text: "Swarm was restarted while this ran, so it is not known how far it got. Look before you do it again."}); err != nil {
+				return err
+			}
+		}
+		s.pending = 0
+		return nil
+	})
+	return err
+}
+
+// sweep saves the work of agents that had ended when Swarm was killed before it
+// could clean up, and deletes their copies.
+func (c *Core) sweep() {
+	var wg sync.WaitGroup
+	few := make(chan struct{}, 8)
+	for _, id := range c.workshop.Left() {
+		s, err := c.session(context.Background(), id)
+		if err != nil {
+			log.Printf("nobody knows the agent whose files are in the copy of %s, so they stay: %v", id, err)
+			continue
+		}
+		if s.Status == wire.Running {
+			continue
+		}
+		wg.Go(func() {
+			few <- struct{}{}
+			defer func() { <-few }()
+			b, err := c.workshop.Open(context.Background(), s.job())
+			if err != nil {
+				log.Printf("session %s: its copy stays: %v", id, err)
+				return
+			}
+			work := put(b)
+			if work.err != nil {
+				log.Printf("session %s: %v", id, work.err)
+				return
+			}
+			if work.branch != s.Branch {
+				if err := c.insist(nil, id, func(t *Tx) error {
+					_, err := t.change(id, func(s *sessionRow) error { work.note(s); return nil })
+					return err
+				}); err != nil {
+					return
+				}
+			}
+			work.leave(b)
+		})
+	}
+	wg.Wait()
+}
+
+// insist makes a change that must not be lost. If the disk refuses, it keeps the
+// change in memory and tries again until Swarm ends.
+func (c *Core) insist(l *Live, id string, do func(*Tx) error) error {
+	for wait := 100 * time.Millisecond; ; wait = min(wait*2, 10*time.Second) {
+		err := c.write(context.Background(), l, do)
+		if err == nil || err == ErrClosed || err == ErrNotFound {
+			return err
+		}
+		log.Printf("session %s: saving failed, trying again: %v", id, err)
+		select {
+		case <-time.After(wait):
+		case <-c.closed: // it is still saved as running, so the next start goes on from there
+			return ErrClosed
+		}
+	}
+}

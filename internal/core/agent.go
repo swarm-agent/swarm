@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"maps"
@@ -63,6 +64,15 @@ func (c *Core) resume() error {
 		for id, l := range lives {
 			if _, err := t.exec("update sessions set try=? where id=?", l.next, id); err != nil {
 				return err
+			}
+			var pending int
+			if err := t.row("select pending from sessions where id=?", id).Scan(&pending); err != nil {
+				return err
+			}
+			if pending > 0 {
+				if err := t.interrupted(id); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
@@ -137,6 +147,18 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			chat = nil
 		}
 	}
+	// Its place to work, if it works in a repository.
+	var bench Bench
+	var noBench error
+	var set provider.Setup
+	if s.Repo != "" {
+		if bench, noBench = c.workshop.Open(ctx, s.job()); noBench == nil {
+			set.System, set.Tools = bench.System(), bench.Tools()
+		} else {
+			bench = nil
+		}
+	}
+	set.Model, set.Effort = s.Model, s.Effort
 	defer func() {
 		hangUp()
 		c.hub.mu.Lock()
@@ -150,13 +172,14 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		}
 		started := time.Now()
 		var reply provider.Reply
-		var failed error
-		if chat == nil {
+		failed := noBench
+		if failed == nil && chat == nil {
 			history, err := c.talk(ctx, id, s.Model, 0, step-1)
 			if err != nil {
 				return err
 			}
-			chat, failed = c.providers.Open(ctx, provider.Setup{Model: s.Model, Effort: s.Effort, History: history})
+			set.History = history
+			chat, failed = c.providers.Open(ctx, set)
 		}
 		if failed == nil {
 			reply, failed = chat.Step(ctx, news, out{&c.hub, l})
@@ -169,6 +192,12 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		}
 		if failed != nil {
 			hangUp()
+			reply.Calls, reply.More = nil, false
+		}
+		// The work is safe before anybody hears that the agent is done.
+		var work saved
+		if len(reply.Calls) == 0 && !reply.More {
+			work = put(bench)
 		}
 		l.mu.Lock()
 		l.ending = true
@@ -178,9 +207,22 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			m.Try, m.Text, m.Think = l.next, "", ""
 		}
 		l.mu.Unlock()
-		more, err := c.endStep(l, m, reply, failed, started)
-		if err != nil || !more {
+		for _, k := range reply.Calls {
+			m.Calls = append(m.Calls, wire.Call{ID: k.ID, Name: k.Name, Input: k.Input})
+		}
+		more, err := c.endStep(l, m, reply, failed, work, started)
+		if err != nil {
 			return err
+		}
+		if !more {
+			hangUp()
+			work.leave(bench)
+			return nil
+		}
+		if len(reply.Calls) > 0 {
+			if more, err = c.answer(ctx, id, step, reply.Calls, bench); err != nil || !more {
+				return err
+			}
 		}
 	}
 }
@@ -206,60 +248,52 @@ func (o out) Restart() {
 // endStep saves the message, the session's state and the usage together, and
 // says whether the agent has more to do. If the disk refuses, it keeps the step
 // in memory and tries again.
-func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed error, started time.Time) (more bool, err error) {
-	for wait := 100 * time.Millisecond; ; wait = min(wait*2, 10*time.Second) {
-		err = c.write(context.Background(), l, func(t *Tx) error {
-			_, err := t.change(m.Session, func(s *sessionRow) error {
-				var waiting bool // a message came in while the agent was busy
-				if err := t.row("select exists(select 1 from messages where session=? and step=?)", m.Session, m.Step+1).Scan(&waiting); err != nil {
-					return err
-				}
-				result := "ok"
-				s.Error = ""
-				switch {
-				case errors.Is(failed, errStopped):
-					s.Status, result = wire.Stopped, "stopped"
-				case failed != nil:
-					s.Error, result = failed.Error(), "failed"
-					if !waiting {
-						s.Status = wire.Failed
-					}
-				case !reply.More && !waiting:
-					s.Status = wire.Idle
-				}
-				more = s.Status == wire.Running
-				s.Steps, s.try = m.Step, 1
-				if m.Text != "" || m.Think != "" || reply.State != nil {
-					s.Messages++
-					m.N = s.Messages
-					if err := t.addMessage(&m, "", reply.State); err != nil {
-						return err
-					}
-				}
-				if _, err := t.exec("delete from partial where session=? and step<=?", m.Session, m.Step); err != nil {
-					return err
-				}
-				_, err := t.exec("insert into steps values(?,?,?,?,?,?,?,?,?,?,?,?,?)", newID("t"), m.Session, m.Step, m.Try,
-					s.Model, c.place, result, started.UnixMilli(), t.now, reply.Usage.Input, reply.Usage.CacheRead, reply.Usage.CacheWrite, reply.Usage.Output)
+func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed error, work saved, started time.Time) (more bool, err error) {
+	err = c.insist(l, m.Session, func(t *Tx) error {
+		_, err := t.change(m.Session, func(s *sessionRow) error {
+			var waiting bool // a message came in while the agent was busy
+			if err := t.row("select exists(select 1 from messages where session=? and step=?)", m.Session, m.Step+1).Scan(&waiting); err != nil {
 				return err
-			})
+			}
+			result := "ok"
+			s.Error = ""
+			switch {
+			case errors.Is(failed, errStopped):
+				s.Status, result = wire.Stopped, "stopped"
+			case failed != nil:
+				s.Error, result = failed.Error(), "failed"
+				if !waiting {
+					s.Status = wire.Failed
+				}
+			case !reply.More && len(reply.Calls) == 0 && !waiting:
+				s.Status = wire.Idle
+			}
+			work.note(s)
+			more = s.Status == wire.Running
+			s.pending = len(reply.Calls)
+			s.Steps, s.try = m.Step, 1
+			if m.Text != "" || m.Think != "" || reply.State != nil || len(m.Calls) > 0 {
+				s.Messages++
+				m.N = s.Messages
+				if err := t.addMessage(&m, "", reply.State); err != nil {
+					return err
+				}
+			}
+			if _, err := t.exec("delete from partial where session=? and step<=?", m.Session, m.Step); err != nil {
+				return err
+			}
+			_, err := t.exec("insert into steps values(?,?,?,?,?,?,?,?,?,?,?,?,?)", newID("t"), m.Session, m.Step, m.Try,
+				s.Model, c.place, result, started.UnixMilli(), t.now, reply.Usage.Input, reply.Usage.CacheRead, reply.Usage.CacheWrite, reply.Usage.Output)
 			return err
 		})
-		if err == nil || err == ErrClosed {
-			return more, err
-		}
-		log.Printf("session %s: saving step %d failed, trying again: %v", m.Session, m.Step, err)
-		select {
-		case <-time.After(wait):
-		case <-c.closed: // it is still saved as running, so the next start makes the step again
-			return false, ErrClosed
-		}
-	}
+		return err
+	})
+	return more, err
 }
 
 // talk reads the messages of some steps in the order the model should see them.
 func (c *Core) talk(ctx context.Context, id, model string, from, to int) ([]provider.Message, error) {
-	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,model,state from messages where session=? and step between ? and ? order by step,n", id, from, to)
+	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,model,state,calls from messages where session=? and step between ? and ? order by step,role<>'tools',n", id, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -269,13 +303,35 @@ func (c *Core) talk(ctx context.Context, id, model string, from, to int) ([]prov
 		var m provider.Message
 		var by string
 		var state []byte
-		if err := rows.Scan(&m.Role, &m.Text, &by, &state); err != nil {
+		var asked string
+		if err := rows.Scan(&m.Role, &m.Text, &by, &state, &asked); err != nil {
 			return nil, err
+		}
+		var calls []wire.Call
+		if asked != "" {
+			if err := json.Unmarshal([]byte(asked), &calls); err != nil {
+				return nil, err
+			}
+		}
+		if m.Role == provider.Tools { // the answers to one step are one message
+			for _, k := range calls {
+				m.Results = append(m.Results, provider.Result{ID: k.ID, Name: k.Name, Text: m.Text, Failed: k.Failed})
+			}
+			m.Text = ""
+			if n := len(list) - 1; n >= 0 && list[n].Role == provider.Tools {
+				list[n].Results = append(list[n].Results, m.Results...)
+			} else {
+				list = append(list, m)
+			}
+			continue
+		}
+		for _, k := range calls {
+			m.Calls = append(m.Calls, provider.Call{ID: k.ID, Name: k.Name, Input: k.Input})
 		}
 		if provider.Same(by, model) {
 			m.State = state
 		}
-		if m.Text != "" || m.State != nil {
+		if m.Text != "" || m.State != nil || m.Calls != nil {
 			list = append(list, m)
 		}
 	}

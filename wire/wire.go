@@ -17,6 +17,8 @@ type Session struct {
 	Title    string `json:"title"`
 	Model    string `json:"model"`
 	Effort   string `json:"effort,omitempty"`
+	Repo     string `json:"repo,omitempty"`   // the repository it works in; without one it has no tools
+	Branch   string `json:"branch,omitempty"` // where its work is, once it has saved some
 	Status   string `json:"status"`
 	Error    string `json:"error,omitempty"`
 	Messages int    `json:"messages"` // number of the newest message
@@ -31,6 +33,7 @@ type NewSession struct {
 	Title  string `json:"title"`
 	Model  string `json:"model"`            // provider and model, such as "claude/opus"
 	Effort string `json:"effort,omitempty"` // how hard it thinks; empty leaves it to the provider
+	Repo   string `json:"repo,omitempty"`   // a folder in the repository to work in
 }
 
 // Provider is a connection to an AI and what it can do now.
@@ -57,14 +60,25 @@ type Message struct {
 	N          int    `json:"n"`
 	Step       int    `json:"step"`
 	Try        int    `json:"try,omitempty"`
-	Role       string `json:"role"`            // user or assistant
+	Role       string `json:"role"`            // user, assistant or tools
 	Model      string `json:"model,omitempty"` // who wrote it, if a model did
 	Text       string `json:"text,omitempty"`
 	Think      string `json:"think,omitempty"`
 	TextBytes  int    `json:"text_bytes"`
 	ThinkBytes int    `json:"think_bytes,omitempty"`
-	Cut        bool   `json:"cut,omitempty"` // stopped or failed before the end
-	At         int64  `json:"at"`
+	// Calls are what the assistant asks its tools to do. A message of the tools
+	// holds one: the call that its text answers.
+	Calls []Call `json:"calls,omitempty"`
+	Cut   bool   `json:"cut,omitempty"` // stopped or failed before the end
+	At    int64  `json:"at"`
+}
+
+// Call is one use of a tool. In an event, a long Input is left out.
+type Call struct {
+	ID     string          `json:"id"`
+	Name   string          `json:"name"`
+	Input  json.RawMessage `json:"input,omitempty"`
+	Failed bool            `json:"failed,omitempty"` // the answer says what went wrong
 }
 
 type Setting struct {
