@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"time"
 
 	"swarm/internal/model"
@@ -62,6 +63,10 @@ func (c *Core) resume() error {
 	if err != nil {
 		return err
 	}
+	// All of them are there before the first client can ask.
+	c.hub.mu.Lock()
+	maps.Copy(c.hub.lives, lives)
+	c.hub.mu.Unlock()
 	for id, l := range lives {
 		c.start(id, l)
 	}
@@ -85,14 +90,17 @@ func (c *Core) start(id string, l *Live) {
 		}
 		for {
 			err := c.work(ctx, id, l)
-			if err == nil || err == ErrClosed || err == ErrNotFound || errors.Is(context.Cause(ctx), errClosing) {
+			if err == nil || err == ErrClosed || err == ErrNotFound || c.isClosing() {
 				break
 			}
 			// The database could not be read. The session is still marked as
 			// running, so keep trying from its saved state.
 			log.Printf("session %s: trying again: %v", id, err)
 			l = nil
-			time.Sleep(time.Second)
+			select {
+			case <-time.After(time.Second):
+			case <-c.closed:
+			}
 		}
 		c.mu.Lock()
 		if c.runs[id] == r {
@@ -140,8 +148,12 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		l.mu.Lock()
 		l.ending = true
 		out := wire.Message{Session: id, Step: step, Try: try, Role: "assistant", Text: string(l.parts[0].buf), Think: string(l.parts[1].buf), Cut: err != nil}
-		if l.next > 0 { // nothing new was written, so this is the old try's text
-			out.Text, out.Think = "", ""
+		if l.next > 0 { // this try wrote nothing, so the text is from the one before the restart
+			if err == nil {
+				out.Text, out.Think = "", ""
+			} else {
+				out.Try = l.try
+			}
 		}
 		l.mu.Unlock()
 		more, saveErr := c.endStep(l, out, reply, err, started)
@@ -169,20 +181,22 @@ func (c *Core) endStep(l *Live, out wire.Message, reply model.Reply, failed erro
 	for wait := 100 * time.Millisecond; ; wait = min(wait*2, 10*time.Second) {
 		err = c.write(context.Background(), l, func(t *Tx) error {
 			_, err := t.change(out.Session, func(s *sessionRow) error {
+				var waiting bool // a message came in while the agent was busy
+				if err := t.row("select exists(select 1 from messages where session=? and step=?)", out.Session, out.Step+1).Scan(&waiting); err != nil {
+					return err
+				}
 				result := "ok"
+				s.Error = ""
 				switch {
 				case errors.Is(failed, errStopped):
 					s.Status, result = wire.Stopped, "stopped"
 				case failed != nil:
-					s.Status, s.Error, result = wire.Failed, failed.Error(), "failed"
-				case !reply.More:
-					var waiting bool
-					if err := t.row("select exists(select 1 from messages where session=? and step=?)", out.Session, out.Step+1).Scan(&waiting); err != nil {
-						return err
-					}
+					s.Error, result = failed.Error(), "failed"
 					if !waiting {
-						s.Status = wire.Idle
+						s.Status = wire.Failed
 					}
+				case !reply.More && !waiting:
+					s.Status = wire.Idle
 				}
 				more = s.Status == wire.Running
 				s.Steps, s.try = out.Step, 1
@@ -208,7 +222,7 @@ func (c *Core) endStep(l *Live, out wire.Message, reply model.Reply, failed erro
 		log.Printf("session %s: saving step %d failed, trying again: %v", out.Session, out.Step, err)
 		select {
 		case <-time.After(wait):
-		case <-c.quit:
+		case <-c.closed: // it is still saved as running, so the next start makes the step again
 			return false, ErrClosed
 		}
 	}

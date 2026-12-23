@@ -8,21 +8,22 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | Request | What it does |
 | --- | --- |
 | `GET /v1/status` | version, agents working, clients connected |
-| `GET /v1/sessions?limit=100` | sessions, last changed first, and `seq`, the change the list matches. For the next page give `before` and `before_id` from the last one |
+| `GET /v1/sessions?limit=100` | sessions, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
 | `POST /v1/sessions` `{key, title, model}` | makes a session |
 | `GET /v1/sessions/{id}` | one session |
 | `GET /v1/sessions/{id}/messages?after=0&limit=200` | messages with a number above `after` |
 | `POST /v1/sessions/{id}/messages` `{key, text}` | sends a message and starts the agent. A busy agent sees it at its next step |
 | `POST /v1/sessions/{id}/stop` | stops the agent and keeps its text so far |
 | `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value |
-| `GET /v1/usage?since=0&by=day,model` | totals of finished steps, split by `day`, `session`, `model`, `place` or `result` |
+| `GET /v1/usage?since=0&by=day,model` | totals of finished steps, split by `day`, `session`, `model`, `place` or `result`. A million steps take over a second, so give `since` when you can |
 | `GET /v1/events?after=123&text=all` | the live stream |
 
 **Errors** are `{"error": "why"}`: 400 for a bad request, 404 if it does not
 exist, 5xx if Swarm could not do it.
 
 **Keys.** If a request got no answer, nobody knows whether it was done. Send it
-again with the same `key`: Swarm does it once and gives the first answer again.
+again with the same `key`: Swarm does it once and answers with the session or message that is already
+there.
 
 ## The live stream
 
@@ -39,7 +40,8 @@ Each `data` line is one update. Apply `text` first, then `events`.
 
 - `text`: new text of a running step. `off` is the byte where it goes: cut your
   copy there and add the text. A higher `step` or `try` starts from nothing.
-  `think` marks the model's thinking. After a restart a step is made again with
+  `think` marks the model's thinking. The update's `at` says when its oldest
+  text was made, in microseconds. After a restart a step is made again with
   a higher `try`, and its text replaces what you had.
 - `events`: saved changes. Each has one of
   - `session`: the session as it is now. Live text of steps up to `steps` is over.

@@ -4,6 +4,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -95,6 +96,9 @@ func Handler(c *core.Core) http.Handler {
 		}
 		list, err := c.Usage(r.Context(), since, by)
 		return map[string]any{"usage": list}, err
+	})
+	on("/", func(r *http.Request) (any, error) {
+		return nil, fmt.Errorf("%s %s: %w", r.Method, r.URL.Path, core.ErrNotFound)
 	})
 	m.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) { events(c, w, r) })
 	return m

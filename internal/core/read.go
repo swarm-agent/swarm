@@ -51,19 +51,16 @@ func head(q querier) (n int64, err error) {
 
 // Sessions lists sessions, newest first, with the event number the list matches.
 func (c *Core) Sessions(ctx context.Context, limit int, before int64, beforeID string) (list []wire.Session, seq int64, err error) {
-	tx, err := c.r.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer tx.Rollback()
-	if seq, err = head(tx); err != nil {
-		return nil, 0, err
-	}
+	// The number comes first and is one that clients were already sent. Getting a
+	// change twice is harmless; a number from the future is not.
+	c.hub.mu.Lock()
+	seq = c.hub.head
+	c.hub.mu.Unlock()
 	q, args := sessionCols, []any{}
 	if before > 0 {
-		q, args = q+" where updated<? or (updated=? and id>?)", append(args, before, before, beforeID)
+		q, args = q+" where updated<=? and (updated<? or id>?)", append(args, before, before, beforeID)
 	}
-	rows, err := tx.QueryContext(ctx, q+" order by updated desc,id limit ?", append(args, limit)...)
+	rows, err := c.r.QueryContext(ctx, q+" order by updated desc,id limit ?", append(args, limit)...)
 	if err != nil {
 		return nil, 0, err
 	}

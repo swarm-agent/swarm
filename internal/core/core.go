@@ -35,6 +35,7 @@ type Core struct {
 	ops     chan *op
 	quit    chan struct{} // the writer finishes what is queued and ends
 	written chan struct{} // the writer has ended
+	closed  chan struct{} // Close has begun: stop trying again
 
 	mu      sync.Mutex
 	runs    map[string]*run
@@ -54,7 +55,7 @@ func Open(dir string, models model.Set) (*Core, error) {
 	}
 	place, _ := os.Hostname()
 	c := &Core{w: w, wdb: wdb, r: r, models: models, place: place, ops: make(chan *op, 1024),
-		quit: make(chan struct{}), written: make(chan struct{}), runs: map[string]*run{}}
+		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), runs: map[string]*run{}}
 	c.hub = hub{c: c, subs: map[*Sub]struct{}{}, lives: map[string]*Live{}}
 	if c.hub.head, err = head(r); err != nil {
 		wdb.Close()
@@ -75,6 +76,7 @@ func Open(dir string, models model.Set) (*Core, error) {
 func (c *Core) Close() {
 	c.mu.Lock()
 	c.closing = true
+	close(c.closed)
 	var wait []*run
 	for _, r := range c.runs {
 		r.cancel(errClosing)
@@ -93,6 +95,15 @@ func (c *Core) Close() {
 	c.r.Close()
 	c.w.Close()
 	c.wdb.Close()
+}
+
+func (c *Core) isClosing() bool {
+	select {
+	case <-c.closed:
+		return true
+	default:
+		return false
+	}
 }
 
 func newID(prefix string) string { return prefix + strings.ToLower(rand.Text()[:16]) }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"slices"
 	"sync"
 	"time"
@@ -47,6 +48,9 @@ type hub struct {
 	dirtyMu         sync.Mutex
 	show, save      []*Live
 	showing, saving bool
+
+	saveMu      sync.Mutex
+	saveFailing bool
 }
 
 // Sub is one connected client.
@@ -150,7 +154,7 @@ func (h *hub) publish(evs []wire.Event, ended []*Live) {
 	for _, l := range ended {
 		l.mu.Lock()
 		l.step, l.try, l.next, l.parts, l.ending = l.step+1, 1, 0, [2]part{}, false
-		l.at, l.toShow, l.toSave = 0, false, false
+		l.at = 0 // toShow and toSave stay: they say whether it is in a list
 		l.mu.Unlock()
 	}
 	if len(evs) > 0 {
@@ -248,50 +252,69 @@ func (h *hub) closeAll() {
 	h.mu.Unlock()
 }
 
-// savePartials saves the new text of every running step in one change.
+// savePartials saves the new text of every running step in one change. Only
+// one runs at a time: the next must know what this one saved.
 func (h *hub) savePartials() error {
+	h.saveMu.Lock()
+	defer h.saveMu.Unlock()
 	h.dirtyMu.Lock()
 	dirty := h.save
-	h.save, h.saving = nil, false
-	h.dirtyMu.Unlock()
-	if len(dirty) == 0 {
-		return nil
+	h.save = nil
+	for _, l := range dirty {
+		l.mu.Lock()
+		l.toSave = false
+		l.mu.Unlock()
 	}
+	h.dirtyMu.Unlock()
 	type piece struct {
 		l               *Live
 		step, try, kind int
 		off, end        int
+		text            string
 	}
 	var pieces []piece
-	err := h.c.write(context.Background(), nil, func(t *Tx) error {
-		pieces = nil
-		for _, l := range dirty {
-			l.mu.Lock()
-			l.toSave = false
-			type chunk struct {
-				piece
-				text string
-			}
-			var cs []chunk
-			if !l.ending { // a step that is ending is saved whole
-				for i := range l.parts {
-					if p := &l.parts[i]; p.saved < len(p.buf) {
-						cs = append(cs, chunk{piece{l, l.step, l.try, i, p.saved, len(p.buf)}, string(p.buf[p.saved:])})
+	var err error
+	if len(dirty) > 0 {
+		err = h.c.write(context.Background(), nil, func(t *Tx) error {
+			for _, l := range dirty {
+				l.mu.Lock()
+				if !l.ending { // a step that is ending is saved whole
+					for i := range l.parts {
+						if p := &l.parts[i]; p.saved < len(p.buf) {
+							pieces = append(pieces, piece{l, l.step, l.try, i, p.saved, len(p.buf), string(p.buf[p.saved:])})
+						}
 					}
 				}
+				l.mu.Unlock()
 			}
-			l.mu.Unlock()
-			for _, k := range cs {
-				if _, err := t.exec("insert into partial values(?,?,?,?,?,?)", l.session, k.step, k.try, k.kind, k.off, k.text); err != nil {
+			for _, p := range pieces {
+				if _, err := t.exec("insert into partial values(?,?,?,?,?,?)", p.l.session, p.step, p.try, p.kind, p.off, p.text); err != nil {
 					return err
 				}
-				pieces = append(pieces, k.piece)
 			}
+			return nil
+		})
+	}
+	if err == nil {
+		for _, p := range pieces {
+			p.l.mu.Lock()
+			if p.l.step == p.step && p.l.try == p.try {
+				p.l.parts[p.kind].saved = p.end
+			}
+			p.l.mu.Unlock()
 		}
-		return nil
-	})
+	}
+	if failing := err != nil && err != ErrClosed; failing != h.saveFailing {
+		h.saveFailing = failing
+		if failing {
+			log.Printf("half-written text is not being saved, trying again: %v", err)
+		} else {
+			log.Print("half-written text is being saved again")
+		}
+	}
+	h.dirtyMu.Lock()
+	defer h.dirtyMu.Unlock()
 	if err != nil { // the text is still in memory: try again soon
-		h.dirtyMu.Lock()
 		for _, l := range dirty {
 			l.mu.Lock()
 			if !l.toSave {
@@ -300,20 +323,12 @@ func (h *hub) savePartials() error {
 			}
 			l.mu.Unlock()
 		}
-		if len(h.save) > 0 && err != ErrClosed {
-			h.armSave()
-		}
-		h.dirtyMu.Unlock()
-		return err
 	}
-	for _, p := range pieces {
-		p.l.mu.Lock()
-		if p.l.step == p.step && p.l.try == p.try {
-			p.l.parts[p.kind].saved = p.end
-		}
-		p.l.mu.Unlock()
+	h.saving = false
+	if len(h.save) > 0 && err != ErrClosed {
+		h.armSave()
 	}
-	return nil
+	return err
 }
 
 // EncodeReset tells a client to load everything again and go on from head.
