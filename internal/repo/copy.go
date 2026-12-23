@@ -48,7 +48,8 @@ func (r Repo) Open(ctx context.Context, f *fence.Fence, place, branch, base stri
 	}
 	c.admin = filepath.Join(r.common, "worktrees", c.name())
 	_, err := os.Stat(filepath.Join(place, readyFile))
-	if errors.Is(err, fs.ErrNotExist) {
+	fresh := errors.Is(err, fs.ErrNotExist)
+	if fresh {
 		if err = c.make(ctx); err != nil {
 			c.delete()
 			return nil, err
@@ -65,7 +66,10 @@ func (r Repo) Open(ctx context.Context, f *fence.Fence, place, branch, base stri
 	if c.files, err = os.OpenRoot(c.Dir); err != nil {
 		return nil, err
 	}
-	if err := c.settle(); err != nil {
+	if err = c.settle(); err == nil && !fresh {
+		err = c.undraft(ctx)
+	}
+	if err != nil {
 		c.files.Close()
 		return nil, err
 	}
@@ -312,7 +316,15 @@ func (c *Copy) Save(ctx context.Context, title string) (bool, error) {
 		return false, fmt.Errorf("somebody else changed the branch %s: give it another name with \"git branch -m\" and send a message to try again (%w)", c.Branch, err)
 	}
 	c.tip = commit
-	return true, os.WriteFile(filepath.Join(c.admin, "HEAD"), []byte(commit+"\n"), 0o600)
+	return true, replace(filepath.Join(c.admin, "HEAD"), commit+"\n")
+}
+
+// replace writes a file so that a crash leaves the old one or the new one.
+func replace(path, text string) error {
+	if err := os.WriteFile(path+".new", []byte(text), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".new", path)
 }
 
 // same says whether a commit holds these files and comes right after the tip.

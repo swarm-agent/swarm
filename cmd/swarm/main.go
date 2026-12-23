@@ -85,9 +85,13 @@ func lock(dir string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		f.Close()
-		return nil, fmt.Errorf("another Swarm is already using %s", dir)
+	// A program that Swarm was just starting when it was killed holds the lock for a
+	// moment longer.
+	for end := time.Now().Add(3 * time.Second); syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			f.Close()
+			return nil, fmt.Errorf("another Swarm is already using %s", dir)
+		}
 	}
 	return f, nil
 }

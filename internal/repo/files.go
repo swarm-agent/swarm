@@ -120,6 +120,18 @@ func (c *Copy) IsDir(ctx context.Context, p string) bool {
 	return err == nil && out != ""
 }
 
+// draftName starts the name of a file that is being written.
+const draftName = ".swarm-writing-"
+
+// undraft removes what Write left when Swarm was killed.
+func (c *Copy) undraft(ctx context.Context) error {
+	out, err := c.behind(ctx, false, "ls-files", "-z", "--others", "--", ":(top,glob)**/"+draftName+"*")
+	for _, p := range split(out) {
+		err = errors.Join(err, c.files.Remove(p))
+	}
+	return err
+}
+
 // Write replaces a file or makes a new one. A crash leaves the old file or the
 // new one, never half of it.
 func (c *Copy) Write(ctx context.Context, p, text string) error {
@@ -141,7 +153,7 @@ func (c *Copy) Write(ctx context.Context, p, text string) error {
 	if err := c.files.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp := path.Join(dir, ".swarm-"+strings.ToLower(rand.Text()[:12]))
+	tmp := path.Join(dir, draftName+strings.ToLower(rand.Text()[:12]))
 	f, err := c.files.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err

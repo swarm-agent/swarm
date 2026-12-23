@@ -77,10 +77,7 @@ const (
 
 func (c *Copy) move(ctx context.Context, what string, files []string, want string) error {
 	note := filepath.Join(c.place, noteFile)
-	if err := os.WriteFile(note+".new", []byte(strings.Join(append([]string{what}, files...), "\x00")), 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(note+".new", note); err != nil {
+	if err := replace(note, strings.Join(append([]string{what}, files...), "\x00")); err != nil {
 		return err
 	}
 	err := c.want(want)
