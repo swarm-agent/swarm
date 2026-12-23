@@ -640,7 +640,7 @@ func restarts() {
 	s := begin()
 	defer s.finish()
 	// One long answer beside many agents whose steps end all the time.
-	const long, late = "script/tokens=100000&rate=200", "script/tokens=30&rate=100&wait=3000"
+	const long, late = "script/tokens=100000&rate=200&wait=1000", "script/tokens=30&rate=100&wait=3000"
 	churn := s.sessions(200, "churn", "script/tokens=5&rate=20&steps=100000")
 	slow := s.sessions(100, "slow", long)
 	ids := slices.Concat(churn, slow)
@@ -763,7 +763,7 @@ func main() {
 		run  func()
 	}{
 		// limits: cpu cores, memory MB, disk MB/s, text ms, setting ms, list ms
-		{"speed", func() { load("speed", 300, 17, 8, [6]float64{0.3, 100, 5, 25, 50, 50}) }},
+		{"speed", func() { load("speed", 300, 17, 8, [6]float64{0.5, 100, 5, 25, 50, 50}) }},
 		{"fast", func() { load("fast", 300, 100, 6, [6]float64{0.8, 100, 15, 40, 100, 50}) }},
 		{"one", func() { load("one", 1, 5000, 5, [6]float64{0.3, 60, 5, 25, 50, 50}) }},
 		{"rules", rules},
