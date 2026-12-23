@@ -5,7 +5,7 @@
 // every answer is known beforehand. It costs nothing.
 //
 //	go run ./bench/work          every part, about a minute
-//	go run ./bench/work fence    one part: files, fence, limits, crash or many
+//	go run ./bench/work fence    one part: files, fence, limits, crash, torn, odd or many
 package main
 
 import (
@@ -35,6 +35,8 @@ func main() {
 		Part{Name: "fence", Run: fence},
 		Part{Name: "limits", Run: limits},
 		Part{Name: "crash", Run: crash},
+		Part{Name: "torn", Run: torn},
+		Part{Name: "odd", Run: odd},
 		Part{Name: "many", Run: many})
 }
 
@@ -521,6 +523,121 @@ func crash() {
 	s, a := w.done(id, 0)
 	if len(a) != 2 || !strings.Contains(a[1].Text, "restarted") || w.git("show", s.Branch+":kept.txt") != "kept" {
 		Wrong("after an ordinary restart: %+v", a)
+	}
+}
+
+// torn kills Swarm while files are put on the disk or taken off it. Whatever the
+// moment, the branch may hold only what the agent changed.
+func torn() {
+	fmt.Println("torn: Swarm is killed while copies are opened and made small")
+	w := newWorld(40, 10, 100_000)
+	defer w.end()
+	wrong := 0
+	for round := range 8 {
+		const n = 16 // more than the full copies that are kept, so some are made small
+		ids := make([]string, n)
+		Each(n, func(i int) {
+			ids[i] = w.agent(fmt.Sprint("Torn ", round, " ", i))
+			w.send(ids[i], use("write", in{"path": "d1/sub/f1.txt", "text": "mine\n"}), bash("rm d2/sub/f2.txt; echo x > new.txt"),
+				use("read", in{"path": "d3/sub/f3.txt", "lines": 1}), bash("true"))
+		})
+		time.Sleep(time.Duration(150+round*130) * time.Millisecond)
+		w.End(syscall.SIGKILL)
+		w.Start()
+		for _, id := range ids {
+			s, _ := w.done(id, 0)
+			if s.Status != wire.Idle {
+				Wrong("after a kill: %s %s", s.Status, s.Error)
+				continue
+			}
+			for _, l := range strings.Split(w.git("diff", "--name-status", "main", s.Branch), "\n") {
+				if l != "" && l != "M\td1/sub/f1.txt" && l != "D\td2/sub/f2.txt" && l != "A\tnew.txt" {
+					if wrong++; wrong < 5 {
+						Wrong("the branch has a change that no agent made: %s", l)
+					}
+				}
+			}
+			if got := w.git("show", s.Branch+":d1/sub/f1.txt"); got != "mine" {
+				Wrong("an edit is lost: %.40q", got)
+			}
+		}
+	}
+	if left, _ := os.ReadDir(filepath.Join(w.repo, ".git/worktrees")); len(left) > 0 {
+		Wrong("%d copies that are gone are still in the person's repository", len(left))
+	}
+	Number("torn: changes that no agent made", float64(wrong), 0)
+}
+
+// odd holds what went wrong once.
+func odd() {
+	fmt.Println("odd: what broke before")
+	w := newWorld(3, 3, 100)
+	defer w.end()
+
+	// Sizes that would fill the memory and end Swarm with all its agents.
+	id := w.agent("Too big")
+	_, a := w.do(id,
+		bash("head -c 30000000 /dev/zero | tr '\\0' a > big.txt; truncate -s 4T /tmp/big; mkfifo /tmp/pipe pipe; rm -f .gitignore"),
+		use("edit", in{"path": "big.txt", "old": "a", "new": strings.Repeat("b", 100_000), "all": true}),
+		use("read", in{"path": "/tmp/big"}), use("read", in{"path": "/tmp/pipe"}), use("read", in{"path": "pipe"}),
+		bash("rm big.txt pipe; echo ok"))
+	for i, what := range []string{"an edit", "a file", "a pipe in /tmp", "a pipe"} {
+		if !a[i+1].Calls[0].Failed {
+			Wrong("%s that is too big was not refused: %.200q", what, a[i+1].Text)
+		}
+	}
+	says("after what is too big", a[5], false, "ok")
+
+	// Git's own file, by a detour.
+	_, a = w.do(w.agent("Detour"), bash("ln -s . d; ln -s .git g; mkdir s"),
+		use("write", in{"path": "d/.git", "text": "gitdir: /tmp"}), use("write", in{"path": "g", "text": "x"}), use("write", in{"path": "s/../.git", "text": "x"}),
+		bash("cat .git"))
+	for i := 1; i < 4; i++ {
+		if !a[i].Calls[0].Failed {
+			Wrong("detour %d to Git's file works", i)
+		}
+	}
+	says("Git's own file", a[4], false, "...gitdir: "+w.repo+"/.git/worktrees/...")
+
+	// This computer under the addresses that the internet knows.
+	web := Must(net.Listen("tcp", ":0"))
+	defer web.Close()
+	go http.Serve(web, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { fmt.Fprint(rw, secret) }))
+	_, port, _ := net.SplitHostPort(web.Addr().String())
+	var steps [][]provider.Call
+	for _, n := range Must(net.InterfaceAddrs()) {
+		if ip := n.(*net.IPNet).IP; ip.IsGlobalUnicast() {
+			at := net.JoinHostPort(ip.String(), port)
+			steps = append(steps, bash("curl -sf -g -m 5 http://"+at), bash("curl -sf -g -p -m 5 http://"+at))
+		}
+	}
+	if len(steps) > 0 {
+		_, a = w.do(w.agent("Own addresses"), steps...)
+		for i, m := range a {
+			if !m.Calls[0].Failed || strings.Contains(m.Text, secret) {
+				Wrong("an agent reaches this computer with %s", steps[i][0].Input)
+			}
+		}
+	}
+
+	// Things that must not keep work off its branch.
+	w.git("config", "core.safecrlf", "true")
+	w.git("config", "core.autocrlf", "input")
+	id = w.agent("Rights")
+	s, _ := w.do(id, bash("printf 'a\r\nb\n' > mixed.txt; echo x > none.txt; mkdir shut; echo y > shut/in.txt; chmod 0 none.txt shut"))
+	for _, f := range []string{"mixed.txt", "none.txt", "shut/in.txt"} {
+		if s.Branch == "" || w.git("ls-tree", "-r", "--name-only", s.Branch, f) != f {
+			Wrong("%s is not on the branch", f)
+		}
+	}
+	w.git("config", "--unset", "core.safecrlf")
+	w.git("config", "--unset", "core.autocrlf")
+	for _, b := range strings.Fields(w.git("branch", "--list", "swarm/*", "--format=%(refname:short)")) {
+		w.git("branch", "-q", "-D", b)
+	}
+	w.git("branch", "swarm")
+	if s, _ = w.do(w.agent("Name taken"), use("write", in{"path": "x.txt", "text": "x\n"})); s.Branch == "" || w.git("show", s.Branch+":x.txt") != "x" {
+		Wrong("a branch called swarm keeps work off its branch: %+v", s)
 	}
 }
 
