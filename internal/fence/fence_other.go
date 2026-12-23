@@ -15,3 +15,5 @@ func (f *Fence) run(context.Context, Job) (int, error) { return 0, errNone }
 func limits() (int64, []string) { return 0, []string{} }
 
 func Room(string) (int64, error) { return 1 << 62, nil }
+
+func (f *Fence) endOrphans() error { return nil }

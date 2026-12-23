@@ -42,6 +42,7 @@ type Mount struct {
 const Killed = 137
 
 type Fence struct {
+	dir    string // Swarm keeps what the fence needs here
 	home   string // of the person; inside, another folder is in its place
 	helper string // this program, for the part of it that runs inside
 	proxy  *proxy
@@ -63,7 +64,10 @@ func New(dir string) (*Fence, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	f := &Fence{home: home, helper: filepath.Join(dir, "swarm")}
+	f := &Fence{dir: dir, home: home, helper: filepath.Join(dir, "swarm")}
+	if err := f.endOrphans(); err != nil {
+		return nil, err
+	}
 	if err := keepProgram(f.helper); err != nil {
 		return nil, fmt.Errorf("prepare the sandbox: %w", err)
 	}

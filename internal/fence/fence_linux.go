@@ -112,6 +112,7 @@ func (f *Fence) arguments(j Job) []string {
 			a = append(a, "--setenv", k, v)
 		}
 	}
+	a = append(a, f.mark()...)
 	return append(append(a, "--chdir", j.Dir, "--"), run...)
 }
 

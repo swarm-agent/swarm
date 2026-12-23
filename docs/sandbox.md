@@ -46,7 +46,7 @@ given:
   person's programs. This needs systemd; without it Swarm's log says so.
 - A quarter as many commands run at once as the computer has threads, at least two.
   The others wait for their turn.
-- What a command starts ends with it.
+- What a command starts ends with it, and all of it ends with Swarm.
 
 Git runs programs that files can name. So Swarm runs it behind the same fence
 whenever it looks at files an agent can change.
