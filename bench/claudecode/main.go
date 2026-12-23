@@ -1,0 +1,308 @@
+// Command claudecode checks what happens to an agent when things go wrong
+// between Claude Code and Anthropic:
+//
+//	go run ./bench/claudecode
+//
+// The installed Claude Code runs unchanged, but talks to a server in this
+// program that breaks on purpose. No AI answers here, and nothing is spent.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"swarm/internal/provider"
+	"swarm/internal/provider/claudecode"
+)
+
+type object = map[string]any
+
+// server plays Anthropic. A case is named in the system prompt.
+type server struct {
+	mu   sync.Mutex
+	seen map[string][]string // bodies by case
+}
+
+func (s *server) bodies(name string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.seen[name]
+}
+
+type stream struct {
+	w http.ResponseWriter
+	n int
+}
+
+func (s *stream) event(kind string, v object) {
+	v["type"] = kind
+	b, _ := json.Marshal(v)
+	fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", kind, b)
+	s.w.(http.Flusher).Flush()
+}
+
+func (s *stream) block(start, delta object) {
+	s.event("content_block_start", object{"index": s.n, "content_block": start})
+	s.event("content_block_delta", object{"index": s.n, "delta": delta})
+	s.event("content_block_stop", object{"index": s.n})
+	s.n++
+}
+
+func (s *stream) text(t string) {
+	s.block(object{"type": "text", "text": ""}, object{"type": "text_delta", "text": t})
+}
+
+func (s *stream) call(name string) {
+	s.block(object{"type": "tool_use", "id": fmt.Sprintf("toolu_%d_%d", time.Now().UnixNano(), s.n), "name": name, "input": object{}},
+		object{"type": "input_json_delta", "partial_json": `{"item":"lamp"}`})
+}
+
+func (s *stream) end(why string) {
+	s.event("message_delta", object{"delta": object{"stop_reason": why}, "usage": object{"output_tokens": 10}})
+	s.event("message_stop", object{})
+}
+
+const stock = "mcp__swarm__stock"
+
+func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	b, _ := io.ReadAll(r.Body)
+	body := string(b)
+	_, rest, ok := strings.Cut(body, "case:")
+	if r.URL.Path != "/v1/messages" || !ok {
+		w.WriteHeader(404)
+		return
+	}
+	name, _, _ := strings.Cut(rest, ";")
+	s.mu.Lock()
+	s.seen[name] = append(s.seen[name], body)
+	s.mu.Unlock()
+	if name == "refused" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(400)
+		io.WriteString(w, `{"type":"error","error":{"type":"invalid_request_error","message":"made up"}}`)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	out := &stream{w: w}
+	out.event("message_start", object{"message": object{"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-haiku-5-5", "content": []any{},
+		"usage": object{"input_tokens": 1000, "cache_read_input_tokens": 200, "cache_creation_input_tokens": 30, "output_tokens": 1}}})
+	answered := strings.Contains(body, `"tool_result"`)
+	switch {
+	case strings.Contains(body, "PERSON SAYS"):
+		out.text("heard the person")
+	case answered:
+		out.text("read the answer")
+	case name == "broken" && len(s.bodies(name)) == 1:
+		out.call(stock)
+		panic(http.ErrAbortHandler)
+	case name == "ends" && len(s.bodies(name)) == 1:
+		out.call(stock)
+		return
+	case name == "full":
+		out.call(stock)
+		out.end("max_tokens")
+		return
+	case name == "unknown":
+		out.call("mcp__swarm__nosuch")
+		out.end("tool_use")
+		return
+	case name == "stopped":
+		out.text("some words")
+		<-r.Context().Done()
+		return
+	case name == "system":
+		out.text("ok")
+	default:
+		out.call(stock)
+		out.end("tool_use")
+		return
+	}
+	out.end("end_turn")
+}
+
+var (
+	claude *claudecode.Provider
+	mu     sync.Mutex
+	failed bool
+)
+
+func say(ok bool, name, format string, args ...any) {
+	mu.Lock()
+	defer mu.Unlock()
+	mark := "ok   "
+	if !ok {
+		mark, failed = "WRONG", true
+	}
+	fmt.Printf("%s %-8s %s\n", mark, name, fmt.Sprintf(format, args...))
+}
+
+type text struct {
+	strings.Builder
+	got func()
+}
+
+func (t *text) Text(s string) {
+	t.WriteString(s)
+	if t.got != nil {
+		t.got()
+	}
+}
+func (t *text) Think(string) {}
+func (t *text) Restart()     { t.Reset() }
+
+func open(name, system string, history ...provider.Message) provider.Chat {
+	c, err := provider.Set{"claude": claude}.Open(context.Background(), provider.Setup{Model: "claude/haiku", System: "case:" + name + "; " + system, History: history,
+		Tools: []provider.Tool{{Name: "stock", Description: "How many there are", Schema: json.RawMessage(`{"type":"object","properties":{"item":{"type":"string"}}}`)}}})
+	if err != nil {
+		say(false, name, "open: %v", err)
+		os.Exit(1)
+	}
+	return c
+}
+
+func person(t string) provider.Message { return provider.Message{Role: provider.User, Text: t} }
+
+func step(name string, c provider.Chat, news ...provider.Message) (provider.Reply, string) {
+	ctx, cancel := context.WithTimeoutCause(context.Background(), 20*time.Second, errors.New("it hangs"))
+	defer cancel()
+	t := &text{}
+	r, err := c.Step(ctx, news, t)
+	if err != nil {
+		say(false, name, "%v", err)
+	}
+	return r, t.String()
+}
+
+func result(r provider.Reply, text string) provider.Message {
+	m := provider.Message{Role: provider.Tools}
+	for _, k := range r.Calls {
+		m.Results = append(m.Results, provider.Result{ID: k.ID, Name: k.Name, Text: text})
+	}
+	return m
+}
+
+func main() {
+	real, err := exec.LookPath("claude")
+	if err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+	dir, err := os.MkdirTemp("", "swarm-claudecode")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(dir)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	s := &server{seen: map[string][]string{}}
+	go http.Serve(l, s)
+	// Swarm passes no address or key on, so a small script in front does. The
+	// home is an empty one: the person's sign-in is out of reach.
+	front := fmt.Sprintf("#!/bin/sh\nexport HOME=%s ANTHROPIC_API_KEY=fake ANTHROPIC_BASE_URL=http://%s\nunset CLAUDE_CONFIG_DIR\nexec %s \"$@\"\n", dir, l.Addr(), real)
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(front), 0o700); err != nil {
+		panic(err)
+	}
+	os.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	claude = claudecode.New(filepath.Join(dir, "work"))
+
+	var wg sync.WaitGroup
+	for _, f := range []func(){
+		func() { // the connection breaks right after a call
+			c := open("broken", "")
+			defer c.Close()
+			r, _ := step("broken", c, person("go"))
+			_, t := step("broken", c, result(r, "7"))
+			say(len(r.Calls) == 1 && t == "read the answer", "broken", "%d call, then %q", len(r.Calls), t)
+		},
+		func() { // the answer just ends after a call
+			c := open("ends", "")
+			defer c.Close()
+			r, _ := step("ends", c, person("go"))
+			_, t := step("ends", c, result(r, "7"))
+			say(len(r.Calls) == 1 && t == "read the answer", "ends", "%d call, then %q", len(r.Calls), t)
+		},
+		func() { // the model runs out of room right after a call
+			c := open("full", "")
+			defer c.Close()
+			r, _ := step("full", c, person("go"))
+			_, t := step("full", c, result(r, "7"))
+			say(len(r.Calls) == 1 && t == "read the answer", "full", "%d call, then %q", len(r.Calls), t)
+		},
+		func() { // the model calls a tool that does not exist
+			c := open("unknown", "")
+			defer c.Close()
+			r, a := step("unknown", c, person("go"))
+			_, b := step("unknown", c, person("PERSON SAYS hi"))
+			say(len(r.Calls) == 0 && a == "read the answer" && b == "heard the person", "unknown", "%d calls, %q, then %q", len(r.Calls), a, b)
+		},
+		func() { // a long result
+			c := open("long", "")
+			defer c.Close()
+			r, _ := step("long", c, person("go"))
+			step("long", c, result(r, strings.Repeat("word ", 40_000)+"THE END"))
+			b := s.bodies("long")
+			say(strings.Contains(b[len(b)-1], "word THE END"), "long", "200 KB of a result reach the model")
+		},
+		func() { // closing while tools run, and going on later
+			c := open("closed", "")
+			r, _ := step("closed", c, person("go"))
+			began := time.Now()
+			c.Close()
+			took := time.Since(began)
+			time.Sleep(time.Second)
+			say(took < time.Second && len(s.bodies("closed")) == 1, "closed", "ended in %d ms after %d request", took.Milliseconds(), len(s.bodies("closed")))
+			c = open("closed", "", person("go"), provider.Message{Role: provider.Assistant, Calls: r.Calls, State: r.State})
+			defer c.Close()
+			step("closed", c, result(r, "SEVEN"))
+			b := s.bodies("closed")
+			last := b[len(b)-1]
+			say(len(b) == 2 && strings.Contains(last, "SEVEN") && strings.Contains(last, r.Calls[0].ID), "closed", "the result reaches the model later, %d requests", len(b))
+		},
+		func() { // the system prompt is long, and another one later
+			c := open("system", "OLD "+strings.Repeat("rule ", 40_000))
+			q := person("hi")
+			r, t := step("system", c, q)
+			c.Close()
+			c = open("system", "NEW "+strings.Repeat("rule ", 40_000)+"THE END", q, provider.Message{Role: provider.Assistant, Text: t, State: r.State})
+			defer c.Close()
+			step("system", c, person("again"))
+			b := s.bodies("system")
+			last := b[len(b)-1]
+			say(len(b) == 2 && strings.Contains(last, "NEW rule") && strings.Contains(last, "THE END") && !strings.Contains(last, "OLD rule"), "system", "200 KB, and a changed one counts")
+		},
+		func() { // a stop in the middle
+			c := open("stopped", "")
+			ctx, cancel := context.WithCancel(context.Background())
+			r, _ := c.Step(ctx, []provider.Message{person("go")}, &text{got: cancel})
+			c.Close()
+			say(r.Usage.Input == 1230 && r.Usage.CacheRead == 200 && r.Usage.CacheWrite == 30, "stopped", "its tokens count: %+v", r.Usage)
+		},
+		func() { // the service says the request is wrong
+			c := open("refused", "")
+			defer c.Close()
+			_, err := c.Step(context.Background(), []provider.Message{person("go")}, &text{})
+			var e *provider.Error
+			say(errors.As(err, &e) && e.Kind == provider.Bad, "refused", "%v", err)
+		},
+	} {
+		wg.Go(f)
+	}
+	wg.Wait()
+	if failed {
+		os.RemoveAll(dir)
+		os.Exit(1)
+	}
+}
