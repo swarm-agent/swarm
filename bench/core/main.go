@@ -5,7 +5,7 @@
 // known speed, so nothing here says anything about real models.
 //
 //	go run ./bench/core          every part, about a minute
-//	go run ./bench/core crash    one part: speed, fast, one, rules or crash
+//	go run ./bench/core crash    one part: speed, fast, one, rules, restarts or crash
 package main
 
 import (
@@ -115,7 +115,7 @@ func (s *swarm) finish() {
 	if out, err := exec.Command(bin, "check", "--dir", s.dir).CombinedOutput(); err != nil {
 		wrong("swarm check: %s", strings.TrimSpace(string(out)))
 	}
-	if log, _ := os.ReadFile(filepath.Join(s.dir, "log")); strings.Contains(string(log), "again") || strings.Contains(string(log), "panic") {
+	if log, _ := os.ReadFile(filepath.Join(s.dir, "log")); strings.Contains(string(log), "constraint") || strings.Contains(string(log), "panic") {
 		wrong("Swarm's log has errors: %.300s", log)
 	}
 	os.RemoveAll(s.dir)
@@ -633,6 +633,114 @@ func rules() {
 	}
 }
 
+// restarts checks half-written text and shutdown, where a clean finish cannot
+// hide a mistake.
+func restarts() {
+	fmt.Println("restarts: half-written text through a crash, stop and shutdown while things go wrong")
+	s := begin()
+	defer s.finish()
+	// One long answer beside many agents whose steps end all the time.
+	const long, late = "script/tokens=100000&rate=200", "script/tokens=30&rate=100&wait=3000"
+	churn := s.sessions(200, "churn", "script/tokens=5&rate=20&steps=100000")
+	slow := s.sessions(100, "slow", long)
+	ids := slices.Concat(churn, slow)
+	each(len(ids), func(i int) { must(s.c.Send(bg, ids[i], "", "x")) })
+	var seen atomic.Int64
+	ctx, stop := context.WithCancel(bg)
+	go s.c.Follow(ctx, -1, slow[0], func(f wire.Frame, _ int64) error {
+		for _, d := range f.Text {
+			seen.Store(int64(d.Off + len(d.Text)))
+		}
+		return nil
+	})
+	for _, sig := range []syscall.Signal{syscall.SIGKILL, syscall.SIGTERM} {
+		time.Sleep(2500 * time.Millisecond)
+		before := seen.Load()
+		s.end(sig)
+		have := s.saved(slow[0])
+		number(fmt.Sprintf("text lost by %v, ms", sig), max(0, float64(before-have)/float64(len(model.Token("x", 1, 1000, false)))/200*1000), 500)
+		s.start()
+		// A client that is there from the first moment sees all the old text.
+		got := map[string]bool{}
+		one, end := context.WithTimeout(bg, 2*time.Second)
+		s.c.Follow(one, -1, strings.Join(slow, ","), func(f wire.Frame, _ int64) error {
+			for _, d := range f.Text {
+				if d.Off == 0 && len(d.Text) > 100 {
+					got[d.Session] = true
+				}
+			}
+			return errors.New("first update seen")
+		})
+		end()
+		if len(got) < len(slow) {
+			wrong("restarts: a client that joined at once saw the text of %d of %d agents", len(got), len(slow))
+		}
+		seen.Store(0)
+		go s.c.Follow(ctx, -1, slow[0], func(f wire.Frame, _ int64) error {
+			for _, d := range f.Text {
+				seen.Store(int64(d.Off + len(d.Text)))
+			}
+			return nil
+		})
+	}
+	stop()
+	each(len(ids), func(i int) { must(s.c.Stop(bg, ids[i])) })
+
+	// Stopping before the new try has a word keeps the old text.
+	id := s.sessions(1, "late", late)[0]
+	must(s.c.Send(bg, id, "", "x"))
+	time.Sleep(3150 * time.Millisecond)
+	s.end(syscall.SIGTERM)
+	s.start()
+	must(s.c.Stop(bg, id))
+	if m := must(s.c.Messages(bg, id, 1, 10)); len(m) != 1 || !m[0].Cut || m[0].Text == "" || !strings.HasPrefix(model.ScriptText("x", 1, 30, false), m[0].Text) {
+		wrong("restarts: stopping right after a restart lost the text: %+v", m)
+	}
+	// A message sent while a step fails is still answered.
+	id = s.sessions(1, "fails", "script/tokens=20&rate=100&fail=1")[0]
+	must(s.c.Send(bg, id, "", "x"))
+	time.Sleep(30 * time.Millisecond)
+	must(s.c.Send(bg, id, "", "y"))
+	time.Sleep(600 * time.Millisecond)
+	if ses := must(s.c.Session(bg, id)); ses.Status != wire.Failed || ses.Steps != 2 {
+		wrong("restarts: a message sent while a step failed was not tried: %+v", ses)
+	}
+	// Swarm can be stopped while the disk refuses writes, and carries on after.
+	const script = "script/tokens=30&rate=60&steps=2"
+	disk := s.sessions(20, "disk", script)
+	each(20, func(i int) { must(s.c.Send(bg, disk[i], "", "d")) })
+	time.Sleep(200 * time.Millisecond)
+	exec.Command("prlimit", "--pid", fmt.Sprint(s.cmd.Process.Pid), "--fsize=0:").Run()
+	time.Sleep(500 * time.Millisecond)
+	kill := time.AfterFunc(8*time.Second, func() { s.cmd.Process.Kill() })
+	t := time.Now()
+	s.end(syscall.SIGTERM)
+	kill.Stop()
+	number("stop with a full disk, ms", ms(t), 4000)
+	s.start()
+	for _, id := range disk {
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && must(s.c.Session(bg, id)).Status != wire.Idle; {
+			time.Sleep(10 * time.Millisecond)
+		}
+		verify(s, id, script, []string{"d"})
+	}
+}
+
+// saved is how much of a session's half-written text a new start would find.
+func (s *swarm) saved(id string) (n int64) {
+	s.start()
+	defer func() { s.end(syscall.SIGKILL) }()
+	ctx, stop := context.WithTimeout(bg, time.Second)
+	defer stop()
+	s.c.Follow(ctx, -1, id, func(f wire.Frame, _ int64) error {
+		for _, d := range f.Text {
+			n = max(n, int64(d.Off+len(d.Text)))
+		}
+		return errors.New("seen")
+	})
+	return n
+}
+
 func main() {
 	part := ""
 	if len(os.Args) > 1 {
@@ -659,6 +767,7 @@ func main() {
 		{"fast", func() { load("fast", 300, 100, 6, [6]float64{0.8, 100, 15, 40, 100, 50}) }},
 		{"one", func() { load("one", 1, 5000, 5, [6]float64{0.3, 60, 5, 25, 50, 50}) }},
 		{"rules", rules},
+		{"restarts", restarts},
 		{"crash", crash},
 	}
 	for _, p := range parts {

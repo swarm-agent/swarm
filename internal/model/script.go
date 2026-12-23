@@ -14,10 +14,10 @@ import (
 // can check every byte. It is only there when Swarm is started with
 // --script-model.
 //
-// Name: script/tokens=20&think=5&rate=17&steps=3&fail=2
+// Name: script/tokens=20&think=5&rate=17&steps=3&fail=2&wait=500 (milliseconds before each step)
 type Script struct{}
 
-type ScriptPlan struct{ Tokens, Think, Rate, Steps, Fail int }
+type ScriptPlan struct{ Tokens, Think, Rate, Steps, Fail, Wait int }
 
 func ParseScript(name string) (ScriptPlan, error) {
 	_, q, _ := strings.Cut(name, "/")
@@ -31,7 +31,7 @@ func ParseScript(name string) (ScriptPlan, error) {
 		}
 		return def
 	}
-	p := ScriptPlan{num("tokens", 20), num("think", 0), num("rate", 50), num("steps", 1), num("fail", 0)}
+	p := ScriptPlan{num("tokens", 20), num("think", 0), num("rate", 50), num("steps", 1), num("fail", 0), num("wait", 0)}
 	if p.Rate == 0 {
 		return p, errors.New("the script's rate must be above 0")
 	}
@@ -69,7 +69,7 @@ func (Script) Stream(ctx context.Context, r Request, emit Emit) (Reply, error) {
 		}
 		step++
 	}
-	total, start := p.Think+p.Tokens, time.Now()
+	total, start := p.Think+p.Tokens, time.Now().Add(time.Duration(p.Wait)*time.Millisecond)
 	for i := range total {
 		due := start.Add(time.Duration(i+1) * time.Second / time.Duration(p.Rate))
 		if d := time.Until(due); d > 0 {
