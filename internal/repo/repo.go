@@ -80,11 +80,14 @@ func git(ctx context.Context, dir string, in []byte, args ...string) (string, er
 		}
 	}
 	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
-	var out, said bytes.Buffer
+	var out, said limited
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(in), &out, &said
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		return "", context.Cause(ctx)
+	}
+	if err == nil && out.over {
+		return "", errors.New("this is too big")
 	}
 	return out.String(), explain(err, said.String())
 }

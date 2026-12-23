@@ -35,7 +35,11 @@ func (c *Copy) entry(ctx context.Context, p string) (entry, error) {
 }
 
 func (c *Copy) blob(ctx context.Context, e entry) (string, error) {
-	return git(ctx, c.Repo.Root, nil, "cat-file", "blob", e.id)
+	text, err := git(ctx, c.Repo.Root, nil, "cat-file", "blob", e.id)
+	if err == nil && len(text) > MaxFile {
+		return "", errBig
+	}
+	return text, err
 }
 
 const (
@@ -47,7 +51,7 @@ const (
 // on the disk. The entry is empty for a file on the disk or a new one.
 func (c *Copy) follow(ctx context.Context, p string) (string, entry, error) {
 	for range 10 {
-		if p == ".git" || strings.HasPrefix(p, ".git/") {
+		if slices.Contains(strings.Split(p, "/"), ".git") { // also through a link to a folder
 			return "", entry{}, errors.New("this belongs to Git, and Swarm takes care of it")
 		}
 		var to string
@@ -74,8 +78,26 @@ func (c *Copy) follow(ctx context.Context, p string) (string, entry, error) {
 	return "", entry{}, errors.New("these links go round in circles")
 }
 
-// maxFile is the most that is read into memory at once.
-const maxFile = 32 << 20
+// MaxFile is the most of a file that is held in memory.
+const MaxFile = 32 << 20
+
+var errBig = fmt.Errorf("this is over %d MB, or no ordinary file: look at it with bash", MaxFile>>20)
+
+// ReadIn reads a file below a folder, if it is an ordinary one of ordinary size.
+func ReadIn(root *os.Root, p string) (string, error) {
+	s, err := root.Stat(p) // opening a pipe would wait
+	if err != nil {
+		return "", err
+	}
+	if s.IsDir() {
+		return "", &fs.PathError{Op: "read", Path: p, Err: errors.New("it is a folder")}
+	}
+	if !s.Mode().IsRegular() || s.Size() > MaxFile {
+		return "", errBig
+	}
+	b, err := root.ReadFile(p)
+	return string(b), err
+}
 
 // Read gives a whole file.
 func (c *Copy) Read(ctx context.Context, p string) (string, error) {
@@ -86,18 +108,7 @@ func (c *Copy) Read(ctx context.Context, p string) (string, error) {
 	if e.id != "" {
 		return c.blob(ctx, e)
 	}
-	s, err := c.files.Stat(p)
-	if err != nil {
-		return "", err
-	}
-	if s.IsDir() {
-		return "", &fs.PathError{Op: "read", Path: p, Err: errors.New("it is a folder")}
-	}
-	if !s.Mode().IsRegular() || s.Size() > maxFile {
-		return "", errors.New("this is too big, or no ordinary file")
-	}
-	b, err := c.files.ReadFile(p)
-	return string(b), err
+	return ReadIn(c.files, p)
 }
 
 // IsDir says whether a path is a folder, on the disk or only in Git.

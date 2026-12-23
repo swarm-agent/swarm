@@ -116,11 +116,7 @@ func (b *bench) Read(ctx context.Context, p string) (string, error) {
 			return "", err
 		}
 		defer root.Close()
-		if s, err := root.Stat(name); err == nil && !s.Mode().IsRegular() {
-			return "", errors.New("this is not a file")
-		}
-		text, err := root.ReadFile(name)
-		return string(text), err
+		return repo.ReadIn(root, name)
 	}
 	p, err := b.inCopy(p)
 	if err != nil {

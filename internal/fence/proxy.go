@@ -29,14 +29,17 @@ type proxy struct {
 var closed = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("192.0.0.0/24"),
 	netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("64:ff9b::/96"), netip.MustParsePrefix("64:ff9b:1::/48"), netip.MustParsePrefix("2002::/16"),
+	netip.MustParsePrefix("2001::/32"), netip.MustParsePrefix("2002::/16"), // carry an address of the old kind inside
 }
+
+// internet6 is the only part of the new addresses that the internet uses.
+var internet6 = netip.MustParsePrefix("2000::/3")
 
 var errPrivate = errors.New("this address is on a private network, which the sandbox does not reach")
 
 func public(a netip.Addr) bool {
 	a = a.Unmap()
-	if !a.IsGlobalUnicast() || a.IsPrivate() {
+	if !a.IsGlobalUnicast() || a.IsPrivate() || a.Is6() && !internet6.Contains(a) {
 		return false
 	}
 	for _, p := range closed {
@@ -47,6 +50,29 @@ func public(a netip.Addr) bool {
 	return true
 }
 
+// near says whether an address belongs to this computer or to its network. With the
+// new addresses, every computer at home has one that looks like the internet.
+func near(a netip.Addr) (bool, error) {
+	own, err := net.InterfaceAddrs() // each time: a computer can change its network
+	if err != nil {
+		return false, err
+	}
+	a = a.Unmap()
+	for _, n := range own {
+		p, err := netip.ParsePrefix(n.String())
+		if err != nil {
+			continue
+		}
+		if p.Addr().Is6() && p.Bits() > 64 {
+			p = netip.PrefixFrom(p.Addr(), 64)
+		}
+		if p.Masked().Contains(a) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // dialer checks the address that a name turned out to have, right before it
 // connects, so a name cannot lead somewhere else a moment later.
 var dialer = net.Dialer{Timeout: 20 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
@@ -55,6 +81,11 @@ var dialer = net.Dialer{Timeout: 20 * time.Second, Control: func(_, address stri
 		return err
 	}
 	if !public(a.Addr()) {
+		return errPrivate
+	}
+	if here, err := near(a.Addr()); err != nil {
+		return err
+	} else if here {
 		return errPrivate
 	}
 	return nil

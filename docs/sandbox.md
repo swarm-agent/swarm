@@ -18,8 +18,14 @@ appears in their repository is one branch, `swarm/...`, with the agent's work.
   except what Git ignores, and the copy is deleted. A new message makes it again.
 - If the work cannot be saved, the copy stays and the session says why. The next
   message, or the next start of Swarm, tries again.
+- If Swarm dies while Git puts files on the disk or takes them off, a note says what
+  Git was doing, and the next start repairs the copy before anything is saved.
 - A repository that an agent makes inside its copy becomes a plain folder, because
   Git would save only its name.
+
+`git worktree list` shows the copies while agents work. Swarm adds and removes them
+itself, because `git worktree add` can leave the repository broken when many start at
+once or one is cut off.
 
 ## The fence
 
@@ -55,6 +61,11 @@ whenever it looks at files an agent can change.
 - Files are safe when Swarm or a program crashes. If the power fails, changes that
   commands made in the last seconds before it can be lost.
 - Commands cannot run on a Mac yet, so agents there cannot work in a folder.
+- Your router's outside address counts as the internet, so an agent can reach what
+  the router shows there.
+- Nothing limits how much disk space one command fills. No new command starts with
+  less than 2 GB free.
+- Repositories that keep branches in Git's newer `reftable` format are refused.
 - Submodules are empty, and files in Git LFS are only their pointers.
 
 ## If the sandbox does not start

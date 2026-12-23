@@ -7,6 +7,9 @@ import (
 	"strings"
 )
 
+// maxFile is the most that an edit makes of a file.
+const maxFile = 32 << 20
+
 var edit = tool("edit", "Replace text in a file. `old` has to be in the file exactly once, with the same spaces; add lines around it until it is.",
 	`{"type":"object","properties":{
 		"path":{"type":"string"},
@@ -39,6 +42,9 @@ var edit = tool("edit", "Replace text in a file. `old` has to be in the file exa
 			return "", errors.New("`old` is not in the file. Read the file again and copy the text exactly")
 		case n > 1 && !in.All:
 			return "", fmt.Errorf("`old` is in the file %d times: add lines around it, or set all", n)
+		}
+		if size := len(text) + n*(len(in.New)-len(in.Old)); size > maxFile {
+			return "", fmt.Errorf("the file would grow to %d MB, and %d is the most", size>>20, maxFile>>20)
 		}
 		if err := at.Write(ctx, in.Path, strings.ReplaceAll(text, in.Old, in.New)); err != nil {
 			return "", err
