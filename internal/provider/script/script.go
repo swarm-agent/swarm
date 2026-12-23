@@ -5,6 +5,7 @@ package script
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -26,6 +27,7 @@ type Plan struct {
 	Fail          int // the step that fails halfway
 	Redo          int // the step that starts again halfway
 	Wait          int // milliseconds before each step
+	Calls         int // 1: the message says which tools to use; see Calls
 }
 
 func Parse(model string) (Plan, error) {
@@ -39,11 +41,18 @@ func Parse(model string) (Plan, error) {
 		}
 		return def
 	}
-	p := Plan{num("tokens", 20), num("think", 0), num("rate", 50), num("steps", 1), num("fail", 0), num("redo", 0), num("wait", 0)}
+	p := Plan{num("tokens", 20), num("think", 0), num("rate", 50), num("steps", 1), num("fail", 0), num("redo", 0), num("wait", 0), num("calls", 0)}
 	if p.Rate == 0 {
 		return p, errors.New("the script's rate must be above 0")
 	}
 	return p, nil
+}
+
+// Calls makes a message for a script with calls=1. Each step asks for its calls;
+// the step after the last one only writes.
+func Calls(steps ...[]provider.Call) string {
+	b, _ := json.Marshal(steps)
+	return string(b)
 }
 
 // Token is word i of the given step in answer to a message.
@@ -83,6 +92,7 @@ type chat struct {
 	to    string // the message it answers
 	step  int    // steps done in answer to it
 	heard int
+	calls [][]provider.Call
 }
 
 func (c *chat) hear(news []provider.Message) {
@@ -91,6 +101,10 @@ func (c *chat) hear(news []provider.Message) {
 		switch m.Role {
 		case provider.User:
 			c.to, c.step = m.Text, 0
+			if c.plan.Calls > 0 {
+				c.to, c.calls = "done", nil
+				json.Unmarshal([]byte(m.Text), &c.calls)
+			}
 		case provider.Assistant:
 			c.step++
 		}
@@ -136,6 +150,12 @@ func (c *chat) Step(ctx context.Context, news []provider.Message, out provider.O
 		return provider.Reply{}, err
 	}
 	r := provider.Reply{More: step < p.Steps, Usage: provider.Usage{Input: int64(c.heard), Output: int64(total)}}
+	if step <= len(c.calls) {
+		for i, k := range c.calls[step-1] {
+			k.ID = fmt.Sprintf("call-%d-%d-%d", c.heard, step, i)
+			r.Calls = append(r.Calls, k)
+		}
+	}
 	return r, nil
 }
 
