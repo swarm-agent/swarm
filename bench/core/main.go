@@ -70,8 +70,11 @@ func number(name string, v, limit float64) {
 	fmt.Printf("  %-34s %10g%s\n", name, v, mark)
 }
 
+var daemons sync.Map // every one that was started, so none outlives the benchmark
+
 func must[T any](v T, err error) T {
 	if err != nil {
+		daemons.Range(func(d, _ any) bool { d.(*os.Process).Kill(); return true })
 		fmt.Fprintln(os.Stderr, "benchmark could not run:", err)
 		os.Exit(2)
 	}
@@ -97,6 +100,7 @@ func (s *swarm) start() {
 	defer log.Close()
 	s.cmd.Stderr = log
 	must(0, s.cmd.Start())
+	daemons.Store(s.cmd.Process, nil)
 	s.c = client.New(s.dir)
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(2 * time.Millisecond) {
 		if _, err := s.c.Status(bg); err == nil {
