@@ -1,0 +1,159 @@
+// Command swarm runs Swarm in the background and talks to it.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"syscall"
+	"time"
+
+	"swarm/client"
+	"swarm/internal/api"
+	"swarm/internal/core"
+	"swarm/internal/model"
+)
+
+const usage = `swarm runs AI agents in parallel.
+
+  swarm daemon   run Swarm (stop it with Ctrl+C; running work carries on at the next start)
+  swarm status   show whether Swarm is running
+  swarm check    look for damage in the database, with Swarm stopped
+
+Everything is in ~/.swarm. Use --dir for another folder.
+`
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Print(usage)
+		os.Exit(2)
+	}
+	home, _ := os.UserHomeDir()
+	f := flag.NewFlagSet("swarm", flag.ExitOnError)
+	f.Usage = func() { fmt.Print(usage) }
+	dir := f.String("dir", filepath.Join(home, ".swarm"), "")
+	script := f.Bool("script-model", false, "")
+	f.Parse(os.Args[2:])
+	var err error
+	switch os.Args[1] {
+	case "daemon":
+		err = daemon(*dir, *script)
+	case "status":
+		err = status(*dir)
+	case "check":
+		err = check(*dir)
+	default:
+		fmt.Print(usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "swarm:", err)
+		os.Exit(1)
+	}
+}
+
+// lock makes sure only one Swarm uses a folder. The system lets go of it when
+// the process ends, however it ends.
+func lock(dir string) (*os.File, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return nil, fmt.Errorf("another Swarm is already using %s", dir)
+	}
+	return f, nil
+}
+
+// spare is never touched, so it costs no memory. It makes Go clean up after every
+// 32 MB of garbage or more, instead of many times a second while little is in use.
+var spare = make([]byte, 32<<20)
+
+func daemon(dir string, script bool) error {
+	syscall.Umask(0o077) // everything Swarm makes is for this user only
+	l, err := lock(dir)
+	if err != nil {
+		return err
+	}
+	defer l.Close()
+	models := model.Set{}
+	if script {
+		models["script"] = model.Script{}
+	}
+	c, err := core.Open(dir, models)
+	if err != nil {
+		return err
+	}
+	sock := client.Socket(dir)
+	os.Remove(sock) // left over from a crash; the lock says nobody uses it
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		c.Close()
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	srv := &http.Server{Handler: api.Handler(c), ReadHeaderTimeout: 10 * time.Second}
+	failed := make(chan error, 1)
+	go func() { failed <- srv.Serve(ln) }()
+	log.Printf("Swarm %s is running in %s", api.Version, dir)
+	select {
+	case <-ctx.Done():
+	case err = <-failed:
+	}
+	runtime.KeepAlive(spare)
+	c.Close()
+	end, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if srv.Shutdown(end) != nil {
+		srv.Close()
+	}
+	if errors.Is(err, http.ErrServerClosed) {
+		err = nil
+	}
+	return err
+}
+
+func status(dir string) error {
+	s, err := client.New(dir).Status(context.Background())
+	if err != nil {
+		return fmt.Errorf("Swarm is not running in %s", dir)
+	}
+	fmt.Printf("Swarm %s is running: %d agents working, %d clients connected\n", s.Version, s.Running, s.Clients)
+	return nil
+}
+
+func check(dir string) error {
+	if _, err := os.Stat(filepath.Join(dir, "swarm.db")); err != nil {
+		return err
+	}
+	l, err := lock(dir)
+	if err != nil {
+		return err
+	}
+	defer l.Close()
+	bad, err := core.Check(dir)
+	if err != nil {
+		return err
+	}
+	for _, b := range bad {
+		fmt.Println(b)
+	}
+	if len(bad) > 0 {
+		return fmt.Errorf("%d problems", len(bad))
+	}
+	fmt.Println("no problems")
+	return nil
+}

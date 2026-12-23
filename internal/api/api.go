@@ -1,0 +1,222 @@
+// Package api is the one way into Swarm, the same for every client.
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"swarm/internal/core"
+	"swarm/wire"
+)
+
+const Version = "0.1.0"
+
+func Handler(c *core.Core) http.Handler {
+	m := http.NewServeMux()
+	on := func(pattern string, f func(r *http.Request) (any, error)) {
+		m.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
+			v, err := f(r)
+			reply(w, v, err)
+		})
+	}
+	on("GET /v1/status", func(r *http.Request) (any, error) { return c.Status(Version), nil })
+	on("GET /v1/sessions", func(r *http.Request) (any, error) {
+		limit, err := num(r, "limit", 100, 1000)
+		if err != nil {
+			return nil, err
+		}
+		before, err := num(r, "before", 0, 1<<62)
+		if err != nil {
+			return nil, err
+		}
+		list, seq, err := c.Sessions(r.Context(), int(limit), before, r.FormValue("before_id"))
+		return map[string]any{"seq": seq, "sessions": list}, err
+	})
+	on("POST /v1/sessions", func(r *http.Request) (any, error) {
+		var in struct{ Key, Title, Model string }
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		return c.Create(r.Context(), in.Key, in.Title, in.Model)
+	})
+	on("GET /v1/sessions/{id}", func(r *http.Request) (any, error) { return c.Session(r.Context(), r.PathValue("id")) })
+	on("GET /v1/sessions/{id}/messages", func(r *http.Request) (any, error) {
+		after, err := num(r, "after", 0, 1<<31)
+		if err != nil {
+			return nil, err
+		}
+		limit, err := num(r, "limit", 200, 1000)
+		if err != nil {
+			return nil, err
+		}
+		list, err := c.Messages(r.Context(), r.PathValue("id"), int(after), int(limit))
+		return map[string]any{"messages": list}, err
+	})
+	on("POST /v1/sessions/{id}/messages", func(r *http.Request) (any, error) {
+		var in struct{ Key, Text string }
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(in.Text) == "" {
+			return nil, bad{errors.New("the message has no text")}
+		}
+		return c.Send(r.Context(), r.PathValue("id"), in.Key, in.Text)
+	})
+	on("POST /v1/sessions/{id}/stop", func(r *http.Request) (any, error) {
+		if err := c.Stop(r.Context(), r.PathValue("id")); err != nil {
+			return nil, err
+		}
+		return c.Session(r.Context(), r.PathValue("id"))
+	})
+	on("GET /v1/settings", func(r *http.Request) (any, error) {
+		list, err := c.Settings(r.Context())
+		return map[string]any{"settings": list}, err
+	})
+	on("PUT /v1/settings/{key}", func(r *http.Request) (any, error) {
+		s := wire.Setting{Key: r.PathValue("key")}
+		if err := body(r, &s.Value); err != nil {
+			return nil, err
+		}
+		return s, c.SetSetting(r.Context(), s)
+	})
+	on("GET /v1/usage", func(r *http.Request) (any, error) {
+		since, err := num(r, "since", 0, 1<<62)
+		if err != nil {
+			return nil, err
+		}
+		var by []string
+		if s := r.FormValue("by"); s != "" {
+			by = strings.Split(s, ",")
+		}
+		list, err := c.Usage(r.Context(), since, by)
+		return map[string]any{"usage": list}, err
+	})
+	m.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) { events(c, w, r) })
+	return m
+}
+
+type bad struct{ error }
+
+func body(r *http.Request, into any) error {
+	d := json.NewDecoder(r.Body)
+	d.DisallowUnknownFields()
+	if err := d.Decode(into); err != nil {
+		return bad{err}
+	}
+	return nil
+}
+
+func num(r *http.Request, name string, def, most int64) (int64, error) {
+	s := r.FormValue(name)
+	if s == "" {
+		return def, nil
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n < 0 {
+		return 0, bad{errors.New(name + " must be a number, 0 or more")}
+	}
+	return min(n, most), nil
+}
+
+func reply(w http.ResponseWriter, v any, err error) {
+	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		code := http.StatusInternalServerError
+		var b bad
+		var in core.Refused
+		switch {
+		case errors.As(err, &b), errors.As(err, &in):
+			code = http.StatusBadRequest
+		case errors.Is(err, core.ErrNotFound):
+			code = http.StatusNotFound
+		case errors.Is(err, core.ErrClosed):
+			code = http.StatusServiceUnavailable
+		}
+		w.WriteHeader(code)
+		v = map[string]string{"error": err.Error()}
+	}
+	json.NewEncoder(w).Encode(v)
+}
+
+// events is the live stream: first what the client missed, then the
+// half-written text, then every update as it happens.
+func events(c *core.Core, w http.ResponseWriter, r *http.Request) {
+	from := r.Header.Get("Last-Event-ID") // browsers send this by themselves
+	if from == "" {
+		from = r.FormValue("after")
+	}
+	after := int64(-1)
+	if from != "" {
+		n, err := strconv.ParseInt(from, 10, 64)
+		if err != nil || n < 0 {
+			reply(w, nil, bad{errors.New("after must be the number of an event")})
+			return
+		}
+		after = n
+	}
+	text := r.FormValue("text")
+	var only []string
+	if text != "" && text != "all" && text != "none" {
+		only = strings.Split(text, ",")
+	}
+	sub, head, live := c.Subscribe(text == "" || text == "all", only)
+	defer c.Unsubscribe(sub)
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	out := http.NewResponseController(w)
+	send := func(b []byte) bool {
+		out.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		_, err := w.Write(b)
+		return err == nil && out.Flush() == nil
+	}
+	if !send([]byte(": hello\n\n")) {
+		return
+	}
+	if after >= 0 {
+		for first := true; first || after < head; first = false {
+			evs, known, err := c.Events(r.Context(), after, head, 500)
+			if err != nil {
+				return
+			}
+			if !known {
+				// Too far behind, or from another database.
+				if !send(core.EncodeReset(head)) {
+					return
+				}
+				break
+			}
+			if len(evs) == 0 {
+				break
+			}
+			if !send(core.Encode(wire.Frame{Events: evs})) {
+				return
+			}
+			after = evs[len(evs)-1].Seq
+		}
+	}
+	if len(live.Text) > 0 && !send(core.Encode(live)) {
+		return
+	}
+	beat := time.NewTicker(15 * time.Second)
+	defer beat.Stop()
+	for {
+		select {
+		case b, ok := <-sub.C:
+			if !ok || !send(b) {
+				return
+			}
+		case <-beat.C:
+			if !send([]byte(": still here\n\n")) {
+				return
+			}
+		case <-r.Context().Done():
+			return
+		}
+	}
+}

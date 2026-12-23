@@ -1,0 +1,172 @@
+// Package client talks to a Swarm on the same computer.
+package client
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"path/filepath"
+	"strconv"
+
+	"swarm/wire"
+)
+
+// Socket is where the Swarm of a folder listens.
+func Socket(dir string) string { return filepath.Join(dir, "swarm.sock") }
+
+type Client struct{ http http.Client }
+
+func New(dir string) *Client {
+	return &Client{http.Client{Transport: &http.Transport{
+		MaxIdleConnsPerHost: 16,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", Socket(dir))
+		},
+	}}}
+}
+
+// Refused means Swarm answered and said no. Any other error means it is not
+// known whether the request was done: send it again with the same key.
+type Refused struct {
+	Code   int
+	Reason string
+}
+
+func (r *Refused) Error() string { return r.Reason }
+
+func (c *Client) call(ctx context.Context, method, path string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://swarm/v1"+path, body)
+	if err != nil {
+		return err
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(res.Body)
+	if err != nil {
+		return err
+	}
+	if res.StatusCode != 200 {
+		var e struct{ Error string }
+		if json.Unmarshal(b, &e) != nil || res.StatusCode >= 500 {
+			return fmt.Errorf("%s %s: %s %s", method, path, res.Status, e.Error)
+		}
+		return &Refused{res.StatusCode, e.Error}
+	}
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal(b, out)
+}
+
+func (c *Client) Status(ctx context.Context) (s wire.Status, err error) {
+	err = c.call(ctx, "GET", "/status", nil, &s)
+	return
+}
+
+// Sessions lists sessions, newest first. Follow from seq to keep the list right.
+func (c *Client) Sessions(ctx context.Context, limit int) (list []wire.Session, seq int64, err error) {
+	var out struct {
+		Seq      int64
+		Sessions []wire.Session
+	}
+	err = c.call(ctx, "GET", "/sessions?limit="+strconv.Itoa(limit), nil, &out)
+	return out.Sessions, out.Seq, err
+}
+
+func (c *Client) Create(ctx context.Context, key, title, model string) (s wire.Session, err error) {
+	err = c.call(ctx, "POST", "/sessions", map[string]string{"key": key, "title": title, "model": model}, &s)
+	return
+}
+
+func (c *Client) Session(ctx context.Context, id string) (s wire.Session, err error) {
+	err = c.call(ctx, "GET", "/sessions/"+url.PathEscape(id), nil, &s)
+	return
+}
+
+func (c *Client) Send(ctx context.Context, session, key, text string) (m wire.Message, err error) {
+	err = c.call(ctx, "POST", "/sessions/"+url.PathEscape(session)+"/messages", map[string]string{"key": key, "text": text}, &m)
+	return
+}
+
+func (c *Client) Stop(ctx context.Context, session string) (s wire.Session, err error) {
+	err = c.call(ctx, "POST", "/sessions/"+url.PathEscape(session)+"/stop", nil, &s)
+	return
+}
+
+func (c *Client) Messages(ctx context.Context, session string, after, limit int) ([]wire.Message, error) {
+	var out struct{ Messages []wire.Message }
+	err := c.call(ctx, "GET", fmt.Sprintf("/sessions/%s/messages?after=%d&limit=%d", url.PathEscape(session), after, limit), nil, &out)
+	return out.Messages, err
+}
+
+func (c *Client) Set(ctx context.Context, key string, value any) error {
+	return c.call(ctx, "PUT", "/settings/"+url.PathEscape(key), value, nil)
+}
+
+func (c *Client) Usage(ctx context.Context, by string) ([]wire.Usage, error) {
+	var out struct{ Usage []wire.Usage }
+	err := c.call(ctx, "GET", "/usage?by="+url.QueryEscape(by), nil, &out)
+	return out.Usage, err
+}
+
+// Follow calls f with every update after an event, until the connection ends.
+// Start at -1 to get only what happens from now on. text is "all", "none" or
+// session IDs with commas. To go on after an error, follow from the last event
+// f was given.
+func (c *Client) Follow(ctx context.Context, after int64, text string, f func(wire.Frame, int64) error) error {
+	q := url.Values{"text": {text}}
+	if after >= 0 {
+		q.Set("after", strconv.FormatInt(after, 10))
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", "http://swarm/v1/events?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return errors.New(res.Status)
+	}
+	var id int64 = after
+	r := bufio.NewReaderSize(res.Body, 64<<10)
+	for {
+		line, err := r.ReadBytes('\n')
+		if err != nil {
+			return err
+		}
+		if n, ok := bytes.CutPrefix(line, []byte("id: ")); ok {
+			if id, err = strconv.ParseInt(string(bytes.TrimSpace(n)), 10, 64); err != nil {
+				return err
+			}
+		} else if data, ok := bytes.CutPrefix(line, []byte("data: ")); ok {
+			var fr wire.Frame
+			if err := json.Unmarshal(data, &fr); err != nil {
+				return err
+			}
+			if err := f(fr, id); err != nil {
+				return err
+			}
+		}
+	}
+}

@@ -1,0 +1,4 @@
+/swarm
+*.db
+*.db-wal
+*.db-shm

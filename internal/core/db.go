@@ -1,0 +1,156 @@
+// Package core keeps every chat, step and setting, runs the agents, and tells
+// every client what changed.
+package core
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"path/filepath"
+
+	_ "modernc.org/sqlite"
+)
+
+// Each entry moves the database one version up. Never change one that shipped.
+var schema = []string{`
+create table sessions(
+	id text primary key,
+	key text unique,                      -- given by the client, so a retry makes no second session
+	title text not null,
+	model text not null,
+	status text not null,
+	error text not null default '',
+	messages integer not null default 0,  -- number of the newest message
+	steps integer not null default 0,     -- finished steps
+	try integer not null default 1,       -- try of the step after those
+	created integer not null,
+	updated integer not null
+) without rowid;
+create index sessions_updated on sessions(updated desc, id);
+create index sessions_running on sessions(id) where status = 'running';
+
+create table messages(
+	id integer primary key,
+	session text not null,
+	n integer not null,
+	step integer not null,
+	try integer not null,
+	role text not null,
+	text text not null,
+	think text not null,
+	cut integer not null,
+	at integer not null,
+	key text,
+	unique(session, n)
+);
+create index messages_step on messages(session, step, n);
+create unique index messages_key on messages(session, key) where key is not null;
+
+-- One row for each finished agent step. Every usage total is a sum of these.
+create table steps(
+	id text primary key,
+	session text not null,
+	n integer not null,
+	try integer not null,
+	model text not null,
+	place text not null,                  -- the computer it ran on
+	result text not null,                 -- ok, failed or stopped
+	started integer not null,
+	ended integer not null,
+	input integer not null,
+	output integer not null,
+	unique(session, n)
+) without rowid;
+create index steps_ended on steps(ended);
+
+-- Text of steps that are not finished yet, in the pieces it was saved in.
+create table partial(
+	session text not null,
+	step integer not null,
+	try integer not null,
+	think integer not null,
+	off integer not null,
+	text text not null,
+	primary key(session, step, try, think, off)
+) without rowid;
+
+-- What changed, in order. Clients catch up from here.
+create table events(
+	seq integer primary key autoincrement,
+	at integer not null,
+	data text not null
+);
+
+create table settings(key text primary key, value text not null) without rowid;
+`}
+
+func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
+	// synchronous=FULL and fullfsync: a write is confirmed only when the disk has it.
+	dsn := "file:" + filepath.Join(dir, "swarm.db") +
+		"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=fullfsync(1)&_pragma=busy_timeout(5000)&_pragma=journal_size_limit(67108864)"
+	if wdb, err = sql.Open("sqlite", dsn); err != nil {
+		return
+	}
+	defer func() {
+		if err != nil {
+			wdb.Close()
+		}
+	}()
+	wdb.SetMaxOpenConns(1)
+	ctx := context.Background()
+	if w, err = wdb.Conn(ctx); err != nil {
+		return
+	}
+	var v int
+	if err = w.QueryRowContext(ctx, "pragma user_version").Scan(&v); err != nil {
+		return
+	}
+	if v > len(schema) {
+		err = fmt.Errorf("this database was made by a newer Swarm (version %d, this one knows %d)", v, len(schema))
+		return
+	}
+	for ; v < len(schema); v++ {
+		if _, err = w.ExecContext(ctx, fmt.Sprintf("begin immediate; %s; pragma user_version=%d; commit", schema[v], v+1)); err != nil {
+			err = fmt.Errorf("update the database to version %d: %w", v+1, err)
+			return
+		}
+	}
+	if r, err = sql.Open("sqlite", dsn+"&_pragma=query_only(1)"); err != nil {
+		return
+	}
+	r.SetMaxOpenConns(8)
+	r.SetMaxIdleConns(8)
+	return
+}
+
+// Check reads the whole database and reports anything broken.
+func Check(dir string) ([]string, error) {
+	w, wdb, r, err := openDB(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer wdb.Close()
+	defer w.Close()
+	defer r.Close()
+	var bad []string
+	rows, err := r.Query(`
+		select integrity_check from pragma_integrity_check where integrity_check <> 'ok'
+		union all select 'session '||id||' counts '||messages||' messages but has '||(select count(*) from messages where session=s.id)
+			from sessions s where messages <> (select count(*) from messages where session=s.id)
+		union all select 'session '||id||' counts '||steps||' steps but has '||(select count(*) from steps where session=s.id)
+			from sessions s where steps <> (select count(*) from steps where session=s.id)
+		union all select distinct 'session '||p.session||' has leftover text of finished step '||p.step
+			from partial p join sessions s on s.id=p.session where p.step <= s.steps`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			return nil, err
+		}
+		bad = append(bad, s)
+	}
+	return bad, rows.Err()
+}

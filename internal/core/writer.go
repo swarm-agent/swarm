@@ -1,0 +1,183 @@
+package core
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"swarm/wire"
+)
+
+var ErrClosed = errors.New("Swarm is shutting down")
+
+// Tx is one change on its way to disk. Only the writer has one.
+type Tx struct {
+	conn *sql.Conn
+	st   map[string]*sql.Stmt
+	evs  []wire.Event
+	now  int64
+}
+
+func (t *Tx) stmt(q string) (*sql.Stmt, error) {
+	if s := t.st[q]; s != nil {
+		return s, nil
+	}
+	s, err := t.conn.PrepareContext(context.Background(), q)
+	if err == nil {
+		t.st[q] = s
+	}
+	return s, err
+}
+
+func (t *Tx) exec(q string, args ...any) (sql.Result, error) {
+	s, err := t.stmt(q)
+	if err != nil {
+		return nil, err
+	}
+	return s.Exec(args...)
+}
+
+func (t *Tx) row(q string, args ...any) scanner {
+	s, err := t.stmt(q)
+	if err != nil {
+		return badRow{err}
+	}
+	return s.QueryRow(args...)
+}
+
+type scanner interface{ Scan(...any) error }
+type badRow struct{ err error }
+
+func (b badRow) Scan(...any) error { return b.err }
+
+// event records a change under the next number. Clients get it after the commit.
+func (t *Tx) event(e wire.Event) error {
+	data, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	r, err := t.exec("insert into events(at,data) values(?,?)", t.now, string(data))
+	if err != nil {
+		return err
+	}
+	e.Seq, err = r.LastInsertId()
+	t.evs = append(t.evs, e)
+	return err
+}
+
+type op struct {
+	do   func(*Tx) error
+	live *Live // the step this ends, if it ends one
+	err  error
+	done chan error
+}
+
+// write queues a change and returns once it is on disk and sent to clients.
+func (c *Core) write(ctx context.Context, live *Live, do func(*Tx) error) error {
+	o := &op{do: do, live: live, done: make(chan error, 1)}
+	select {
+	case c.ops <- o:
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.quit:
+		return ErrClosed
+	}
+	// Once queued it may be saved, so wait to find out.
+	select {
+	case err := <-o.done:
+		return err
+	case <-c.written:
+		select {
+		case err := <-o.done:
+			return err
+		default:
+			return ErrClosed
+		}
+	}
+}
+
+// writer is the only code that changes the database. It saves everything that
+// is waiting in one go, with one disk sync.
+func (c *Core) writer() {
+	defer close(c.written)
+	st := map[string]*sql.Stmt{}
+	defer func() { // or the database cannot close cleanly
+		for _, s := range st {
+			s.Close()
+		}
+	}()
+	for {
+		var batch []*op
+		select {
+		case o := <-c.ops:
+			batch = append(batch, o)
+		case <-c.quit:
+			select {
+			case o := <-c.ops:
+				batch = append(batch, o)
+			default:
+				return
+			}
+		}
+	more:
+		for len(batch) < 1000 {
+			select {
+			case o := <-c.ops:
+				batch = append(batch, o)
+			default:
+				break more
+			}
+		}
+		tx := &Tx{conn: c.w, st: st, now: time.Now().UnixMilli()}
+		err := tx.commit(batch)
+		if err == nil {
+			var ended []*Live
+			for _, o := range batch {
+				if o.err == nil && o.live != nil {
+					ended = append(ended, o.live)
+				}
+			}
+			if len(tx.evs) > 0 || len(ended) > 0 {
+				c.hub.publish(tx.evs, ended)
+			}
+		}
+		for _, o := range batch {
+			if err != nil {
+				o.err = err
+			}
+			o.done <- o.err
+		}
+	}
+}
+
+// commit saves a batch. A change that fails is undone alone; an error here
+// means nothing in the batch was saved.
+func (t *Tx) commit(batch []*op) (err error) {
+	if _, err = t.exec("begin immediate"); err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			t.exec("rollback")
+		}
+	}()
+	for _, o := range batch {
+		if _, err = t.exec("savepoint one"); err != nil {
+			return err
+		}
+		mark := len(t.evs)
+		if o.err = o.do(t); o.err != nil {
+			t.evs = t.evs[:mark]
+			if _, err = t.exec("rollback to one"); err != nil {
+				return err
+			}
+		}
+		if _, err = t.exec("release one"); err != nil {
+			return err
+		}
+	}
+	_, err = t.exec("commit")
+	return err
+}
