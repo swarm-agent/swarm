@@ -98,7 +98,7 @@ func (s *Swarm) Start() {
 		if _, err := s.C.Status(bg); err == nil {
 			return
 		} else if time.Now().After(end) {
-			Must(0, fmt.Errorf("Swarm did not start: %w", err))
+			Must(0, fmt.Errorf("Swarm did not start: %w\n%s", err, s.Log()))
 		}
 	}
 }

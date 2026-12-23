@@ -545,9 +545,9 @@ func torn() {
 		w.End(syscall.SIGKILL)
 		w.Start()
 		for _, id := range ids {
-			s, _ := w.done(id, 0)
-			if s.Status != wire.Idle {
-				Wrong("after a kill: %s %s", s.Status, s.Error)
+			s, a := w.done(id, 0)
+			if s.Status != wire.Idle || len(a) != 4 {
+				Wrong("after a kill: %s %s, %d of 4 answers", s.Status, s.Error, len(a))
 				continue
 			}
 			for _, l := range strings.Split(w.git("diff", "--name-status", "main", s.Branch), "\n") {
@@ -557,7 +557,7 @@ func torn() {
 					}
 				}
 			}
-			if got := w.git("show", s.Branch+":d1/sub/f1.txt"); got != "mine" {
+			if got := w.git("show", s.Branch+":d1/sub/f1.txt"); got != "mine" && a[0].Text == "done" {
 				Wrong("an edit is lost: %.40q", got)
 			}
 		}
