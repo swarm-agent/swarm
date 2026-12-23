@@ -1,0 +1,140 @@
+// Package claudecode lets agents think with the Claude Code program that the
+// person has installed and signed in to. Swarm runs that program unchanged, never
+// sees a password or a key, and never switches to one that costs extra.
+//
+// Claude Code brings its own agent loop, tools, rules and memory. All but the
+// loop are off here, so an agent is the same whichever provider it uses. The
+// loop is cut into steps: Claude Code waits for the answers to its tool calls
+// while Swarm saves the step and runs the tools.
+//
+// Two things it adds to every prompt cannot be turned off: the email address of
+// the account, and a note that names Provider.dir as the working folder. So the
+// system prompt has to name the folder an agent really works in.
+package claudecode
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"sync"
+	"time"
+
+	"swarm/internal/provider"
+)
+
+// Provider is Claude Code on this computer.
+type Provider struct {
+	dir string // where the program runs; it finds its saved conversations by it
+
+	mu      sync.Mutex
+	status  provider.Status
+	checked time.Time
+}
+
+// New makes the provider. dir is an empty folder that only Swarm uses.
+func New(dir string) *Provider { return &Provider{dir: dir} }
+
+const (
+	recheckReady  = 5 * time.Minute
+	recheckBroken = 2 * time.Second // so a new sign-in is noticed at once
+	checkTime     = 15 * time.Second
+)
+
+func (p *Provider) Status(ctx context.Context) provider.Status {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	keep := recheckBroken
+	if p.status.Ready {
+		keep = recheckReady
+	}
+	if time.Since(p.checked) < keep {
+		return p.status
+	}
+	ctx, cancel := context.WithTimeout(ctx, checkTime)
+	defer cancel()
+	models, err := p.check(ctx)
+	if ctx.Err() == context.Canceled {
+		return provider.Status{Problem: "the check was cut off"} // says nothing about Claude Code
+	}
+	p.status, p.checked = provider.Status{Ready: err == nil, Models: models}, time.Now()
+	if err != nil {
+		p.status.Problem = err.Error()
+	}
+	return p.status
+}
+
+func (p *Provider) check(ctx context.Context) ([]provider.Model, error) {
+	path, err := find()
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, path, "auth", "status")
+	cmd.Env = environment()
+	out, err := cmd.Output()
+	var auth struct{ LoggedIn bool }
+	if json.Unmarshal(out, &auth) != nil {
+		return nil, fmt.Errorf("Claude Code did not say whether it is signed in: %v", err)
+	}
+	if !auth.LoggedIn {
+		return nil, errors.New("Claude Code is not signed in. Run: claude auth login")
+	}
+	proc, err := p.start(provider.Setup{}, state{})
+	if err != nil {
+		return nil, err
+	}
+	defer proc.close()
+	select {
+	case hello := <-proc.hello:
+		return hello.models(), hello.err
+	case <-proc.ended:
+		return nil, proc.why()
+	case <-ctx.Done():
+		return nil, errors.New("Claude Code did not answer in time")
+	}
+}
+
+// models turns Claude Code's own list into Swarm's. "default" is left out: it
+// may mean another model tomorrow.
+func (h hello) models() (list []provider.Model) {
+	for _, m := range h.Models {
+		if m.Value != "default" {
+			list = append(list, provider.Model{ID: m.Value, Name: m.DisplayName, Efforts: m.SupportedEffortLevels})
+		}
+	}
+	return
+}
+
+func find() (string, error) {
+	path, err := exec.LookPath("claude")
+	if err != nil {
+		return "", &provider.Error{Kind: provider.SignIn, Text: "Claude Code is not installed, or its folder is not in Swarm's PATH. See https://claude.com/claude-code"}
+	}
+	return path, nil
+}
+
+// environment is all that Claude Code gets to see of Swarm's surroundings. Keys
+// such as ANTHROPIC_API_KEY are not in it, so only the person's sign-in is used.
+func environment() []string {
+	env := []string{
+		// Swarm decides how long a tool may take.
+		"MCP_TOOL_TIMEOUT=2000000000", "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=2000000000",
+		"MAX_MCP_OUTPUT_TOKENS=500000",
+		"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
+		"CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1", // it would write everything at the end
+		"DISABLE_AUTOUPDATER=1",                       // not from hundreds of agents at once
+	}
+	for _, k := range []string{
+		"PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "CLAUDE_CONFIG_DIR",
+		"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR",
+		"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
+		"NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR",
+	} {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
+}

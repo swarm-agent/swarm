@@ -3,8 +3,8 @@
 Runs many AI agents in parallel, in the background. Everything it does goes
 through one API; the app, the command line and other programs are all clients.
 
-This is the storage and streaming core (step 1). There is no AI model yet: the
-only model is a script that writes known text, for the benchmark.
+Agents can talk to Claude through the Claude Code program you are signed in to.
+They have no tools yet.
 
     go build -o swarm ./cmd/swarm
     ./swarm daemon      # everything is kept in ~/.swarm
@@ -17,12 +17,15 @@ only model is a script that writes known text, for the benchmark.
 | --- | --- |
 | `cmd/swarm` | the command: starts the daemon |
 | `internal/core` | storage, live text, running agents, telling clients |
-| `internal/model` | the one way to a model, and the scripted one |
+| `internal/provider` | the one way to an AI; one folder for each provider |
 | `internal/api` | the HTTP API |
 | `wire` | the JSON clients see |
 | `client` | a Go client |
 | `bench/core` | the benchmark; results in `bench/results/core.jsonl` |
+| `bench/provider` | checks a provider with real calls; the same checks for every one |
+| `bench/claudecode` | breaks the connection of Claude Code on purpose; free |
 | `docs/api.md` | the API for client authors |
+| `docs/providers.md` | how to add a provider |
 
 ## How the core works
 
@@ -45,6 +48,9 @@ only model is a script that writes known text, for the benchmark.
 
 - No unit tests. The benchmark says whether a part works and how fast. Run
   `go run ./bench/core` before a commit; it takes about a minute.
+- After a change to a provider, run `go run ./bench/provider` with one of its
+  cheap models, which uses a little of your plan. For Claude Code also run
+  `go run ./bench/claudecode`, which is free.
 - A bug that could come back goes into the benchmark. Do not change a benchmark
   in the same commit as the code it judges.
 - Never change the database outside `Core.write`. Never wait for a model, a

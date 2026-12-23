@@ -91,9 +91,16 @@ func (c *Client) Sessions(ctx context.Context, limit int) (list []wire.Session, 
 	return out.Sessions, out.Seq, err
 }
 
-func (c *Client) Create(ctx context.Context, key, title, model string) (s wire.Session, err error) {
-	err = c.call(ctx, "POST", "/sessions", map[string]string{"key": key, "title": title, "model": model}, &s)
+func (c *Client) Create(ctx context.Context, in wire.NewSession) (s wire.Session, err error) {
+	err = c.call(ctx, "POST", "/sessions", in, &s)
 	return
+}
+
+// Providers says which providers and models can be used now.
+func (c *Client) Providers(ctx context.Context) (map[string]wire.Provider, error) {
+	var out struct{ Providers map[string]wire.Provider }
+	err := c.call(ctx, "GET", "/providers", nil, &out)
+	return out.Providers, err
 }
 
 func (c *Client) Session(ctx context.Context, id string) (s wire.Session, err error) {

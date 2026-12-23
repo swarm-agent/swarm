@@ -1,0 +1,142 @@
+// Package script is a provider without an AI. It writes a known text at a
+// known speed, so a benchmark can check every byte. It is only there when Swarm
+// is started with --script-model.
+package script
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"swarm/internal/provider"
+)
+
+type Provider struct{}
+
+// Plan is what a model's name asks for, such as
+// script/tokens=20&think=5&rate=17&steps=3&fail=2
+type Plan struct {
+	Tokens, Think int // words in each step
+	Rate          int // words a second
+	Steps         int // steps in answer to a message
+	Fail          int // the step that fails halfway
+	Redo          int // the step that starts again halfway
+	Wait          int // milliseconds before each step
+}
+
+func Parse(model string) (Plan, error) {
+	v, err := url.ParseQuery(strings.TrimPrefix(model, "script/"))
+	if err != nil {
+		return Plan{}, err
+	}
+	num := func(k string, def int) int {
+		if n, err := strconv.Atoi(v.Get(k)); err == nil && n >= 0 {
+			return n
+		}
+		return def
+	}
+	p := Plan{num("tokens", 20), num("think", 0), num("rate", 50), num("steps", 1), num("fail", 0), num("redo", 0), num("wait", 0)}
+	if p.Rate == 0 {
+		return p, errors.New("the script's rate must be above 0")
+	}
+	return p, nil
+}
+
+// Token is word i of the given step in answer to a message.
+func Token(answerTo string, step, i int, think bool) string {
+	kind := "t"
+	if think {
+		kind = "é" // two bytes, so byte offsets are tested too
+	}
+	return fmt.Sprintf("%s:%s%d.%d ", answerTo, kind, step, i)
+}
+
+// Text is everything the script writes in one step.
+func Text(answerTo string, step, n int, think bool) string {
+	var b strings.Builder
+	for i := range n {
+		b.WriteString(Token(answerTo, step, i, think))
+	}
+	return b.String()
+}
+
+func (Provider) Status(context.Context) provider.Status {
+	return provider.Status{Ready: true, Models: []provider.Model{{ID: "tokens=20", Name: "Scripted text, not an AI"}}}
+}
+
+func (Provider) Open(_ context.Context, s provider.Setup) (provider.Chat, error) {
+	p, err := Parse(s.Model)
+	if err != nil {
+		return nil, err
+	}
+	c := &chat{plan: p}
+	c.hear(s.History)
+	return c, nil
+}
+
+type chat struct {
+	plan  Plan
+	to    string // the message it answers
+	step  int    // steps done in answer to it
+	heard int
+}
+
+func (c *chat) hear(news []provider.Message) {
+	for _, m := range news {
+		c.heard++
+		switch m.Role {
+		case provider.User:
+			c.to, c.step = m.Text, 0
+		case provider.Assistant:
+			c.step++
+		}
+	}
+}
+
+func (c *chat) Step(ctx context.Context, news []provider.Message, out provider.Out) (provider.Reply, error) {
+	c.hear(news)
+	c.step++
+	p, step, start := c.plan, c.step, time.Now().Add(time.Duration(c.plan.Wait)*time.Millisecond)
+	total := p.Think + p.Tokens
+	write := func(from, to int) error {
+		for i := from; i < to; i++ {
+			due := start.Add(time.Duration(i+1) * time.Second / time.Duration(p.Rate))
+			if d := time.Until(due); d > 0 {
+				select {
+				case <-time.After(d):
+				case <-ctx.Done():
+				}
+			}
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
+			}
+			if i < p.Think {
+				out.Think(Token(c.to, step, i, true))
+			} else {
+				out.Text(Token(c.to, step, i-p.Think, false))
+			}
+		}
+		return nil
+	}
+	if p.Fail == step || p.Redo == step {
+		if err := write(0, total/2); err != nil {
+			return provider.Reply{}, err
+		}
+		if p.Fail == step {
+			return provider.Reply{}, &provider.Error{Kind: provider.Bad, Text: "the script was told to fail here"}
+		}
+		out.Restart()
+		start = time.Now()
+	}
+	if err := write(0, total); err != nil {
+		return provider.Reply{}, err
+	}
+	r := provider.Reply{More: step < p.Steps, Usage: provider.Usage{Input: int64(c.heard), Output: int64(total)}}
+	return r, nil
+}
+
+func (c *chat) Close() {}

@@ -19,7 +19,9 @@ import (
 	"swarm/client"
 	"swarm/internal/api"
 	"swarm/internal/core"
-	"swarm/internal/model"
+	"swarm/internal/provider"
+	"swarm/internal/provider/claudecode"
+	"swarm/internal/provider/script"
 )
 
 const usage = `swarm runs AI agents in parallel.
@@ -40,12 +42,12 @@ func main() {
 	f := flag.NewFlagSet("swarm", flag.ExitOnError)
 	f.Usage = func() { fmt.Print(usage) }
 	dir := f.String("dir", filepath.Join(home, ".swarm"), "")
-	script := f.Bool("script-model", false, "")
+	scripted := f.Bool("script-model", false, "")
 	f.Parse(os.Args[2:])
 	var err error
 	switch os.Args[1] {
 	case "daemon":
-		err = daemon(*dir, *script)
+		err = daemon(*dir, *scripted)
 	case "status":
 		err = status(*dir)
 	case "check":
@@ -81,18 +83,19 @@ func lock(dir string) (*os.File, error) {
 // 32 MB of garbage or more, instead of many times a second while little is in use.
 var spare = make([]byte, 32<<20)
 
-func daemon(dir string, script bool) error {
+func daemon(dir string, scripted bool) error {
 	syscall.Umask(0o077) // everything Swarm makes is for this user only
 	l, err := lock(dir)
 	if err != nil {
 		return err
 	}
 	defer l.Close()
-	models := model.Set{}
-	if script {
-		models["script"] = model.Script{}
+	// One line for each provider.
+	providers := provider.Set{"claude": claudecode.New(filepath.Join(dir, "claude"))}
+	if scripted {
+		providers["script"] = script.Provider{}
 	}
-	c, err := core.Open(dir, models)
+	c, err := core.Open(dir, providers)
 	if err != nil {
 		return err
 	}

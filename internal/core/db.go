@@ -18,6 +18,7 @@ create table sessions(
 	key text unique,                      -- given by the client, so a retry makes no second session
 	title text not null,
 	model text not null,
+	effort text not null default '',
 	status text not null,
 	error text not null default '',
 	messages integer not null default 0,  -- number of the newest message
@@ -36,11 +37,13 @@ create table messages(
 	step integer not null,
 	try integer not null,
 	role text not null,
+	model text not null,                  -- who wrote it, if a model did
 	text text not null,
 	think text not null,
 	cut integer not null,
 	at integer not null,
 	key text,
+	state blob,                           -- the provider's own note, only for that provider
 	unique(session, n)
 );
 create index messages_step on messages(session, step, n);
@@ -57,7 +60,9 @@ create table steps(
 	result text not null,                 -- ok, failed or stopped
 	started integer not null,
 	ended integer not null,
-	input integer not null,
+	input integer not null,               -- all tokens read, with the next two
+	cache_read integer not null,
+	cache_write integer not null,
 	output integer not null,
 	unique(session, n)
 ) without rowid;

@@ -26,6 +26,9 @@ func Handler(c *core.Core) http.Handler {
 		})
 	}
 	on("GET /v1/status", func(r *http.Request) (any, error) { return c.Status(Version), nil })
+	on("GET /v1/providers", func(r *http.Request) (any, error) {
+		return map[string]any{"providers": c.Providers(r.Context())}, nil
+	})
 	on("GET /v1/sessions", func(r *http.Request) (any, error) {
 		limit, err := num(r, "limit", 100, 1000)
 		if err != nil {
@@ -39,11 +42,11 @@ func Handler(c *core.Core) http.Handler {
 		return map[string]any{"seq": seq, "sessions": list}, err
 	})
 	on("POST /v1/sessions", func(r *http.Request) (any, error) {
-		var in struct{ Key, Title, Model string }
+		var in wire.NewSession
 		if err := body(r, &in); err != nil {
 			return nil, err
 		}
-		return c.Create(r.Context(), in.Key, in.Title, in.Model)
+		return c.Create(r.Context(), in)
 	})
 	on("GET /v1/sessions/{id}", func(r *http.Request) (any, error) { return c.Session(r.Context(), r.PathValue("id")) })
 	on("GET /v1/sessions/{id}/messages", func(r *http.Request) (any, error) {

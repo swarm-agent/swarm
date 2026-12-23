@@ -18,12 +18,12 @@ type sessionRow struct {
 }
 
 const (
-	sessionCols = "select id,title,model,status,error,messages,steps,try,created,updated from sessions"
-	messageCols = "select session,n,step,try,role,text,think,cut,at from messages"
+	sessionCols = "select id,title,model,effort,status,error,messages,steps,try,created,updated from sessions"
+	messageCols = "select session,n,step,try,role,model,text,think,cut,at from messages"
 )
 
 func scanSession(r scanner) (s sessionRow, err error) {
-	err = r.Scan(&s.ID, &s.Title, &s.Model, &s.Status, &s.Error, &s.Messages, &s.Steps, &s.try, &s.Created, &s.Updated)
+	err = r.Scan(&s.ID, &s.Title, &s.Model, &s.Effort, &s.Status, &s.Error, &s.Messages, &s.Steps, &s.try, &s.Created, &s.Updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -31,7 +31,7 @@ func scanSession(r scanner) (s sessionRow, err error) {
 }
 
 func scanMessage(r scanner) (m wire.Message, err error) {
-	err = r.Scan(&m.Session, &m.N, &m.Step, &m.Try, &m.Role, &m.Text, &m.Think, &m.Cut, &m.At)
+	err = r.Scan(&m.Session, &m.N, &m.Step, &m.Try, &m.Role, &m.Model, &m.Text, &m.Think, &m.Cut, &m.At)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -167,7 +167,7 @@ func (c *Core) Usage(ctx context.Context, since int64, by []string) ([]wire.Usag
 		}
 		cols = append(cols, usageBy[b])
 	}
-	q := "select " + strings.Join(append(slices.Clone(cols), "count(*)", "coalesce(sum(input),0)", "coalesce(sum(output),0)"), ",") + " from steps where ended>=?"
+	q := "select " + strings.Join(append(slices.Clone(cols), "count(*)", "coalesce(sum(input),0)", "coalesce(sum(cache_read),0)", "coalesce(sum(cache_write),0)", "coalesce(sum(output),0)"), ",") + " from steps where ended>=?"
 	if len(cols) > 0 {
 		q += " group by " + strings.Join(cols, ",") + " order by " + strings.Join(cols, ",")
 	}
@@ -184,7 +184,7 @@ func (c *Core) Usage(ctx context.Context, since int64, by []string) ([]wire.Usag
 		for i := range vals {
 			into = append(into, &vals[i])
 		}
-		if err := rows.Scan(append(into, &u.Steps, &u.Input, &u.Output)...); err != nil {
+		if err := rows.Scan(append(into, &u.Steps, &u.Input, &u.CacheRead, &u.CacheWrite, &u.Output)...); err != nil {
 			return nil, err
 		}
 		if len(by) > 0 {

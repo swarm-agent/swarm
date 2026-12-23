@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"swarm/internal/model"
+	"swarm/internal/provider"
 	"swarm/wire"
 )
 
@@ -27,15 +27,15 @@ var (
 )
 
 type Core struct {
-	w       *sql.Conn
-	wdb, r  *sql.DB
-	models  model.Set
-	place   string
-	hub     hub
-	ops     chan *op
-	quit    chan struct{} // the writer finishes what is queued and ends
-	written chan struct{} // the writer has ended
-	closed  chan struct{} // Close has begun: stop trying again
+	w         *sql.Conn
+	wdb, r    *sql.DB
+	providers provider.Set
+	place     string
+	hub       hub
+	ops       chan *op
+	quit      chan struct{} // the writer finishes what is queued and ends
+	written   chan struct{} // the writer has ended
+	closed    chan struct{} // Close has begun: stop trying again
 
 	mu      sync.Mutex
 	runs    map[string]*run
@@ -48,13 +48,13 @@ type run struct {
 }
 
 // Open starts the core and carries on with every step that was cut off.
-func Open(dir string, models model.Set) (*Core, error) {
+func Open(dir string, providers provider.Set) (*Core, error) {
 	w, wdb, r, err := openDB(dir)
 	if err != nil {
 		return nil, err
 	}
 	place, _ := os.Hostname()
-	c := &Core{w: w, wdb: wdb, r: r, models: models, place: place, ops: make(chan *op, 1024),
+	c := &Core{w: w, wdb: wdb, r: r, providers: providers, place: place, ops: make(chan *op, 1024),
 		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), runs: map[string]*run{}}
 	c.hub = hub{c: c, subs: map[*Sub]struct{}{}, lives: map[string]*Live{}}
 	if c.hub.head, err = head(r); err != nil {
@@ -118,18 +118,18 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		return wire.Session{}, err
 	}
 	s.Updated = t.now
-	if _, err := t.exec("update sessions set title=?,model=?,status=?,error=?,messages=?,steps=?,try=?,updated=? where id=?",
-		s.Title, s.Model, s.Status, s.Error, s.Messages, s.Steps, s.try, s.Updated, id); err != nil {
+	if _, err := t.exec("update sessions set title=?,model=?,effort=?,status=?,error=?,messages=?,steps=?,try=?,updated=? where id=?",
+		s.Title, s.Model, s.Effort, s.Status, s.Error, s.Messages, s.Steps, s.try, s.Updated, id); err != nil {
 		return wire.Session{}, err
 	}
 	return s.Session, t.event(wire.Event{Session: &s.Session})
 }
 
 // addMessage saves a message once and tells clients about it without its text.
-func (t *Tx) addMessage(m *wire.Message, key string) error {
+func (t *Tx) addMessage(m *wire.Message, key string, state []byte) error {
 	m.At, m.TextBytes, m.ThinkBytes = t.now, len(m.Text), len(m.Think)
-	if _, err := t.exec("insert into messages(session,n,step,try,role,text,think,cut,at,key) values(?,?,?,?,?,?,?,?,?,?)",
-		m.Session, m.N, m.Step, m.Try, m.Role, m.Text, m.Think, m.Cut, m.At, nullable(key)); err != nil {
+	if _, err := t.exec("insert into messages(session,n,step,try,role,model,text,think,cut,at,key,state) values(?,?,?,?,?,?,?,?,?,?,?,?)",
+		m.Session, m.N, m.Step, m.Try, m.Role, m.Model, m.Text, m.Think, m.Cut, m.At, nullable(key), state); err != nil {
 		return err
 	}
 	e := *m
@@ -145,21 +145,21 @@ func nullable(s string) any {
 }
 
 // Create makes a session. The same key gives back the same session.
-func (c *Core) Create(ctx context.Context, key, title, modelName string) (s wire.Session, err error) {
-	if _, err := c.models.Find(modelName); err != nil {
+func (c *Core) Create(ctx context.Context, in wire.NewSession) (s wire.Session, err error) {
+	if err := c.providers.Check(in.Model); err != nil {
 		return s, Refused{err}
 	}
 	err = c.write(ctx, nil, func(t *Tx) error {
-		if key != "" {
-			old, err := scanSession(t.row(sessionCols+" where key=?", key))
+		if in.Key != "" {
+			old, err := scanSession(t.row(sessionCols+" where key=?", in.Key))
 			if err != ErrNotFound {
 				s = old.Session
 				return err
 			}
 		}
-		s = wire.Session{ID: newID("s"), Title: title, Model: modelName, Status: wire.Idle, Created: t.now, Updated: t.now}
-		if _, err := t.exec("insert into sessions(id,key,title,model,status,created,updated) values(?,?,?,?,?,?,?)",
-			s.ID, nullable(key), s.Title, s.Model, s.Status, s.Created, s.Updated); err != nil {
+		s = wire.Session{ID: newID("s"), Title: in.Title, Model: in.Model, Effort: in.Effort, Status: wire.Idle, Created: t.now, Updated: t.now}
+		if _, err := t.exec("insert into sessions(id,key,title,model,effort,status,created,updated) values(?,?,?,?,?,?,?,?)",
+			s.ID, nullable(in.Key), s.Title, s.Model, s.Effort, s.Status, s.Created, s.Updated); err != nil {
 			return err
 		}
 		return t.event(wire.Event{Session: &s})
@@ -190,7 +190,7 @@ func (c *Core) Send(ctx context.Context, session, key, text string) (m wire.Mess
 			if s.Status != wire.Running {
 				s.Status, s.Error, start = wire.Running, "", true
 			}
-			return t.addMessage(&m, key)
+			return t.addMessage(&m, key, nil)
 		})
 		return err
 	})
@@ -257,6 +257,11 @@ func (c *Core) prune() {
 			return
 		}
 	}
+}
+
+// Providers says which providers and models can be used now.
+func (c *Core) Providers(ctx context.Context) map[string]provider.Status {
+	return c.providers.Status(ctx)
 }
 
 func (c *Core) Status(version string) wire.Status {

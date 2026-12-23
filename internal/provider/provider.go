@@ -1,0 +1,202 @@
+// Package provider is the one way Swarm talks to an AI. Each provider lives in
+// its own package below this one and nothing else in Swarm knows its name:
+// docs/providers.md says how to add one.
+package provider
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"swarm/wire"
+)
+
+// Provider connects Swarm to one AI service or program. It is used by many
+// agents at the same time.
+type Provider interface {
+	// Status says whether the provider can work now, and with which models. It
+	// costs nothing: no text is made.
+	Status(ctx context.Context) Status
+
+	// Open starts or continues a conversation. The caller closes it.
+	Open(ctx context.Context, s Setup) (Chat, error)
+}
+
+// Chat is one agent's conversation. It is used by one goroutine at a time.
+type Chat interface {
+	// Step hands over what is new and lets the model write once. A step ends
+	// when the model wants tools or has finished. If the reply has calls, the
+	// next step's news starts with a result for each of them.
+	//
+	// A reply that comes with an error still has the usage: it was paid for.
+	//
+	// When ctx ends, Step returns soon, and the chat can only be closed.
+	Step(ctx context.Context, news []Message, out Out) (Reply, error)
+
+	Close()
+}
+
+// Out takes what the model writes, the moment it arrives. It never waits for a
+// disk or a client.
+type Out interface {
+	Text(s string)
+	Think(s string)
+	// Restart says that the provider is making the step again from the start:
+	// everything written in it so far is void.
+	Restart()
+}
+
+// Setup is all a provider needs to know about a conversation.
+type Setup struct {
+	Model  string // without the provider's name
+	Effort string // one of the model's efforts; empty leaves it to the provider
+	System string
+	Tools  []Tool
+	// History is what was said before, oldest first. It only ever grows, so
+	// what a provider has cached stays valid.
+	// Every call in it has a result in the next message: Swarm fills in those
+	// that a stop or a crash left open.
+	History []Message
+}
+
+type Role string
+
+const (
+	User      Role = "user"
+	Assistant Role = "assistant"
+	Tools     Role = "tools" // what the tools answered
+)
+
+type Message struct {
+	Role    Role
+	Text    string
+	Calls   []Call          // tools the assistant asked for
+	Results []Result        // what they answered
+	State   json.RawMessage // Reply.State of this step, if this provider made it
+}
+
+type Tool struct {
+	Name, Description string
+	Schema            json.RawMessage // JSON Schema of the input
+}
+
+type Call struct {
+	ID, Name string
+	Input    json.RawMessage
+}
+
+type Result struct {
+	ID, Name string // of the call
+	Text     string
+	Failed   bool
+}
+
+type Reply struct {
+	Calls []Call
+	More  bool // no calls, but the model has more to say: do another step
+	Usage Usage
+	// State is the provider's own note about this step, such as signed thinking
+	// or where to continue. Swarm saves it and hands it back in Setup.History.
+	State json.RawMessage
+}
+
+// Usage counts tokens. Input holds everything the model read, including what
+// came from a cache and what was put in one.
+type Usage struct{ Input, CacheRead, CacheWrite, Output int64 }
+
+// Status and Model are what clients see too. A provider names its models without
+// its own name in front.
+type (
+	Status = wire.Provider
+	Model  = wire.Model
+)
+
+// Kind sorts errors by what can be done about them.
+type Kind string
+
+const (
+	SignIn Kind = "sign_in" // the person has to sign in or pay
+	Limit  Kind = "limit"   // the plan or rate limit is used up; see Error.Until
+	Busy   Kind = "busy"    // the service or the network has trouble; later works
+	Bad    Kind = "bad"     // asking again gives the same error
+)
+
+// Error is a failure whose kind the provider knows.
+type Error struct {
+	Kind  Kind
+	Text  string
+	Until time.Time // when a limit ends, if known
+}
+
+func (e *Error) Error() string { return e.Text }
+
+// Set holds the connected providers by name. "claude/opus" is the model "opus"
+// of the provider "claude".
+type Set map[string]Provider
+
+func (s Set) find(model string) (Provider, string, error) {
+	name, rest, _ := strings.Cut(model, "/")
+	p := s[name]
+	if p == nil {
+		return nil, "", fmt.Errorf("the model %q needs a provider called %q, and none is connected", model, name)
+	}
+	if rest == "" {
+		return nil, "", fmt.Errorf("%q is a provider: name one of its models too", name)
+	}
+	return p, rest, nil
+}
+
+// Check says whether a model's name leads to a provider.
+func (s Set) Check(model string) error {
+	_, _, err := s.find(model)
+	return err
+}
+
+// Open is Provider.Open with the provider's name in front of the model's.
+func (s Set) Open(ctx context.Context, set Setup) (Chat, error) {
+	p, model, err := s.find(set.Model)
+	if err != nil {
+		return nil, err
+	}
+	set.Model = model
+	for _, t := range set.Tools {
+		if t.Name == "" || !json.Valid(t.Schema) { // most providers would only leave it out
+			return nil, fmt.Errorf("the tool %q has no valid schema", t.Name)
+		}
+	}
+	return p.Open(ctx, set)
+}
+
+// Same says whether two models belong to one provider, which can then read the
+// state the other left.
+func Same(a, b string) bool {
+	a, _, _ = strings.Cut(a, "/")
+	b, _, _ = strings.Cut(b, "/")
+	return a == b
+}
+
+// Status asks every provider at once.
+func (s Set) Status(ctx context.Context) map[string]Status {
+	all := map[string]Status{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for name, p := range s {
+		wg.Go(func() {
+			st := p.Status(ctx)
+			models := make([]Model, len(st.Models)) // never nil, and the provider's own list stays as it is
+			for i, m := range st.Models {
+				m.ID = name + "/" + m.ID
+				models[i] = m
+			}
+			st.Models = models
+			mu.Lock()
+			all[name] = st
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+	return all
+}

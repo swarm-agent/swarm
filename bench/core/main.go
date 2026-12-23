@@ -27,7 +27,7 @@ import (
 	"time"
 
 	"swarm/client"
-	"swarm/internal/model"
+	scripted "swarm/internal/provider/script"
 	"swarm/wire"
 )
 
@@ -163,7 +163,7 @@ func each(n int, f func(i int)) {
 func (s *swarm) sessions(n int, name, script string) []string {
 	ids := make([]string, n)
 	each(n, func(i int) {
-		ids[i] = must(s.c.Create(bg, fmt.Sprint(name, i), fmt.Sprint(name, " ", i), script)).ID
+		ids[i] = must(s.c.Create(bg, wire.NewSession{Key: fmt.Sprint(name, i), Title: fmt.Sprint(name, " ", i), Model: script})).ID
 	})
 	return ids
 }
@@ -184,7 +184,7 @@ func load(name string, agents, rate, secs int, limits [6]float64) {
 	s := begin()
 	defer s.finish()
 	if agents > 1 {
-		s.sessions(500-agents, "old", "script/")
+		s.sessions(500-agents, "old", "script/tokens=20")
 	}
 	const steps = 4
 	script := fmt.Sprintf("script/tokens=%d&think=%d&rate=%d&steps=%d", rate*secs/steps*3/4, rate*secs/steps/4, rate, steps)
@@ -253,7 +253,7 @@ type text struct{ text, think string }
 // verify replays a session from what the script must have written: every
 // message once, in order, right to the last byte.
 func verify(s *swarm, id, script string, sent []string) map[int]text {
-	p := must(model.ParseScript(script))
+	p := must(scripted.Parse(script))
 	ses := must(s.c.Session(bg, id))
 	var all []wire.Message
 	for {
@@ -292,7 +292,7 @@ func verify(s *swarm, id, script string, sent []string) map[int]text {
 		}
 		k++
 		done++
-		if m.Step != done || m.Cut || m.Text != model.ScriptText(to, k, p.Tokens, false) || m.Think != model.ScriptText(to, k, p.Think, true) {
+		if m.Step != done || m.Cut || m.Text != scripted.Text(to, k, p.Tokens, false) || m.Think != scripted.Text(to, k, p.Think, true) {
 			wrong("session %s step %d (try %d) is not what the script wrote", id, m.Step, m.Try)
 		}
 	}
@@ -394,7 +394,7 @@ func (w *watcher) follow(ctx context.Context, c *client.Client, cut time.Duratio
 // crash runs 300 agents with 20 clients, keeps sending messages, and kills
 // Swarm again and again. Afterwards nothing may be missing, wrong or doubled.
 func crash() {
-	const agents, clients, script = 300, 20, "script/tokens=20&think=6&rate=30&steps=6"
+	const agents, clients, script = 300, 20, "script/tokens=20&think=6&rate=30&steps=6&redo=3"
 	fmt.Printf("crash: %d agents, %d clients, Swarm killed 4 times and restarted once\n", agents, clients)
 	s := begin()
 	ids := s.sessions(agents, "agent", script)
@@ -559,12 +559,12 @@ func rules() {
 		wrong("rules: stopped session is %s", ses.Status)
 	}
 	m := must(s.c.Messages(bg, id, 0, 10))
-	if full := model.ScriptText("x", 1, 200, false); len(m) != 2 || !m[1].Cut || len(m[1].Text) < 50 || !strings.HasPrefix(full, m[1].Text) || m[1].Text == full {
+	if full := scripted.Text("x", 1, 200, false); len(m) != 2 || !m[1].Cut || len(m[1].Text) < 50 || !strings.HasPrefix(full, m[1].Text) || m[1].Text == full {
 		wrong("rules: stopping did not keep the text so far")
 	}
 	must(s.c.Send(bg, id, "", "y"))
 	wait(id, wire.Idle)
-	if m = must(s.c.Messages(bg, id, 3, 10)); len(m) != 1 || m[0].Text != model.ScriptText("y", 1, 200, false) {
+	if m = must(s.c.Messages(bg, id, 3, 10)); len(m) != 1 || m[0].Text != scripted.Text("y", 1, 200, false) {
 		wrong("rules: the session did not carry on after a stop")
 	}
 	// A failure is kept with its reason, and the next message tries again.
@@ -581,13 +581,13 @@ func rules() {
 	wait(id, wire.Idle)
 	verify(s, id, "script/tokens=20&rate=100&steps=1", []string{"x", "y"})
 	// The same key twice is one session and one message.
-	a, b := must(s.c.Create(bg, "same", "", slow)), must(s.c.Create(bg, "same", "", slow))
+	a, b := must(s.c.Create(bg, wire.NewSession{Key: "same", Model: slow})), must(s.c.Create(bg, wire.NewSession{Key: "same", Model: slow}))
 	if a.ID != b.ID {
 		wrong("rules: one key made two sessions")
 	}
 	// What Swarm refuses.
 	var no *client.Refused
-	if _, err := s.c.Create(bg, "", "", "nobody/"); !errors.As(err, &no) || no.Code != 400 {
+	if _, err := s.c.Create(bg, wire.NewSession{Model: "nobody/x"}); !errors.As(err, &no) || no.Code != 400 {
 		wrong("rules: an unknown model was not refused: %v", err)
 	}
 	if _, err := s.c.Send(bg, "nobody", "", "x"); !errors.As(err, &no) || no.Code != 404 {
@@ -658,7 +658,7 @@ func restarts() {
 		before := seen.Load()
 		s.end(sig)
 		have := s.saved(slow[0])
-		number(fmt.Sprintf("text lost by %v, ms", sig), max(0, float64(before-have)/float64(len(model.Token("x", 1, 1000, false)))/200*1000), 500)
+		number(fmt.Sprintf("text lost by %v, ms", sig), max(0, float64(before-have)/float64(len(scripted.Token("x", 1, 1000, false)))/200*1000), 500)
 		s.start()
 		// A client that is there from the first moment sees all the old text.
 		got := map[string]bool{}
@@ -693,7 +693,7 @@ func restarts() {
 	s.end(syscall.SIGTERM)
 	s.start()
 	must(s.c.Stop(bg, id))
-	if m := must(s.c.Messages(bg, id, 1, 10)); len(m) != 1 || !m[0].Cut || m[0].Text == "" || !strings.HasPrefix(model.ScriptText("x", 1, 30, false), m[0].Text) {
+	if m := must(s.c.Messages(bg, id, 1, 10)); len(m) != 1 || !m[0].Cut || m[0].Text == "" || !strings.HasPrefix(scripted.Text("x", 1, 30, false), m[0].Text) {
 		wrong("restarts: stopping right after a restart lost the text: %+v", m)
 	}
 	// A message sent while a step fails is still answered.

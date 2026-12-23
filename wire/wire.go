@@ -16,12 +16,34 @@ type Session struct {
 	ID       string `json:"id"`
 	Title    string `json:"title"`
 	Model    string `json:"model"`
+	Effort   string `json:"effort,omitempty"`
 	Status   string `json:"status"`
 	Error    string `json:"error,omitempty"`
 	Messages int    `json:"messages"` // number of the newest message
 	Steps    int    `json:"steps"`    // finished steps
 	Created  int64  `json:"created"`  // milliseconds since 1970, like every time here
 	Updated  int64  `json:"updated"`
+}
+
+// NewSession asks for a session. The same Key gives back the same session.
+type NewSession struct {
+	Key    string `json:"key,omitempty"`
+	Title  string `json:"title"`
+	Model  string `json:"model"`            // provider and model, such as "claude/opus"
+	Effort string `json:"effort,omitempty"` // how hard it thinks; empty leaves it to the provider
+}
+
+// Provider is a connection to an AI and what it can do now.
+type Provider struct {
+	Ready   bool    `json:"ready"`
+	Problem string  `json:"problem,omitempty"` // what is wrong and how to fix it
+	Models  []Model `json:"models"`
+}
+
+type Model struct {
+	ID      string   `json:"id"` // what NewSession.Model takes
+	Name    string   `json:"name"`
+	Efforts []string `json:"efforts,omitempty"` // lowest first
 }
 
 // Message is one finished message. In an event, Text and Think are left out
@@ -35,7 +57,8 @@ type Message struct {
 	N          int    `json:"n"`
 	Step       int    `json:"step"`
 	Try        int    `json:"try,omitempty"`
-	Role       string `json:"role"` // user or assistant
+	Role       string `json:"role"`            // user or assistant
+	Model      string `json:"model,omitempty"` // who wrote it, if a model did
 	Text       string `json:"text,omitempty"`
 	Think      string `json:"think,omitempty"`
 	TextBytes  int    `json:"text_bytes"`
@@ -78,10 +101,12 @@ type Frame struct {
 
 // Usage is a total over agent steps.
 type Usage struct {
-	Group  map[string]string `json:"group,omitempty"`
-	Steps  int64             `json:"steps"`
-	Input  int64             `json:"input"`
-	Output int64             `json:"output"`
+	Group      map[string]string `json:"group,omitempty"`
+	Steps      int64             `json:"steps"`
+	Input      int64             `json:"input"` // all tokens read, with the next two
+	CacheRead  int64             `json:"cache_read"`
+	CacheWrite int64             `json:"cache_write"`
+	Output     int64             `json:"output"`
 }
 
 type Status struct {

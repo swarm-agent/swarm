@@ -7,28 +7,31 @@ import (
 	"maps"
 	"time"
 
-	"swarm/internal/model"
+	"swarm/internal/provider"
 	"swarm/wire"
 )
 
 // resume carries on with every session that was working when Swarm ended. The
 // step it was on is made again under the next try; until its first word, clients
 // see the text of the old one.
+// The number skips one: a provider may have started a try whose first words were
+// shown but not saved.
 func (c *Core) resume() error {
 	lives := map[string]*Live{}
 	err := c.write(context.Background(), nil, func(t *Tx) error {
 		clear(lives)
-		rows, err := t.conn.QueryContext(context.Background(), "select id,steps+1,try from sessions where status='running'")
+		rows, err := t.conn.QueryContext(context.Background(), `select id,steps+1,max(try,(select coalesce(max(try),0) from partial where session=s.id and step=s.steps+1))+2
+			from sessions s where status='running'`)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
 			l := &Live{}
-			if err := rows.Scan(&l.session, &l.step, &l.try); err != nil {
+			if err := rows.Scan(&l.session, &l.step, &l.next); err != nil {
 				rows.Close()
 				return err
 			}
-			l.next = l.try + 1
+			l.try = l.next - 1
 			lives[l.session] = l
 		}
 		if err := rows.Err(); err != nil {
@@ -57,8 +60,12 @@ func (c *Core) resume() error {
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		_, err = t.exec("update sessions set try=try+1 where status='running'")
-		return err
+		for id, l := range lives {
+			if _, err := t.exec("update sessions set try=? where id=?", l.next, id); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return err
@@ -123,66 +130,88 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 	c.hub.mu.Lock()
 	c.hub.lives[id] = l
 	c.hub.mu.Unlock()
+	var chat provider.Chat
+	hangUp := func() {
+		if chat != nil {
+			chat.Close()
+			chat = nil
+		}
+	}
 	defer func() {
+		hangUp()
 		c.hub.mu.Lock()
 		delete(c.hub.lives, id)
 		c.hub.mu.Unlock()
 	}()
-	talk, err := c.talk(ctx, id, 0, s.Steps+1)
-	if err != nil {
-		return err
-	}
-	for step, try := s.Steps+1, s.try; ; step, try = step+1, 1 {
-		started := time.Now()
-		var reply model.Reply
-		m, err := c.models.Find(s.Model)
-		if err == nil {
-			reply, err = m.Stream(ctx, model.Request{Model: s.Model, Messages: talk}, func(think bool, text string) { c.hub.add(l, think, text) })
-		}
-		if cause := context.Cause(ctx); cause != nil {
-			err = cause
-		}
-		if errors.Is(err, errClosing) {
-			return err
-		}
-		l.mu.Lock()
-		l.ending = true
-		out := wire.Message{Session: id, Step: step, Try: try, Role: "assistant", Text: string(l.parts[0].buf), Think: string(l.parts[1].buf), Cut: err != nil}
-		if l.next > 0 { // this try wrote nothing, so the text is from the one before the restart
-			if err == nil {
-				out.Text, out.Think = "", ""
-			} else {
-				out.Try = l.try
-			}
-		}
-		l.mu.Unlock()
-		more, saveErr := c.endStep(l, out, reply, err, started)
-		if saveErr != nil {
-			return saveErr
-		}
-		if !more {
-			return nil
-		}
-		if out.Text != "" {
-			talk = append(talk, model.Message{Role: out.Role, Text: out.Text})
-		}
-		news, err := c.talk(ctx, id, step+1, step+1)
+	for step := s.Steps + 1; ; step++ {
+		news, err := c.talk(ctx, id, s.Model, step, step)
 		if err != nil {
 			return err
 		}
-		talk = append(talk, news...)
+		started := time.Now()
+		var reply provider.Reply
+		var failed error
+		if chat == nil {
+			history, err := c.talk(ctx, id, s.Model, 0, step-1)
+			if err != nil {
+				return err
+			}
+			chat, failed = c.providers.Open(ctx, provider.Setup{Model: s.Model, Effort: s.Effort, History: history})
+		}
+		if failed == nil {
+			reply, failed = chat.Step(ctx, news, out{&c.hub, l})
+		}
+		if cause := context.Cause(ctx); cause != nil {
+			failed = cause
+		}
+		if errors.Is(failed, errClosing) {
+			return failed
+		}
+		if failed != nil {
+			hangUp()
+		}
+		l.mu.Lock()
+		l.ending = true
+		m := wire.Message{Session: id, Step: step, Try: l.try, Role: string(provider.Assistant), Model: s.Model,
+			Text: string(l.parts[0].buf), Think: string(l.parts[1].buf), Cut: failed != nil}
+		if l.next > 0 && failed == nil { // the last try wrote nothing, so this text is an older one's
+			m.Try, m.Text, m.Think = l.next, "", ""
+		}
+		l.mu.Unlock()
+		more, err := c.endStep(l, m, reply, failed, started)
+		if err != nil || !more {
+			return err
+		}
+	}
+}
+
+// out takes what a provider writes in one session.
+type out struct {
+	h *hub
+	l *Live
+}
+
+func (o out) Text(s string)  { o.h.add(o.l, false, s) }
+func (o out) Think(s string) { o.h.add(o.l, true, s) }
+
+// Restart keeps the old text on screen until the first new word replaces it.
+func (o out) Restart() {
+	o.l.mu.Lock()
+	defer o.l.mu.Unlock()
+	if o.l.next == 0 && len(o.l.parts[0].buf)+len(o.l.parts[1].buf) > 0 {
+		o.l.next = o.l.try + 1
 	}
 }
 
 // endStep saves the message, the session's state and the usage together, and
 // says whether the agent has more to do. If the disk refuses, it keeps the step
 // in memory and tries again.
-func (c *Core) endStep(l *Live, out wire.Message, reply model.Reply, failed error, started time.Time) (more bool, err error) {
+func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed error, started time.Time) (more bool, err error) {
 	for wait := 100 * time.Millisecond; ; wait = min(wait*2, 10*time.Second) {
 		err = c.write(context.Background(), l, func(t *Tx) error {
-			_, err := t.change(out.Session, func(s *sessionRow) error {
+			_, err := t.change(m.Session, func(s *sessionRow) error {
 				var waiting bool // a message came in while the agent was busy
-				if err := t.row("select exists(select 1 from messages where session=? and step=?)", out.Session, out.Step+1).Scan(&waiting); err != nil {
+				if err := t.row("select exists(select 1 from messages where session=? and step=?)", m.Session, m.Step+1).Scan(&waiting); err != nil {
 					return err
 				}
 				result := "ok"
@@ -199,19 +228,19 @@ func (c *Core) endStep(l *Live, out wire.Message, reply model.Reply, failed erro
 					s.Status = wire.Idle
 				}
 				more = s.Status == wire.Running
-				s.Steps, s.try = out.Step, 1
-				if out.Text != "" || out.Think != "" {
+				s.Steps, s.try = m.Step, 1
+				if m.Text != "" || m.Think != "" || reply.State != nil {
 					s.Messages++
-					out.N = s.Messages
-					if err := t.addMessage(&out, ""); err != nil {
+					m.N = s.Messages
+					if err := t.addMessage(&m, "", reply.State); err != nil {
 						return err
 					}
 				}
-				if _, err := t.exec("delete from partial where session=? and step<=?", out.Session, out.Step); err != nil {
+				if _, err := t.exec("delete from partial where session=? and step<=?", m.Session, m.Step); err != nil {
 					return err
 				}
-				_, err := t.exec("insert into steps values(?,?,?,?,?,?,?,?,?,?,?)", newID("t"), out.Session, out.Step, out.Try,
-					s.Model, c.place, result, started.UnixMilli(), t.now, reply.Input, reply.Output)
+				_, err := t.exec("insert into steps values(?,?,?,?,?,?,?,?,?,?,?,?,?)", newID("t"), m.Session, m.Step, m.Try,
+					s.Model, c.place, result, started.UnixMilli(), t.now, reply.Usage.Input, reply.Usage.CacheRead, reply.Usage.CacheWrite, reply.Usage.Output)
 				return err
 			})
 			return err
@@ -219,7 +248,7 @@ func (c *Core) endStep(l *Live, out wire.Message, reply model.Reply, failed erro
 		if err == nil || err == ErrClosed {
 			return more, err
 		}
-		log.Printf("session %s: saving step %d failed, trying again: %v", out.Session, out.Step, err)
+		log.Printf("session %s: saving step %d failed, trying again: %v", m.Session, m.Step, err)
 		select {
 		case <-time.After(wait):
 		case <-c.closed: // it is still saved as running, so the next start makes the step again
@@ -229,19 +258,26 @@ func (c *Core) endStep(l *Live, out wire.Message, reply model.Reply, failed erro
 }
 
 // talk reads the messages of some steps in the order the model should see them.
-func (c *Core) talk(ctx context.Context, id string, from, to int) ([]model.Message, error) {
-	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text from messages where session=? and step between ? and ? and text<>'' order by step,n", id, from, to)
+func (c *Core) talk(ctx context.Context, id, model string, from, to int) ([]provider.Message, error) {
+	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,model,state from messages where session=? and step between ? and ? order by step,n", id, from, to)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []model.Message
+	var list []provider.Message
 	for rows.Next() {
-		var m model.Message
-		if err := rows.Scan(&m.Role, &m.Text); err != nil {
+		var m provider.Message
+		var by string
+		var state []byte
+		if err := rows.Scan(&m.Role, &m.Text, &by, &state); err != nil {
 			return nil, err
 		}
-		out = append(out, m)
+		if provider.Same(by, model) {
+			m.State = state
+		}
+		if m.Text != "" || m.State != nil {
+			list = append(list, m)
+		}
 	}
-	return out, rows.Err()
+	return list, rows.Err()
 }

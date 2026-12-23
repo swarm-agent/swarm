@@ -9,13 +9,14 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | --- | --- |
 | `GET /v1/status` | version, agents working, clients connected |
 | `GET /v1/sessions?limit=100` | sessions, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
-| `POST /v1/sessions` `{key, title, model}` | makes a session |
+| `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and how to fix it, and its `models` with the `efforts` they know |
+| `POST /v1/sessions` `{key, title, model, effort}` | makes a session. `model` is an `id` from the list above, such as `claude/opus`; without `effort` the provider decides |
 | `GET /v1/sessions/{id}` | one session |
 | `GET /v1/sessions/{id}/messages?after=0&limit=200` | messages with a number above `after` |
 | `POST /v1/sessions/{id}/messages` `{key, text}` | sends a message and starts the agent. A busy agent sees it at its next step |
 | `POST /v1/sessions/{id}/stop` | stops the agent and keeps its text so far |
 | `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value |
-| `GET /v1/usage?since=0&by=day,model` | totals of finished steps, split by `day`, `session`, `model`, `place` or `result`. A million steps take over a second, so give `since` when you can |
+| `GET /v1/usage?since=0&by=day,model` | totals of finished steps, split by `day`, `session`, `model`, `place` or `result`. `input` is everything the model read, including `cache_read` and `cache_write`. A million steps take over a second, so give `since` when you can |
 | `GET /v1/events?after=123&text=all` | the live stream |
 
 **Errors** are `{"error": "why"}`: 400 for a bad request, 404 if it does not
