@@ -565,6 +565,9 @@ func torn() {
 	if left, _ := os.ReadDir(filepath.Join(w.repo, ".git/worktrees")); len(left) > 0 {
 		Wrong("%d copies that are gone are still in the person's repository", len(left))
 	}
+	if out, _ := exec.Command("pgrep", "-f", "^bwrap .*"+w.Dir).Output(); len(out) > 0 {
+		Wrong("programs of a killed Swarm are still there: %s", out)
+	}
 	Number("torn: changes that no agent made", float64(wrong), 0)
 }
 
