@@ -25,6 +25,8 @@ type Place interface {
 	// Command runs a line of shell. It gives what the line wrote, and an error if
 	// the line failed or did not run.
 	Command(ctx context.Context, line string, limit time.Duration) (string, error)
+	// NotDone notes that the agent ends without having finished.
+	NotDone()
 }
 
 // Reader is what can only be looked at.

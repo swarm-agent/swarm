@@ -15,10 +15,17 @@ import (
 // nothing about Git, sandboxes or what a tool does.
 type Workshop interface {
 	// Check looks at a folder that an agent should work in. It gives the
-	// repository's top folder and the commit that work starts from.
-	Check(ctx context.Context, folder string) (repo, base string, err error)
+	// repository's top folder, the branch that work goes into, and the commit that
+	// work starts from. The branch is the one that is asked for, or else the one that
+	// the folder is on; then it can be empty.
+	Check(ctx context.Context, folder, into string) (repo, base, branch string, err error)
 	// Open gives an agent its place, with everything it did so far.
 	Open(ctx context.Context, job Job) (Bench, error)
+	// Land brings finished work into the branch it is for. It is called for one work
+	// after the other in a repository, and can be done again after a crash.
+	Land(ctx context.Context, f Finished) (Landed, error)
+	// Forget removes the branch of work that has landed.
+	Forget(ctx context.Context, repo, branch string) error
 	// Left names the sessions whose place was not given back.
 	Left() []string
 }
@@ -26,7 +33,7 @@ type Workshop interface {
 // Job is what a place is for. Only the project and the environment can change in a
 // session's life.
 type Job struct {
-	Session, Title, Repo, Base string
+	Session, Title, Repo, Base, Into string
 
 	Project     *wire.Project     // if the agent works for one
 	Environment *wire.Environment // if it has one
@@ -40,6 +47,8 @@ type Bench interface {
 	Tools() []provider.Tool
 	// Run does what the model asks. A failure is an answer too.
 	Run(ctx context.Context, call provider.Call) provider.Result
+	// Unfinished says whether the agent said so since the last time it was asked.
+	Unfinished() bool
 	// Save makes the work safe on its branch, and says whether there is any.
 	Save(ctx context.Context) (bool, error)
 	// Leave gives the place back. What was not saved is lost.
@@ -68,7 +77,7 @@ func put(b Bench) (w saved) {
 // note writes it into the session.
 func (w saved) note(s *sessionRow) {
 	if w.branch != "" {
-		s.Branch = w.branch
+		s.Branch, s.Merged = w.branch, ""
 	}
 	if w.err != nil {
 		if s.Error != "" {
@@ -117,6 +126,7 @@ func (c *Core) answer(ctx context.Context, id string, step int, calls []provider
 			r.Text += "(stopped by the person)"
 		}
 		left := len(calls) - i - 1
+		unfinished := left == 0 && bench != nil && bench.Unfinished()
 		var work saved
 		if left == 0 && cause != nil {
 			work = put(bench)
@@ -124,6 +134,9 @@ func (c *Core) answer(ctx context.Context, id string, step int, calls []provider
 		if err := c.insist(nil, id, func(t *Tx) error {
 			_, err := t.change(id, func(s *sessionRow) error {
 				s.pending = left
+				if left == 0 && bench != nil {
+					s.Unfinished = unfinished
+				}
 				if left == 0 && cause != nil {
 					s.Status = wire.Stopped
 					s.knows = errors.Is(cause, errDropped)
@@ -185,7 +198,7 @@ func (c *Core) sweep() {
 			log.Printf("nobody knows the agent whose files are in the copy of %s, so they stay: %v", id, err)
 			continue
 		}
-		if s.Status == wire.Running {
+		if s.Status == wire.Running && !s.landing {
 			continue
 		}
 		wg.Go(func() {

@@ -16,12 +16,28 @@ fn file(path: &str) -> &str {
     }
 }
 
+/// How an agent ended.
+enum End {
+    Done,
+    /// Finished, but something is in the way of its work.
+    Waits,
+    /// It stopped with a question, or could not make it work.
+    Open,
+    Failed,
+}
+
 /// Swarm tells the Orchestrator how an agent ended, in words for it. A person only needs
 /// the title, and whether it went well.
-fn ended(text: &str) -> Option<(&str, bool)> {
+fn ended(text: &str) -> Option<(&str, End)> {
     let (_, rest) = text.lines().next()?.strip_prefix("The task ")?.split_once(", \"")?;
     let (title, how) = rest.rsplit_once("\", has ")?;
-    Some((title, how.starts_with("ended")))
+    let end = match how {
+        h if h.starts_with("ended without") => End::Open,
+        h if h.starts_with("ended") && h.contains("finished but not in ") => End::Waits,
+        h if h.starts_with("ended") => End::Done,
+        _ => End::Failed,
+    };
+    Some((title, end))
 }
 
 /// What the Orchestrator did, in words a person uses. Reading many files is one line.
@@ -117,8 +133,10 @@ impl App {
             match m.role.as_str() {
                 "user" => parts.push(bubble(&m.text)),
                 "update" => parts.push(match ended(&m.text) {
-                    Some((title, true)) => done_line(&t, format!("Finished: {title}")).into_any_element(),
-                    Some((title, false)) => small(&t, format!("Did not finish: {title}")).text_color(t.err).into_any_element(),
+                    Some((title, End::Done)) => done_line(&t, format!("Finished: {title}")).into_any_element(),
+                    Some((title, End::Waits)) => small(&t, format!("Finished, but not in yet: {title}")).into_any_element(),
+                    Some((title, End::Open)) => small(&t, format!("Not finished: {title}")).into_any_element(),
+                    Some((title, End::Failed)) => small(&t, format!("Did not finish: {title}")).text_color(t.err).into_any_element(),
                     None => small(&t, m.text.lines().next().unwrap_or("").to_string()).into_any_element(),
                 }),
                 "assistant" => {

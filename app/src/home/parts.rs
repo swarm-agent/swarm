@@ -18,6 +18,7 @@ pub fn sign(t: &Theme, s: State) -> Div {
         State::Working => d.child(div().size(px(8.)).rounded_full().bg(t.accent)),
         State::Done => d.text_color(t.ok).child("✓"),
         State::Failed => d.text_color(t.err).child("!"),
+        State::Waiting => d.text_color(t.accent).child("?"),
         State::Stopped => d.text_color(t.faint).child("–"),
     }
 }
@@ -134,6 +135,10 @@ impl App {
     /// What an agent does now, or when and how it ended.
     pub fn what(&self, x: &Session, cx: &Context<Self>) -> String {
         match x.state() {
+            State::Working if x.merging => format!("Going into {}", x.into),
+            State::Waiting if x.unfinished => format!("Not finished, {}", ago(x.updated)),
+            State::Waiting => format!("Done, not in {} yet", x.into),
+            State::Done if !x.merged.is_empty() => format!("In {}, {}", x.into, ago(x.updated)),
             State::Working => self.swarm.read(cx).world().doing.get(&x.id).cloned().unwrap_or("Working".into()),
             s => format!("{}, {}", s.word(), ago(x.updated)),
         }

@@ -226,6 +226,9 @@ func checkProject(p wire.Project, all []wire.Project) (wire.Project, error) {
 	if p.About, err = line("the sentence about it", p.About, mostAbout); err != nil {
 		return p, err
 	}
+	if p.Into, err = line("the branch", p.Into, 200); err != nil {
+		return p, err
+	}
 	if p.Name == "" {
 		return p, refuse("a project needs a name")
 	}
@@ -261,10 +264,12 @@ func (t *Tx) saveProject(p wire.Project) (wire.Project, error) {
 	return p, t.putCard(projects, p.ID, p.Name, p, wire.Event{Project: &p})
 }
 
-func (c *Core) checkFolders(ctx context.Context, list []string) ([]string, error) {
+// checkFolders gives the top folders of repositories. Each has to have the branch
+// into, if there is one.
+func (c *Core) checkFolders(ctx context.Context, list []string, into string) ([]string, error) {
 	var tops []string
 	for _, f := range list {
-		top, _, err := c.workshop.Check(ctx, f)
+		top, _, _, err := c.workshop.Check(ctx, f, into)
 		if err != nil {
 			return nil, Refused{err}
 		}
@@ -276,7 +281,7 @@ func (c *Core) checkFolders(ctx context.Context, list []string) ([]string, error
 }
 
 func newProject(p wire.Project) (q wire.Project, err error) {
-	q = wire.Project{Name: p.Name, About: p.About, Folders: p.Folders}
+	q = wire.Project{Name: p.Name, About: p.About, Folders: p.Folders, Into: p.Into, ByHand: p.ByHand}
 	if q.Nicknames, err = add("nicknames", nil, p.Nicknames, mostName); err == nil {
 		q.Notes, err = add("notes", nil, p.Notes, mostNote)
 	}
@@ -297,7 +302,7 @@ func (c *Core) CanCreateProject(ctx context.Context, p wire.Project) error {
 
 // CreateProject makes a card. Its ID and times are set here.
 func (c *Core) CreateProject(ctx context.Context, p wire.Project) (wire.Project, error) {
-	folders, err := c.checkFolders(ctx, p.Folders)
+	folders, err := c.checkFolders(ctx, p.Folders, strings.TrimSpace(p.Into))
 	if err != nil {
 		return p, err
 	}
@@ -315,7 +320,20 @@ func (c *Core) CreateProject(ctx context.Context, p wire.Project) (wire.Project,
 
 // UpdateProject changes a card. All of the change is done, or none.
 func (c *Core) UpdateProject(ctx context.Context, ref string, ch wire.ProjectChange) (p wire.Project, err error) {
-	more, err := c.checkFolders(ctx, ch.AddFolders)
+	all, err := c.Projects(ctx)
+	if err != nil {
+		return p, err
+	}
+	now, err := FindProject(all, ref)
+	if err != nil {
+		return p, err
+	}
+	set(&now.Into, ch.Into)
+	into := strings.TrimSpace(now.Into)
+	more, err := c.checkFolders(ctx, ch.AddFolders, into)
+	if err == nil && ch.Into != nil && into != "" { // every repository needs that branch
+		_, err = c.checkFolders(ctx, slices.DeleteFunc(slices.Clone(now.Folders), func(f string) bool { return slices.Contains(ch.RemoveFolders, f) }), into)
+	}
 	if err != nil {
 		return p, err
 	}
@@ -329,6 +347,8 @@ func (c *Core) UpdateProject(ctx context.Context, ref string, ch wire.ProjectCha
 		}
 		set(&p.Name, ch.Name)
 		set(&p.About, ch.About)
+		set(&p.Into, ch.Into)
+		set(&p.ByHand, ch.ByHand)
 		if p.Nicknames, err = take("nicknames", p.Nicknames, ch.RemoveNicknames); err == nil {
 			p.Nicknames, err = add("nicknames", p.Nicknames, ch.AddNicknames, mostName)
 		}

@@ -59,7 +59,7 @@ Each `data` line is one update. Apply `text` first, then `events`.
 - `events`: saved changes. Each has one of
   - `session`: the session as it is now. Live text of steps up to `steps` is over.
     `branch` is there once the agent has saved work. When its status is no longer
-    `running`, all of its work is on that branch, unless `error` says otherwise.
+    `running`, all of its work is saved, unless `error` says otherwise. For a task see below.
   - `message`: a finished message without its text. If your live copy has the
     same `step` and `try` and as many bytes as `text_bytes` and `think_bytes`,
     it is the message. If not, get it with `after=n-1&limit=1`.
@@ -102,6 +102,16 @@ its `output` and cost are too low.
 A session has a `kind`: `chat` for the Orchestrator, `task` for one that was started
 in a project, or none. A task has `chat`, the one it belongs to, and `project` and
 `environment`. Make a chat with `POST /v1/sessions` `{"kind": "chat", ...}`.
+
+The work of a task goes into `into`, a branch of the person, when the agent is done:
+
+- `merging`: that happens now. The task is still `running`, and can go back to its agent.
+- `merged`: the commit there. `branch` is gone then.
+- `waits`: why finished work cannot go in yet. Swarm goes on trying.
+- `unfinished`: the agent ended without finishing, for example with a question. Its work
+  is on `branch`.
+
+`POST /v1/tasks/{id}/merge` brings in work that stayed on `branch`.
 
 A message with the role `update` is from Swarm, not from the person: a task that
 ended or was stopped by the person, or a wake-up.

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -18,14 +17,25 @@ func (r Repo) Search(ctx context.Context, pattern, dir, files string) ([]Match, 
 	defer cancel()
 	return grep(func(args ...string) (string, error) {
 		out, err := git(ctx, r.Root, nil, args...)
-		var x *exec.ExitError
-		if errors.As(err, &x) { // it said nothing, so it found nothing
-			return "", &exitError{code: x.ExitCode()}
-		} else if err != nil && ctx.Err() == nil {
-			return "", &exitError{code: 2, said: err.Error()}
+		var x *exitError
+		if errors.As(err, &x) && x.said != "" {
+			return "", &exitError{code: 2, said: x.said}
 		}
 		return out, err
 	}, pattern, dir, files, "--untracked")
+}
+
+// Branch is the one that the folder is on, or empty.
+func (r Repo) Branch(ctx context.Context) string {
+	out, err := git(ctx, r.Root, nil, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		return ""
+	}
+	name, ok := strings.CutPrefix(strings.TrimSpace(out), "refs/heads/")
+	if !ok {
+		return ""
+	}
+	return name
 }
 
 // Now says which branch is open and what its last commit is.
@@ -41,14 +51,14 @@ func (r Repo) Now(ctx context.Context) string {
 	return "on " + strings.TrimSpace(branch) + ", last commit " + strings.TrimSpace(last)
 }
 
-// Changes shows what a branch changed since the commit base: which files, or with
+// Changes shows what is different in a commit since base: which files, or with
 // whole every line.
-func (r Repo) Changes(ctx context.Context, base, branch string, whole bool) (string, error) {
+func (r Repo) Changes(ctx context.Context, base, commit string, whole bool) (string, error) {
 	how := "--stat=100"
 	if whole {
 		how = "--patch"
 	}
-	return git(ctx, r.Root, nil, "diff", "--no-ext-diff", "--no-textconv", "--no-color", how, base, "refs/heads/"+branch, "--")
+	return git(ctx, r.Root, nil, "diff", "--no-ext-diff", "--no-textconv", "--no-color", how, base, commit, "--")
 }
 
 // CanStart says whether Start can make a repository there: the folder has to be new

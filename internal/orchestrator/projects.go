@@ -127,6 +127,8 @@ var projectTools = []tools.Tool[*bench]{
 			"project":{"type":"string","description":"name or nickname"},
 			"name":{"type":"string"},
 			"about":{"type":"string"},
+			"into":{"type":"string","description":"the branch that finished work goes into; empty for the one that is open in the folder"},
+			"by_hand":{"type":"boolean","description":"true: finished work stays on its own branch until the person asks for it with merge_task"},
 			"add_nicknames":`+list+`,"remove_nicknames":`+list+`,
 			"add_folders":`+list+`,"remove_folders":`+list+`,
 			"add_notes":`+list+`,"remove_notes":`+list+`},

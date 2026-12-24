@@ -57,8 +57,10 @@ pub fn world() -> World {
                 title: format!("{}: {}", WHAT[a % WHAT.len()], DO[(a / WHAT.len() + t) % DO.len()]),
                 status: if failed { "failed".into() } else { status(a < working) },
                 error: if failed { "The tests of this project do not start.".into() } else { String::new() },
-                branch: format!("swarm/example-{t}-{a}"),
+                into: "main".into(),
+                merged: if a < working || failed { String::new() } else { format!("example-{t}-{a}") },
                 updated: at - (min + if a < working { 0 } else { a as i64 * 3 }) * 60_000,
+                ..Default::default()
             });
         }
     }

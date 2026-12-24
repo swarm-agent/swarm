@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"swarm/internal/core"
 	"swarm/internal/repo"
 	"swarm/internal/tools"
 	"swarm/wire"
@@ -55,7 +56,7 @@ var taskTools = []tools.Tool[*bench]{
 		`{"type":"object","properties":{
 			"every_chat":{"type":"boolean"},
 			"project":{"type":"string"},
-			"status":{"type":"string","enum":["running","ended","failed","stopped"]}},"additionalProperties":false}`,
+			"status":{"type":"string","enum":["running","merging","waiting","ended","unfinished","failed","stopped"]}},"additionalProperties":false}`,
 		func(ctx context.Context, b *bench, in struct {
 			Every           bool `json:"every_chat"`
 			Project, Status string
@@ -122,13 +123,21 @@ var taskTools = []tools.Tool[*bench]{
 			}
 			return "Sent. It goes on now.", nil
 		}),
-	tools.New("stop_task", "Stop a task of this chat. Its work so far stays on its branch, and a message starts it again.", oneTask,
+	tools.New("stop_task", "Stop a task of this chat. Its work so far stays on its own branch, and a message starts it again.", oneTask,
 		func(ctx context.Context, b *bench, in struct{ Task string }) (string, error) {
 			t, err := b.core.StopTask(ctx, b.chat.ID, in.Task)
 			if err != nil {
 				return "", err
 			}
 			return b.lines(ctx, []wire.Session{t})
+		}),
+	tools.New("merge_task", "Bring in the work of a task that is on its own branch, because the project keeps it there or the task did not finish. Only when the person asks: finished work goes in by itself.", oneTask,
+		func(ctx context.Context, b *bench, in struct{ Task string }) (string, error) {
+			t, err := b.core.MergeTask(ctx, b.chat.ID, in.Task)
+			if err != nil {
+				return "", err
+			}
+			return "It goes into " + t.Into + " now. You hear when it is there.", nil
 		}),
 	tools.New("take_tasks", "Take over tasks from another chat, only when the person asks. They go on undisturbed, and you hear when they end.",
 		`{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"string"},"description":"IDs"}},"required":["tasks"],"additionalProperties":false}`,
@@ -152,10 +161,17 @@ var taskTools = []tools.Tool[*bench]{
 		}),
 }
 
-// said is a task's status in the words the model gets. An idle task has ended: it
-// is done, or it has a question.
+// said is a task's status in the words the model gets. One that waits is finished,
+// but its work cannot go in yet.
 func said(t wire.Session) string {
-	if t.Status == wire.Idle {
+	switch {
+	case t.Status == wire.Idle && t.Waits != "":
+		return "waiting"
+	case t.Status == wire.Idle && t.Unfinished:
+		return "unfinished"
+	case t.Merging:
+		return "merging"
+	case t.Status == wire.Idle:
 		return "ended"
 	}
 	return t.Status
@@ -223,29 +239,30 @@ func (b *bench) task(ctx context.Context, t wire.Session) (string, error) {
 	if report != "" {
 		s += "\nIts last words:\n" + report
 	}
-	if t.Branch != "" {
+	s += "\n" + core.Where(t)
+	if t.Branch != "" || t.Merged != "" {
 		changed, err := b.changes(ctx, t, false)
 		if err != nil {
 			changed = err.Error()
 		}
-		s += "\nBranch " + t.Branch + ":\n" + changed
+		s += "\n" + changed
 	}
 	return s, nil
 }
 
 func (b *bench) changes(ctx context.Context, t wire.Session, whole bool) (string, error) {
-	if t.Branch == "" {
+	from, to, err := b.core.Work(ctx, t.ID)
+	if err != nil {
+		return "", err
+	}
+	if to == "" {
 		return "it has saved no changes yet", nil
 	}
 	r, err := repo.Find(ctx, t.Repo)
 	if err != nil {
 		return "", err
 	}
-	base, err := b.core.Base(ctx, t.ID)
-	if err != nil {
-		return "", err
-	}
-	s, err := r.Changes(ctx, base, t.Branch, whole)
+	s, err := r.Changes(ctx, from, to, whole)
 	if len(s) > mostDiff {
 		s = strings.ToValidUTF8(s[:mostDiff], "") + "\n(cut here)"
 	}

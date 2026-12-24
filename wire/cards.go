@@ -8,6 +8,8 @@ type Project struct {
 	About     string   `json:"about"`               // one sentence
 	Folders   []string `json:"folders"`             // the top folder of each of its repositories
 	Notes     []string `json:"notes,omitempty"`     // what an agent has to know and cannot see in the code
+	Into      string   `json:"into,omitempty"`      // the branch that finished work goes into; empty: the one that is open in the folder
+	ByHand    bool     `json:"by_hand,omitempty"`   // finished work stays on its own branch until the person asks for it
 	Created   int64    `json:"created"`
 	Updated   int64    `json:"updated"`
 }
@@ -30,6 +32,8 @@ type Folders struct {
 type ProjectChange struct {
 	Name            *string  `json:"name,omitempty"`
 	About           *string  `json:"about,omitempty"`
+	Into            *string  `json:"into,omitempty"`
+	ByHand          *bool    `json:"by_hand,omitempty"`
 	AddNicknames    []string `json:"add_nicknames,omitempty"`
 	RemoveNicknames []string `json:"remove_nicknames,omitempty"`
 	AddFolders      []string `json:"add_folders,omitempty"`

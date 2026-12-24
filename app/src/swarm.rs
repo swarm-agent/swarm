@@ -79,6 +79,14 @@ pub struct Session {
     pub status: String,
     pub error: String,
     pub branch: String,
+    /// The branch that finished work goes into, whether it goes there now, and the commit
+    /// once it is there.
+    pub into: String,
+    pub merging: bool,
+    pub merged: String,
+    /// Why it cannot go in yet.
+    pub waits: String,
+    pub unfinished: bool,
     pub updated: i64,
 }
 

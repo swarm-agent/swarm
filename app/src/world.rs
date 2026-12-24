@@ -12,6 +12,8 @@ pub enum State {
     Working,
     Failed,
     Stopped,
+    /// It has a question, or its work cannot go in yet.
+    Waiting,
     Done,
 }
 
@@ -21,6 +23,7 @@ impl State {
             State::Working => "Working",
             State::Failed => "Failed",
             State::Stopped => "Stopped",
+            State::Waiting => "Waiting",
             State::Done => "Done",
         }
     }
@@ -33,6 +36,7 @@ impl Session {
             "stopped" => State::Stopped,
             "failed" => State::Failed,
             _ if !self.error.is_empty() => State::Failed,
+            _ if self.unfinished || !self.waits.is_empty() => State::Waiting,
             _ => State::Done,
         }
     }

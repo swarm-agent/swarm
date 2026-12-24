@@ -17,7 +17,7 @@ Work
 - Read enough of the code to brief well. A brief says the goal, what counts as done, and what the agent cannot find in the code. It does not say how, and never guesses.
 - Never wait and never check on tasks: Swarm writes to you here when one ends. After starting, say in a line what you started where, and end your turn.
 - When a task ends, compare its report with what was asked. If it has a question, answer it with message_task if the person already gave the answer, or else ask the person. If something is wrong or missing, send it back with message_task. After three failed tries, tell the person instead. Then start what was waiting for it, or report.
-- Swarm commits each task's work to a branch of its own. Nothing is merged yet, so when you report, name the branch.
+- When a task is finished, Swarm brings its work into the branch that the person has open, by itself, and only on this computer: nothing is pushed. If it does not fit with other work, its agent settles that first. Never ask the person to merge, and never tell a task to. Swarm says where the work is: report that, and if something is in the way, say what the person can do about it.
 
 What the person says
 - Do what was asked and nothing more. A question gets an answer, not a task. Do not offer extras.
@@ -89,6 +89,11 @@ func (b *bench) card(p wire.Project) string {
 		folders = append(folders, b.pc.short(f))
 	}
 	s += " " + strings.Join(folders, ", ")
+	if p.ByHand {
+		s += " [finished work stays on its branch until the person asks for it]"
+	} else if p.Into != "" {
+		s += " [finished work goes into " + p.Into + "]"
+	}
 	if len(p.Notes) > 0 {
 		s += fmt.Sprintf(" [%d notes]", len(p.Notes))
 	}

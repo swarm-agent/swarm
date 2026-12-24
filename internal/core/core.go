@@ -49,6 +49,8 @@ type Core struct {
 
 	mu      sync.Mutex
 	runs    map[string]*run
+	lanes   map[string]chan struct{} // for each repository: who lands work there now
+	free    chan struct{}            // see freed
 	closing bool
 }
 
@@ -65,7 +67,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk) (*Co
 	}
 	place, _ := os.Hostname()
 	c := &Core{w: w, wdb: wdb, r: r, providers: providers, workshop: workshop, desk: desk, place: place, ops: make(chan *op, 1024),
-		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), bell: make(chan struct{}, 1), runs: map[string]*run{}}
+		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), bell: make(chan struct{}, 1), runs: map[string]*run{}, lanes: map[string]chan struct{}{}, free: make(chan struct{})}
 	c.hub = hub{c: c, subs: map[*Sub]struct{}{}, lives: map[string]*Live{}}
 	if c.hub.head, err = head(r); err != nil {
 		wdb.Close()
@@ -84,6 +86,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk) (*Co
 	}
 	go c.prune()
 	go c.ring()
+	go c.again()
 	return c, nil
 }
 
@@ -130,13 +133,22 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 	if err != nil {
 		return wire.Session{}, err
 	}
-	was := s.Status
+	was, held := s.Status, s.holds()
 	if err := f(&s); err != nil {
 		return wire.Session{}, err
 	}
-	s.Updated = t.now
-	if _, err := t.exec("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=? where id=?",
-		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, id); err != nil {
+	s.Updated, s.Merging = t.now, s.landing
+	t.freed = t.freed || held && !s.holds()
+	settles := ""
+	if len(s.settles) > 0 {
+		b, err := json.Marshal(s.settles)
+		if err != nil {
+			return wire.Session{}, err
+		}
+		settles = string(b)
+	}
+	if _, err := t.exec("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=? where id=?",
+		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, id); err != nil {
 		return wire.Session{}, err
 	}
 	if err := t.event(wire.Event{Session: &s.Session}); err != nil {
@@ -150,8 +162,8 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 
 func (t *Tx) newSession(s wire.Session, key, base string) error {
 	s.Status, s.Created, s.Updated = wire.Idle, t.now, t.now
-	if _, err := t.exec("insert into sessions(id,key,kind,chat,project,environment,title,model,effort,repo,base,status,created,updated) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-		s.ID, nullable(key), s.Kind, s.Chat, s.Project, s.Environment, s.Title, s.Model, s.Effort, s.Repo, base, s.Status, s.Created, s.Updated); err != nil {
+	if _, err := t.exec("insert into sessions(id,key,kind,chat,project,environment,title,model,effort,repo,base,target,status,created,updated) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		s.ID, nullable(key), s.Kind, s.Chat, s.Project, s.Environment, s.Title, s.Model, s.Effort, s.Repo, base, s.Into, s.Status, s.Created, s.Updated); err != nil {
 		return err
 	}
 	return t.event(wire.Event{Session: &s})
@@ -163,15 +175,21 @@ func (t *Tx) hear(id, role, key, text string, wake bool) (m wire.Message, err er
 	_, err = t.change(id, func(s *sessionRow) error {
 		s.Messages++
 		step := s.Steps + 1
-		if s.Status == wire.Running && s.pending == 0 {
+		if s.Status == wire.Running && s.pending == 0 && !s.landing {
 			step++ // the model is writing: it sees this at its next step
 		}
 		m = wire.Message{Session: id, N: s.Messages, Step: step, Role: role, Text: text}
 		if s.Kind == wire.Chat && s.Title == "" && role == "user" {
 			s.Title = heading(text)
 		}
-		if wake && s.Status != wire.Running {
-			s.Status, s.Error = wire.Running, ""
+		if role == "user" {
+			s.clashes = 0
+		}
+		if wake {
+			s.Unfinished = false
+		}
+		if wake && (s.Status != wire.Running || s.landing) {
+			s.Status, s.Error, s.landing, s.Waits = wire.Running, "", false, ""
 			t.wake = append(t.wake, id)
 		}
 		return t.addMessage(&m, key, nil)
@@ -253,7 +271,7 @@ func (c *Core) Create(ctx context.Context, in wire.NewSession) (s wire.Session, 
 	}
 	var base string
 	if in.Repo != "" {
-		if in.Repo, base, err = c.workshop.Check(ctx, in.Repo); err != nil {
+		if in.Repo, base, _, err = c.workshop.Check(ctx, in.Repo, ""); err != nil {
 			return s, Refused{err}
 		}
 	}

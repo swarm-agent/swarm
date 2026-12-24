@@ -182,27 +182,33 @@ pub fn prose(t: &Theme, text: &str) -> Div {
 fn styled(t: &Theme, line: &str, heavy: bool) -> StyledText {
     let mut out = String::new();
     let mut marks: Vec<(Range<usize>, HighlightStyle)> = vec![];
-    let bold = HighlightStyle { font_weight: Some(FontWeight::BOLD), ..Default::default() };
-    let code = HighlightStyle { color: Some(t.accent), ..Default::default() };
+    // Code keeps its colour inside bold text.
     let mut rest = line;
+    let mut strong = false;
     while !rest.is_empty() {
-        let found = [("**", bold), ("`", code)].into_iter().find_map(|(m, style)| {
-            let inner = rest.strip_prefix(m)?;
-            let end = inner.find(m).filter(|e| *e > 0)?;
-            Some((&inner[..end], &inner[end + m.len()..], style))
-        });
-        if let Some((inner, after, style)) = found {
-            marks.push((out.len()..out.len() + inner.len(), style));
-            out.push_str(inner);
+        let name = rest.strip_prefix('`').and_then(|i| i.split_once('`')).filter(|(name, _)| !name.is_empty());
+        let after = rest.strip_prefix("**").filter(|r| strong || r.find("**").is_some_and(|e| e > 0));
+        let from = out.len();
+        let mut color = None;
+        if let Some((name, after)) = name {
+            out.push_str(name);
+            color = Some(t.accent);
             rest = after;
+        } else if let Some(after) = after {
+            strong = !strong;
+            rest = after;
+            continue;
         } else {
             let c = rest.chars().next().unwrap();
             out.push(c);
             rest = &rest[c.len_utf8()..];
         }
-    }
-    if heavy {
-        marks = vec![(0..out.len(), bold)];
+        let style = HighlightStyle { font_weight: (strong || heavy).then_some(FontWeight::BOLD), color, ..Default::default() };
+        match marks.last_mut() {
+            _ if style == HighlightStyle::default() => {}
+            Some((r, s)) if r.end == from && *s == style => r.end = out.len(),
+            _ => marks.push((from..out.len(), style)),
+        }
     }
     StyledText::new(out).with_highlights(marks)
 }

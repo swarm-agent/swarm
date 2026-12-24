@@ -5,8 +5,8 @@
 // the disk comes from Git. Before a command runs, the copy is opened fully,
 // because a build or a test in half a copy would be silently wrong.
 //
-// The person's own folder, branches and Git settings are never touched. The only
-// thing that appears in their repository is the branch with an agent's work.
+// No agent reaches the person's own folder, branches and Git settings. An agent's work
+// is on a branch of its own, and Land brings it from there into one of the person.
 //
 // An agent can change every file in its copy, and Git runs programs that files
 // name. So Git runs outside the fence only when it does not look at the copy.
@@ -73,6 +73,11 @@ var safe = []string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=fals
 
 // git runs Git as the person. It must not look at the files of a copy.
 func git(ctx context.Context, dir string, in []byte, args ...string) (string, error) {
+	return run(ctx, dir, in, nil, args...)
+}
+
+// run also gives Git a file to hold on to.
+func run(ctx context.Context, dir string, in []byte, hold *os.File, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append(append([]string{"-C", dir}, safe...), args...)...)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "GIT_") {
@@ -80,6 +85,9 @@ func git(ctx context.Context, dir string, in []byte, args ...string) (string, er
 		}
 	}
 	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	if hold != nil {
+		cmd.ExtraFiles = []*os.File{hold}
+	}
 	var out, said limited
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(in), &out, &said
 	err := cmd.Run()
@@ -93,11 +101,9 @@ func git(ctx context.Context, dir string, in []byte, args ...string) (string, er
 }
 
 func explain(err error, said string) error {
-	if err == nil {
-		return nil
-	}
-	if said = strings.TrimSpace(said); said != "" {
-		return errors.New(said)
+	var x *exec.ExitError
+	if errors.As(err, &x) {
+		return &exitError{x.ExitCode(), strings.TrimSpace(said)}
 	}
 	return err
 }

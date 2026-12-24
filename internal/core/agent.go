@@ -23,7 +23,7 @@ func (c *Core) resume() error {
 	err := c.write(context.Background(), nil, func(t *Tx) error {
 		clear(lives)
 		rows, err := t.conn.QueryContext(context.Background(), `select id,steps+1,max(try,(select coalesce(max(try),0) from partial where session=s.id and step=s.steps+1))+2
-			from sessions s where status='running'`)
+			from sessions s where status='running' and landing=0`)
 		if err != nil {
 			return err
 		}
@@ -81,12 +81,19 @@ func (c *Core) resume() error {
 	if err != nil {
 		return err
 	}
+	landing, err := c.ids("select id from sessions where status='running' and landing=1 order by updated")
+	if err != nil {
+		return err
+	}
 	// All of them are there before the first client can ask.
 	c.hub.mu.Lock()
 	maps.Copy(c.hub.lives, lives)
 	c.hub.mu.Unlock()
 	for id, l := range lives {
 		c.start(id, l)
+	}
+	for _, id := range landing {
+		c.start(id, nil)
 	}
 	return nil
 }
@@ -135,6 +142,9 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 	if err != nil {
 		return err
 	}
+	if s.Status != wire.Running || s.landing {
+		return c.land(ctx, id)
+	}
 	if l == nil {
 		l = &Live{session: id, step: s.Steps + 1, try: s.try}
 	}
@@ -156,6 +166,11 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 	case s.Kind == wire.Chat:
 		bench, noBench = c.desk.Open(ctx, c, s.Session)
 	case s.Repo != "":
+		if s.base == "" {
+			if noBench = c.renew(context.WithoutCancel(ctx), &s); noBench != nil {
+				break
+			}
+		}
 		job, err := c.about(context.WithoutCancel(ctx), s) // a stop is dealt with below
 		if err != nil {
 			return err
@@ -204,9 +219,15 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			reply.Calls, reply.More = nil, false
 		}
 		// The work is safe before anybody hears that the agent is done.
+		auto := false
 		var work saved
 		if len(reply.Calls) == 0 && !reply.More {
 			work = put(bench)
+			hand, err := c.byHand(context.WithoutCancel(ctx), s)
+			if err != nil {
+				return err
+			}
+			auto = !hand
 		}
 		l.mu.Lock()
 		l.ending = true
@@ -219,14 +240,14 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		for _, k := range reply.Calls {
 			m.Calls = append(m.Calls, wire.Call{ID: k.ID, Name: k.Name, Input: k.Input})
 		}
-		more, err := c.endStep(l, m, reply, failed, work, started)
+		more, err := c.endStep(l, m, reply, failed, work, auto, started)
 		if err != nil {
 			return err
 		}
 		if !more {
 			hangUp()
 			work.leave(bench)
-			return nil
+			return c.land(ctx, id)
 		}
 		if len(reply.Calls) > 0 {
 			if more, err = c.answer(ctx, id, step, reply.Calls, bench); err != nil || !more {
@@ -257,7 +278,7 @@ func (o out) Restart() {
 // endStep saves the message, the session's state and the usage together, and
 // says whether the agent has more to do. If the disk refuses, it keeps the step
 // in memory and tries again.
-func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed error, work saved, started time.Time) (more bool, err error) {
+func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed error, work saved, auto bool, started time.Time) (more bool, err error) {
 	err = c.insist(l, m.Session, func(t *Tx) error {
 		_, err := t.change(m.Session, func(s *sessionRow) error {
 			var waiting bool // a message came in while the agent was busy
@@ -280,6 +301,10 @@ func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed err
 			}
 			work.note(s)
 			more = s.Status == wire.Running
+			// What the agent had to settle was already on its way in.
+			if s.Status == wire.Idle && s.Into != "" && s.Branch != "" && !s.Unfinished && (auto || len(s.settles) > 0) {
+				s.Status, s.landing = wire.Running, true
+			}
 			s.pending = len(reply.Calls)
 			s.Steps, s.try = m.Step, 1
 			if m.Text != "" || m.Think != "" || reply.State != nil || len(m.Calls) > 0 {

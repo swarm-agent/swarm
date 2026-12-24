@@ -176,7 +176,8 @@ impl App {
                     col()
                         .when(agents.is_empty(), |d| d.child(small(&t, "Agents show up here when you ask for something.").px(px(10.))))
                         .children(agents.into_iter().take(40).map(|a| {
-                            let tip = vec![a.name().into(), self.what(a, cx).into()];
+                            let mut tip = vec![a.name().into(), self.what(a, cx).into()];
+                            tip.extend((!a.waits.is_empty()).then(|| a.waits.clone().into()));
                             self.agent_row("right", a, true, cx).tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into())
                         }))
                         .when(more > 0, |d| d.child(small(&t, format!("and {more} more")).px(px(34.)))),

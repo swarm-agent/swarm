@@ -13,17 +13,27 @@ type sessionRow struct {
 	wire.Session
 	try     int
 	base    string
-	pending int  // calls of the last step that have no answer yet
-	knows   bool // not saved: the chat of this task stopped it itself
+	pending int      // calls of the last step that have no answer yet
+	landing bool     // the agent has ended, and its work goes into the branch Into
+	clashes int      // times in a row that it did not fit
+	given   string   // what the agent got to settle
+	settles []string // the files in question
+	knows   bool     // not saved: the chat of this task stopped it itself
 }
 
 const (
-	sessionCols = "select id,kind,chat,project,environment,title,model,effort,repo,branch,status,error,messages,steps,try,base,pending,created,updated from sessions"
+	sessionCols = "select id,kind,chat,project,environment,title,model,effort,repo,branch,status,error,messages,steps,try,base,pending,created,updated,target,merged,landing,waits,unfinished,clashes,given,settles from sessions"
 	messageCols = "select session,n,step,try,role,model,text,think,calls,cut,at from messages"
 )
 
 func scanSession(r scanner) (s sessionRow, err error) {
-	err = r.Scan(&s.ID, &s.Kind, &s.Chat, &s.Project, &s.Environment, &s.Title, &s.Model, &s.Effort, &s.Repo, &s.Branch, &s.Status, &s.Error, &s.Messages, &s.Steps, &s.try, &s.base, &s.pending, &s.Created, &s.Updated)
+	var settles string
+	err = r.Scan(&s.ID, &s.Kind, &s.Chat, &s.Project, &s.Environment, &s.Title, &s.Model, &s.Effort, &s.Repo, &s.Branch, &s.Status, &s.Error, &s.Messages, &s.Steps, &s.try, &s.base, &s.pending, &s.Created, &s.Updated,
+		&s.Into, &s.Merged, &s.landing, &s.Waits, &s.Unfinished, &s.clashes, &s.given, &settles)
+	s.Merging = s.landing
+	if err == nil && settles != "" {
+		err = json.Unmarshal([]byte(settles), &s.settles)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -42,6 +52,9 @@ func scanMessage(r scanner) (m wire.Message, err error) {
 	m.TextBytes, m.ThinkBytes = len(m.Text), len(m.Think)
 	return
 }
+
+// holds says whether others have to wait for the files that it settles.
+func (s sessionRow) holds() bool { return s.Status == wire.Running && len(s.settles) > 0 }
 
 type querier interface {
 	QueryRow(string, ...any) *sql.Row

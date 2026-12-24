@@ -1,14 +1,16 @@
 # Where agents work
 
 An agent that is given a folder works in its own copy of that repository, behind a
-fence. The person's folder, branches and Git settings are never touched. What
-appears in their repository is one branch, `swarm/...`, with the agent's work.
+fence. No agent can reach the person's folder, branches or Git settings. What an agent did is on
+one branch, `swarm/...`, and the finished work of a task goes from there into the
+person's branch: see [merging](merging.md).
 
 ## The copy
 
 `internal/repo` makes it: a Git worktree in `~/.swarm/work/copies`.
 
-- It starts from the commit the person's folder is on. Changes that are not
+- It starts from the newest commit of the branch that its work goes into, usually the one
+  that is open in the person's folder. Changes that are not
   committed are not in it.
 - At first only the top files are on the disk. Reading and searching cover the whole
   repository all the same: the rest comes from Git.

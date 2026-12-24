@@ -30,8 +30,13 @@ type Session struct {
 	Title       string `json:"title"`
 	Model       string `json:"model"`
 	Effort      string `json:"effort,omitempty"`
-	Repo        string `json:"repo,omitempty"`   // the repository it works in; without one it has no tools
-	Branch      string `json:"branch,omitempty"` // where its work is, once it has saved some
+	Repo        string `json:"repo,omitempty"`       // the repository it works in; without one it has no tools
+	Branch      string `json:"branch,omitempty"`     // where its work is while it is not merged, once it has saved some
+	Into        string `json:"into,omitempty"`       // of a task: the branch of the person that finished work goes into; empty if it stays on its own
+	Merging     bool   `json:"merging,omitempty"`    // the agent has ended and its work is going into that branch
+	Merged      string `json:"merged,omitempty"`     // the commit there with its work
+	Waits       string `json:"waits,omitempty"`      // why finished work cannot go in yet; Swarm goes on trying
+	Unfinished  bool   `json:"unfinished,omitempty"` // the agent ended without finishing, for example with a question
 	Status      string `json:"status"`
 	Error       string `json:"error,omitempty"`
 	Messages    int    `json:"messages"` // number of the newest message

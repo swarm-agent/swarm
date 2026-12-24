@@ -68,4 +68,5 @@ func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
 // Everything a chat does is saved at once, so there is nothing to clean up.
 
 func (b *bench) Save(context.Context) (bool, error) { return false, nil }
+func (b *bench) Unfinished() bool                   { return false }
 func (b *bench) Leave() error                       { return nil }

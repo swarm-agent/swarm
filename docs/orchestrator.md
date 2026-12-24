@@ -29,7 +29,7 @@ wants remembered. Nothing else is saved from one chat to the next.
 | --- | --- |
 | Projects | read, suggest, add, change, remove; make a new repository |
 | Environments | read, add, change, remove |
-| Tasks | start, list, read, message, stop, take over from another chat |
+| Tasks | start, list, read, message, stop, take over from another chat, bring in work that stayed out |
 | Later | set and cancel a wake-up |
 | Memory | remember and forget something about the person |
 | The computer | find Git folders, read and search files |
@@ -58,7 +58,7 @@ suggestion is a new call with all of it.
   A chat that is idle starts to work; a busy one sees it at its next step.
 - The report in it is marked as a quote, so it cannot pass for words of the person.
 - If the person stops a task, its chat finds a note about it, but does not start to work.
-- Its work stays on its branch. Nothing merges it yet.
+- Finished work goes into the person's branch by itself: see [merging](merging.md).
 
 The setting `tasks`, such as `{"model": "claude/sonnet"}`, says which model tasks use.
 `orchestrator` does the same for new chats. Without them, a new chat uses what its
@@ -75,7 +75,7 @@ while the chat is still busy. "Every day at 9" stays at 9 when the clocks change
 
     go run ./bench/orchestrator -model claude/claude-sonnet-5-6 -runs 3
 
-63 requests from a person, each in a fresh Swarm with the same made-up projects. The
+67 requests from a person, each in a fresh Swarm with the same made-up projects. The
 calls to the model are real, and they use your plan. A case passes if everything is
 as asked afterwards and nothing else has changed. That is read from Swarm's data, not
 judged by another AI; only for questions does the wording of the answer count.
@@ -87,5 +87,5 @@ counts only if every case could be run.
 ## Not there yet
 
 - A shell for the Orchestrator, with the permissions Auto and Bypass.
-- Merging finished work, and tasks on servers.
+- Tasks on servers.
 - Saving what it learns without being told, beyond names and facts about projects.

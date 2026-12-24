@@ -60,6 +60,12 @@ func (c *Client) StartTask(ctx context.Context, in wire.NewTask) (s wire.Session
 	return
 }
 
+// Merge brings in the work of a task that stayed on its own branch.
+func (c *Client) Merge(ctx context.Context, task string) (s wire.Session, err error) {
+	err = c.call(ctx, "POST", "/tasks/"+url.PathEscape(task)+"/merge", nil, &s)
+	return s, err
+}
+
 // Take gives tasks to another chat.
 func (c *Client) Take(ctx context.Context, chat string, tasks ...string) error {
 	return c.call(ctx, "POST", "/chats/"+url.PathEscape(chat)+"/take", map[string]any{"tasks": tasks}, nil)

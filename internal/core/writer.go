@@ -14,11 +14,12 @@ var ErrClosed = errors.New("Swarm is shutting down")
 
 // Tx is one change on its way to disk. Only the writer has one.
 type Tx struct {
-	conn *sql.Conn
-	st   map[string]*sql.Stmt
-	evs  []wire.Event
-	wake []string // sessions whose agents start once this is saved
-	now  int64
+	conn  *sql.Conn
+	st    map[string]*sql.Stmt
+	evs   []wire.Event
+	wake  []string // sessions whose agents start once this is saved
+	freed bool     // somebody no longer settles files
+	now   int64
 }
 
 func (t *Tx) stmt(q string) (*sql.Stmt, error) {
@@ -170,6 +171,9 @@ func (c *Core) writer() {
 			}
 			if len(tx.evs) > 0 || len(ended) > 0 {
 				c.hub.publish(tx.evs, ended)
+			}
+			if tx.freed {
+				c.nowFree()
 			}
 			for _, id := range tx.wake {
 				c.start(id, nil)

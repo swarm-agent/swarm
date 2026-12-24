@@ -76,6 +76,9 @@ func cards(c *core.Core, on func(pattern string, f func(r *http.Request) (any, e
 		list, err := c.Tasks(r.Context(), r.FormValue("chat"), int(limit))
 		return map[string]any{"tasks": list}, err
 	})
+	on("POST /v1/tasks/{id}/merge", func(r *http.Request) (any, error) {
+		return c.MergeTask(r.Context(), "", r.PathValue("id"))
+	})
 	on("POST /v1/tasks", func(r *http.Request) (any, error) {
 		var in wire.NewTask
 		if err := body(r, &in); err != nil {

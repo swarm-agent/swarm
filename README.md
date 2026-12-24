@@ -7,8 +7,8 @@ You talk to the Orchestrator. It knows your projects, starts agents for what you
 and tells you when they are done.
 
 Agents use Claude through the Claude Code program you are signed in to. Each one
-works in its own copy of your repository, behind a fence, and leaves its work on a
-branch. This needs Linux with bubblewrap.
+works in its own copy of your repository, behind a fence, and its finished work
+goes into the branch you have open by itself. This needs Linux with bubblewrap.
 
     go build -o swarm ./cmd/swarm
     ./swarm daemon      # everything is kept in ~/.swarm
@@ -44,11 +44,13 @@ The app is in [`app`](app/README.md):
 | `bench/core` | checks storage and streaming; results in `bench/results` |
 | `bench/work` | checks copies, tools and the fence, with a script instead of an AI |
 | `bench/chat` | checks projects, tasks, reports and wake-ups, with a script instead of an AI |
+| `bench/merge` | checks how finished work gets into the person's branch, with a script instead of an AI |
 | `bench/usage` | checks cost, live totals and the speed of both, with made-up numbers |
 | `bench/orchestrator` | how well a real model does what a person asks |
 | `bench/provider` | checks a provider with real calls; the same checks for every one |
 | `bench/claudecode` | breaks the connection of Claude Code on purpose; free |
 | `docs/api.md` | the API for client authors |
+| `docs/merging.md` | how finished work gets into your branch, and when it does not |
 | `docs/orchestrator.md` | projects, environments, tasks, wake-ups |
 | `docs/providers.md` | how to add a provider |
 | `docs/sandbox.md` | where agents work, what they can reach, how to add a tool |
@@ -71,14 +73,15 @@ The app is in [`app`](app/README.md):
    again under the next try.
 8. What a tool answers is saved before the next one runs. A tool that was running
    in a crash is not run again: the agent is told, and looks for itself.
-9. The work is on its branch before anybody hears that the agent is done.
+9. The work of a task is in the person's branch, or safe on its own, before anybody
+   hears that the task is done.
 10. The chat that started a task is told of its end in the same change that ends it.
 
 ## Rules for changes
 
 - No unit tests. The benchmark says whether a part works and how fast. Run
-  `go run ./bench/core`, `go run ./bench/work`, `go run ./bench/chat` and
-  `go run ./bench/usage` before a commit, one after the other; each takes about a minute.
+  `go run ./bench/core`, `go run ./bench/work`, `go run ./bench/chat`,
+  `go run ./bench/merge` and `go run ./bench/usage` before a commit, one after the other; each takes about a minute.
 - After a change to the Orchestrator's rules or tools, run `go run ./bench/orchestrator`.
   It uses your plan.
 - After a change to a provider, run `go run ./bench/provider` with one of its

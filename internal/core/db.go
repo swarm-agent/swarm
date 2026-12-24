@@ -147,6 +147,17 @@ create table usage(
 ) without rowid;
 insert into usage select ended/900000*900000, session, model, served, place, result, paid,
 	count(*), sum(input), sum(cache_read), sum(cache_write), sum(output), 0, count(*) from steps group by 1,2,3,4,5,6,7;
+`, `
+-- The work of a task goes into a branch of the person when it is finished.
+alter table sessions add column target text not null default '';       -- that branch; empty: the work stays on its own
+alter table sessions add column merged text not null default '';       -- the commit there, once it is in
+alter table sessions add column landing integer not null default 0;     -- the agent has ended and its work is on the way
+alter table sessions add column waits text not null default '';        -- why finished work cannot go in yet
+alter table sessions add column unfinished integer not null default 0;  -- the agent said so
+alter table sessions add column clashes integer not null default 0;     -- times in a row that it did not fit
+alter table sessions add column given text not null default '';        -- the commit with both sides that the agent got
+alter table sessions add column settles text not null default '';      -- the files it settles, as JSON
+create index sessions_waits on sessions(id) where waits <> '';
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

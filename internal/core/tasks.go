@@ -43,7 +43,7 @@ func (c *Core) StartTask(ctx context.Context, in wire.NewTask) (s wire.Session, 
 		}
 		folder = p.Folders[0]
 	}
-	top, base, err := c.workshop.Check(ctx, folder)
+	top, base, into, err := c.workshop.Check(ctx, folder, p.Into)
 	if err != nil {
 		return s, Refused{err}
 	}
@@ -102,7 +102,7 @@ func (c *Core) StartTask(ctx context.Context, in wire.NewTask) (s wire.Session, 
 			}
 		}
 		id := newID("t")
-		if err := t.newSession(wire.Session{ID: id, Kind: wire.Task, Title: title, Model: model.Model, Effort: model.Effort, Repo: top,
+		if err := t.newSession(wire.Session{ID: id, Kind: wire.Task, Title: title, Model: model.Model, Effort: model.Effort, Repo: top, Into: into,
 			Chat: in.Chat, Project: p.ID, Environment: env}, in.Key, base); err != nil {
 			return err
 		}
@@ -243,31 +243,53 @@ const mostReport = 6000 // bytes of a task's last words that its chat gets
 // change that ends the task, so neither a crash nor a busy chat can lose it. One
 // that the person stopped is only noted, for when the chat works again.
 func (t *Tx) tell(s wire.Session) error {
-	// What it said before it was sent back is no report about what it did since.
+	// What it said before it was sent back is no report about what it did since. If it
+	// had to settle something, there is one from before that and one from after.
 	var report string
-	if err := t.row(`select coalesce((select text from messages where session=?1 and role='assistant' and text<>''
-		and n>(select max(n) from messages where session=?1 and role='user') order by n desc limit 1),'')`, s.ID).Scan(&report); err != nil {
+	if err := t.row(`with last as (select n,text,calls from messages where session=?1 and role='assistant' and text<>''
+		and n>(select max(n) from messages where session=?1 and role='user'))
+		select coalesce((select group_concat(text,char(10,10)) from (select text from last where calls='' or n=(select max(n) from last) order by n)),'')`, s.ID).Scan(&report); err != nil {
 		return err
 	}
 	how := "ended"
 	switch s.Status {
+	case wire.Idle:
+		if s.Unfinished {
+			how = "ended without finishing"
+		}
 	case wire.Failed:
 		how = "failed (" + strings.Join(strings.Fields(s.Error), " ") + ")"
 	case wire.Stopped:
 		how = "been stopped by the person"
 	}
-	where := "It has changed nothing."
-	if s.Branch != "" {
-		where = "Its work is on the branch " + s.Branch + "."
-	}
 	if report = tail(report); report == "" {
 		report = "(none)"
 	}
-	_, err := t.hear(s.Chat, update, "", fmt.Sprintf("The task %s, %q, has %s. %s\n\nIts report:\n%s", s.ID, s.Title, how, where, Quote(report)), s.Status != wire.Stopped)
+	_, err := t.hear(s.Chat, update, "", fmt.Sprintf("The task %s, %q, has %s. %s\n\nIts report:\n%s", s.ID, s.Title, how, Where(s), Quote(report)), s.Status != wire.Stopped)
 	if err == ErrNotFound {
 		return nil
 	}
 	return err
+}
+
+// Where says where the work of a task is.
+func Where(s wire.Session) string {
+	branch := "Its work is on the branch " + s.Branch
+	switch {
+	case s.Merged != "":
+		return "Its work is in " + s.Into + "."
+	case s.Branch == "":
+		return "It has changed nothing."
+	case s.Into == "":
+		return branch + ", because no branch was open in the folder that it could go into."
+	case s.Waits != "":
+		return "Its work is finished but not in " + s.Into + " yet: " + strings.TrimSuffix(s.Waits, ".") + ". Swarm puts it in as soon as that is gone, and you hear about it."
+	case s.Status == wire.Running:
+		return "Its work goes into " + s.Into + " when it is finished."
+	case s.Unfinished || s.Status != wire.Idle:
+		return branch + " and not in " + s.Into + ". It goes there when a message lets the task finish."
+	}
+	return branch + " and not in " + s.Into + ": this project keeps it there until the person wants it merged."
 }
 
 // Quote marks every line of what somebody else wrote. A chat tells the person from
@@ -291,7 +313,7 @@ func (c *Core) Report(ctx context.Context, id string) (text string, err error) {
 
 // about gathers what an agent has to know about its project and environment.
 func (c *Core) about(ctx context.Context, s sessionRow) (Job, error) {
-	j := Job{Session: s.ID, Title: s.Title, Repo: s.Repo, Base: s.base}
+	j := Job{Session: s.ID, Title: s.Title, Repo: s.Repo, Base: s.base, Into: s.Into}
 	if s.Project != "" {
 		all, err := c.Projects(ctx)
 		if err != nil {
@@ -328,10 +350,19 @@ func (c *Core) Asked(ctx context.Context, chat string) (text string, err error) 
 	return withoutSecrets(text), err
 }
 
-// Base is the commit that a session's work started from.
-func (c *Core) Base(ctx context.Context, id string) (string, error) {
+// Work names the commit before a session's work and the one with it. The first is
+// empty if there is no work.
+func (c *Core) Work(ctx context.Context, id string) (from, to string, err error) {
 	s, err := c.session(ctx, id)
-	return s.base, err
+	switch {
+	case err != nil:
+		return "", "", err
+	case s.Merged != "":
+		return s.Merged + "^", s.Merged, nil
+	case s.Branch != "":
+		return s.base, "refs/heads/" + s.Branch, nil
+	}
+	return "", "", nil
 }
 
 // own refuses what a chat wants with a task that is not its own.
@@ -380,6 +411,20 @@ func (c *Core) StopTask(ctx context.Context, chat, task string) (wire.Session, e
 	}
 	if err := own(chat, s); err != nil {
 		return s, err
+	}
+	if s.Waits != "" { // then it does not go in later either
+		err = c.write(ctx, nil, func(t *Tx) error {
+			_, err := t.change(task, func(s *sessionRow) error {
+				if s.Waits != "" {
+					s.Waits, s.Status = "", wire.Stopped
+				}
+				return nil
+			})
+			return err
+		})
+		if err != nil {
+			return s, err
+		}
 	}
 	if err := c.stop(ctx, task, errDropped); err != nil {
 		return s, err

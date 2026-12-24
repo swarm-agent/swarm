@@ -292,20 +292,21 @@ func (c *Copy) Save(ctx context.Context, title string) (bool, error) {
 		return false, err
 	}
 	if tree == strings.TrimSpace(old) {
-		return c.tip != c.Base, nil
+		if c.tip == c.Base {
+			return false, nil
+		}
+		_, err := c.Repo.commit(ctx, c.ref()) // it is gone if the work has landed since
+		return err == nil, nil
 	}
-	if where := c.openElsewhere(ctx); where != "" {
+	if where, err := c.Repo.openIn(ctx, c.Branch); err != nil {
+		return false, err
+	} else if where != "" {
 		return false, fmt.Errorf("the branch %s is open in %s: switch that folder to another branch and send a message to try again", c.Branch, where)
 	}
-	args := []string{"commit-tree", tree, "-p", c.tip, "-F", "-"}
-	if _, err := git(ctx, c.Repo.Root, nil, "config", "user.email"); err != nil {
-		args = append([]string{"-c", "user.name=Swarm", "-c", "user.email=swarm@localhost"}, args...)
-	}
-	commit, err := git(ctx, c.Repo.Root, []byte(title+"\n"), args...)
+	commit, err := c.Repo.record(ctx, tree, c.tip, title)
 	if err != nil {
 		return false, err
 	}
-	commit = strings.TrimSpace(commit)
 	was := c.tip
 	if out, err := git(ctx, c.Repo.Root, nil, "rev-parse", "--verify", "--quiet", c.ref()); err != nil {
 		was = "" // there must be no branch yet
@@ -383,20 +384,6 @@ func (c *Copy) adopt(ctx context.Context) error {
 			return nil
 		}
 	}
-}
-
-// openElsewhere gives the folder in which the person has the branch open.
-func (c *Copy) openElsewhere(ctx context.Context) string {
-	out, _ := git(ctx, c.Repo.Root, nil, "worktree", "list", "--porcelain")
-	var dir string
-	for _, l := range strings.Split(out, "\n") {
-		if p, ok := strings.CutPrefix(l, "worktree "); ok {
-			dir = p
-		} else if l == "branch "+c.ref() {
-			return dir
-		}
-	}
-	return ""
 }
 
 // Remove deletes the copy. Save it first.

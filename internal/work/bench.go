@@ -27,20 +27,32 @@ type bench struct {
 	home   string
 	system string
 	env    *wire.Environment // nil without one
+	tools  []tools.Tool[tools.Place]
 
 	mu   sync.Mutex // the copy is also shrunk while the agent thinks
 	copy *repo.Copy
 	outs int // outputs that were kept in full
 	gone bool
+
+	unfinished bool // the agent says so
 }
 
 func (b *bench) Branch() string         { return b.copy.Branch }
 func (b *bench) System() string         { return b.system }
-func (b *bench) Tools() []provider.Tool { return tools.Offer(tools.Task) }
+func (b *bench) Tools() []provider.Tool { return tools.Offer(b.tools) }
 
 func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
-	return tools.Run[tools.Place](ctx, tools.Task, b, call)
+	return tools.Run[tools.Place](ctx, b.tools, b, call)
 }
+
+func (b *bench) Unfinished() bool {
+	was := b.unfinished
+	b.unfinished = false
+	return was
+}
+
+// NotDone is what the tool of that name says.
+func (b *bench) NotDone() { b.unfinished = true }
 
 // Save puts all work on the branch. It says whether there is any.
 func (b *bench) Save(ctx context.Context) (bool, error) {
@@ -48,15 +60,19 @@ func (b *bench) Save(ctx context.Context) (bool, error) {
 	defer cancel()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	title, _, _ := strings.Cut(strings.TrimSpace(b.title), "\n")
-	if title == "" {
-		title = "Work by a Swarm agent"
-	}
-	some, err := b.copy.Save(ctx, title)
+	some, err := b.copy.Save(ctx, heading(b.title))
 	if err != nil {
 		return false, fmt.Errorf("the work is not on its branch yet, but still in %s: %w", b.copy.Dir, err)
 	}
 	return some, nil
+}
+
+// heading is the first line of a commit.
+func heading(title string) string {
+	if title, _, _ = strings.Cut(strings.TrimSpace(title), "\n"); title == "" {
+		return "Work by a Swarm agent"
+	}
+	return title
 }
 
 // Leave deletes the copy. Save it first.
@@ -231,7 +247,7 @@ func (b *bench) shell(ctx context.Context, line string, limit time.Duration) (st
 	}
 	in, cancel := context.WithTimeoutCause(ctx, limit, errTime)
 	defer cancel()
-	env := []string{"NO_COLOR=1", "PAGER=cat", "GIT_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "DEBIAN_FRONTEND=noninteractive"}
+	env := []string{"NO_COLOR=1", "PAGER=cat", "GIT_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "DEBIAN_FRONTEND=noninteractive", "SWARM_BASE=" + b.copy.Base}
 	if b.env != nil {
 		for k, v := range b.env.Variables {
 			env = append(env, k+"="+v)

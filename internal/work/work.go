@@ -20,6 +20,7 @@ import (
 	"swarm/internal/core"
 	"swarm/internal/fence"
 	"swarm/internal/repo"
+	"swarm/internal/tools"
 )
 
 const (
@@ -63,17 +64,22 @@ func New(dir string) (*Workshop, error) {
 
 func (w *Workshop) Close() { w.fence.Close() }
 
-// Check finds the repository of a folder and the commit that work starts from.
-func (w *Workshop) Check(ctx context.Context, folder string) (root, base string, err error) {
+// Check finds the repository of a folder, the branch that work goes into and the
+// commit it starts from. Without a name the branch is the one the folder is on.
+func (w *Workshop) Check(ctx context.Context, folder, into string) (root, base, branch string, err error) {
 	if err := w.ready(); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	r, err := repo.Find(ctx, folder)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	base, err = r.Head(ctx)
-	return r.Root, base, err
+	if into == "" {
+		base, err = r.Head(ctx)
+		return r.Root, base, r.Branch(ctx), err
+	}
+	base, err = r.Tip(ctx, into)
+	return r.Root, base, into, err
 }
 
 // ready tries the fence until it works once.
@@ -101,7 +107,10 @@ func (w *Workshop) Open(ctx context.Context, job core.Job) (core.Bench, error) {
 	if err := w.room(); err != nil {
 		return nil, err
 	}
-	b := &bench{w: w, title: job.Title, env: job.Environment, home: w.homeOf(r)}
+	b := &bench{w: w, title: job.Title, env: job.Environment, home: w.homeOf(r), tools: tools.Task}
+	if job.Into != "" {
+		b.tools = tools.Lands
+	}
 	w.useHome(b.home, 1)
 	if err = furnish(b.home); err == nil {
 		b.copy, err = r.Open(ctx, w.fence, filepath.Join(w.dir, "copies", job.Session), branch(job), job.Base)
