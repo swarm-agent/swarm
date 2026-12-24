@@ -72,6 +72,10 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk) (*Co
 		return nil, err
 	}
 	go c.writer()
+	if err := c.priceOld(); err != nil {
+		c.Close()
+		return nil, err
+	}
 	c.sweep()
 	if err := c.resume(); err != nil {
 		c.Close()

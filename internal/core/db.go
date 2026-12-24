@@ -119,6 +119,34 @@ create table wakeups(
 	until integer not null  -- 0: no end
 ) without rowid;
 create index sessions_tasks on sessions(chat, updated desc) where kind = 'task';
+`, `
+-- What a step costs by the public price list, in billionths of a dollar.
+alter table steps add column cache_write_long integer;               -- part of cache_write; null: not known
+alter table steps add column seller text not null default '';        -- whose price list counts
+alter table steps add column cost integer;                           -- null: the price is not known
+alter table steps add column paid text not null default '';          -- plan, money or not known
+create index steps_unpriced on steps(seller, served) where cost is null;
+-- The steps of each quarter of an hour added up, so totals over months are quick.
+-- It only repeats what steps says, and changes together with it.
+create table usage(
+	at integer not null,                                              -- when the quarter begins
+	session text not null,
+	model text not null,
+	served text not null,
+	place text not null,
+	result text not null,
+	paid text not null,
+	steps integer not null,
+	input integer not null,
+	cache_read integer not null,
+	cache_write integer not null,
+	output integer not null,
+	cost integer not null,
+	unpriced integer not null,
+	primary key(at, session, model, served, place, result, paid)
+) without rowid;
+insert into usage select ended/900000*900000, session, model, served, place, result, paid,
+	count(*), sum(input), sum(cache_read), sum(cache_write), sum(output), 0, count(*) from steps group by 1,2,3,4,5,6,7;
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
@@ -178,6 +206,11 @@ func Check(dir string) ([]string, error) {
 			from sessions s where steps <> (select count(*) from steps where session=s.id)
 		union all select distinct 'session '||p.session||' has leftover text of finished step '||p.step
 			from partial p join sessions s on s.id=p.session where p.step <= s.steps
+		union all select 'the totals of session '||session||' are not those of its steps' from (
+			select * from (select ended/900000*900000, session, model, served, place, result, paid, count(*), sum(input), sum(cache_read), sum(cache_write), sum(output), coalesce(sum(cost),0), count(*)-count(cost)
+				from steps group by 1,2,3,4,5,6,7 except select * from usage)
+			union select * from (select * from usage except select ended/900000*900000, session, model, served, place, result, paid, count(*), sum(input), sum(cache_read), sum(cache_write), sum(output), coalesce(sum(cost),0), count(*)-count(cost)
+				from steps group by 1,2,3,4,5,6,7))
 		union all select 'session '||session||' has '||asked||' calls in step '||step||' but '||answered||' answers' from (
 			select m.session, m.step, json_array_length(m.calls) asked, case when s.steps=m.step then s.pending else 0 end pending,
 				(select count(*) from messages r where r.session=m.session and r.step=m.step+1 and r.role='tools') answered

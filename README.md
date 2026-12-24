@@ -14,6 +14,7 @@ branch. This needs Linux with bubblewrap.
     ./swarm daemon      # everything is kept in ~/.swarm
     swarm chat --model claude/opus      # talk to the Orchestrator
     swarm do --model claude/opus "fix the failing test"   # or one agent, in this folder
+    swarm usage         # tokens and cost by day; --session ID shows one agent turn by turn
     swarm status
     swarm check         # looks for damage, with Swarm stopped
 
@@ -29,12 +30,14 @@ branch. This needs Linux with bubblewrap.
 | `internal/fence` | runs commands that reach only what they are given |
 | `internal/tools` | what an agent can do; one file for each tool |
 | `internal/provider` | the one way to an AI; one folder for each provider |
+| `internal/prices` | what every model costs, and the command that reads the price pages |
 | `internal/api` | the HTTP API |
 | `wire` | the JSON clients see |
 | `client` | a Go client |
 | `bench/core` | checks storage and streaming; results in `bench/results` |
 | `bench/work` | checks copies, tools and the fence, with a script instead of an AI |
 | `bench/chat` | checks projects, tasks, reports and wake-ups, with a script instead of an AI |
+| `bench/usage` | checks cost, live totals and the speed of both, with made-up numbers |
 | `bench/orchestrator` | how well a real model does what a person asks |
 | `bench/provider` | checks a provider with real calls; the same checks for every one |
 | `bench/claudecode` | breaks the connection of Claude Code on purpose; free |
@@ -52,7 +55,7 @@ branch. This needs Linux with bubblewrap.
 3. New text of all running steps is saved five times a second in one change, so
    a crash loses at most about 0.2 seconds of it.
 4. A finished step is saved as one unit: its message, the session's state and
-   its usage. The pieces saved along the way are removed.
+   its usage and cost. The pieces saved along the way are removed.
 5. Every saved change has a number that goes up by one. A client that comes back
    gives its last number and gets the rest.
 6. A client that is too slow is cut off. It connects again and catches up. It
@@ -67,8 +70,8 @@ branch. This needs Linux with bubblewrap.
 ## Rules for changes
 
 - No unit tests. The benchmark says whether a part works and how fast. Run
-  `go run ./bench/core`, `go run ./bench/work` and `go run ./bench/chat` before a
-  commit, one after the other; each takes about a minute.
+  `go run ./bench/core`, `go run ./bench/work`, `go run ./bench/chat` and
+  `go run ./bench/usage` before a commit, one after the other; each takes about a minute.
 - After a change to the Orchestrator's rules or tools, run `go run ./bench/orchestrator`.
   It uses your plan.
 - After a change to a provider, run `go run ./bench/provider` with one of its

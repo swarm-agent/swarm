@@ -35,9 +35,22 @@ results as the news of the next step.
   to the same provider. Keep signed thinking and conversation IDs there.
 - Errors are a `provider.Error` whose kind says what can be done. Trying again
   inside a step is the provider's job, because only it knows the service.
+- `Reply.Seller` says whose prices count, and `Reply.Paid` whether a plan covers the step.
+  If a step asked the service more than once, `Reply.Requests` has each of them, because
+  a long request can cost more for each token.
 - `Reply.Model` is the model that answered, as the service names it, or empty if it
   does not say. A name that is asked for can stand for another model.
 - Keys and sign-ins never go into errors, `State` or logs.
+
+## Prices
+
+`internal/prices/list.json` holds what each seller asks for its models, from its own public
+price page. `go run ./internal/prices/update` reads the pages again, needs no key, and says what is
+new. If a page has changed so that it cannot be read for sure, that seller keeps its old prices and
+the command fails. A new seller is one file in `internal/prices/update`.
+
+Only the normal price counts, not the one for batches, for more speed or for a region. A
+model that is not in the list has no cost until it is; its steps get one at the next start.
 
 ## Not there yet
 
@@ -51,6 +64,9 @@ one that does should add them for all:
 
 ## Claude Code
 
+- It runs on the person's own sign-in. `Paid` is `plan` for a sign-in with a subscription,
+  and `money` for one that pays for each token, or once the plan is used up and the
+  account goes on for money.
 - It adds two things to every prompt that cannot be turned off: the email address
   of the account, and a note that names `~/.swarm/claude` as the working folder. The
   system prompt has to name the folder an agent really works in.

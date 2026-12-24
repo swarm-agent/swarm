@@ -31,6 +31,10 @@ type Plan struct {
 	// One for each message, and the last one for all after it: calls like those that
 	// Calls makes, and the text to end with.
 	Do, Say []string
+	// As is a seller and one of its models, such as anthropic/claude-haiku-5-5. Each
+	// step then says it used Used, so what Swarm makes of it can be checked.
+	As, Paid string
+	Used     provider.Usage
 }
 
 func Parse(model string) (Plan, error) {
@@ -44,7 +48,8 @@ func Parse(model string) (Plan, error) {
 		}
 		return def
 	}
-	p := Plan{num("tokens", 20), num("think", 0), num("rate", 50), num("steps", 1), num("fail", 0), num("redo", 0), num("wait", 0), num("calls", 0), v["do"], v["say"]}
+	p := Plan{num("tokens", 20), num("think", 0), num("rate", 50), num("steps", 1), num("fail", 0), num("redo", 0), num("wait", 0), num("calls", 0), v["do"], v["say"], v.Get("as"), v.Get("paid"),
+		provider.Usage{Input: int64(num("in", 0)), CacheRead: int64(num("cached", 0)), CacheWrite: int64(num("stored", 0)), CacheWriteLong: int64(num("long", 0)), Output: int64(num("out", 0))}}
 	if p.Rate == 0 {
 		return p, errors.New("the script's rate must be above 0")
 	}
@@ -178,6 +183,14 @@ func (c *chat) Step(ctx context.Context, news []provider.Message, out provider.O
 		out.Text(p.Say[min(max(c.asked, 1), len(p.Say))-1])
 	}
 	r := provider.Reply{Model: "script", More: step < p.Steps, Usage: provider.Usage{Input: int64(c.heard), Output: int64(total)}}
+	if p.As != "" {
+		r.Seller, r.Model, _ = strings.Cut(p.As, "/")
+		r.Paid, r.Usage = p.Paid, p.Used
+		if p.Redo == step { // it was asked twice
+			r.Requests = []provider.Request{{Model: r.Model, Usage: p.Used}, {Model: r.Model, Usage: p.Used}}
+			r.Usage = provider.Usage{Input: 2 * p.Used.Input, CacheRead: 2 * p.Used.CacheRead, CacheWrite: 2 * p.Used.CacheWrite, CacheWriteLong: 2 * p.Used.CacheWriteLong, Output: 2 * p.Used.Output}
+		}
+	}
 	if step <= len(c.calls) {
 		for i, k := range c.calls[step-1] {
 			k.ID = fmt.Sprintf("call-%d-%d-%d", c.heard, step, i)

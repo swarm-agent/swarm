@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"swarm/internal/provider"
+	"swarm/wire"
 )
 
 // chat is a conversation that Claude Code keeps. Swarm has its own copy: if
@@ -24,6 +25,8 @@ type chat struct {
 	resumed bool
 	waiting bool      // Claude Code waits for tools
 	until   time.Time // when the limit that was hit ends
+	paid    string    // see provider.Reply
+	beyond  bool      // the plan is used up, and it goes on for money
 }
 
 // state finds a finished step in Claude Code's own copy.
@@ -95,13 +98,29 @@ func (c *chat) step(ctx context.Context, news []provider.Message, out provider.O
 		at      state
 	)
 	count := func() {
-		r.Usage.Input += used.Input + used.CacheRead + used.CacheWrite
-		r.Usage.CacheRead += used.CacheRead
-		r.Usage.CacheWrite += used.CacheWrite
-		r.Usage.Output += used.Output
+		u := provider.Usage{Input: used.Input + used.CacheRead + used.CacheWrite, CacheRead: used.CacheRead, CacheWrite: used.CacheWrite, CacheWriteLong: used.Written.Hour, Output: used.Output}
+		if u == (provider.Usage{}) {
+			return
+		}
+		model := r.Model
+		if used.Speed != "" && used.Speed != "standard" {
+			model += ":" + used.Speed // it has another price
+		}
+		r.Requests = append(r.Requests, provider.Request{Model: model, Usage: u})
+		r.Usage.Input += u.Input
+		r.Usage.CacheRead += u.CacheRead
+		r.Usage.CacheWrite += u.CacheWrite
+		r.Usage.CacheWriteLong += u.CacheWriteLong
+		r.Usage.Output += u.Output
 		used = usage{}
 	}
-	defer count() // a reply that is cut off costs too
+	defer func() {
+		count() // a reply that is cut off costs too
+		r.Seller, r.Paid = seller, c.paid
+		if c.beyond {
+			r.Paid = wire.Money
+		}
+	}()
 	for l := range c.proc.lines {
 		switch l.Type {
 		case "stream_event":
@@ -151,7 +170,14 @@ func (c *chat) step(ctx context.Context, news []provider.Message, out provider.O
 					r.Calls = append(r.Calls, provider.Call{ID: b.ID, Name: name, Input: b.Input})
 				}
 			}
+		case "system":
+			if l.Subtype == "init" {
+				if c.paid = wire.Money; l.KeySource == "none" {
+					c.paid = wire.Plan
+				}
+			}
 		case "rate_limit_event":
+			c.beyond = l.Limits.IsUsingOverage
 			if l.Limits.Status == "rejected" {
 				c.until = time.Unix(l.Limits.ResetsAt, 0)
 			}
@@ -190,7 +216,12 @@ func (c *chat) has(tool string) bool {
 // with adds a later report about the same message. It gives totals, and may leave
 // out what has not changed.
 func (u usage) with(v usage) usage {
-	return usage{max(u.Input, v.Input), max(u.CacheRead, v.CacheRead), max(u.CacheWrite, v.CacheWrite), max(u.Output, v.Output)}
+	u.Input, u.CacheRead, u.CacheWrite, u.Output = max(u.Input, v.Input), max(u.CacheRead, v.CacheRead), max(u.CacheWrite, v.CacheWrite), max(u.Output, v.Output)
+	u.Written.Hour = max(u.Written.Hour, v.Written.Hour)
+	if v.Speed != "" {
+		u.Speed = v.Speed
+	}
+	return u
 }
 
 func (c *chat) failed(kind string, l line) error {

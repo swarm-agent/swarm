@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,6 +37,8 @@ type Provider struct {
 
 // New makes the provider. dir is an empty folder that only Swarm uses.
 func New(dir string) *Provider { return &Provider{dir: dir} }
+
+const seller = "anthropic" // whose prices count
 
 const (
 	recheckReady  = 5 * time.Minute
@@ -101,7 +104,11 @@ func (p *Provider) check(ctx context.Context) ([]provider.Model, error) {
 func (h hello) models() (list []provider.Model) {
 	for _, m := range h.Models {
 		if m.Value != "default" {
-			list = append(list, provider.Model{ID: m.Value, Name: m.DisplayName, Efforts: m.SupportedEffortLevels})
+			it := provider.Model{ID: m.Value, Name: m.DisplayName, Efforts: m.SupportedEffortLevels}
+			if name, _, _ := strings.Cut(m.ResolvedModel, "["); name != "" { // a size can stand behind it
+				it.Price = seller + "/" + name
+			}
+			list = append(list, it)
 		}
 	}
 	return

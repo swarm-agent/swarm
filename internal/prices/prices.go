@@ -1,0 +1,95 @@
+// Package prices knows what the makers of models charge for tokens. The list is
+// made from their public price pages; see update.
+package prices
+
+import (
+	_ "embed"
+	"encoding/json"
+	"math"
+	"regexp"
+	"time"
+
+	"swarm/internal/provider"
+	"swarm/wire"
+)
+
+//go:embed list.json
+var data []byte
+
+var list = func() (l map[string]wire.Seller) {
+	if err := json.Unmarshal(data, &l); err != nil {
+		panic("the price list is broken: " + err.Error())
+	}
+	return
+}()
+
+// List is everything Swarm knows, by seller.
+func List() map[string]wire.Seller { return list }
+
+// A service may answer with the day a model was made behind its name.
+var dated = regexp.MustCompile(`-(\d{8}|\d{4}-\d\d-\d\d)$`)
+
+func find(seller, model string) (wire.Priced, bool) {
+	models := list[seller].Models
+	m, ok := models[model]
+	if !ok {
+		m, ok = models[dated.ReplaceAllString(model, "")]
+	}
+	return m, ok
+}
+
+// Cost is the list price of one request in billionths of a dollar. It is not
+// known when the seller or the model is not in the list.
+func Cost(seller, model string, at time.Time, u provider.Usage) (nanos int64, known bool) {
+	m, ok := find(seller, model)
+	if !ok {
+		return 0, false
+	}
+	r, ok := rate(m.Rates, at, u.Input)
+	if !ok {
+		return 0, false
+	}
+	return cost(r, u), true
+}
+
+// Total is the list price of several requests that were counted together. It is not
+// known if a long one among them could have had another price.
+func Total(seller, model string, at time.Time, u provider.Usage) (nanos int64, known bool) {
+	m, _ := find(seller, model)
+	short, ok := rate(m.Rates, at, 0)
+	r, _ := rate(m.Rates, at, u.Input)
+	if !ok || r.Above != short.Above {
+		return 0, false
+	}
+	return cost(r, u), true
+}
+
+// rate is the newest price that has begun, for a request that reads so much.
+func rate(all []wire.Rate, at time.Time, input int64) (best wire.Rate, ok bool) {
+	day := at.UTC().Format(time.DateOnly)
+	for _, r := range all {
+		if r.From <= day && (r.Above == 0 || input > r.Above) && (!ok || r.From > best.From || r.From == best.From && r.Above > best.Above) {
+			best, ok = r, true
+		}
+	}
+	return
+}
+
+func cost(r wire.Rate, u provider.Usage) int64 {
+	// Whoever has no own price for the cache takes the normal one for it.
+	read, write := or(r.CacheRead, r.Input), or(r.CacheWrite, r.Input)
+	long := or(r.CacheWriteLong, write)
+	// A dollar for a million tokens is a million picodollars for one. These are whole
+	// numbers, so nothing is lost in adding up.
+	pico := func(tokens int64, price float64) int64 { return tokens * int64(math.Round(price*1e6)) }
+	sum := pico(u.Input-u.CacheRead-u.CacheWrite, r.Input) + pico(u.CacheRead, read) +
+		pico(u.CacheWrite-u.CacheWriteLong, write) + pico(u.CacheWriteLong, long) + pico(u.Output, r.Output)
+	return (sum + 500) / 1000
+}
+
+func or(p *float64, normal float64) float64 {
+	if p == nil {
+		return normal
+	}
+	return *p
+}

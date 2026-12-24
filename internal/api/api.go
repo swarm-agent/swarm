@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"swarm/internal/core"
+	"swarm/internal/prices"
 	"swarm/wire"
 )
 
@@ -93,12 +94,27 @@ func Handler(c *core.Core) http.Handler {
 		if err != nil {
 			return nil, err
 		}
-		var by []string
+		q := wire.UsageQuery{Since: since, Session: r.FormValue("session"), Project: r.FormValue("project"), Chat: r.FormValue("chat")}
 		if s := r.FormValue("by"); s != "" {
-			by = strings.Split(s, ",")
+			q.By = strings.Split(s, ",")
 		}
-		list, err := c.Usage(r.Context(), since, by)
-		return map[string]any{"usage": list}, err
+		list, seq, err := c.Usage(r.Context(), q)
+		return map[string]any{"seq": seq, "usage": list}, err
+	})
+	on("GET /v1/sessions/{id}/steps", func(r *http.Request) (any, error) {
+		after, err := num(r, "after", 0, 1<<31)
+		if err != nil {
+			return nil, err
+		}
+		limit, err := num(r, "limit", 200, 1000)
+		if err != nil {
+			return nil, err
+		}
+		list, err := c.Steps(r.Context(), r.PathValue("id"), int(after), int(limit))
+		return map[string]any{"steps": list}, err
+	})
+	on("GET /v1/prices", func(r *http.Request) (any, error) {
+		return map[string]any{"sellers": prices.List()}, nil
 	})
 	cards(c, on)
 	on("/", func(r *http.Request) (any, error) {

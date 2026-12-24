@@ -292,9 +292,7 @@ func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed err
 			if _, err := t.exec("delete from partial where session=? and step<=?", m.Session, m.Step); err != nil {
 				return err
 			}
-			_, err := t.exec("insert into steps values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", newID("t"), m.Session, m.Step, m.Try,
-				s.Model, c.place, result, started.UnixMilli(), t.now, reply.Usage.Input, reply.Usage.CacheRead, reply.Usage.CacheWrite, reply.Usage.Output, reply.Model)
-			return err
+			return t.count(wire.Step{Session: m.Session, N: m.Step, Try: m.Try, Model: s.Model, Served: reply.Model, Place: c.place, Result: result, Started: started.UnixMilli()}, reply)
 		})
 		return err
 	})

@@ -9,7 +9,7 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | --- | --- |
 | `GET /v1/status` | version, agents working, clients connected |
 | `GET /v1/sessions?limit=100` | sessions, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
-| `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and how to fix it, and its `models` with the `efforts` they know |
+| `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and how to fix it, and its `models` with the `efforts` they know and their `price`, the seller and name in the price list |
 | `POST /v1/sessions` `{key, title, model, effort, repo}` | makes a session. With `repo`, a folder in a Git repository on this computer, the agent has tools and works in its own copy of it; see [sandbox.md](sandbox.md). `model` is an `id` from the list above, such as `claude/opus`; without `effort` the provider decides |
 | `GET /v1/sessions/{id}` | one session |
 | `GET /v1/sessions/{id}/messages?after=0&limit=200` | messages with a number above `after` |
@@ -24,7 +24,9 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | `POST /v1/chats/{id}/take` `{tasks}` | gives tasks to this chat |
 | `GET /v1/wakeups?chat=ID`, `POST /v1/wakeups` `{chat, note, at, every, until}`, `DELETE /v1/wakeups/{id}` | wake-ups; `every` is in milliseconds, and 0 means once |
 | `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value |
-| `GET /v1/usage?since=0&by=day,model` | totals of finished steps, split by `day`, `session`, `model`, `served`, `place` or `result`. `model` is what was asked for, `served` is the model that answered, if the provider says so. `input` is everything the model read, including `cache_read` and `cache_write`. A million steps take over a second, so give `since` when you can |
+| `GET /v1/sessions/{id}/steps?after=0&limit=200` | the finished steps of a session with a number above `after`: model, time, tokens, cost |
+| `GET /v1/usage?since=0&by=day,served` | totals of finished steps, and `seq`, the number to follow from; see [Usage and cost](#usage-and-cost). With `session`, `project` or `chat` only those; a chat comes with its tasks |
+| `GET /v1/prices` | the price list: for each seller its models with their prices in dollars for a million tokens, the page they are from and the day they were read |
 | `GET /v1/events?after=123&text=all` | the live stream |
 
 **Errors** are `{"error": "why"}`: 400 for a bad request, 404 if it does not
@@ -59,6 +61,7 @@ Each `data` line is one update. Apply `text` first, then `events`.
   - `message`: a finished message without its text. If your live copy has the
     same `step` and `try` and as many bytes as `text_bytes` and `think_bytes`,
     it is the message. If not, get it with `after=n-1&limit=1`.
+  - `step`: a finished step with its tokens and cost, once, when it ends.
   - `project`, `environment` or `wakeup`: the card or wake-up as it is now.
   - `gone`: the `kind` and `id` of a project, environment or wake-up that was removed.
   - `setting`: the new value.
@@ -66,6 +69,31 @@ Each `data` line is one update. Apply `text` first, then `events`.
   everything again and go on from this update's `id`.
 
 Show messages by `step`, then `n`.
+
+## Usage and cost
+
+A step is one answer of a model. Each has:
+
+- `model`, what was asked for, and `served`, the one that answered, if the provider says so;
+- `input`, everything the model read, including `cache_read` and `cache_write`, and `output`;
+- `cost_nanos`, the list price in billionths of a dollar. It is `null` if the price is
+  not known. Show that as missing, not as zero;
+- `paid`: `plan` if a subscription covers it, `money` if it is on a bill, or nothing if that
+  is not known. The cost is the list price in both cases, so on a plan it says what the
+  same work would have cost without one.
+
+A turn is everything that follows one message: it begins at the `step` of a message whose role is
+`user` or `update`, and has every step before the next such message.
+
+Totals can be split by `day`, `hour`, `project`, `chat`, `kind`, `session`, `provider`, `model`,
+`served`, `place`, `result` and `paid`, also by several with commas. `plan_nanos` is the part
+of `cost_nanos` that a plan covers, and `unpriced` counts the steps that are missing in it.
+
+To show totals live, load them once, follow the stream from their `seq`, and add each `step`.
+Load them again after the connection ended.
+
+When a step is stopped or fails halfway, the service does not say how much was written, so
+its `output` and cost are too low.
 
 ## Chats and tasks
 

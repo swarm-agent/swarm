@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"swarm/wire"
 )
@@ -134,10 +135,35 @@ func (c *Client) Set(ctx context.Context, key string, value any) error {
 	return c.call(ctx, "PUT", "/settings/"+url.PathEscape(key), value, nil)
 }
 
+// Usage gives the totals of all steps, split by one or more words with commas.
 func (c *Client) Usage(ctx context.Context, by string) ([]wire.Usage, error) {
-	var out struct{ Usage []wire.Usage }
-	err := c.call(ctx, "GET", "/usage?by="+url.QueryEscape(by), nil, &out)
-	return out.Usage, err
+	list, _, err := c.Totals(ctx, wire.UsageQuery{By: strings.Split(by, ",")})
+	return list, err
+}
+
+// Totals adds up steps. To keep the totals right, follow from seq and add each step.
+func (c *Client) Totals(ctx context.Context, q wire.UsageQuery) (list []wire.Usage, seq int64, err error) {
+	v := url.Values{"since": {strconv.FormatInt(q.Since, 10)}, "by": {strings.Join(q.By, ",")}, "session": {q.Session}, "project": {q.Project}, "chat": {q.Chat}}
+	var out struct {
+		Seq   int64
+		Usage []wire.Usage
+	}
+	err = c.call(ctx, "GET", "/usage?"+v.Encode(), nil, &out)
+	return out.Usage, out.Seq, err
+}
+
+// Steps lists the finished steps of a session with a number above after.
+func (c *Client) Steps(ctx context.Context, session string, after, limit int) ([]wire.Step, error) {
+	var out struct{ Steps []wire.Step }
+	err := c.call(ctx, "GET", fmt.Sprintf("/sessions/%s/steps?after=%d&limit=%d", url.PathEscape(session), after, limit), nil, &out)
+	return out.Steps, err
+}
+
+// Prices is the price list, by seller.
+func (c *Client) Prices(ctx context.Context) (map[string]wire.Seller, error) {
+	var out struct{ Sellers map[string]wire.Seller }
+	err := c.call(ctx, "GET", "/prices", nil, &out)
+	return out.Sellers, err
 }
 
 // Follow calls f with every update after an event, until the connection ends.

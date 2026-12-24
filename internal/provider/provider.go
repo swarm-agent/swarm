@@ -98,6 +98,14 @@ type Reply struct {
 	Calls []Call
 	More  bool // no calls, but the model has more to say: do another step
 	Usage Usage
+	// Requests is the same usage for each time the service was asked, if that was
+	// more than once: what a request costs can depend on how long it was.
+	Requests []Request
+	// Seller is whose price list counts, by its name in internal/prices. Empty if
+	// nobody's does: then the cost is not known.
+	Seller string
+	// Paid is wire.Plan or wire.Money, or empty if it is not known.
+	Paid string
 	// Model is the one that answered, by the name its maker gives it. A short name
 	// like "opus" can mean another one tomorrow. Empty if it is not known.
 	Model string
@@ -107,8 +115,15 @@ type Reply struct {
 }
 
 // Usage counts tokens. Input holds everything the model read, including what
-// came from a cache and what was put in one.
-type Usage struct{ Input, CacheRead, CacheWrite, Output int64 }
+// came from a cache and what was put in one. CacheWriteLong is the part of CacheWrite
+// that is kept for longer than usual, which can cost more.
+type Usage struct{ Input, CacheRead, CacheWrite, CacheWriteLong, Output int64 }
+
+// Request is one time a service was asked.
+type Request struct {
+	Model string // that answered
+	Usage Usage
+}
 
 // Status and Model are what clients see too. A provider names its models without
 // its own name in front.

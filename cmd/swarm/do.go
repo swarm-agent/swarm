@@ -110,6 +110,9 @@ func show(ctx context.Context, c *client.Client, id string, n int, seq int64) er
 		time.Sleep(200 * time.Millisecond) // Swarm restarts, or was too quick for this window
 	}
 	fmt.Printf("\nsession %s: %s\n", id, last.Status)
+	if all, _, err := c.Totals(ctx, wire.UsageQuery{Session: id}); err == nil && len(all) == 1 {
+		fmt.Println("so far: " + spent(all[0]))
+	}
 	if last.Branch != "" {
 		fmt.Printf("its work is on the branch %s\n", last.Branch)
 	}

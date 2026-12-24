@@ -5,9 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"slices"
-	"strings"
 
 	"swarm/wire"
 )
@@ -157,50 +154,6 @@ func (c *Core) Settings(ctx context.Context) ([]wire.Setting, error) {
 			return nil, err
 		}
 		list = append(list, wire.Setting{Key: k, Value: json.RawMessage(v)})
-	}
-	return list, rows.Err()
-}
-
-var usageBy = map[string]string{
-	"day": "date(ended/1000,'unixepoch','localtime')", "session": "session", "model": "model", "served": "served", "place": "place", "result": "result",
-}
-
-// Usage adds up the finished steps since a time.
-func (c *Core) Usage(ctx context.Context, since int64, by []string) ([]wire.Usage, error) {
-	var cols []string
-	for _, b := range by {
-		if usageBy[b] == "" {
-			return nil, Refused{fmt.Errorf("usage cannot be split by %q", b)}
-		}
-		cols = append(cols, usageBy[b])
-	}
-	q := "select " + strings.Join(append(slices.Clone(cols), "count(*)", "coalesce(sum(input),0)", "coalesce(sum(cache_read),0)", "coalesce(sum(cache_write),0)", "coalesce(sum(output),0)"), ",") + " from steps where ended>=?"
-	if len(cols) > 0 {
-		q += " group by " + strings.Join(cols, ",") + " order by " + strings.Join(cols, ",")
-	}
-	rows, err := c.r.QueryContext(ctx, q, since)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	list := []wire.Usage{}
-	for rows.Next() {
-		var u wire.Usage
-		vals := make([]string, len(by))
-		var into []any
-		for i := range vals {
-			into = append(into, &vals[i])
-		}
-		if err := rows.Scan(append(into, &u.Steps, &u.Input, &u.CacheRead, &u.CacheWrite, &u.Output)...); err != nil {
-			return nil, err
-		}
-		if len(by) > 0 {
-			u.Group = map[string]string{}
-			for i, b := range by {
-				u.Group[b] = vals[i]
-			}
-		}
-		list = append(list, u)
 	}
 	return list, rows.Err()
 }

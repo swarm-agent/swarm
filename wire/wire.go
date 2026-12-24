@@ -61,6 +61,34 @@ type Model struct {
 	ID      string   `json:"id"` // what NewSession.Model takes
 	Name    string   `json:"name"`
 	Efforts []string `json:"efforts,omitempty"` // lowest first
+	Price   string   `json:"price,omitempty"`   // its seller and name in the price list, such as "anthropic/claude-opus-5-6"
+}
+
+// Seller is one maker or shop of models and what it charges. The prices are the
+// normal ones that it shows in public.
+type Seller struct {
+	Source  string            `json:"source"`  // the page they are from
+	Checked string            `json:"checked"` // the day they were read
+	Models  map[string]Priced `json:"models"`  // by the name that the service uses
+}
+
+type Priced struct {
+	Name    string `json:"name"`
+	Context int64  `json:"context,omitempty"` // tokens it can hold, if the page says so
+	Output  int64  `json:"output,omitempty"`  // the most it writes in one answer
+	Rates   []Rate `json:"rates"`             // the normal one first
+}
+
+// Rate is in dollars for a million tokens. A price that is left out is the same as
+// the one for Input, and for CacheWriteLong the same as for CacheWrite.
+type Rate struct {
+	From           string   `json:"from,omitempty"`  // the first day it counts, if it is not there yet
+	Above          int64    `json:"above,omitempty"` // only for requests that read more tokens than this
+	Input          float64  `json:"input"`
+	CacheRead      *float64 `json:"cache_read,omitempty"`
+	CacheWrite     *float64 `json:"cache_write,omitempty"`
+	CacheWriteLong *float64 `json:"cache_write_long,omitempty"` // kept for longer than usual: an hour at Anthropic, 12 at OpenAI
+	Output         float64  `json:"output"`
 }
 
 // Message is one finished message. In an event, Text and Think are left out
@@ -105,6 +133,7 @@ type Event struct {
 	Seq         int64        `json:"seq"`
 	Session     *Session     `json:"session,omitempty"`
 	Message     *Message     `json:"message,omitempty"`
+	Step        *Step        `json:"step,omitempty"`
 	Setting     *Setting     `json:"setting,omitempty"`
 	Project     *Project     `json:"project,omitempty"`
 	Environment *Environment `json:"environment,omitempty"`
@@ -137,14 +166,52 @@ type Frame struct {
 	Events []Event `json:"events,omitempty"`
 }
 
+// How a step is paid for.
+const (
+	Plan  = "plan"  // it is part of a subscription
+	Money = "money" // it is on a bill
+)
+
+// Tokens counts what a model read and wrote.
+type Tokens struct {
+	Input      int64 `json:"input"` // all tokens read, with the next two
+	CacheRead  int64 `json:"cache_read"`
+	CacheWrite int64 `json:"cache_write"`
+	Output     int64 `json:"output"`
+}
+
+// Step is one finished step of an agent: one answer of a model. Every total is a sum
+// of these.
+type Step struct {
+	Session string `json:"session"`
+	N       int    `json:"n"`
+	Try     int    `json:"try"`
+	Model   string `json:"model"`            // what was asked for
+	Served  string `json:"served,omitempty"` // the one that answered, if the provider says so
+	Place   string `json:"place"`            // the computer it ran on
+	Result  string `json:"result"`           // ok, failed or stopped
+	Paid    string `json:"paid,omitempty"`   // plan or money; empty if it is not known
+	Started int64  `json:"started"`
+	Ended   int64  `json:"ended"`
+	Tokens
+	Cost *int64 `json:"cost_nanos"` // list price in billionths of a dollar; null if it is not known
+}
+
+// UsageQuery says which steps to add up and how to split them.
+type UsageQuery struct {
+	Since                  int64
+	By                     []string // day, hour, project, chat, kind, session, provider, model, served, place, result, paid
+	Session, Project, Chat string   // only these; a chat is there with its tasks
+}
+
 // Usage is a total over agent steps.
 type Usage struct {
-	Group      map[string]string `json:"group,omitempty"`
-	Steps      int64             `json:"steps"`
-	Input      int64             `json:"input"` // all tokens read, with the next two
-	CacheRead  int64             `json:"cache_read"`
-	CacheWrite int64             `json:"cache_write"`
-	Output     int64             `json:"output"`
+	Group map[string]string `json:"group,omitempty"`
+	Steps int64             `json:"steps"`
+	Tokens
+	Cost     int64 `json:"cost_nanos"` // list price of all steps whose price is known, in billionths of a dollar
+	Plan     int64 `json:"plan_nanos"` // the part of it that a plan covers
+	Unpriced int64 `json:"unpriced"`   // steps that are not in the cost, because their price is not known
 }
 
 type Status struct {

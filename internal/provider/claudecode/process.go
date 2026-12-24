@@ -49,6 +49,7 @@ type hello struct {
 	err    error // it refused
 	Models []struct {
 		Value, DisplayName    string
+		ResolvedModel         string // what the short name stands for now
 		SupportedEffortLevels []string
 	}
 }
@@ -90,9 +91,11 @@ type line struct {
 	}
 	Error  string // assistant: the kind of an error that is told as a message
 	Limits struct {
-		Status   string
-		ResetsAt int64
+		Status         string
+		ResetsAt       int64
+		IsUsingOverage bool // beyond the plan, for money
 	} `json:"rate_limit_info"`
+	KeySource string `json:"apiKeySource"` // system init: "none" is a sign-in with a plan
 
 	// result: the turn is over
 	IsError bool `json:"is_error"`
@@ -105,7 +108,11 @@ type usage struct {
 	Input      int64 `json:"input_tokens"` // without the next two
 	CacheRead  int64 `json:"cache_read_input_tokens"`
 	CacheWrite int64 `json:"cache_creation_input_tokens"`
-	Output     int64 `json:"output_tokens"`
+	Written    struct {
+		Hour int64 `json:"ephemeral_1h_input_tokens"` // the part of it that is kept for an hour
+	} `json:"cache_creation"`
+	Output int64 `json:"output_tokens"`
+	Speed  string
 }
 
 // rpc is a message to a tool server. Swarm is that server, over the same pipe:
@@ -304,6 +311,10 @@ func (q *process) read(out io.Reader) {
 			}
 		case "stream_event", "assistant", "result", "rate_limit_event":
 			q.pass(l)
+		case "system":
+			if l.Subtype == "init" {
+				q.pass(l)
+			}
 		}
 	}
 	q.cmd.Wait()

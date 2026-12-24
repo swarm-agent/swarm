@@ -39,6 +39,9 @@ const usage = `swarm runs AI agents in parallel.
                  swarm do --model claude/opus "fix the failing test"
                  It works in its own copy; the result is a new branch. With
                  --session ID it is a message to an agent that worked before
+  swarm usage    tokens and cost at list price, by day: swarm usage --days 7 --by project,model
+                 --by takes day, hour, project, chat, kind, session, provider, model,
+                 served, place, result and paid. With --session ID it is one agent, turn by turn
   swarm status   show whether Swarm is running
   swarm check    look for damage in the database, with Swarm stopped
 
@@ -61,6 +64,8 @@ func main() {
 	model := f.String("model", "", "")
 	effort := f.String("effort", "", "")
 	session := f.String("session", "", "")
+	by := f.String("by", "day", "")
+	days := f.Int("days", 30, "")
 	f.Parse(os.Args[2:])
 	var err error
 	switch os.Args[1] {
@@ -70,6 +75,12 @@ func main() {
 		err = chat(*dir, *model, *effort, *session, strings.Join(f.Args(), " "))
 	case "do":
 		err = do(*dir, *model, *effort, *session, strings.Join(f.Args(), " "))
+	case "usage":
+		if *session != "" {
+			err = turns(*dir, *session)
+		} else {
+			err = totals(*dir, *by, *days)
+		}
 	case "status":
 		err = status(*dir)
 	case "check":
