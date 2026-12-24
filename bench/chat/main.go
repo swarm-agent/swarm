@@ -391,6 +391,21 @@ func words(w *world) {
 	c := w.chat("words")
 	brief := func(id string) string { return Must(w.C.Messages(bg, id, 0, 1))[0].Text }
 
+	// A chat without a title is called after its first message, once.
+	for _, x := range [][3]string{{"Fix the cart\nand more", "later", "Fix the cart"}, {strings.Repeat("long words ", 9), "later", strings.TrimSpace(strings.Repeat("long words ", 5)) + " long…"}, {strings.Repeat("é", 70), "later", strings.Repeat("é", 60) + "…"}} {
+		id := w.chat("")
+		for _, text := range x[:2] {
+			Must(w.C.Send(bg, id, "", text))
+			w.wait(id)
+		}
+		if s := Must(w.C.Session(bg, id)); s.Title != x[2] {
+			Wrong("a chat is called %q and not %q", s.Title, x[2])
+		}
+	}
+	if pc := Must(w.C.Computer(bg)); pc.Name == "" || pc.Cores < 1 || pc.CPU == nil || *pc.CPU < 0 || *pc.CPU > 1 || pc.Memory == nil || *pc.MemoryUsed <= 0 || *pc.MemoryUsed >= *pc.Memory {
+		Wrong("the computer is not described: %+v", pc)
+	}
+
 	// The person's message goes with the brief, but no key in it, and nothing that the
 	// chat has not read yet.
 	Must(w.C.Send(bg, c, "", "with sk-ant-api03-abcdefghijklmnop\n"+script.Calls([]provider.Call{call("search", in{"pattern": "a", "path": "~/one"})},
