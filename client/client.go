@@ -97,6 +97,12 @@ func (c *Client) Create(ctx context.Context, in wire.NewSession) (s wire.Session
 	return
 }
 
+// Computer says how busy the computer is that Swarm runs on.
+func (c *Client) Computer(ctx context.Context) (out wire.Computer, err error) {
+	err = c.call(ctx, "GET", "/computer", nil, &out)
+	return
+}
+
 // Folders lists the repositories on Swarm's computer that could become projects.
 func (c *Client) Folders(ctx context.Context) (out wire.Folders, err error) {
 	err = c.call(ctx, "GET", "/folders", nil, &out)

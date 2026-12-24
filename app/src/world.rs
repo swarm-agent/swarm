@@ -1,0 +1,147 @@
+//! Everything there is besides the open conversation: projects, threads, agents,
+//! computers and what was used.
+
+use std::collections::HashMap;
+
+use crate::swarm::{Machine, Project, Session, Usage};
+
+pub const HOUR: i64 = 60 * 60 * 1000;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum State {
+    Working,
+    Failed,
+    Stopped,
+    Done,
+}
+
+impl State {
+    pub fn word(self) -> &'static str {
+        match self {
+            State::Working => "Working",
+            State::Failed => "Failed",
+            State::Stopped => "Stopped",
+            State::Done => "Done",
+        }
+    }
+}
+
+impl Session {
+    pub fn state(&self) -> State {
+        match self.status.as_str() {
+            "running" => State::Working,
+            "stopped" => State::Stopped,
+            "failed" => State::Failed,
+            _ if !self.error.is_empty() => State::Failed,
+            _ => State::Done,
+        }
+    }
+
+    pub fn is_agent(&self) -> bool {
+        self.kind == "task"
+    }
+
+    pub fn name(&self) -> String {
+        if self.title.is_empty() { "New thread".into() } else { self.title.clone() }
+    }
+}
+
+/// What was used in one hour of the day.
+#[derive(Clone, Default)]
+pub struct Hour {
+    /// Such as "14:00".
+    pub name: String,
+    pub used: Usage,
+}
+
+#[derive(Clone, Default)]
+pub struct World {
+    pub projects: Vec<Project>,
+    /// Threads and agents.
+    pub sessions: Vec<Session>,
+    pub machines: Vec<Machine>,
+    pub today: Usage,
+    /// The last 24 hours, oldest first.
+    pub hours: Vec<Hour>,
+    /// What each agent did last, in words.
+    pub doing: HashMap<String, String>,
+}
+
+impl World {
+    pub fn session(&self, id: &str) -> Option<&Session> {
+        self.sessions.iter().find(|s| s.id == id)
+    }
+
+    /// The conversations with the Orchestrator, last changed first.
+    pub fn threads(&self) -> Vec<&Session> {
+        let mut list: Vec<_> = self.sessions.iter().filter(|s| s.kind == "chat").collect();
+        list.sort_by_key(|s| -s.updated);
+        list
+    }
+
+    /// Agents that `which` wants, those that work first.
+    pub fn agents(&self, which: impl Fn(&Session) -> bool) -> Vec<&Session> {
+        let mut list: Vec<_> = self.sessions.iter().filter(|s| s.is_agent() && which(s)).collect();
+        list.sort_by_key(|s| (s.state() != State::Working, -s.updated));
+        list
+    }
+
+    pub fn working(&self, which: impl Fn(&Session) -> bool) -> usize {
+        self.sessions.iter().filter(|s| s.is_agent() && s.state() == State::Working && which(s)).count()
+    }
+
+    pub fn finished_since(&self, at: i64) -> usize {
+        self.sessions.iter().filter(|s| s.is_agent() && s.state() == State::Done && s.updated >= at).count()
+    }
+
+    pub fn project(&self, id: &str) -> Option<&Project> {
+        self.projects.iter().find(|p| p.id == id)
+    }
+
+    /// Puts in what has changed.
+    pub fn put(&mut self, s: Session) {
+        if s.state() != State::Working {
+            self.doing.remove(&s.id);
+        }
+        match self.sessions.iter_mut().find(|o| o.id == s.id) {
+            Some(o) => *o = s,
+            None => self.sessions.push(s),
+        }
+    }
+
+    pub fn put_project(&mut self, p: Project) {
+        match self.projects.iter_mut().find(|o| o.id == p.id) {
+            Some(o) => *o = p,
+            None => self.projects.push(p),
+        }
+    }
+}
+
+/// The time of the person's clock: "2026-12-24 14:00", like Swarm names an hour, and the
+/// moment this day began.
+pub fn clock(at: i64) -> (String, i64) {
+    let mut t: libc::tm = unsafe { std::mem::zeroed() };
+    let secs = at / 1000;
+    unsafe { libc::localtime_r(&secs, &mut t) };
+    let name = format!("{:04}-{:02}-{:02} {:02}:00", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour);
+    (t.tm_hour, t.tm_min, t.tm_sec) = (0, 0, 0);
+    t.tm_isdst = -1;
+    (name, unsafe { libc::mktime(&mut t) } * 1000)
+}
+
+pub fn dollars(nanos: i64) -> String {
+    let d = nanos as f64 / 1e9;
+    if d > 0. && d < 0.01 { "under $0.01".into() } else if d < 1000. { format!("${d:.2}") } else { format!("${d:.0}") }
+}
+
+pub fn short(n: i64) -> String {
+    let n = n as f64;
+    match n {
+        ..1e3 => format!("{n}"),
+        ..1e4 => format!("{:.1}K", n / 1e3),
+        ..1e6 => format!("{:.0}K", n / 1e3),
+        ..1e7 => format!("{:.1}M", n / 1e6),
+        ..1e9 => format!("{:.0}M", n / 1e6),
+        _ => format!("{:.1}B", n / 1e9),
+    }
+}

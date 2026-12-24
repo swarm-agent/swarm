@@ -9,8 +9,9 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | --- | --- |
 | `GET /v1/status` | version, agents working, clients connected |
 | `GET /v1/sessions?limit=100` | sessions, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
+| `GET /v1/computer` | the computer Swarm runs on: `name`, `system`, `cores`, how busy it is (`cpu`, from 0 to 1) and its `memory` and `memory_used` in bytes. What the system does not tell is `null` |
 | `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and the `fix` (a `label`, and a `command` to run or a `link` to open), what a person reads (`name`, `about`), the `recommended` model and effort for `orchestrator` and `tasks`, and its `models` with the `efforts` they know and their `price`, the seller and name in the price list |
-| `POST /v1/sessions` `{key, title, model, effort, repo}` | makes a session. With `repo`, a folder in a Git repository on this computer, the agent has tools and works in its own copy of it; see [sandbox.md](sandbox.md). `model` is an `id` from the list above, such as `claude/opus`; without `effort` the provider decides |
+| `POST /v1/sessions` `{key, title, model, effort, repo}` | makes a session. With `repo`, a folder in a Git repository on this computer, the agent has tools and works in its own copy of it; see [sandbox.md](sandbox.md). `model` is an `id` from the list above, such as `claude/opus`; without `effort` the provider decides. A `chat` without a `title` is called after its first message |
 | `GET /v1/sessions/{id}` | one session |
 | `GET /v1/sessions/{id}/messages?after=0&limit=200` | messages with a number above `after` |
 | `POST /v1/sessions/{id}/messages` `{key, text}` | sends a message and starts the agent. A busy agent sees it at its next step. If it had ended, it gets its copy back with all its work |

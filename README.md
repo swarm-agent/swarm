@@ -36,6 +36,7 @@ The app is in [`app`](app/README.md):
 | `internal/tools` | what an agent can do; one file for each tool |
 | `internal/provider` | the one way to an AI; one folder for each provider |
 | `internal/prices` | what every model costs, and the command that takes it from swarm-models |
+| `internal/computer` | how busy this computer is |
 | `internal/api` | the HTTP API |
 | `app` | the desktop app: a client like any other |
 | `wire` | the JSON clients see |

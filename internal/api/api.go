@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"swarm/internal/computer"
 	"swarm/internal/core"
 	"swarm/internal/prices"
 	"swarm/wire"
@@ -33,6 +34,8 @@ func Handler(c *core.Core, pc Computer) http.Handler {
 		})
 	}
 	on("GET /v1/status", func(r *http.Request) (any, error) { return c.Status(Version), nil })
+	meter := computer.NewMeter()
+	on("GET /v1/computer", func(r *http.Request) (any, error) { return meter.Look(), nil })
 	on("GET /v1/providers", func(r *http.Request) (any, error) {
 		return map[string]any{"providers": c.Providers(r.Context())}, nil
 	})

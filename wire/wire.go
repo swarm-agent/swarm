@@ -238,3 +238,13 @@ type Status struct {
 	Clients int    `json:"clients"`
 	Dropped int64  `json:"dropped"` // clients cut off for being too slow
 }
+
+// Computer is the one that Swarm runs on. What its system does not tell is null.
+type Computer struct {
+	Name       string   `json:"name"`
+	System     string   `json:"system"` // linux or darwin
+	Cores      int      `json:"cores"`
+	CPU        *float64 `json:"cpu"`         // how busy it was since the last look, from 0 to 1
+	Memory     *int64   `json:"memory"`      // bytes
+	MemoryUsed *int64   `json:"memory_used"` // without what the system can free at once
+}

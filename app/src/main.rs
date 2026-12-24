@@ -2,12 +2,14 @@
 
 mod app;
 mod chat;
+mod example;
 mod home;
 mod kit;
 mod onboarding;
 mod state;
 mod swarm;
 mod text_input;
+mod world;
 
 use std::path::PathBuf;
 
@@ -18,14 +20,14 @@ const USAGE: &str = "swarm-app opens Swarm in a window, and starts it if it is n
   --dir FOLDER    where Swarm keeps everything; ~/.swarm if not given
   --home FOLDER   where to look for repositories; your home folder if not given
   --try           a new, empty Swarm that is gone when the window closes, with a bar
-                  to go through the versions of the first start
-  --version 1..3  the version of the first start to show
+                  to go through the versions of the main screen
+  --view 1..6     the version of the main screen to show
 ";
 
 fn main() {
     let home = std::env::home_dir().unwrap_or_default();
     let mut place = state::Place { dir: home.join(".swarm"), home: None, trial: false };
-    let mut version = onboarding::Version::Steps;
+    let mut view = home::View::Quiet;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().map(PathBuf::from);
@@ -33,9 +35,9 @@ fn main() {
             "--dir" => place.dir = value().unwrap_or(place.dir),
             "--home" => place.home = value(),
             "--try" => (place.trial, place.dir) = (true, std::env::temp_dir().join("swarm-try")),
-            "--version" => {
+            "--view" => {
                 let n = value().and_then(|v| v.to_str()?.parse::<usize>().ok()).unwrap_or(1);
-                version = onboarding::Version::ALL[n.clamp(1, 3) - 1];
+                view = home::View::ALL[n.clamp(1, 6) - 1];
             }
             _ => {
                 print!("{USAGE}");
@@ -47,6 +49,7 @@ fn main() {
         use text_input::*;
         let field = Some("TextInput");
         cx.bind_keys([
+            KeyBinding::new("secondary-n", app::New, Some("App")),
             KeyBinding::new("enter", app::Send, Some("Composer")),
             KeyBinding::new("shift-enter", Newline, field),
             KeyBinding::new("backspace", Backspace, field),
@@ -66,12 +69,12 @@ fn main() {
         ]);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1180.), px(800.)), cx))),
-            window_min_size: Some(size(px(760.), px(560.))),
+            window_min_size: Some(size(px(900.), px(600.))),
             titlebar: Some(TitlebarOptions { title: Some("Swarm".into()), ..Default::default() }),
             app_id: Some("swarm".into()),
             ..Default::default()
         };
-        cx.open_window(options, |window, cx| cx.new(|cx| app::App::new(place, version, window, cx))).expect("open the window");
+        cx.open_window(options, |window, cx| cx.new(|cx| app::App::new(place, view, window, cx))).expect("open the window");
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
                 // Not from inside the event that closed the window: gpui 0.2.2 panics then.

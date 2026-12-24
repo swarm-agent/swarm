@@ -8,8 +8,24 @@ use crate::kit::*;
 use crate::state::Swarm;
 use crate::swarm::{Call, Message};
 
+/// The name of a file. Swarm leaves long inputs out of its live news, so it can be missing.
+fn file(path: &str) -> &str {
+    match path.rsplit('/').next().unwrap_or(path) {
+        "" => "a file",
+        name => name,
+    }
+}
+
+/// Swarm tells the Orchestrator how an agent ended, in words for it. A person only needs
+/// the title, and whether it went well.
+fn ended(text: &str) -> Option<(&str, bool)> {
+    let (_, rest) = text.lines().next()?.strip_prefix("The task ")?.split_once(", \"")?;
+    let (title, how) = rest.rsplit_once("\", has ")?;
+    Some((title, how.starts_with("ended")))
+}
+
 /// What the Orchestrator did, in words a person uses. Reading many files is one line.
-fn did(calls: &[Call], done: bool) -> Vec<String> {
+pub fn did(calls: &[Call], done: bool) -> Vec<String> {
     let say = |past: &str, now: &str| if done { past.to_string() } else { now.to_string() };
     let field = |c: &Call, k: &str| c.input[k].as_str().unwrap_or("").to_string();
     let mut lines = vec![];
@@ -35,6 +51,14 @@ fn did(calls: &[Call], done: bool) -> Vec<String> {
             "update_project" => lines.push(format!("{} {}", say("Changed", "Changing"), field(c, "project"))),
             "remove_project" => lines.push(format!("{} {} from your projects", say("Took", "Taking"), field(c, "project"))),
             "start_task" => lines.push(format!("{} an agent: {}", say("Started", "Starting"), field(c, "title"))),
+            "edit" => lines.push(format!("{} {}", say("Changed", "Changing"), file(&field(c, "path")))),
+            "write" => lines.push(format!("{} {}", say("Wrote", "Writing"), file(&field(c, "path")))),
+            "bash" => {
+                let line = field(c, "command");
+                let (line, most) = (line.lines().next().unwrap_or(""), if done { 70 } else { 26 });
+                let line = if line.chars().count() > most { line.chars().take(most).collect::<String>() + "…" } else { line.to_string() };
+                lines.push(if line.is_empty() { say("Ran a command", "Running a command") } else { format!("{} {line}", say("Ran", "Running")) });
+            }
             "remember" => lines.push(say("Made a note about you", "Making a note about you")),
             other => lines.push(other.replace('_', " ")),
         }
@@ -69,23 +93,9 @@ impl Swarm {
         let open: Vec<Call> = self.messages.iter().rev().find(|m| m.role == "assistant").iter().flat_map(|m| &m.calls).filter(|c| self.answer(&c.id).is_none()).cloned().collect();
         Some(match did(&open, false).pop() {
             Some(line) => line,
-            None if self.messages.iter().any(|m| m.role == "tools") && self.cards.is_empty() => "Sorting out what belongs together".into(),
+            None if self.first && self.messages.iter().any(|m| m.role == "tools") && self.cards.is_empty() => "Sorting out what belongs together".into(),
             None => "Thinking".into(),
         })
-    }
-
-    /// The last thing it wrote to the person, also while it is still writing.
-    pub fn last_words(&self) -> String {
-        if let Some(l) = self.live.as_ref().filter(|l| !l.text.trim().is_empty()) {
-            return l.text.clone();
-        }
-        self.messages.iter().rev().find(|m| m.role == "assistant" && !m.text.trim().is_empty()).map(|m| m.text.clone()).unwrap_or_default()
-    }
-
-    /// What it has done since the person last wrote.
-    pub fn steps(&self) -> Vec<String> {
-        let from = self.messages.iter().rposition(|m| m.role == "user").unwrap_or(0);
-        self.messages[from..].iter().filter(|m| m.role == "assistant").flat_map(|m| did(&self.answered(m), true)).collect()
     }
 
     fn answered(&self, m: &Message) -> Vec<Call> {
@@ -93,33 +103,36 @@ impl Swarm {
     }
 }
 
-/// The app itself wrote this when a button was pressed; a long list of folders is
-/// shorter to read as a number.
-fn said(text: &str) -> String {
-    let Some(rest) = text.strip_prefix("Suggest projects for these repositories:\n") else { return text.to_string() };
-    let (list, words) = rest.split_once("\n\n").unwrap_or((rest, ""));
-    let s = format!("Suggest projects for these {}.", count(list.lines().count(), "repository").replace("repositorys", "repositories"));
-    if words.is_empty() { s } else { format!("{s}\n{words}") }
-}
-
 impl App {
-    pub fn transcript(&self, cards: bool, cx: &mut Context<Self>) -> Div {
+    /// All that was said in the open thread or agent, and what is going on.
+    pub fn transcript(&self, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let s = self.swarm.read(cx);
         let mut parts: Vec<AnyElement> = vec![];
         let bubble = |text: &str| {
-            row().justify_end().child(div().max_w(px(460.)).px(px(16.)).py(px(10.)).rounded(px(14.)).bg(t.accent.opacity(0.14)).text_size(px(15.)).line_height(px(23.)).text_color(t.text).child(said(text))).into_any_element()
+            row().justify_end().child(div().max_w(px(460.)).px(px(16.)).py(px(10.)).rounded(px(14.)).bg(t.accent.opacity(0.14)).text_size(px(15.)).line_height(px(23.)).text_color(t.text).child(text.trim().to_string())).into_any_element()
         };
         let mut show = None;
         for m in &s.messages {
             match m.role.as_str() {
                 "user" => parts.push(bubble(&m.text)),
-                "update" => parts.push(small(&t, m.text.lines().next().unwrap_or("").to_string()).into_any_element()),
+                "update" => parts.push(match ended(&m.text) {
+                    Some((title, true)) => done_line(&t, format!("Finished: {title}")).into_any_element(),
+                    Some((title, false)) => small(&t, format!("Did not finish: {title}")).text_color(t.err).into_any_element(),
+                    None => small(&t, m.text.lines().next().unwrap_or("").to_string()).into_any_element(),
+                }),
                 "assistant" => {
                     if !m.text.trim().is_empty() {
                         parts.push(prose(&t, m.text.trim()).into_any_element());
                     }
-                    parts.extend(did(&s.answered(m), true).into_iter().map(|l| done_line(&t, l).into_any_element()));
+                    // An agent that was started here is shown as it is now.
+                    let (started, other): (Vec<Call>, Vec<Call>) = s.answered(m).into_iter().partition(|c| c.name == "start_task");
+                    parts.extend(did(&other, true).into_iter().map(|l| done_line(&t, l).into_any_element()));
+                    let ids = started.iter().filter_map(|c| s.world().agents(|a| s.answer(&c.id).is_some_and(|m| m.text.contains(&a.id))).first().map(|a| a.id.clone()));
+                    let rows: Vec<_> = ids.collect::<Vec<_>>().iter().filter_map(|id| s.world().session(id)).map(|a| self.agent_row("said", a, false, cx)).collect();
+                    if !rows.is_empty() {
+                        parts.push(panel(&t).p(px(5.)).children(rows).into_any_element());
+                    }
                     if m.calls.iter().any(|c| s.is_shown(&c.id)) {
                         show = Some(parts.len());
                     }
@@ -130,7 +143,7 @@ impl App {
         if let Some(text) = &s.sending {
             parts.push(bubble(text));
         }
-        if let Some(l) = s.live.as_ref().filter(|l| !l.text.trim().is_empty()) {
+        if let Some(l) = s.live() {
             parts.push(prose(&t, l.text.trim()).into_any_element());
         }
         if let Some(d) = s.doing() {
@@ -139,15 +152,15 @@ impl App {
         if !s.problem.is_empty() {
             parts.push(small(&t, s.problem.clone()).text_color(t.err).into_any_element());
         }
-        if let Some(at) = show.filter(|_| cards && !s.cards.is_empty()) {
-            let shown = self.cards(true, cx).into_any_element();
+        if let Some(at) = show.filter(|_| s.cards.iter().any(|c| !c.added)) {
+            let shown = self.cards(cx).into_any_element();
             parts.insert(at, shown);
         }
         col().gap(px(16.)).children(parts)
     }
 
     /// The box to write in. `on` is false while there is nobody to write to.
-    pub fn composer(&self, on: bool, cx: &mut Context<Self>) -> Div {
+    pub fn composer(&self, on: bool, cx: &Context<Self>) -> Div {
         let t = self.theme;
         // Something can also be said while it works.
         let stop = self.swarm.read(cx).running && self.input.read(cx).is_empty();

@@ -166,6 +166,9 @@ func (t *Tx) hear(id, role, key, text string, wake bool) (m wire.Message, err er
 			step++ // the model is writing: it sees this at its next step
 		}
 		m = wire.Message{Session: id, N: s.Messages, Step: step, Role: role, Text: text}
+		if s.Kind == wire.Chat && s.Title == "" && role == "user" {
+			s.Title = heading(text)
+		}
 		if wake && s.Status != wire.Running {
 			s.Status, s.Error = wire.Running, ""
 			t.wake = append(t.wake, id)
@@ -173,6 +176,19 @@ func (t *Tx) hear(id, role, key, text string, wake bool) (m wire.Message, err er
 		return t.addMessage(&m, key, nil)
 	})
 	return m, err
+}
+
+// heading is the title of a chat that got none: the beginning of what was said first.
+func heading(text string) string {
+	text, _, _ = strings.Cut(strings.TrimSpace(text), "\n")
+	r := []rune(text)
+	if len(r) <= 60 {
+		return text
+	}
+	if cut := strings.LastIndex(string(r[:60]), " "); cut > 30 {
+		return text[:cut] + "…"
+	}
+	return string(r[:60]) + "…"
 }
 
 // addMessage saves a message once and tells clients about it without its text.

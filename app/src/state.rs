@@ -1,7 +1,7 @@
 //! What the app knows, and what it can do. Every screen shows this and nothing
 //! else, so two screens can look different and still do the same.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -14,6 +14,7 @@ use gpui::{Context, EventEmitter};
 use serde::Deserialize;
 
 use crate::swarm::*;
+use crate::world::{HOUR, Hour, State, World, clock};
 
 /// A project that is not added yet.
 #[derive(Clone, Default, Deserialize)]
@@ -59,17 +60,25 @@ pub struct Swarm {
     pub signed_out: bool,
     pub signing_in: bool,
     pub folders: Option<Vec<Folder>>,
-    pub picked: HashSet<String>,
-    pub projects: Vec<Project>,
     /// Whether it is known if there are projects.
     pub loaded: bool,
-    pub chat: String,
-    pub tasks: Vec<Session>,
+    world: World,
+    /// Only while trying things out: an example of a busy day, shown instead of what is
+    /// really there.
+    pub example: Option<World>,
+    /// Something was used since the totals were read.
+    used: bool,
+    /// The first start is not over: a new thread is about setting up.
+    pub first: bool,
+    /// The thread or agent that is open. Empty for a new thread.
+    pub open: String,
+    /// What was open before an example was shown.
+    before: String,
     pub running: bool,
     pub messages: Vec<Message>,
     /// What was sent and is not among the messages yet.
     pub sending: Option<String>,
-    pub live: Option<Live>,
+    lives: HashMap<String, Live>,
     pub cards: Vec<Card>,
     cards_from: String,
     pub adding: bool,
@@ -83,8 +92,6 @@ pub enum Told {
 }
 
 impl EventEmitter<Told> for Swarm {}
-
-const DAY: i64 = 24 * 60 * 60 * 1000;
 
 pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
@@ -101,15 +108,17 @@ impl Swarm {
             signed_out: false,
             signing_in: false,
             folders: None,
-            picked: Default::default(),
-            projects: vec![],
             loaded: false,
-            chat: String::new(),
-            tasks: vec![],
+            world: World::default(),
+            example: None,
+            used: true,
+            first: true,
+            open: String::new(),
+            before: String::new(),
             running: false,
             messages: vec![],
             sending: None,
-            live: None,
+            lives: Default::default(),
             cards: vec![],
             cards_from: String::new(),
             adding: false,
@@ -151,6 +160,7 @@ impl Swarm {
                         s.daemon = Some(d);
                         s.load(cx);
                         s.watch_providers(cx);
+                        s.watch_use(cx);
                     }
                     Err(e) => s.problem = e,
                 }
@@ -190,28 +200,85 @@ impl Swarm {
         }
     }
 
+    /// What there is to see: what is really there, or the example.
+    pub fn world(&self) -> &World {
+        self.example.as_ref().unwrap_or(&self.world)
+    }
+
     fn load(&mut self, cx: &mut Context<Self>) {
         self.ask(cx, |api| Ok((api.projects()?, api.sessions()?)), |s, got, cx| {
             let Some((projects, (sessions, seq))) = s.fail(got) else { return };
-            s.projects = projects;
-            if s.chat.is_empty()
-                && let Some(c) = sessions.iter().find(|c| c.kind == "chat")
-            {
-                s.chat = c.id.clone();
-                s.running = c.status == "running";
-            }
-            s.tasks = sessions.into_iter().filter(|t| t.kind == "task" && t.chat == s.chat).collect();
+            (s.world.projects, s.world.sessions) = (projects, sessions);
             s.loaded = true;
-            s.read_messages(cx);
             s.follow(seq, cx);
+            // Setting up was not finished the last time: go on there.
+            if s.world.projects.is_empty()
+                && let Some(id) = s.world.threads().first().map(|c| c.id.clone())
+            {
+                s.open(&id, cx);
+            }
         });
-        self.ask(cx, |api| api.folders(), |s, got, _| {
-            let Some(folders) = s.fail(got) else { return };
-            // What was used in the last month is most likely what they work on.
-            let recent = |f: &&Folder| f.used > now() - 30 * DAY;
-            s.picked = folders.iter().filter(recent).map(|f| f.path.clone()).collect();
-            s.folders = Some(folders);
-        });
+        self.ask(cx, |api| api.folders(), |s, got, _| s.folders = s.fail(got));
+    }
+
+    /// Opens a thread or an agent; nothing for a new thread.
+    pub fn open(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.open = id.to_string();
+        self.running = self.world().session(id).is_some_and(|s| s.state() == State::Working);
+        self.problem = self.world().session(id).map(|s| s.error.clone()).unwrap_or_default();
+        (self.messages, self.sending) = (vec![], None);
+        (self.cards, self.cards_from) = (vec![], String::new());
+        if self.example.is_some() {
+            self.messages = self.world().session(id).map(|s| crate::example::messages(self.world(), s)).unwrap_or_default();
+        }
+        self.read_messages(cx);
+        cx.emit(Told::Chat);
+        cx.notify();
+    }
+
+    pub fn show_example(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on {
+            self.before = std::mem::take(&mut self.open);
+            self.example = Some(crate::example::world());
+            self.open("", cx);
+        } else {
+            self.example = None;
+            let id = std::mem::take(&mut self.before);
+            self.open(&id, cx);
+        }
+    }
+
+    /// Reads how busy the computer is every few seconds, and the totals when an agent
+    /// has used something.
+    fn watch_use(&mut self, cx: &mut Context<Self>) {
+        let stop = self.stop.clone();
+        cx.spawn(async move |this, cx| {
+            while !stop.load(Ordering::Relaxed) {
+                let asked = this.update(cx, |s, cx| {
+                    s.ask(cx, |api| api.machine(), |s, got, _| s.world.machines = got.into_iter().collect());
+                    if !std::mem::take(&mut s.used) {
+                        return;
+                    }
+                    let (at, midnight) = (now(), clock(now()).1);
+                    let ask = move |api: Api| Ok((api.usage(midnight, "")?, api.usage(at - 23 * HOUR, "hour")?));
+                    s.ask(cx, ask, move |s, got, _| {
+                        let Ok((today, hours)) = got else { return };
+                        s.world.today = today.into_iter().next().unwrap_or_default();
+                        let hour = |i: i64| {
+                            let name = clock(at - i * HOUR).0;
+                            let used = hours.iter().find(|u| u.group.get("hour") == Some(&name)).cloned().unwrap_or_default();
+                            Hour { name: name[11..].to_string(), used }
+                        };
+                        s.world.hours = (0..24).rev().map(hour).collect();
+                    });
+                });
+                if asked.is_err() {
+                    return;
+                }
+                cx.background_executor().timer(Duration::from_secs(3)).await;
+            }
+        })
+        .detach();
     }
 
     fn follow(&mut self, seq: i64, cx: &mut Context<Self>) {
@@ -244,7 +311,7 @@ impl Swarm {
     fn reload(&mut self, cx: &mut Context<Self>) {
         self.ask(cx, |api| Ok((api.projects()?, api.sessions()?.0)), |s, got, cx| {
             let Some((projects, sessions)) = s.fail(got) else { return };
-            s.projects = projects;
+            (s.world.projects, s.used) = (projects, true);
             for x in sessions {
                 s.session(x);
             }
@@ -253,61 +320,79 @@ impl Swarm {
     }
 
     fn session(&mut self, x: Session) {
-        if x.id == self.chat {
-            self.running = x.status == "running";
-            if !self.running {
-                self.live = None;
-                self.problem = x.error;
-            }
-        } else if x.kind == "task" && x.chat == self.chat {
-            match self.tasks.iter_mut().find(|t| t.id == x.id) {
-                Some(t) => *t = x,
-                None => self.tasks.push(x),
+        let working = x.state() == State::Working;
+        if !working {
+            self.lives.remove(&x.id);
+        }
+        if x.id == self.open && self.example.is_none() {
+            self.running = working;
+            if !working {
+                self.problem = x.error.clone();
             }
         }
+        self.world.put(x);
     }
 
     fn apply(&mut self, f: Frame, cx: &mut Context<Self>) {
         for d in f.text {
-            if d.session != self.chat || d.think {
+            if d.think {
                 continue;
             }
-            let l = self.live.get_or_insert_default();
+            let mine = d.session == self.open;
+            let l = self.lives.entry(d.session).or_default();
             if (d.step, d.attempt) != (l.step, l.attempt) {
                 *l = Live { step: d.step, attempt: d.attempt, text: String::new() };
             }
-            if l.text.is_char_boundary(d.off.min(l.text.len())) {
+            // Text whose beginning is missing comes whole with the message.
+            if l.text.is_char_boundary(d.off) {
                 l.text.truncate(d.off);
+                l.text.push_str(&d.text);
             }
-            l.text.push_str(&d.text);
-            cx.emit(Told::Chat);
+            if mine {
+                cx.emit(Told::Chat);
+            }
         }
         for e in f.events {
+            self.used |= e.step.is_some();
             if let Some(x) = e.session {
                 self.session(x);
             }
-            if e.message.is_some_and(|m| m.session == self.chat) {
-                self.read_messages(cx);
+            if let Some(m) = e.message {
+                if let Some(line) = crate::chat::did(&m.calls, false).pop().filter(|_| m.role == "assistant") {
+                    self.world.doing.insert(m.session.clone(), line);
+                }
+                if m.session == self.open {
+                    self.read_messages(cx);
+                } else if m.role == "assistant" {
+                    self.lives.remove(&m.session);
+                }
             }
             if let Some(p) = e.project {
-                match self.projects.iter_mut().find(|q| q.id == p.id) {
-                    Some(q) => *q = p,
-                    None => self.projects.push(p),
-                }
+                self.world.put_project(p);
                 self.mark_added();
             }
             if let Some(g) = e.gone {
-                self.projects.retain(|p| g.kind != "project" || p.id != g.id);
+                self.world.projects.retain(|p| g.kind != "project" || p.id != g.id);
             }
         }
     }
 
+    /// What the open one is writing now.
+    pub fn live(&self) -> Option<&Live> {
+        self.lives.get(&self.open).filter(|l| self.running && self.example.is_none() && !l.text.trim().is_empty())
+    }
+
     fn read_messages(&mut self, cx: &mut Context<Self>) {
-        if self.chat.is_empty() {
+        if self.open.is_empty() || self.example.is_some() {
             return;
         }
-        let (chat, after) = (self.chat.clone(), self.messages.iter().map(|m| m.n).max().unwrap_or(0));
-        self.ask(cx, move |api| api.messages(&chat, after), |s, got, cx| {
+        let (open, after) = (self.open.clone(), self.messages.iter().map(|m| m.n).max().unwrap_or(0));
+        let asked = open.clone();
+        self.ask(cx, move |api| api.messages(&asked, after), move |s, got, cx| {
+            // Something else was opened in the meantime.
+            if s.open != open || s.example.is_some() {
+                return;
+            }
             for m in s.fail(got).unwrap_or_default() {
                 if s.messages.iter().any(|o| o.n == m.n) {
                     continue;
@@ -315,8 +400,8 @@ impl Swarm {
                 if m.role == "user" {
                     s.sending = None;
                 }
-                if m.role == "assistant" && s.live.as_ref().is_some_and(|l| l.step <= m.step) {
-                    s.live = None;
+                if m.role == "assistant" && s.lives.get(&open).is_some_and(|l| l.step <= m.step) {
+                    s.lives.remove(&open);
                 }
                 s.messages.push(m);
             }
@@ -349,7 +434,7 @@ impl Swarm {
 
     fn mark_added(&mut self) {
         for c in &mut self.cards {
-            c.added = self.projects.iter().any(|p| p.name == c.name);
+            c.added = self.world.projects.iter().any(|p| p.name == c.name);
         }
     }
 
@@ -433,35 +518,15 @@ impl Swarm {
         }
     }
 
-    pub fn pick(&mut self, path: &str) {
-        if !self.picked.remove(path) {
-            self.picked.insert(path.to_string());
-        }
-    }
-
-    /// The names of the ticked repositories, used last first.
-    pub fn picks(&self) -> Vec<String> {
-        self.folders.iter().flatten().filter(|f| self.picked.contains(&f.path)).map(|f| f.name.clone()).collect()
-    }
-
     /// Repositories that are on no card and in no project.
     pub fn left_out(&self) -> Vec<Folder> {
-        let used: HashSet<&String> = self.cards.iter().flat_map(|c| &c.folders).chain(self.projects.iter().flat_map(|p| &p.folders)).collect();
+        let used: HashSet<&String> = self.cards.iter().flat_map(|c| &c.folders).chain(self.world.projects.iter().flat_map(|p| &p.folders)).collect();
         self.folders.iter().flatten().filter(|f| !used.contains(&f.path) && !used.contains(&f.name)).cloned().collect()
-    }
-
-    /// Asks the Orchestrator to sort the ticked repositories into projects.
-    pub fn set_up(&mut self, words: &str, cx: &mut Context<Self>) {
-        let mut text = format!("Suggest projects for these repositories:\n- {}", self.picks().join("\n- "));
-        if !words.trim().is_empty() {
-            text += &format!("\n\n{}", words.trim());
-        }
-        self.send(text, cx);
     }
 
     pub fn send(&mut self, text: String, cx: &mut Context<Self>) {
         let text = text.trim().to_string();
-        if text.is_empty() || self.sending.is_some() {
+        if text.is_empty() || self.sending.is_some() || self.example.is_some() {
             return;
         }
         self.problem.clear();
@@ -469,16 +534,20 @@ impl Swarm {
         self.running = true;
         cx.emit(Told::Chat);
         cx.notify();
-        let chat = self.chat.clone();
+        let (open, title) = (self.open.clone(), if self.first { "Setting up" } else { "" });
+        let to = open.clone();
         self.ask(
             cx,
             move |api| {
-                let chat = if chat.is_empty() { api.new_chat("Setting up")?.id } else { chat };
-                Ok((chat.clone(), api.send(&chat, &text)))
+                let to = if to.is_empty() { api.new_chat(title)?.id } else { to };
+                Ok((to.clone(), api.send(&to, &text)))
             },
-            |s, got, cx| {
-                let sent = got.and_then(|(chat, sent)| {
-                    s.chat = chat;
+            move |s, got, cx| {
+                if s.open != open || s.sending.is_none() {
+                    return; // the person went on to something else
+                }
+                let sent = got.and_then(|(to, sent)| {
+                    s.open = to;
                     sent
                 });
                 if let Err(e) = sent {
@@ -490,8 +559,8 @@ impl Swarm {
     }
 
     pub fn halt(&mut self, cx: &mut Context<Self>) {
-        let chat = self.chat.clone();
-        self.ask(cx, move |api| api.stop(&chat), |s, got, _| {
+        let open = self.open.clone();
+        self.ask(cx, move |api| api.stop(&open), |s, got, _| {
             s.fail(got);
         });
     }
@@ -526,9 +595,7 @@ impl Swarm {
                     match made {
                         Ok(p) => {
                             c.added = true;
-                            if !s.projects.iter().any(|q| q.id == p.id) {
-                                s.projects.push(p);
-                            }
+                            s.world.put_project(p);
                         }
                         Err(e) => c.error = e.replace(&format!("{}/", home.display()), "~/"),
                     }

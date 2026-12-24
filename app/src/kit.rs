@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{Animation, AnimationExt, AnyElement, Div, ElementId, FontWeight, HighlightStyle, Hsla, SharedString, Stateful, StyledText, div, pulsating_between, px, rgb};
+use gpui::{Animation, AnimationExt, AnyElement, canvas, Div, ElementId, FontWeight, HighlightStyle, Hsla, SharedString, Stateful, StyledText, div, pulsating_between, px, rgb};
 
 #[derive(Clone, Copy)]
 pub struct Theme {
@@ -223,4 +223,28 @@ pub fn ago(at: i64) -> String {
         1440..86400 => count((min / 1440) as usize, "day") + " ago",
         _ => count((min / 43200) as usize, "month") + " ago",
     }
+}
+
+/// Swarm's mark. It is drawn here because GPUI 0.2.2 swaps red and blue in SVG pictures.
+pub fn mark(size: f32) -> Div {
+    let sky = |o: f32| c(0x87ceeb).opacity(o);
+    let ring = |d: Div, part: f32, o: f32| div().flex_none().flex().items_center().justify_center().size(px(size * part)).rounded(px(size * part / 4.)).bg(sky(o)).child(d);
+    ring(ring(ring(div().size(px(size * 0.33)).rounded(px(size * 0.075)).bg(sky(0.85)), 0.55, 0.6), 0.78, 0.35), 1., 0.15)
+}
+
+/// One line that fills what is left of a row and ends in "…" if it is too long. The text
+/// of GPUI 0.2.2 keeps the first width it was measured with, so this is painted when the
+/// place is known.
+pub fn cut(size: f32, text: impl Into<SharedString>) -> Div {
+    let text: SharedString = text.into().replace('\n', " ").into();
+    let line = canvas(
+        |_, _, _| {},
+        move |at, _, window, cx| {
+            let style = window.text_style();
+            let mut runs = vec![style.to_run(text.len())];
+            let short = window.text_system().line_wrapper(style.font(), px(size)).truncate_line(text, at.size.width, "…", &mut runs);
+            let _ = window.text_system().shape_line(short, px(size), &runs, None).paint(at.origin, at.size.height, window, cx);
+        },
+    );
+    div().flex_1().min_w_0().h(px(20.)).child(line.size_full())
 }

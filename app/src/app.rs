@@ -1,34 +1,34 @@
 //! The window: which screen it shows, and the box to write in that they share.
 
+use std::collections::HashSet;
+
 use gpui::prelude::*;
 use gpui::{Context, Entity, Focusable, ScrollHandle, Window, actions, div, px};
 
+use crate::home::View;
 use crate::kit::*;
-use crate::onboarding::Version;
 use crate::state::{Place, Swarm, Told};
 use crate::text_input::TextInput;
 
-actions!(app, [Send]);
+actions!(app, [Send, New]);
 
 pub struct App {
     pub swarm: Entity<Swarm>,
     pub theme: Theme,
-    pub light: bool,
+    light: bool,
     pub input: Entity<TextInput>,
     pub scroll: ScrollHandle,
-    pub version: Version,
-    /// Version 1 only: the step it is at.
-    pub step: usize,
+    pub view: View,
     /// The first start is over.
-    pub inside: bool,
-    /// The projects were added just now.
-    pub fresh: bool,
+    inside: bool,
+    /// Threads or projects whose agents are all shown.
+    pub unfolded: HashSet<String>,
     /// With the bar to go through the versions.
-    pub trial: bool,
+    trial: bool,
 }
 
 impl App {
-    pub fn new(place: Place, version: Version, window: &mut Window, cx: &mut Context<Self>) -> App {
+    pub fn new(place: Place, view: View, window: &mut Window, cx: &mut Context<Self>) -> App {
         let theme = Theme::dark();
         let trial = place.trial;
         let swarm = cx.new(|cx| Swarm::new(place, cx));
@@ -37,8 +37,8 @@ impl App {
             // Who has projects and no open suggestion is not new here, or not any more:
             // projects can also be added by just saying so.
             let s = s.read(cx);
-            if s.loaded && !s.projects.is_empty() && !s.running && s.cards.iter().all(|c| c.off || c.added) {
-                a.inside = true;
+            if !a.inside && s.loaded && !s.world().projects.is_empty() && !s.running && s.cards.iter().all(|c| c.off || c.added) {
+                a.enter(cx);
             }
             cx.notify();
         })
@@ -46,10 +46,8 @@ impl App {
         cx.subscribe(&swarm, |a, _, told, cx| {
             match told {
                 Told::Chat => a.scroll.scroll_to_bottom(),
-                Told::Added => {
-                    (a.inside, a.fresh) = (true, true);
-                    a.scroll.scroll_to_bottom();
-                }
+                Told::Added if !a.inside => a.enter(cx),
+                Told::Added => {}
             }
             cx.notify();
         })
@@ -60,47 +58,60 @@ impl App {
         })
         .detach();
         window.focus(&input.focus_handle(cx));
-        App { swarm, theme, light: false, input, scroll: ScrollHandle::new(), version, step: 0, inside: false, fresh: false, trial }
+        App { swarm, theme, light: false, input, scroll: ScrollHandle::new(), view, inside: false, unfolded: Default::default(), trial }
     }
 
-    pub fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let ready = self.swarm.read(cx).is_ready();
-        if !ready || self.swarm.read(cx).sending.is_some() || self.input.read(cx).text().trim().is_empty() {
+    pub fn send(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        let s = self.swarm.read(cx);
+        if !s.is_ready() || s.example.is_some() || s.sending.is_some() || self.input.read(cx).text().trim().is_empty() {
             return;
         }
-        // On the first page of version 1 the words go along with the ticked list.
-        if self.on_picks() {
-            return self.begin(window, cx);
-        }
         let text = self.input.update(cx, |i, cx| i.take_text(cx));
-        self.fresh = false;
         self.swarm.update(cx, |s, cx| s.send(text, cx));
     }
 
-    /// Lets the Orchestrator sort what is ticked, with what the person wrote about it.
-    pub fn begin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let words = self.input.update(cx, |i, cx| i.take_text(cx));
-        self.swarm.update(cx, |s, cx| if s.picked.is_empty() { s.send(words, cx) } else { s.set_up(&words, cx) });
-        self.step = 2;
+    /// Opens a thread or an agent; nothing for a new thread.
+    pub fn open(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.swarm.update(cx, |s, cx| s.open(id, cx));
         window.focus(&self.input.focus_handle(cx));
         cx.notify();
     }
 
-    pub fn show(&mut self, version: Version, cx: &mut Context<Self>) {
-        self.version = version;
-        self.again(cx);
+    /// Puts the beginning of a message in the box.
+    pub fn start_with(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.input.update(cx, |i, cx| i.set_text(text.to_string(), cx));
+        window.focus(&self.input.focus_handle(cx));
+        cx.notify();
     }
 
-    /// Straight to the chat, without projects.
-    pub fn skip(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        link(&self.theme, "skip", "Skip for now").on_click(cx.listener(|a, _, _, cx| {
-            a.inside = true;
-            cx.notify();
-        }))
+    pub fn unfold(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.unfolded.remove(id) {
+            self.unfolded.insert(id.to_string());
+        }
+        cx.notify();
     }
 
-    pub fn again(&mut self, cx: &mut Context<Self>) {
-        (self.step, self.inside) = (0, false);
+    /// From the first start into the app. If agents work already it stays with them; if
+    /// not, everything is ready for the first thing to do.
+    fn enter(&mut self, cx: &mut Context<Self>) {
+        self.inside = true;
+        self.swarm.update(cx, |s, cx| {
+            s.first = false;
+            if s.world().agents(|a| a.chat == s.open).is_empty() {
+                s.open("", cx);
+            }
+        });
+        cx.notify();
+    }
+
+    /// Straight into the app, without projects.
+    pub fn skip(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        link(&self.theme, "skip", "Skip for now").on_click(cx.listener(|a, _, _, cx| a.enter(cx)))
+    }
+
+    fn again(&mut self, cx: &mut Context<Self>) {
+        self.inside = false;
+        self.unfolded.clear();
         self.input.update(cx, |i, cx| i.set_text("", cx));
         self.swarm.update(cx, |s, cx| s.restart(cx));
         cx.notify();
@@ -114,20 +125,35 @@ impl App {
     }
 
     /// Only with --try.
-    fn trial_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn trial_bar(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let t = self.theme;
-        let out = self.swarm.read(cx).signed_out;
-        let mut bar = row().flex_none().h(px(44.)).px(px(16.)).gap(px(4.)).bg(t.panel).border_t_1().border_color(t.line).child(small(&t, "Try a version:").pr(px(6.)));
-        for (i, v) in Version::ALL.into_iter().enumerate() {
-            let on = v == self.version;
-            bar = bar.child(link(&t, ("version", i), format!("{}  {}", i + 1, v.name())).when(on, |d| d.bg(t.accent.opacity(0.16)).text_color(t.text)).on_click(cx.listener(move |a, _, _, cx| a.show(v, cx))));
+        let s = self.swarm.read(cx);
+        let (out, example) = (s.signed_out, s.example.is_some());
+        let on = move |d: gpui::Stateful<gpui::Div>| d.bg(t.accent.opacity(0.16)).text_color(t.text);
+        let mut bar = row().flex_none().h(px(44.)).px(px(12.)).gap(px(2.)).bg(t.panel).border_t_1().border_color(t.line);
+        bar = bar.child(link(&t, "again", "First start").when(!self.inside, on).on_click(cx.listener(|a, _, _, cx| a.again(cx)))).child(small(&t, "|").px(px(4.)));
+        for (i, v) in View::ALL.into_iter().enumerate() {
+            bar = bar.child(link(&t, ("view", i), format!("{}  {}", i + 1, v.name())).when(self.inside && v == self.view, on).on_click(cx.listener(move |a, _, _, cx| {
+                a.view = v;
+                if !a.inside {
+                    a.enter(cx);
+                }
+                cx.notify();
+            })));
         }
         bar.child(div().flex_1())
-            .child(link(&t, "again", "Start over").on_click(cx.listener(|a, _, _, cx| a.again(cx))))
-            .child(link(&t, "out", if out { "As signed in" } else { "As not signed in" }).on_click(cx.listener(|a, _, _, cx| {
-                a.swarm.update(cx, |s, _| s.signed_out = !s.signed_out);
-                a.again(cx);
-            })))
+            .when(self.inside, |d| {
+                d.child(link(&t, "example", if example { "Example: on" } else { "Show a busy example" }).when(example, on).on_click(cx.listener(|a, _, _, cx| {
+                    a.unfolded.clear();
+                    a.swarm.update(cx, |s, cx| s.show_example(s.example.is_none(), cx));
+                })))
+            })
+            .when(!self.inside, |d| {
+                d.child(link(&t, "out", if out { "As signed in" } else { "As not signed in" }).on_click(cx.listener(|a, _, _, cx| {
+                    a.swarm.update(cx, |s, _| s.signed_out = !s.signed_out);
+                    a.again(cx);
+                })))
+            })
             .child(link(&t, "light", if self.light { "Dark" } else { "Light" }).on_click(cx.listener(|a, _, _, cx| a.turn(cx))))
     }
 }
@@ -137,6 +163,18 @@ impl Render for App {
         let t = self.theme;
         let screen = if self.inside { self.home(cx).into_any_element() } else { self.onboarding(cx).into_any_element() };
         let trial = self.trial.then(|| self.trial_bar(cx).into_any_element());
-        col().size_full().bg(t.bg).font_family(FONT).text_color(t.text).child(div().flex_1().min_h_0().child(screen)).children(trial)
+        col()
+            .size_full()
+            .key_context("App")
+            .on_action(cx.listener(|a, _: &New, window, cx| {
+                if a.inside {
+                    a.open("", window, cx);
+                }
+            }))
+            .bg(t.bg)
+            .font_family(FONT)
+            .text_color(t.text)
+            .child(div().flex_1().min_h_0().child(screen))
+            .children(trial)
     }
 }

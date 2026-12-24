@@ -65,9 +65,35 @@ pub struct Session {
     pub id: String,
     pub kind: String,
     pub chat: String,
+    pub project: String,
     pub title: String,
     pub status: String,
     pub error: String,
+    pub branch: String,
+    pub updated: i64,
+}
+
+/// A computer that agents work on.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Machine {
+    pub name: String,
+    pub cores: usize,
+    pub cpu: Option<f32>,
+    pub memory: Option<f64>,
+    pub memory_used: Option<f64>,
+}
+
+/// A total of finished steps.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Usage {
+    pub group: BTreeMap<String, String>,
+    pub input: i64,
+    pub output: i64,
+    pub cost_nanos: i64,
+    pub plan_nanos: i64,
+    pub unpriced: i64,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -116,6 +142,7 @@ pub struct Event {
     pub seq: i64,
     pub session: Option<Session>,
     pub message: Option<Message>,
+    pub step: Option<Value>,
     pub project: Option<Project>,
     pub gone: Option<Gone>,
 }
@@ -195,18 +222,28 @@ impl Api {
         self.field("/projects", "projects")
     }
 
-    /// The last chat, and the number to follow the stream from.
+    /// All sessions, last changed first, and the number to follow the stream from.
     pub fn sessions(&self) -> Result<(Vec<Session>, i64), String> {
-        let mut v: Value = self.call("GET", "/sessions", None)?;
+        let mut v: Value = self.call("GET", "/sessions?limit=1000", None)?;
         let list = serde_json::from_value(v["sessions"].take()).map_err(|e| e.to_string())?;
         Ok((list, v["seq"].as_i64().unwrap_or(0)))
+    }
+
+    pub fn machine(&self) -> Result<Machine, String> {
+        self.call("GET", "/computer", None)
+    }
+
+    /// What was used since then; `by` splits it.
+    pub fn usage(&self, since: i64, by: &str) -> Result<Vec<Usage>, String> {
+        self.field(&format!("/usage?since={since}&by={by}"), "usage")
     }
 
     pub fn messages(&self, session: &str, after: i64) -> Result<Vec<Message>, String> {
         self.field(&format!("/sessions/{session}/messages?after={after}&limit=1000"), "messages")
     }
 
-    /// A chat on the model that is chosen or recommended for the Orchestrator.
+    /// A chat on the model that is chosen or recommended for the Orchestrator. Without a
+    /// title Swarm names it after its first message.
     pub fn new_chat(&self, title: &str) -> Result<Session, String> {
         self.call("POST", "/sessions", Some(json!({"kind": "chat", "title": title})))
     }

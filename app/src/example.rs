@@ -1,0 +1,115 @@
+//! A made-up busy day, only with --try: many threads, agents and computers, to see how
+//! the screens hold up. None of it is in Swarm, and nothing here ever ran.
+
+use serde_json::json;
+
+use crate::state::now;
+use crate::swarm::{Call, Machine, Message, Project, Session, Usage};
+use crate::world::{HOUR, Hour, World, clock};
+
+const PROJECTS: [(&str, &str, &[&str]); 5] = [
+    ("Acorn", "An online shop for garden tools: the website, the API and the mobile app.", &["~/code/acorn-web", "~/code/acorn-api", "~/code/acorn-mobile"]),
+    ("Field Notes", "A desktop app for taking notes outdoors.", &["~/code/field-notes"]),
+    ("Photo Sorter", "A command line tool that sorts photos by date and place.", &["~/code/photo-sorter"]),
+    ("Bakery Bot", "Answers customers of a bakery in chat.", &["~/code/bakery-bot"]),
+    ("Atlas", "Maps that work without a connection.", &["~/code/atlas"]),
+];
+
+/// Title, project, agents, how many of them work, minutes since the last change.
+const THREADS: [(&str, usize, usize, usize, i64); 10] = [
+    ("Move the shop to the new checkout", 0, 48, 21, 0),
+    ("Translate Atlas into 12 languages", 4, 36, 12, 1),
+    ("Find out why photos sort slowly", 2, 6, 3, 4),
+    ("Answer in Spanish and French too", 3, 9, 2, 11),
+    ("Write the missing tests of the API", 0, 24, 0, 52),
+    ("Dark mode for Field Notes", 1, 5, 0, 130),
+    ("What changed in Acorn this week?", 0, 0, 0, 200),
+    ("Update all dependencies", 0, 14, 0, 1500),
+    ("Plan the 2.0 of Field Notes", 1, 0, 0, 2900),
+    ("Setting up", 0, 0, 0, 4400),
+];
+
+const WHAT: [&str; 12] = ["Cart page", "Address form", "Payment step", "Order emails", "Stock check", "Price rounding", "Coupon codes", "Guest checkout", "Error pages", "Speed of the list", "Search box", "Receipts"];
+const DO: [&str; 4] = ["rebuild", "test", "clean up", "write docs"];
+const NOW: [&str; 6] = ["Reading cart.ts", "Changing form.tsx", "Running the tests", "Searching for old calls", "Writing checkout.go", "Thinking"];
+
+pub fn world() -> World {
+    let at = now();
+    let mut w = World::default();
+    for (i, (name, about, folders)) in PROJECTS.iter().enumerate() {
+        w.projects.push(Project { id: format!("p{i}"), name: name.to_string(), about: about.to_string(), folders: folders.iter().map(|f| f.to_string()).collect() });
+    }
+    for (t, (title, project, agents, working, min)) in THREADS.into_iter().enumerate() {
+        let chat = format!("t{t}");
+        let status = |on| if on { "running" } else { "idle" }.to_string();
+        w.sessions.push(Session { id: chat.clone(), kind: "chat".into(), title: title.into(), status: status(t == 0), updated: at - min * 60_000, ..Default::default() });
+        for a in 0..agents {
+            let id = format!("{chat}a{a}");
+            let failed = a >= working && a % 17 == 13;
+            if a < working {
+                w.doing.insert(id.clone(), NOW[(a + t) % NOW.len()].into());
+            }
+            w.sessions.push(Session {
+                id,
+                kind: "task".into(),
+                chat: chat.clone(),
+                project: format!("p{project}"),
+                title: format!("{}: {}", WHAT[a % WHAT.len()], DO[(a / WHAT.len() + t) % DO.len()]),
+                status: if failed { "failed".into() } else { status(a < working) },
+                error: if failed { "The tests of this project do not start.".into() } else { String::new() },
+                branch: format!("swarm/example-{t}-{a}"),
+                updated: at - (min + if a < working { 0 } else { a as i64 * 3 }) * 60_000,
+            });
+        }
+    }
+    let gb = 1024f64.powi(3);
+    let machine = |name: &str, cores, cpu, all: f64, used: f64| Machine { name: name.into(), cores, cpu: Some(cpu), memory: Some(all * gb), memory_used: Some(used * gb) };
+    w.machines = vec![machine("this computer", 12, 0.46, 16., 9.2), machine("garage server", 32, 0.71, 64., 38.), machine("cloud box", 16, 0.08, 32., 4.1)];
+    let hour = |i: i64| {
+        let n = [0, 0, 0, 0, 0, 0, 1, 3, 8, 14, 19, 12, 9, 17, 23, 26, 21, 15, 9, 6, 4, 2, 1, 0][clock(at - i * HOUR).0[11..13].parse::<usize>().unwrap_or(0)];
+        Hour { name: clock(at - i * HOUR).0[11..].to_string(), used: used(n) }
+    };
+    w.hours = (0..24).rev().map(hour).collect();
+    w.today = used(94);
+    w
+}
+
+fn used(n: i64) -> Usage {
+    Usage { input: n * 2_100_000, output: n * 31_000, cost_nanos: n * 1_170_000_000, plan_nanos: n * 1_170_000_000, ..Default::default() }
+}
+
+/// A short conversation for a thread, or the work of an agent.
+pub fn messages(w: &World, s: &Session) -> Vec<Message> {
+    let mut list: Vec<Message> = vec![];
+    let mut say = |role: &str, text: String, calls: Vec<Call>| {
+        let n = list.len() as i64 + 1;
+        list.push(Message { session: s.id.clone(), n, step: n, role: role.into(), text, calls });
+    };
+    // Each call with the answer to it, which for a new agent has its ID.
+    let call = |say: &mut dyn FnMut(&str, String, Vec<Call>), text: &str, calls: Vec<(&str, serde_json::Value, String)>| {
+        let made: Vec<_> = calls.iter().enumerate().map(|(i, (name, input, _))| Call { id: format!("{text}{i}"), name: name.to_string(), input: input.clone(), failed: false }).collect();
+        say("assistant", text.into(), made.clone());
+        for (c, (_, _, answer)) in made.into_iter().zip(calls) {
+            say("tools", answer, vec![c]);
+        }
+    };
+    if s.is_agent() {
+        say("user", format!("{}. Keep the look as it is, and run the tests before you are done.", s.title), vec![]);
+        call(&mut say, "I'll look at how it works today.", vec![("read", json!({"path": "src/cart/cart.ts"}), String::new()), ("search", json!({"text": "cart", "path": "src"}), String::new())]);
+        call(&mut say, "The total is added up in two places. I'll keep one.", vec![("edit", json!({"path": "src/cart/cart.ts"}), String::new()), ("bash", json!({"command": "npm test"}), String::new())]);
+        if s.status == "idle" {
+            say("assistant", "Done. The total now comes from one place, and all tests pass.".into(), vec![]);
+        }
+        return list;
+    }
+    let mine = w.agents(|a| a.chat == s.id);
+    say("user", format!("{}, please. Split it up as you like.", s.title), vec![]);
+    if mine.is_empty() {
+        say("assistant", "Here is what I found:\n\n- the checkout has a new address form\n- prices are rounded in one place now\n- two old pages are gone".into(), vec![]);
+        return list;
+    }
+    let start = mine.iter().take(6).map(|a| ("start_task", json!({"title": a.title}), a.id.clone())).collect();
+    call(&mut say, "I'll split this by page, so the parts do not get in each other's way.", start);
+    say("assistant", format!("{} agents are on it. I'll tell you when the first parts are ready to look at.", mine.len()), vec![]);
+    list
+}
