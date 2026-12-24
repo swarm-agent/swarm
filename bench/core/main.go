@@ -611,9 +611,63 @@ func (s *swarm) saved(id string) (n int64) {
 	return n
 }
 
+// full is a plan that is used up while many agents work. None of them may fail: they wait,
+// also through a crash, and then carry on by themselves.
+func full() {
+	const agents = 200
+	fmt.Printf("full: the plan is used up while %d agents work, and Swarm is killed meanwhile\n", agents)
+	s := begin()
+	end := time.Now().Add(4 * time.Second)
+	script := fmt.Sprintf("script/tokens=20&rate=200&steps=2&full=%d", end.UnixMilli())
+	ids := s.sessions(agents, "full", script)
+	busy := s.sessions(1, "busy", fmt.Sprintf("script/tokens=20&rate=200&busy=%d", end.UnixMilli()))[0]
+	stopped := s.sessions(1, "stopped", script)[0]
+	Each(agents, func(i int) { Must(s.C.Send(bg, ids[i], "", "x")) })
+	Must(s.C.Send(bg, busy, "", "x"))
+	Must(s.C.Send(bg, stopped, "", "x"))
+	waiting := func() (n int) {
+		for _, id := range ids {
+			if x := Must(s.C.Session(bg, id)); x.Status == wire.Running && x.Rests >= end.UnixMilli() && x.Error != "" {
+				n++
+			}
+		}
+		return
+	}
+	time.Sleep(500 * time.Millisecond)
+	if n := waiting(); n != agents {
+		Wrong("full: %d of %d agents say that they wait", n, agents)
+	}
+	if x := Must(s.C.Stop(bg, stopped)); x.Status != wire.Stopped || x.Rests != 0 {
+		Wrong("full: a waiting agent was stopped and is %+v", x)
+	}
+	Must(s.C.Send(bg, ids[0], "", "y")) // it hears this too, later
+	s.End(syscall.SIGKILL)
+	s.Start()
+	time.Sleep(300 * time.Millisecond)
+	if n := waiting(); n != agents {
+		Wrong("full: after a crash %d of %d agents wait", n, agents)
+	}
+	s.WaitIdle(30 * time.Second)
+	Number("full: until all were done, s", time.Since(end).Seconds(), 10)
+	for i, id := range append(ids, busy) {
+		x := Must(s.C.Session(bg, id))
+		if x.Status != wire.Idle || x.Rests != 0 || x.Error != "" {
+			Wrong("full: an agent did not carry on: %+v", x)
+			continue
+		}
+		sent := []string{"x"}
+		if i == 0 {
+			sent = append(sent, "y")
+		}
+		verify(s, id, x.Model, sent)
+	}
+	s.Finish()
+}
+
 func main() {
 	Main("core",
 		// limits: cpu cores, memory MB, disk MB/s, text ms, setting ms, list ms
+		Part{Name: "full", Run: full},
 		Part{Name: "speed", Run: func() { load("speed", 300, 17, 8, [6]float64{0.5, 100, 5, 25, 50, 50}) }},
 		Part{Name: "fast", Run: func() { load("fast", 300, 100, 6, [6]float64{0.8, 100, 15, 40, 100, 50}) }},
 		Part{Name: "one", Run: func() { load("one", 1, 5000, 5, [6]float64{0.3, 60, 5, 25, 50, 50}) }},
