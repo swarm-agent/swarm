@@ -87,6 +87,8 @@ pub struct Session {
     /// Why it cannot go in yet.
     pub waits: String,
     pub unfinished: bool,
+    /// Until when a working one waits, because there is no room; error says why.
+    pub rests: i64,
     pub updated: i64,
 }
 

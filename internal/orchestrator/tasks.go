@@ -201,7 +201,11 @@ func (b *bench) lines(ctx context.Context, tasks []wire.Session) (string, error)
 			}
 			chats[t.Chat] = chat
 		}
-		s = append(s, fmt.Sprintf("%s %s: %q in %s, %s%s", t.ID, said(t), t.Title, where, ago(t.Updated), chat))
+		rests := ""
+		if t.Rests > 0 {
+			rests = ", waits until " + time.UnixMilli(t.Rests).Format(clockForm) + " and then goes on by itself, because: " + t.Error
+		}
+		s = append(s, fmt.Sprintf("%s %s: %q in %s, %s%s%s", t.ID, said(t), t.Title, where, ago(t.Updated), chat, rests))
 	}
 	return strings.Join(s, "\n"), nil
 }
@@ -224,7 +228,7 @@ func (b *bench) task(ctx context.Context, t wire.Session) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if t.Error != "" {
+	if t.Error != "" && t.Rests == 0 {
 		s += "\nError: " + t.Error
 	}
 	if first, err := b.core.Messages(ctx, t.ID, 0, 1); err != nil {

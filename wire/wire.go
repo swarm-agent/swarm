@@ -39,9 +39,10 @@ type Session struct {
 	Unfinished  bool   `json:"unfinished,omitempty"` // the agent ended without finishing, for example with a question
 	Status      string `json:"status"`
 	Error       string `json:"error,omitempty"`
-	Messages    int    `json:"messages"` // number of the newest message
-	Steps       int    `json:"steps"`    // finished steps
-	Created     int64  `json:"created"`  // milliseconds since 1970, like every time here
+	Rests       int64  `json:"rests,omitempty"` // until when a running agent waits, because the plan is used up or the service is too busy; error says why
+	Messages    int    `json:"messages"`        // number of the newest message
+	Steps       int    `json:"steps"`           // finished steps
+	Created     int64  `json:"created"`         // milliseconds since 1970, like every time here
 	Updated     int64  `json:"updated"`
 }
 

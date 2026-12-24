@@ -60,6 +60,9 @@ Each `data` line is one update. Apply `text` first, then `events`.
   - `session`: the session as it is now. Live text of steps up to `steps` is over.
     `branch` is there once the agent has saved work. When its status is no longer
     `running`, all of its work is saved, unless `error` says otherwise. For a task see below.
+    With `rests`, a running agent waits until that time, because the plan is used up or the
+    service is too busy; `error` says which. Then it goes on by itself. Nobody has to do
+    anything, and a stop works meanwhile.
   - `message`: a finished message without its text. If your live copy has the
     same `step` and `try` and as many bytes as `text_bytes` and `think_bytes`,
     it is the message. If not, get it with `after=n-1&limit=1`.

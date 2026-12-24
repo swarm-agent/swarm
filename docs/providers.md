@@ -62,9 +62,12 @@ Claude Code takes care of these itself. A plain API will need them, and the firs
 one that does should add them for all:
 
 - a kind of error for a conversation that no longer fits, and how much a model holds;
-- a way for `Out` to say "waiting until 14:00", so waiting does not look like a hang;
 - saying that an answer was cut at the length limit, or refused;
 - images and files in messages and results.
+
+An error of the kind `Limit` or `Busy` is no failure: the core closes the conversation, waits
+until `Until`, or a little longer each time, and makes the same step again. A provider only
+has to say which kind it is.
 
 ## Claude Code
 

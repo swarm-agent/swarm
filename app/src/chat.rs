@@ -106,6 +106,9 @@ impl Swarm {
         if !self.running {
             return None;
         }
+        if let Some((x, rest)) = self.world().session(&self.open).and_then(|x| Some((x, x.rest()?))) {
+            return Some(format!("{} · {rest}", x.error));
+        }
         let open: Vec<Call> = self.messages.iter().rev().find(|m| m.role == "assistant").iter().flat_map(|m| &m.calls).filter(|c| self.answer(&c.id).is_none()).cloned().collect();
         Some(match did(&open, false).pop() {
             Some(line) => line,

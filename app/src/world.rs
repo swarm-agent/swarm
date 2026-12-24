@@ -41,6 +41,16 @@ impl Session {
         }
     }
 
+    /// What it waits for, if its plan is used up or the service has no room.
+    pub fn rest(&self) -> Option<String> {
+        (self.rests > 0).then(|| format!("Waits until {} and then goes on", until(self.rests)))
+    }
+
+    /// Why it ended. What only makes it wait is no problem.
+    pub fn problem(&self) -> String {
+        if self.rests > 0 { String::new() } else { self.error.clone() }
+    }
+
     pub fn is_agent(&self) -> bool {
         self.kind == "task"
     }
@@ -121,6 +131,19 @@ impl World {
             None => self.projects.push(p),
         }
     }
+}
+
+/// A time on the person's clock: "14:05", with the day if it is another one.
+pub fn until(at: i64) -> String {
+    let local = |ms: i64| {
+        let mut t: libc::tm = unsafe { std::mem::zeroed() };
+        let secs = (ms / 1000) as libc::time_t;
+        unsafe { libc::localtime_r(&secs, &mut t) };
+        t
+    };
+    let (t, now) = (local(at), local(crate::state::now()));
+    let day = if (t.tm_yday, t.tm_year) == (now.tm_yday, now.tm_year) { "" } else { ["Sunday ", "Monday ", "Tuesday ", "Wednesday ", "Thursday ", "Friday ", "Saturday "][t.tm_wday as usize] };
+    format!("{day}{:02}:{:02}", t.tm_hour, t.tm_min)
 }
 
 /// The time of the person's clock: "2026-12-24 14:00", like Swarm names an hour, and the

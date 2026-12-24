@@ -264,7 +264,7 @@ impl Swarm {
     pub fn open(&mut self, id: &str, cx: &mut Context<Self>) {
         self.open = id.to_string();
         self.running = self.world().session(id).is_some_and(|s| s.state() == State::Working);
-        self.problem = self.world().session(id).map(|s| s.error.clone()).unwrap_or_default();
+        self.problem = self.world().session(id).map(|s| s.problem()).unwrap_or_default();
         (self.messages, self.sending) = (vec![], None);
         (self.cards, self.cards_from) = (vec![], String::new());
         if self.example.is_some() {
@@ -368,7 +368,7 @@ impl Swarm {
         if x.id == self.open && self.example.is_none() {
             self.running = working;
             if !working {
-                self.problem = x.error.clone();
+                self.problem = x.problem();
             }
         }
         self.world.put(x);

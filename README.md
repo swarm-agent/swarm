@@ -47,6 +47,7 @@ The app is in [`app`](app/README.md):
 | `bench/merge` | checks how finished work gets into the person's branch, with a script instead of an AI |
 | `bench/usage` | checks cost, live totals and the speed of both, with made-up numbers |
 | `bench/orchestrator` | how well a real model does what a person asks |
+| `bench/agents` | many real agents at the same time on one project; it uses your plan |
 | `bench/provider` | checks a provider with real calls; the same checks for every one |
 | `bench/claudecode` | breaks the connection of Claude Code on purpose; free |
 | `docs/api.md` | the API for client authors |
@@ -76,6 +77,8 @@ The app is in [`app`](app/README.md):
 9. The work of a task is in the person's branch, or safe on its own, before anybody
    hears that the task is done.
 10. The chat that started a task is told of its end in the same change that ends it.
+11. When a plan is used up, agents wait until it has room again and make the same step
+    once more. While they wait they hold no program, and a restart does not wake them.
 
 ## Rules for changes
 
@@ -84,6 +87,8 @@ The app is in [`app`](app/README.md):
   `go run ./bench/merge` and `go run ./bench/usage` before a commit, one after the other; each takes about a minute.
 - After a change to the Orchestrator's rules or tools, run `go run ./bench/orchestrator`.
   It uses your plan.
+- `go run ./bench/agents -n 50` with `-model` and `-task-model` lets that many real agents
+  work at once. It stops before the computer runs out of memory. It uses your plan.
 - After a change to a provider, run `go run ./bench/provider` with one of its
   cheap models, which uses a little of your plan. For Claude Code also run
   `go run ./bench/claudecode`, which is free.

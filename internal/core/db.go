@@ -158,6 +158,9 @@ alter table sessions add column clashes integer not null default 0;     -- times
 alter table sessions add column given text not null default '';        -- the commit with both sides that the agent got
 alter table sessions add column settles text not null default '';      -- the files it settles, as JSON
 create index sessions_waits on sessions(id) where waits <> '';
+`, `
+-- An agent that the service has no room for carries on by itself later.
+alter table sessions add column rests integer not null default 0; -- until when; error says why
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

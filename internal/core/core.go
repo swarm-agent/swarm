@@ -138,6 +138,9 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		return wire.Session{}, err
 	}
 	s.Updated, s.Merging = t.now, s.landing
+	if s.Status != wire.Running {
+		s.Rests = 0
+	}
 	t.freed = t.freed || held && !s.holds()
 	settles := ""
 	if len(s.settles) > 0 {
@@ -147,8 +150,8 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		}
 		settles = string(b)
 	}
-	if _, err := t.exec("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=? where id=?",
-		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, id); err != nil {
+	if _, err := t.exec("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=? where id=?",
+		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, id); err != nil {
 		return wire.Session{}, err
 	}
 	if err := t.event(wire.Event{Session: &s.Session}); err != nil {

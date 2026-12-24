@@ -189,14 +189,18 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		delete(c.hub.lives, id)
 		c.hub.mu.Unlock()
 	}()
-	for step := s.Steps + 1; ; step++ {
+	rests := 0 // times in a row that the service had no room for this step
+	for step := s.Steps + 1; ; {
+		failed := noBench
+		if failed == nil {
+			failed = c.rest(ctx, &s)
+		}
 		news, err := c.talk(ctx, s.Session, step, step)
 		if err != nil {
 			return err
 		}
 		started := time.Now()
 		var reply provider.Reply
-		failed := noBench
 		if failed == nil && chat == nil {
 			history, err := c.talk(ctx, s.Session, 0, step-1)
 			if err != nil {
@@ -208,6 +212,16 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		if failed == nil {
 			reply, failed = chat.Step(ctx, news, out{&c.hub, l})
 		}
+		if until := patience(failed, rests); !until.IsZero() && ctx.Err() == nil {
+			hangUp() // it would hold memory for hours
+			out{&c.hub, l}.Restart()
+			if err := c.restUntil(l, &s, until, failed); err != nil {
+				return err
+			}
+			rests++
+			continue
+		}
+		rests = 0
 		if cause := context.Cause(ctx); cause != nil {
 			failed = cause
 		}
@@ -254,6 +268,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 				return err
 			}
 		}
+		step++
 	}
 }
 
@@ -286,7 +301,7 @@ func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed err
 				return err
 			}
 			result := "ok"
-			s.Error = ""
+			s.Error, s.Rests = "", 0
 			switch {
 			case errors.Is(failed, errStopped):
 				s.Status, result = wire.Stopped, "stopped"

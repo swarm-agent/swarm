@@ -134,6 +134,9 @@ impl App {
 
     /// What an agent does now, or when and how it ended.
     pub fn what(&self, x: &Session, cx: &Context<Self>) -> String {
+        if let Some(rest) = x.rest() {
+            return rest;
+        }
         match x.state() {
             State::Working if x.merging => format!("Going into {}", x.into),
             State::Waiting if x.unfinished => format!("Not finished, {}", ago(x.updated)),
