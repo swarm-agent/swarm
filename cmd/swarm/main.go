@@ -20,6 +20,7 @@ import (
 	"swarm/client"
 	"swarm/internal/api"
 	"swarm/internal/core"
+	"swarm/internal/desktop"
 	"swarm/internal/fence"
 	"swarm/internal/orchestrator"
 	"swarm/internal/provider"
@@ -40,12 +41,15 @@ const usage = `swarm runs AI agents in parallel.
                  --session ID it is a message to an agent that worked before
   swarm usage    tokens and cost at list price, by day: swarm usage --days 7 --by project,model
                  --by takes day, hour, project, chat, kind, session, provider, model,
-                 served, place, result and paid. With --session ID it is one agent, turn by turn
+                 served, place, result, paid and automation. With --session ID it is one agent, turn by turn
+  swarm autostart on
+                 start when you sign in to the computer; off ends that
   swarm status   show whether Swarm is running
   swarm check    look for damage in the database, with Swarm stopped
 
 Both use the model that is recommended for them. --model and --effort choose another.
 Everything is in ~/.swarm. Use --dir for another folder.
+swarm daemon --notify shows news from automations on the desktop.
 The Orchestrator looks for projects in your home folder; swarm daemon --home changes that.
 `
 
@@ -60,6 +64,7 @@ func main() {
 	f.Usage = func() { fmt.Print(usage) }
 	dir := f.String("dir", filepath.Join(home, ".swarm"), "")
 	scripted := f.Bool("script-model", false, "")
+	notify := f.Bool("notify", false, "")
 	projects := f.String("home", home, "")
 	model := f.String("model", "", "")
 	effort := f.String("effort", "", "")
@@ -70,7 +75,7 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "daemon":
-		err = daemon(*dir, *projects, *scripted)
+		err = daemon(*dir, *projects, *scripted, *notify)
 	case "chat":
 		err = chat(*dir, *model, *effort, *session, strings.Join(f.Args(), " "))
 	case "do":
@@ -81,6 +86,8 @@ func main() {
 		} else {
 			err = totals(*dir, *by, *days)
 		}
+	case "autostart":
+		err = autostart(*dir, f.Arg(0))
 	case "status":
 		err = status(*dir)
 	case "check":
@@ -120,7 +127,7 @@ func lock(dir string) (*os.File, error) {
 // 32 MB of garbage or more, instead of many times a second while little is in use.
 var spare = make([]byte, 32<<20)
 
-func daemon(dir, home string, scripted bool) error {
+func daemon(dir, home string, scripted, notify bool) error {
 	syscall.Umask(0o077) // everything Swarm makes is for this user only
 	l, err := lock(dir)
 	if err != nil {
@@ -141,7 +148,11 @@ func daemon(dir, home string, scripted bool) error {
 	if err != nil {
 		return err
 	}
-	c, err := core.Open(dir, providers, shop, desk)
+	tell := func(title, text string) { log.Printf("to the person: %s", title) }
+	if notify {
+		tell = desktop.Tell
+	}
+	c, err := core.Open(dir, providers, shop, desk, tell)
 	if err != nil {
 		return err
 	}
@@ -173,6 +184,25 @@ func daemon(dir, home string, scripted bool) error {
 		err = nil
 	}
 	return err
+}
+
+// autostart makes Swarm start with the computer (on), no longer (off), or says which it is.
+func autostart(dir, want string) error {
+	switch want {
+	case "on", "off":
+		if err := desktop.SetStarts(want == "on", "daemon", "--notify", "--dir", dir); err != nil {
+			return err
+		}
+	case "":
+	default:
+		return fmt.Errorf("autostart is on or off, not %q", want)
+	}
+	if desktop.Starts() {
+		fmt.Println("on")
+	} else {
+		fmt.Println("off")
+	}
+	return nil
 }
 
 func status(dir string) error {

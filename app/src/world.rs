@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use crate::swarm::{Machine, Project, Session, Usage};
+use crate::swarm::{Automation, Machine, Project, Session, Usage};
 
 pub const HOUR: i64 = 60 * 60 * 1000;
 
@@ -74,9 +74,13 @@ pub struct World {
     /// Threads and agents.
     pub sessions: Vec<Session>,
     pub machines: Vec<Machine>,
+    /// Those that run next come first.
+    pub automations: Vec<Automation>,
     pub today: Usage,
     /// The last 24 hours, oldest first.
     pub hours: Vec<Hour>,
+    /// What each automation used in the last 30 days.
+    pub automated: Vec<Usage>,
     /// What each project used in the last 30 days.
     pub month: Vec<Usage>,
     /// What each agent did last, in words.
@@ -89,8 +93,9 @@ impl World {
     }
 
     /// The conversations with the Orchestrator, last changed first.
+    /// What the person began. The runs of automations are on their page.
     pub fn threads(&self) -> Vec<&Session> {
-        let mut list: Vec<_> = self.sessions.iter().filter(|s| s.kind == "chat").collect();
+        let mut list: Vec<_> = self.sessions.iter().filter(|s| s.kind == "chat" && s.automation.is_empty()).collect();
         list.sort_by_key(|s| -s.updated);
         list
     }
@@ -123,6 +128,12 @@ impl World {
             Some(o) => *o = s,
             None => self.sessions.push(s),
         }
+    }
+
+    pub fn put_automation(&mut self, a: Automation) {
+        self.automations.retain(|o| o.id != a.id);
+        self.automations.push(a);
+        self.automations.sort_by(|a, b| (a.at == 0, a.at, &a.id).cmp(&(b.at == 0, b.at, &b.id)));
     }
 
     pub fn put_project(&mut self, p: Project) {

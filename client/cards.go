@@ -71,17 +71,34 @@ func (c *Client) Take(ctx context.Context, chat string, tasks ...string) error {
 	return c.call(ctx, "POST", "/chats/"+url.PathEscape(chat)+"/take", map[string]any{"tasks": tasks}, nil)
 }
 
-func (c *Client) Wakeups(ctx context.Context, chat string) ([]wire.Wakeup, error) {
-	var out struct{ Wakeups []wire.Wakeup }
-	err := c.call(ctx, "GET", "/wakeups?chat="+url.QueryEscape(chat), nil, &out)
-	return out.Wakeups, err
+func (c *Client) Automations(ctx context.Context) ([]wire.Automation, error) {
+	var out struct{ Automations []wire.Automation }
+	err := c.call(ctx, "GET", "/automations", nil, &out)
+	return out.Automations, err
 }
 
-func (c *Client) SetWakeup(ctx context.Context, in wire.Wakeup) (w wire.Wakeup, err error) {
-	err = c.call(ctx, "POST", "/wakeups", in, &w)
+func (c *Client) CreateAutomation(ctx context.Context, in wire.Automation) (a wire.Automation, err error) {
+	err = c.call(ctx, "POST", "/automations", in, &a)
 	return
 }
 
-func (c *Client) CancelWakeup(ctx context.Context, id string) error {
-	return c.call(ctx, "DELETE", "/wakeups/"+url.PathEscape(id), nil, nil)
+func (c *Client) ChangeAutomation(ctx context.Context, id string, in wire.AutomationChange) (a wire.Automation, err error) {
+	err = c.call(ctx, "PATCH", "/automations/"+url.PathEscape(id), in, &a)
+	return
+}
+
+func (c *Client) DeleteAutomation(ctx context.Context, id string) error {
+	return c.call(ctx, "DELETE", "/automations/"+url.PathEscape(id), nil, nil)
+}
+
+// RunAutomation starts a run now, whatever its schedule says.
+func (c *Client) RunAutomation(ctx context.Context, id string) (a wire.Automation, err error) {
+	err = c.call(ctx, "POST", "/automations/"+url.PathEscape(id)+"/run", nil, &a)
+	return
+}
+
+func (c *Client) Runs(ctx context.Context, id string) ([]wire.Session, error) {
+	var out struct{ Sessions []wire.Session }
+	err := c.call(ctx, "GET", "/automations/"+url.PathEscape(id)+"/runs", nil, &out)
+	return out.Sessions, err
 }

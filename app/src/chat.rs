@@ -75,6 +75,10 @@ pub fn did(calls: &[Call], done: bool) -> Vec<String> {
                 let line = if line.chars().count() > most { line.chars().take(most).collect::<String>() + "…" } else { line.to_string() };
                 lines.push(if line.is_empty() { say("Ran a command", "Running a command") } else { format!("{} {line}", say("Ran", "Running")) });
             }
+            "automations" => lines.push(say("Looked at your automations", "Looking at your automations")),
+            "set_automation" => lines.push(format!("{} an automation", if c.input["automation"].is_string() { say("Changed", "Changing") } else { say("Set up", "Setting up") })),
+            "run_automation" => lines.push(say("Started an automation", "Starting an automation")),
+            "remove_automation" => lines.push(say("Removed an automation", "Removing an automation")),
             "remember" => lines.push(say("Made a note about you", "Making a note about you")),
             other => lines.push(other.replace('_', " ")),
         }
@@ -140,7 +144,12 @@ impl App {
                     Some((title, End::Waits)) => small(&t, format!("Finished, but not in yet: {title}")).into_any_element(),
                     Some((title, End::Open)) => small(&t, format!("Not finished: {title}")).into_any_element(),
                     Some((title, End::Failed)) => small(&t, format!("Did not finish: {title}")).text_color(t.err).into_any_element(),
-                    None => small(&t, m.text.lines().next().unwrap_or("").to_string()).into_any_element(),
+                    // What an automation did, or what it wants done: the lines that are quoted.
+                    None => {
+                        let quoted: Vec<_> = m.text.lines().filter_map(|l| l.strip_prefix('>')).map(str::trim).collect();
+                        let first = m.text.lines().next().unwrap_or("").split(". It started by itself").next().unwrap_or("").to_string();
+                        col().gap(px(4.)).child(small(&t, first)).when(!quoted.is_empty(), |d| d.child(prose(&t, &quoted.join("\n")))).into_any_element()
+                    }
                 }),
                 "assistant" => {
                     if !m.text.trim().is_empty() {

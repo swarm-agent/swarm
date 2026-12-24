@@ -97,6 +97,10 @@ pub struct Swarm {
     /// Only while trying things out: an example of a busy day, shown instead of what is
     /// really there.
     pub example: Option<World>,
+    /// The automation whose runs are shown, and they.
+    pub runs: (String, Vec<Session>),
+    /// Whether Swarm starts with the computer, once that is known.
+    pub starts: Option<bool>,
     /// Something was used since the totals were read.
     used: bool,
     /// The first start is not over: a new thread is about setting up.
@@ -147,6 +151,8 @@ impl Swarm {
             settings: Default::default(),
             example: None,
             used: true,
+            runs: Default::default(),
+            starts: None,
             first: true,
             open: String::new(),
             before: String::new(),
@@ -244,10 +250,10 @@ impl Swarm {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
-        self.ask(cx, |api| Ok((api.projects()?, api.settings()?, api.sessions()?)), |s, got, cx| {
-            let Some((projects, settings, (sessions, seq))) = s.fail(got) else { return };
+        self.ask(cx, |api| Ok((api.projects()?, api.settings()?, api.automations()?, api.sessions()?)), |s, got, cx| {
+            let Some((projects, settings, automations, (sessions, seq))) = s.fail(got) else { return };
             s.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
-            (s.world.projects, s.world.sessions) = (projects, sessions);
+            (s.world.projects, s.world.automations, s.world.sessions) = (projects, automations, sessions);
             s.loaded = true;
             s.follow(seq, cx);
             // Setting up was not finished the last time: go on there.
@@ -299,9 +305,10 @@ impl Swarm {
                         return;
                     }
                     let (at, midnight) = (now(), clock(now()).1);
-                    let ask = move |api: Api| Ok((api.usage(midnight, "")?, api.usage(at - 23 * HOUR, "hour")?, api.usage(at - 30 * 24 * HOUR, "project")?));
+                    let ask = move |api: Api| Ok((api.usage(midnight, "")?, api.usage(at - 23 * HOUR, "hour")?, api.usage(at - 30 * 24 * HOUR, "project")?, api.usage(at - 30 * 24 * HOUR, "automation")?));
                     s.ask(cx, ask, move |s, got, _| {
-                        let Ok((today, hours, month)) = got else { return };
+                        let Ok((today, hours, month, automated)) = got else { return };
+                        s.world.automated = automated;
                         s.world.month = month;
                         s.world.today = today.into_iter().next().unwrap_or_default();
                         let hour = |i: i64| {
@@ -412,11 +419,19 @@ impl Swarm {
                 self.world.put_project(p);
                 self.mark_added();
             }
+            if let Some(a) = e.automation {
+                let shown = self.runs.0 == a.id;
+                self.world.put_automation(a);
+                if shown {
+                    self.read_runs(cx);
+                }
+            }
             if let Some(x) = e.setting {
                 self.settings.insert(x.key, x.value);
             }
             if let Some(g) = e.gone {
                 self.world.projects.retain(|p| g.kind != "project" || p.id != g.id);
+                self.world.automations.retain(|a| g.kind != "automation" || a.id != g.id);
             }
         }
     }
@@ -424,6 +439,59 @@ impl Swarm {
     /// What the open one is writing now.
     pub fn live(&self) -> Option<&Live> {
         self.lives.get(&self.open).filter(|l| self.running && self.example.is_none() && !l.text.trim().is_empty())
+    }
+
+    /// Shows the runs of an automation, or hides them if they are shown.
+    pub fn show_runs(&mut self, id: &str, cx: &mut Context<Self>) {
+        let id = if self.runs.0 == id { "" } else { id };
+        self.runs = (id.to_string(), vec![]);
+        self.read_runs(cx);
+        cx.notify();
+    }
+
+    fn read_runs(&mut self, cx: &mut Context<Self>) {
+        let id = self.runs.0.clone();
+        if id.is_empty() || self.example.is_some() {
+            return;
+        }
+        let asked = id.clone();
+        self.ask(cx, move |api| api.runs(&asked), move |s, got, _| {
+            if s.runs.0 == id {
+                s.runs.1 = s.fail(got).unwrap_or_default();
+                for r in &s.runs.1 { // an old one is not among those that were loaded
+                    if s.world.session(&r.id).is_none() {
+                        s.world.put(r.clone());
+                    }
+                }
+            }
+        });
+    }
+
+    /// Changes an automation. What Swarm answers comes with the stream; only a refusal
+    /// is shown.
+    pub fn automate(&mut self, cx: &mut Context<Self>, what: impl FnOnce(Api) -> Result<(), String> + Send + 'static) {
+        self.refused.clear();
+        if self.example.is_none() {
+            self.ask(cx, what, |s, got, _| s.refused = got.err().unwrap_or_default());
+        }
+        cx.notify();
+    }
+
+    pub fn all_paused(&self) -> bool {
+        self.settings.get("automations").is_some_and(|v| v["paused"] == true)
+    }
+
+    pub fn pause_all(&mut self, paused: bool, cx: &mut Context<Self>) {
+        self.set("automations", json!({"paused": paused}), cx);
+    }
+
+    /// Reads whether Swarm starts with the computer, and changes it first if `to` says so.
+    pub fn autostart(&mut self, to: Option<bool>, cx: &mut Context<Self>) {
+        let dir = self.place.dir.clone();
+        self.ask(cx, move |_| crate::swarm::autostart(&dir, to), |s, got, _| match got {
+            Ok(on) => s.starts = Some(on),
+            Err(e) => s.refused = e,
+        });
     }
 
     fn read_messages(&mut self, cx: &mut Context<Self>) {

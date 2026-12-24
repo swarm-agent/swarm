@@ -21,7 +21,12 @@ type Desk interface {
 
 // StartTask makes a task and starts its agent. Both are saved in one go, so a
 // crash leaves no task without its brief.
-func (c *Core) StartTask(ctx context.Context, in wire.NewTask) (s wire.Session, err error) {
+func (c *Core) StartTask(ctx context.Context, in wire.NewTask) (wire.Session, error) {
+	return c.startTask(ctx, in, "", nil)
+}
+
+// startTask is like create.
+func (c *Core) startTask(ctx context.Context, in wire.NewTask, automation string, also func(*Tx, string) error) (s wire.Session, err error) {
 	if strings.TrimSpace(in.Brief) == "" {
 		return s, refuse("the task has no brief")
 	}
@@ -100,14 +105,20 @@ func (c *Core) StartTask(ctx context.Context, in wire.NewTask) (s wire.Session, 
 			if chat.Kind != wire.Chat {
 				return refuse("%s is not a chat", in.Chat)
 			}
+			automation = chat.Automation // its run works with this task
 		}
 		id := newID("t")
 		if err := t.newSession(wire.Session{ID: id, Kind: wire.Task, Title: title, Model: model.Model, Effort: model.Effort, Repo: top, Into: into,
-			Chat: in.Chat, Project: p.ID, Environment: env}, in.Key, base); err != nil {
+			Chat: in.Chat, Project: p.ID, Environment: env, Automation: automation}, in.Key, base); err != nil {
 			return err
 		}
 		if _, err := t.hear(id, string(provider.User), "", in.Brief, true); err != nil {
 			return err
+		}
+		if also != nil {
+			if err := also(t, id); err != nil {
+				return err
+			}
 		}
 		now, err := scanSession(t.row(sessionCols+" where id=?", id))
 		s = now.Session

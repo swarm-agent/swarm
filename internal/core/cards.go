@@ -406,6 +406,18 @@ func (c *Core) DeleteProject(ctx context.Context, ref string) (p wire.Project, h
 				}
 			}
 		}
+		autos, err := automations(t.conn.QueryContext(context.Background(), "select body from automations"))
+		if err != nil {
+			return err
+		}
+		for _, a := range autos {
+			if a.Project == p.ID && a.At > 0 {
+				a.Paused, a.Why = true, "Its project was removed."
+				if err := t.put(a); err != nil {
+					return err
+				}
+			}
+		}
 		return t.dropCard(projects, p.ID)
 	})
 	return p, had, err

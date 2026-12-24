@@ -21,6 +21,7 @@ impl App {
             .child(self.part("Connected", "", self.connect(false, cx)))
             .child(self.part("Projects", "To add or change one, just tell the Orchestrator.", self.projects(cx)))
             .child(self.part("What Swarm knows about you", "Say \u{201c}remember that…\u{201d} in any thread, and every thread knows it.", self.memory(cx)))
+            .when(!self.trial, |d| d.child(self.part("Start with the computer", "So automations and unfinished work go on without opening this window.", self.starts(cx))))
             .child(self.part("Look", "", self.colors(cx)));
         div().id("settings").size_full().overflow_y_scroll().child(row().justify_center().px(px(28.)).py(px(26.)).child(page)).into_any_element()
     }
@@ -135,6 +136,11 @@ impl App {
                 .child(div().flex_1().min_w_0().text_size(px(14.)).line_height(px(20.)).child(note))
                 .child(link(&t, ("forget", i), "Forget").on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.forget(&gone, cx)))))
         }))
+    }
+
+    fn starts(&self, cx: &Context<Self>) -> Div {
+        let now = self.swarm.read(cx).starts;
+        row().gap(px(6.)).children([("On", true), ("Off", false)].map(|(name, to)| self.choice(name, name, now == Some(to)).on_click(cx.listener(move |a, _, _, cx| a.start_with_computer(Some(to), cx)))))
     }
 
     fn colors(&self, cx: &Context<Self>) -> Div {

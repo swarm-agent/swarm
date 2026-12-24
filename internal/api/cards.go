@@ -7,7 +7,7 @@ import (
 	"swarm/wire"
 )
 
-// cards adds what is about projects, environments, tasks and wake-ups.
+// cards adds what is about projects, environments, tasks and automations.
 func cards(c *core.Core, on func(pattern string, f func(r *http.Request) (any, error))) {
 	on("GET /v1/projects", func(r *http.Request) (any, error) {
 		list, err := c.Projects(r.Context())
@@ -95,18 +95,32 @@ func cards(c *core.Core, on func(pattern string, f func(r *http.Request) (any, e
 		return map[string]any{"tasks": list}, err
 	})
 
-	on("GET /v1/wakeups", func(r *http.Request) (any, error) {
-		list, err := c.Wakeups(r.Context(), r.FormValue("chat"))
-		return map[string]any{"wakeups": list}, err
+	on("GET /v1/automations", func(r *http.Request) (any, error) {
+		list, err := c.Automations(r.Context())
+		return map[string]any{"automations": list}, err
 	})
-	on("POST /v1/wakeups", func(r *http.Request) (any, error) {
-		var in wire.Wakeup
+	on("POST /v1/automations", func(r *http.Request) (any, error) {
+		var in wire.Automation
 		if err := body(r, &in); err != nil {
 			return nil, err
 		}
-		return c.SetWakeup(r.Context(), in)
+		return c.CreateAutomation(r.Context(), in)
 	})
-	on("DELETE /v1/wakeups/{id}", func(r *http.Request) (any, error) {
-		return c.CancelWakeup(r.Context(), "", r.PathValue("id"))
+	on("PATCH /v1/automations/{id}", func(r *http.Request) (any, error) {
+		var in wire.AutomationChange
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		return c.ChangeAutomation(r.Context(), r.PathValue("id"), in)
+	})
+	on("DELETE /v1/automations/{id}", func(r *http.Request) (any, error) {
+		return c.DeleteAutomation(r.Context(), r.PathValue("id"))
+	})
+	on("POST /v1/automations/{id}/run", func(r *http.Request) (any, error) {
+		return c.RunAutomation(r.Context(), r.PathValue("id"))
+	})
+	on("GET /v1/automations/{id}/runs", func(r *http.Request) (any, error) {
+		list, err := c.Runs(r.Context(), r.PathValue("id"), 50)
+		return map[string]any{"sessions": list}, err
 	})
 }

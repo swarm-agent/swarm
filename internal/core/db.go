@@ -161,6 +161,19 @@ create index sessions_waits on sessions(id) where waits <> '';
 `, `
 -- An agent that the service has no room for carries on by itself later.
 alter table sessions add column rests integer not null default 0; -- until when; error says why
+`, `
+-- An automation starts tasks or chats by itself. Wake-ups become automations.
+create table automations(
+	id text primary key,
+	at integer not null, -- the next time; 0: none, or it is paused
+	body text not null   -- all of it, as JSON
+) without rowid;
+create index automations_due on automations(at) where at > 0;
+insert into automations select id, at, json_object('id',id, 'name',trim(substr(replace(note,char(10),' '),1,60)), 'note',note, 'chat',chat, 'same',json('true'),
+	'at',at, 'every',every, 'until',until, 'most',1440) from wakeups;
+drop table wakeups;
+alter table sessions add column automation text not null default ''; -- whose run this is, or belongs to
+create index sessions_automation on sessions(automation, created desc) where automation <> '';
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

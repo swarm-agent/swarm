@@ -37,13 +37,14 @@ The app is in [`app`](app/README.md):
 | `internal/provider` | the one way to an AI; one folder for each provider |
 | `internal/prices` | what every model costs, and the command that takes it from swarm-models |
 | `internal/computer` | how busy this computer is |
+| `internal/desktop` | notifications, and starting Swarm with the computer |
 | `internal/api` | the HTTP API |
 | `app` | the desktop app: a client like any other |
 | `wire` | the JSON clients see |
 | `client` | a Go client |
 | `bench/core` | checks storage and streaming; results in `bench/results` |
 | `bench/work` | checks copies, tools and the fence, with a script instead of an AI |
-| `bench/chat` | checks projects, tasks, reports and wake-ups, with a script instead of an AI |
+| `bench/chat` | checks projects, tasks, reports and automations, with a script instead of an AI |
 | `bench/merge` | checks how finished work gets into the person's branch, with a script instead of an AI |
 | `bench/usage` | checks cost, live totals and the speed of both, with made-up numbers |
 | `bench/orchestrator` | how well a real model does what a person asks |
@@ -52,7 +53,7 @@ The app is in [`app`](app/README.md):
 | `bench/claudecode` | breaks the connection of Claude Code on purpose; free |
 | `docs/api.md` | the API for client authors |
 | `docs/merging.md` | how finished work gets into your branch, and when it does not |
-| `docs/orchestrator.md` | projects, environments, tasks, wake-ups |
+| `docs/orchestrator.md` | projects, environments, tasks, automations |
 | `docs/providers.md` | how to add a provider |
 | `docs/sandbox.md` | where agents work, what they can reach, how to add a tool |
 

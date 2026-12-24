@@ -91,12 +91,55 @@ type Agent struct {
 	Effort string `json:"effort,omitempty"`
 }
 
-// Wakeup starts a chat again at a set time, with a note of what to do.
-type Wakeup struct {
-	ID    string `json:"id"`
-	Chat  string `json:"chat"`
-	Note  string `json:"note"`
-	At    int64  `json:"at"`              // the next time
-	Every int64  `json:"every,omitempty"` // milliseconds; 0 is only once
-	Until int64  `json:"until,omitempty"` // a repeating one ends then
+// Automation starts work by itself when it is time. With a project, each run is a task
+// there. With Same, its chat goes on. Otherwise each run is a new chat, which can start
+// tasks.
+type Automation struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Note        string   `json:"note"`           // what to do
+	Chat        string   `json:"chat,omitempty"` // where it was made; it hears about news and trouble
+	Same        bool     `json:"same,omitempty"`
+	Project     string   `json:"project,omitempty"`
+	Folder      string   `json:"folder,omitempty"` // needed if the project has several
+	Environment string   `json:"environment,omitempty"`
+	At          int64    `json:"at"`              // the next time; 0 if there is none
+	Every       int64    `json:"every,omitempty"` // milliseconds; 0 is only once
+	Days        []string `json:"days,omitempty"`  // only on these: sun, mon, tue, wed, thu, fri, sat
+	Until       int64    `json:"until,omitempty"` // it ends then
+	Most        int      `json:"most"`            // runs in a day
+	Paused      bool     `json:"paused,omitempty"`
+	Why         string   `json:"why,omitempty"` // why it paused itself or left out its last turn
+	Runs        int      `json:"runs"`          // so far
+	Today       int      `json:"today"`         // runs on Day
+	Day         string   `json:"day,omitempty"`
+	Failed      int      `json:"failed,omitempty"`  // runs in a row
+	Last        string   `json:"last,omitempty"`    // the session of the last run; empty with Same
+	LastAt      int64    `json:"last_at,omitempty"` // when it began
+	State       string   `json:"state,omitempty"`   // of the last run: running, failed, stopped, quiet, news or question
+	Said        string   `json:"said,omitempty"`    // what the last run ended with
+	Created     int64    `json:"created,omitempty"`
+}
+
+// How the run of an automation ended, besides Failed and Stopped.
+const (
+	Quiet    = "quiet"    // there is nothing the person has to know
+	News     = "news"     // there is
+	Question = "question" // it cannot finish without the person
+)
+
+// AutomationChange changes only what it holds. Paused also forgets why it paused.
+type AutomationChange struct {
+	Name        *string   `json:"name,omitempty"`
+	Note        *string   `json:"note,omitempty"`
+	Same        *bool     `json:"same,omitempty"`
+	Project     *string   `json:"project,omitempty"`
+	Folder      *string   `json:"folder,omitempty"`
+	Environment *string   `json:"environment,omitempty"`
+	At          *int64    `json:"at,omitempty"`
+	Every       *int64    `json:"every,omitempty"`
+	Days        *[]string `json:"days,omitempty"`
+	Until       *int64    `json:"until,omitempty"`
+	Most        *int      `json:"most,omitempty"`
+	Paused      *bool     `json:"paused,omitempty"`
 }

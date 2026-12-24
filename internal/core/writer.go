@@ -13,13 +13,16 @@ import (
 var ErrClosed = errors.New("Swarm is shutting down")
 
 // Tx is one change on its way to disk. Only the writer has one.
+type telling struct{ title, text string }
+
 type Tx struct {
-	conn  *sql.Conn
-	st    map[string]*sql.Stmt
-	evs   []wire.Event
-	wake  []string // sessions whose agents start once this is saved
-	freed bool     // somebody no longer settles files
-	now   int64
+	conn     *sql.Conn
+	st       map[string]*sql.Stmt
+	evs      []wire.Event
+	wake     []string  // sessions whose agents start once this is saved
+	freed    bool      // somebody no longer settles files
+	tellings []telling // what the person hears once this is saved
+	now      int64
 }
 
 func (t *Tx) stmt(q string) (*sql.Stmt, error) {
@@ -175,6 +178,9 @@ func (c *Core) writer() {
 			if tx.freed {
 				c.nowFree()
 			}
+			for _, l := range tx.tellings {
+				go c.tell(l.title, l.text)
+			}
 			for _, id := range tx.wake {
 				c.start(id, nil)
 			}
@@ -203,9 +209,9 @@ func (t *Tx) commit(batch []*op) (err error) {
 		if _, err = t.exec("savepoint one"); err != nil {
 			return err
 		}
-		mark, wakes := len(t.evs), len(t.wake)
+		mark, wakes, tellings := len(t.evs), len(t.wake), len(t.tellings)
 		if o.err = o.do(t); o.err != nil {
-			t.evs, t.wake = t.evs[:mark], t.wake[:wakes]
+			t.evs, t.wake, t.tellings = t.evs[:mark], t.wake[:wakes], t.tellings[:tellings]
 			if _, err = t.exec("rollback to one"); err != nil {
 				return err
 			}

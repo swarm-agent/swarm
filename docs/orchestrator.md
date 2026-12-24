@@ -30,7 +30,7 @@ wants remembered. Nothing else is saved from one chat to the next.
 | Projects | read, suggest, add, change, remove; make a new repository |
 | Environments | read, add, change, remove |
 | Tasks | start, list, read, message, stop, take over from another chat, bring in work that stayed out |
-| Later | set and cancel a wake-up |
+| Later | set, list, run and remove automations |
 | Memory | remember and forget something about the person |
 | The computer | find Git folders, read and search files |
 
@@ -65,17 +65,39 @@ The setting `tasks`, such as `{"model": "claude/sonnet"}`, says which model task
 provider recommends for `orchestrator`, and its tasks what is recommended for `tasks`.
 The tasks of a chat on any other model use the model of the chat.
 
-## Wake-ups
+## Automations
 
-A wake-up gives its chat a note at a set time, once or again and again until a time.
-If Swarm was off, it comes once when Swarm starts. A repeating one skips its turn
-while the chat is still busy. "Every day at 9" stays at 9 when the clocks change.
+An automation starts work by itself when it is time. It has a name, a note of what to do,
+and one of three ways to run:
+
+- with a project, each run is a task there;
+- with `same`, its chat goes on, for a reminder or to keep an eye on something;
+- otherwise each run is a new chat, which can start several tasks.
+
+It runs once, at a fixed interval, or on chosen days at one time. What was missed while
+Swarm was off is done once and not made up for. Each run and the next time are saved
+together, so a crash never doubles or loses one.
+
+- **Quiet.** A run ends with what the person has to know, or with "Nothing to report." Only
+  news, questions and failures reach the person: on the desktop, on the page Automations, and
+  as a line in the chat where it was made. That line does not wake the chat.
+- **No repeats.** Each run is told what the last one ended with.
+- **Limits.** Runs of one automation never overlap; a run counts until its work is in. There
+  are at most 24 runs a day unless it says otherwise. After three failures in a row it pauses.
+  Nothing starts for five hours after a step that cost money although there is a plan. A turn
+  that is left out says why. The setting `automations` `{"paused":true}` stops all.
+- **Who may make them.** The Orchestrator, in answer to the person, also without being asked
+  for one if it serves what they want. A run of an automation can never make, change or start
+  one.
+
+`swarm autostart on` lets Swarm start when the person signs in. The app has it in Settings.
+Not there yet: starting after a commit or when a task ends, and times by the month.
 
 ## Does it do what it is told?
 
     go run ./bench/orchestrator -model claude/claude-sonnet-5-6 -runs 3
 
-67 requests from a person, each in a fresh Swarm with the same made-up projects. The
+73 requests from a person, each in a fresh Swarm with the same made-up projects. The
 calls to the model are real, and they use your plan. A case passes if everything is
 as asked afterwards and nothing else has changed. That is read from Swarm's data, not
 judged by another AI; only for questions does the wording of the answer count.

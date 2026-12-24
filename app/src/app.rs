@@ -26,7 +26,7 @@ pub struct App {
     /// The first start is over.
     inside: bool,
     /// With the bar to try things out.
-    trial: bool,
+    pub trial: bool,
 }
 
 impl App {
@@ -91,6 +91,9 @@ impl App {
 
     pub fn show(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         (self.page, self.picking, self.removing) = (page, None, None);
+        if matches!(page, Page::Automations | Page::Settings) {
+            self.start_with_computer(None, cx);
+        }
         if page == Page::Thread {
             window.focus(&self.input.focus_handle(cx));
         } else {

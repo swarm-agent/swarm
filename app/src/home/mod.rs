@@ -1,6 +1,7 @@
 //! The app after the first start: threads on the left, what is open in the middle, and its
 //! agents on the right. Both sides can be folded away.
 
+mod automations;
 mod parts;
 mod settings;
 mod usage;
@@ -20,6 +21,7 @@ pub enum Page {
     Thread,
     Settings,
     Usage,
+    Automations,
 }
 
 impl App {
@@ -37,6 +39,7 @@ impl App {
         let middle = match self.page {
             Page::Settings => self.settings(cx),
             Page::Usage => self.usage(cx),
+            Page::Automations => self.automations(cx),
             Page::Thread if new => self.start(cx),
             Page::Thread => self.thread(cx),
         };
@@ -56,7 +59,11 @@ impl App {
         let about = |d: Div| match self.page {
             Page::Thread => self.thread_head(d, cx),
             p => d
-                .child(cut(15., if p == Page::Settings { "Settings" } else { "Usage" }).font_weight(FontWeight::BOLD))
+                .child(cut(15., match p {
+                    Page::Settings => "Settings",
+                    Page::Automations => "Automations",
+                    _ => "Usage",
+                }).font_weight(FontWeight::BOLD))
                 .child(link(&t, "close", "Close").on_click(cx.listener(|a, _, window, cx| a.show(Page::Thread, window, cx)))),
         };
         let bar = row().flex_none().h(px(52.)).px(px(14.)).gap(px(10.)).border_color(t.line);
@@ -124,7 +131,7 @@ impl App {
                     .child(self.new_thread(cx)),
             )
             .child(div().id("side").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).pb(px(12.)).child(list))
-            .child(col().flex_none().p(px(8.)).gap(px(1.)).border_t_1().border_color(t.line).child(go("usage", "Usage", format!("{} today", w.cost().0), Page::Usage)).child(go("settings", "Settings", String::new(), Page::Settings)))
+            .child(col().flex_none().p(px(8.)).gap(px(1.)).border_t_1().border_color(t.line).child(go("automations", "Automations", self.automations_side(cx), Page::Automations)).child(go("usage", "Usage", format!("{} today", w.cost().0), Page::Usage)).child(go("settings", "Settings", String::new(), Page::Settings)))
             .into_any_element()
     }
 

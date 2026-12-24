@@ -86,10 +86,35 @@ pub struct Session {
     pub merged: String,
     /// Why it cannot go in yet.
     pub waits: String,
+    /// Whose run it is, or belongs to.
+    pub automation: String,
     pub unfinished: bool,
     /// Until when a working one waits, because there is no room; error says why.
     pub rests: i64,
     pub updated: i64,
+}
+
+/// Work that starts by itself.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Automation {
+    pub id: String,
+    pub name: String,
+    pub note: String,
+    pub chat: String,
+    pub same: bool,
+    pub project: String,
+    /// The next time, or 0.
+    pub at: i64,
+    pub every: i64,
+    pub days: Vec<String>,
+    pub paused: bool,
+    pub why: String,
+    pub last: String,
+    pub last_at: i64,
+    /// Of the last run: running, failed, stopped, quiet, news or question.
+    pub state: String,
+    pub said: String,
 }
 
 /// A computer that agents work on.
@@ -163,6 +188,7 @@ pub struct Event {
     pub message: Option<Message>,
     pub step: Option<Value>,
     pub project: Option<Project>,
+    pub automation: Option<Automation>,
     pub gone: Option<Gone>,
     pub setting: Option<Setting>,
 }
@@ -269,6 +295,26 @@ impl Api {
         Ok((list, v["seq"].as_i64().unwrap_or(0)))
     }
 
+    pub fn automations(&self) -> Result<Vec<Automation>, String> {
+        self.field("/automations", "automations")
+    }
+
+    pub fn runs(&self, automation: &str) -> Result<Vec<Session>, String> {
+        self.field(&format!("/automations/{automation}/runs"), "sessions")
+    }
+
+    pub fn pause_automation(&self, id: &str, paused: bool) -> Result<(), String> {
+        self.call::<Value>("PATCH", &format!("/automations/{id}"), Some(json!({"paused": paused}))).map(|_| ())
+    }
+
+    pub fn run_automation(&self, id: &str) -> Result<(), String> {
+        self.call::<Value>("POST", &format!("/automations/{id}/run"), None).map(|_| ())
+    }
+
+    pub fn remove_automation(&self, id: &str) -> Result<(), String> {
+        self.call::<Value>("DELETE", &format!("/automations/{id}"), None).map(|_| ())
+    }
+
     pub fn machine(&self) -> Result<Machine, String> {
         self.call("GET", "/computer", None)
     }
@@ -330,6 +376,20 @@ impl Api {
     }
 }
 
+/// Whether Swarm starts with the computer; `set` changes it first.
+pub fn autostart(dir: &Path, set: Option<bool>) -> Result<bool, String> {
+    let mut c = Command::new(program());
+    c.arg("autostart").arg("--dir").arg(dir);
+    if let Some(on) = set {
+        c.arg(if on { "on" } else { "off" });
+    }
+    let out = c.output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(out.stdout.starts_with(b"on"))
+}
+
 /// Swarm in one folder: the one that is running there, or one that this starts.
 pub struct Daemon {
     pub api: Api,
@@ -349,6 +409,9 @@ impl Daemon {
         c.arg("daemon").arg("--dir").arg(dir);
         if let Some(home) = home {
             c.arg("--home").arg(home);
+        }
+        if !trial {
+            c.arg("--notify");
         }
         // A process group of its own: closing the terminal of the app does not end it.
         std::os::unix::process::CommandExt::process_group(&mut c, 0);

@@ -24,7 +24,8 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | `GET /v1/tasks?chat=ID&limit=100` | tasks, of one chat or of all |
 | `POST /v1/tasks` `{key, chat, project, folder, environment, title, brief, model, effort}` | starts a task. `folder` is needed if the project has several. With `chat`, that chat hears when it ends |
 | `POST /v1/chats/{id}/take` `{tasks}` | gives tasks to this chat |
-| `GET /v1/wakeups?chat=ID`, `POST /v1/wakeups` `{chat, note, at, every, until}`, `DELETE /v1/wakeups/{id}` | wake-ups; `every` is in milliseconds, and 0 means once |
+| `GET /v1/automations`, `POST /v1/automations` `{name, note, chat, same, project, folder, environment, at, every, days, until, most}`, `PATCH /v1/automations/{id}`, `DELETE /v1/automations/{id}` | work that starts by itself; `every` is in milliseconds, 0 means once, and `days` are such as `mon`. See `wire.Automation` |
+| `POST /v1/automations/{id}/run`, `GET /v1/automations/{id}/runs` | start a run now; the newest 50 runs, as sessions |
 | `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value. `orchestrator` and `tasks` are `{model, effort}` for new chats and new tasks, `{}` leaves the choice to Swarm; `remembered` is the list of what every chat knows. A client may keep its own under its name, as the app does |
 | `GET /v1/sessions/{id}/steps?after=0&limit=200` | the finished steps of a session with a number above `after`: model, time, tokens, cost |
 | `GET /v1/usage?since=0&by=day,served` | totals of finished steps, and `seq`, the number to follow from; see [Usage and cost](#usage-and-cost). With `session`, `project` or `chat` only those; a chat comes with its tasks |
@@ -67,8 +68,8 @@ Each `data` line is one update. Apply `text` first, then `events`.
     same `step` and `try` and as many bytes as `text_bytes` and `think_bytes`,
     it is the message. If not, get it with `after=n-1&limit=1`.
   - `step`: a finished step with its tokens and cost, once, when it ends.
-  - `project`, `environment` or `wakeup`: the card or wake-up as it is now.
-  - `gone`: the `kind` and `id` of a project, environment or wake-up that was removed.
+  - `project`, `environment` or `automation`: the card or automation as it is now.
+  - `gone`: the `kind` and `id` of a project, environment or automation that was removed.
   - `setting`: the new value.
 - `reset`: you are too far behind (changes are kept for 7 days). Load
   everything again and go on from this update's `id`.
@@ -91,7 +92,7 @@ A turn is everything that follows one message: it begins at the `step` of a mess
 `user` or `update`, and has every step before the next such message.
 
 Totals can be split by `day`, `hour`, `project`, `chat`, `kind`, `session`, `provider`, `model`,
-`served`, `place`, `result` and `paid`, also by several with commas. `plan_nanos` is the part
+`served`, `place`, `result`, `paid` and `automation`, also by several with commas. `plan_nanos` is the part
 of `cost_nanos` that a plan covers, and `unpriced` counts the steps that are missing in it.
 
 To show totals live, load them once, follow the stream from their `seq`, and add each `step`.
@@ -117,7 +118,7 @@ The work of a task goes into `into`, a branch of the person, when the agent is d
 `POST /v1/tasks/{id}/merge` brings in work that stayed on `branch`.
 
 A message with the role `update` is from Swarm, not from the person: a task that
-ended or was stopped by the person, or a wake-up.
+ended or was stopped by the person, or an automation.
 
 ## Tools
 

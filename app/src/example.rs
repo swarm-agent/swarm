@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use crate::state::now;
-use crate::swarm::{Call, Machine, Message, Project, Session, Usage};
+use crate::swarm::{Automation, Call, Machine, Message, Project, Session, Usage};
 use crate::world::{HOUR, Hour, World, clock};
 
 const PROJECTS: [(&str, &str, &[&str]); 5] = [
@@ -64,6 +64,24 @@ pub fn world() -> World {
             });
         }
     }
+    let auto = |i: usize, name: &str, project: usize, hours: i64, every: i64, state: &str, said: &str| Automation {
+        id: format!("a{i}"),
+        name: name.into(),
+        note: format!("{name}."),
+        project: format!("p{project}"),
+        at: at + hours * HOUR,
+        every: every * HOUR,
+        last_at: at - (every - hours) * HOUR,
+        state: state.into(),
+        said: said.into(),
+        ..Default::default()
+    };
+    w.automations = vec![
+        auto(0, "Watch the shop for errors", 0, 1, 2, "quiet", ""),
+        auto(1, "Run all tests and fix what broke", 0, 9, 24, "news", "Two tests of the checkout failed since yesterday. Both are fixed and in main."),
+        auto(2, "Check the maps of Atlas", 4, 11, 24, "question", "The map of Norway has two sources now. Which one should count?"),
+        auto(3, "Update packages with known holes", 2, 80, 168, "quiet", ""),
+    ];
     let gb = 1024f64.powi(3);
     let machine = |name: &str, cores, cpu, all: f64, used: f64| Machine { name: name.into(), cores, cpu: Some(cpu), memory: Some(all * gb), memory_used: Some(used * gb) };
     w.machines = vec![machine("this computer", 12, 0.46, 16., 9.2), machine("garage server", 32, 0.71, 64., 38.), machine("cloud box", 16, 0.08, 32., 4.1)];

@@ -40,12 +40,13 @@ type Core struct {
 	workshop  Workshop
 	desk      Desk
 	place     string
+	tell      func(title, text string) // shows the person something outside the app
 	hub       hub
 	ops       chan *op
 	quit      chan struct{} // the writer finishes what is queued and ends
 	written   chan struct{} // the writer has ended
 	closed    chan struct{} // Close has begun: stop trying again
-	bell      chan struct{} // a new wake-up may be the next one
+	bell      chan struct{} // a new automation may be the next one
 
 	mu      sync.Mutex
 	runs    map[string]*run
@@ -60,13 +61,13 @@ type run struct {
 }
 
 // Open starts the core and carries on with every step that was cut off.
-func Open(dir string, providers provider.Set, workshop Workshop, desk Desk) (*Core, error) {
+func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell func(title, text string)) (*Core, error) {
 	w, wdb, r, err := openDB(dir)
 	if err != nil {
 		return nil, err
 	}
 	place, _ := os.Hostname()
-	c := &Core{w: w, wdb: wdb, r: r, providers: providers, workshop: workshop, desk: desk, place: place, ops: make(chan *op, 1024),
+	c := &Core{w: w, wdb: wdb, r: r, providers: providers, workshop: workshop, desk: desk, tell: tell, place: place, ops: make(chan *op, 1024),
 		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), bell: make(chan struct{}, 1), runs: map[string]*run{}, lanes: map[string]chan struct{}{}, free: make(chan struct{})}
 	c.hub = hub{c: c, subs: map[*Sub]struct{}{}, lives: map[string]*Live{}}
 	if c.hub.head, err = head(r); err != nil {
@@ -133,7 +134,7 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 	if err != nil {
 		return wire.Session{}, err
 	}
-	was, held := s.Status, s.holds()
+	was, waits, held := s.Status, s.Waits, s.holds()
 	if err := f(&s); err != nil {
 		return wire.Session{}, err
 	}
@@ -158,15 +159,20 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		return wire.Session{}, err
 	}
 	if s.Chat != "" && was == wire.Running && s.Status != wire.Running && !s.knows {
-		err = t.tell(s.Session)
+		if err = t.tell(s.Session); err != nil {
+			return s.Session, err
+		}
+	}
+	if s.Automation != "" && (was == wire.Running && s.Status != wire.Running || waits != s.Waits) {
+		err = t.ran(s.Session)
 	}
 	return s.Session, err
 }
 
 func (t *Tx) newSession(s wire.Session, key, base string) error {
 	s.Status, s.Created, s.Updated = wire.Idle, t.now, t.now
-	if _, err := t.exec("insert into sessions(id,key,kind,chat,project,environment,title,model,effort,repo,base,target,status,created,updated) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-		s.ID, nullable(key), s.Kind, s.Chat, s.Project, s.Environment, s.Title, s.Model, s.Effort, s.Repo, base, s.Into, s.Status, s.Created, s.Updated); err != nil {
+	if _, err := t.exec("insert into sessions(id,key,kind,chat,project,environment,title,model,effort,repo,base,target,automation,status,created,updated) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		s.ID, nullable(key), s.Kind, s.Chat, s.Project, s.Environment, s.Title, s.Model, s.Effort, s.Repo, base, s.Into, s.Automation, s.Status, s.Created, s.Updated); err != nil {
 		return err
 	}
 	return t.event(wire.Event{Session: &s})
@@ -246,7 +252,13 @@ func nullable(s string) any {
 }
 
 // Create makes a session. The same key gives back the same session.
-func (c *Core) Create(ctx context.Context, in wire.NewSession) (s wire.Session, err error) {
+func (c *Core) Create(ctx context.Context, in wire.NewSession) (wire.Session, error) {
+	return c.create(ctx, in, "", nil)
+}
+
+// create makes a session, for an automation if it says so. What also does is saved in
+// the same go, or nothing is.
+func (c *Core) create(ctx context.Context, in wire.NewSession, automation string, also func(*Tx, string) error) (s wire.Session, err error) {
 	switch in.Kind {
 	case "":
 	case wire.Chat:
@@ -286,8 +298,11 @@ func (c *Core) Create(ctx context.Context, in wire.NewSession) (s wire.Session, 
 				return err
 			}
 		}
-		s = wire.Session{ID: newID("s"), Kind: in.Kind, Title: in.Title, Model: in.Model, Effort: in.Effort, Repo: in.Repo, Status: wire.Idle, Created: t.now, Updated: t.now}
-		return t.newSession(s, in.Key, base)
+		s = wire.Session{ID: newID("s"), Kind: in.Kind, Title: in.Title, Model: in.Model, Effort: in.Effort, Repo: in.Repo, Automation: automation, Status: wire.Idle, Created: t.now, Updated: t.now}
+		if err := t.newSession(s, in.Key, base); err != nil || also == nil {
+			return err
+		}
+		return also(t, s.ID)
 	})
 	return s, err
 }

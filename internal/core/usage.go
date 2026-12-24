@@ -129,7 +129,7 @@ var usageBy = map[string]string{
 	"day": "date(u.at/1000,'unixepoch','localtime')", "hour": "strftime('%Y-%m-%d %H:00',u.at/1000,'unixepoch','localtime')",
 	"session": "u.session", "provider": "substr(u.model,1,instr(u.model,'/')-1)", "model": "u.model", "served": "u.served",
 	"place": "u.place", "result": "u.result", "paid": "u.paid",
-	"kind": "coalesce(s.kind,'')", "project": "coalesce(s.project,'')", "chat": usageChat,
+	"kind": "coalesce(s.kind,'')", "project": "coalesce(s.project,'')", "chat": usageChat, "automation": "coalesce(s.automation,'')",
 }
 
 const usageChat = "case s.kind when 'chat' then s.id else coalesce(s.chat,'') end"

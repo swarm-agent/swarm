@@ -37,6 +37,7 @@ type Session struct {
 	Merged      string `json:"merged,omitempty"`     // the commit there with its work
 	Waits       string `json:"waits,omitempty"`      // why finished work cannot go in yet; Swarm goes on trying
 	Unfinished  bool   `json:"unfinished,omitempty"` // the agent ended without finishing, for example with a question
+	Automation  string `json:"automation,omitempty"` // whose run this is, or belongs to
 	Status      string `json:"status"`
 	Error       string `json:"error,omitempty"`
 	Rests       int64  `json:"rests,omitempty"` // until when a running agent waits, because the plan is used up or the service is too busy; error says why
@@ -159,13 +160,13 @@ type Event struct {
 	Setting     *Setting     `json:"setting,omitempty"`
 	Project     *Project     `json:"project,omitempty"`
 	Environment *Environment `json:"environment,omitempty"`
-	Wakeup      *Wakeup      `json:"wakeup,omitempty"`
+	Automation  *Automation  `json:"automation,omitempty"`
 	Gone        *Gone        `json:"gone,omitempty"`
 }
 
 // Gone says that something was deleted.
 type Gone struct {
-	Kind string `json:"kind"` // project, environment or wakeup
+	Kind string `json:"kind"` // project, environment or automation
 	ID   string `json:"id"`
 }
 
@@ -222,7 +223,7 @@ type Step struct {
 // UsageQuery says which steps to add up and how to split them.
 type UsageQuery struct {
 	Since                  int64
-	By                     []string // day, hour, project, chat, kind, session, provider, model, served, place, result, paid
+	By                     []string // day, hour, project, chat, kind, session, provider, model, served, place, result, paid, automation
 	Session, Project, Chat string   // only these; a chat is there with its tasks
 }
 
