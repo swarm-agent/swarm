@@ -71,6 +71,8 @@ pub fn world() -> World {
     };
     w.hours = (0..24).rev().map(hour).collect();
     w.today = used(94);
+    let part = |(i, n): (usize, i64)| Usage { group: [("project".to_string(), if i < 5 { format!("p{i}") } else { String::new() })].into(), ..used(n) };
+    w.month = [810, 95, 140, 60, 420, 230].into_iter().enumerate().map(part).collect();
     w
 }
 

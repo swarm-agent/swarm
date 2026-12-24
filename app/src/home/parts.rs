@@ -1,8 +1,9 @@
-//! What the versions of the main screen share.
+//! The small parts of the main screen.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Stateful, div, px, relative};
+use gpui::{Context, Div, FontWeight, SharedString, Stateful, div, px, relative};
 
+use super::Page;
 use crate::app::App;
 use crate::kit::*;
 use crate::state::now;
@@ -70,30 +71,6 @@ impl World {
 }
 
 impl App {
-    /// The sidebar: its top and foot stay, what is between them scrolls.
-    pub fn side(&self, wide: f32, top: Div, list: Div, foot: Div) -> AnyElement {
-        let t = self.theme;
-        col()
-            .flex_none()
-            .w(px(wide))
-            .h_full()
-            .bg(t.panel)
-            .border_r_1()
-            .border_color(t.line)
-            .child(top.flex_none().p(px(12.)))
-            .child(div().id("side").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).pb(px(12.)).child(list))
-            .child(foot.flex_none().px(px(18.)).py(px(14.)).border_t_1().border_color(t.line))
-            .into_any_element()
-    }
-
-    pub fn side_top(&self, cx: &Context<Self>) -> Div {
-        let t = self.theme;
-        col()
-            .gap(px(10.))
-            .child(row().px(px(6.)).pt(px(4.)).gap(px(9.)).child(mark(20.)).child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).child("Swarm")))
-            .child(self.new_thread(cx).map(|d| if self.swarm.read(cx).open.is_empty() { d.bg(t.accent.opacity(0.14)) } else { d }))
-    }
-
     pub fn new_thread(&self, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         row()
@@ -107,13 +84,14 @@ impl App {
             .hover(move |s| s.bg(t.hover))
             .child(div().w(px(14.)).text_center().text_color(t.accent).font_weight(FontWeight::BOLD).child("+"))
             .child(div().flex_1().child("New thread"))
+            .when(self.page == Page::Thread && self.swarm.read(cx).open.is_empty(), |d| d.bg(t.accent.opacity(0.14)))
             .child(small(&t, if cfg!(target_os = "macos") { "⌘N" } else { "Ctrl N" }))
             .on_click(cx.listener(|a, _, window, cx| a.open("", window, cx)))
     }
 
     fn line(&self, id: (&'static str, usize), session: &Session, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
-        let on = self.swarm.read(cx).open == session.id;
+        let on = self.page == Page::Thread && self.swarm.read(cx).open == session.id;
         let to = session.id.clone();
         row()
             .id(id)
@@ -201,8 +179,8 @@ impl App {
     }
 
     /// The box to write in, at the foot of the page.
-    pub fn foot(&self, wide: f32, cx: &Context<Self>) -> Div {
-        row().flex_none().justify_center().px(px(28.)).pb(px(20.)).pt(px(4.)).child(div().w_full().min_w_0().max_w(px(wide)).child(self.write(cx)))
+    pub fn foot(&self, cx: &Context<Self>) -> Div {
+        row().flex_none().justify_center().px(px(28.)).pb(px(20.)).pt(px(4.)).child(div().w_full().min_w_0().max_w(px(720.)).child(self.write(cx)))
     }
 
     pub fn write(&self, cx: &Context<Self>) -> Div {
@@ -222,31 +200,6 @@ impl App {
         }
     }
 
-    /// The title of what is open, and the way back from an agent to its thread.
-    pub fn thread_head(&self, cx: &Context<Self>) -> Div {
-        let t = self.theme;
-        let s = self.swarm.read(cx);
-        let w = s.world();
-        let head = row().flex_none().h(px(52.)).px(px(24.)).gap(px(10.)).border_b_1().border_color(t.line);
-        let Some(x) = w.session(&s.open) else { return head };
-        let name = cut(15., x.name()).font_weight(FontWeight::BOLD);
-        if !x.is_agent() {
-            let (all, on) = (w.agents(|a| a.chat == x.id).len(), w.working(|a| a.chat == x.id));
-            let about = match (all, on) {
-                (0, _) => String::new(),
-                (n, 0) => format!("{}, all finished", count(n, "agent")),
-                (n, on) => format!("{on} of {} working", count(n, "agent")),
-            };
-            return head.child(name).child(small(&t, about).flex_none());
-        }
-        let back = w.session(&x.chat).map(|c| (c.id.clone(), c.name()));
-        head.when_some(back, |d, (id, title)| {
-            d.child(link(&t, "back", format!("‹  {title}")).max_w(px(240.)).truncate().on_click(cx.listener(move |a, _, window, cx| a.open(&id, window, cx))))
-        })
-        .child(sign(&t, x.state()))
-        .child(name)
-        .children(w.project(&x.project).map(|p| small(&t, p.name.clone()).flex_none()))
-    }
 }
 
 /// How long ago, as short as it can be.

@@ -1,44 +1,25 @@
-//! The app after the first start: a sidebar, and beside it a thread or, before anything
-//! is said, a place to begin. There are several versions of it, one file each, all made
-//! of the parts in `parts.rs`. When one is chosen, the other files can go.
+//! The app after the first start: threads on the left, what is open in the middle, and its
+//! agents on the right. Both sides can be folded away.
 
-mod control;
-mod lights;
 mod parts;
-mod projects;
-mod quiet;
-mod three;
-mod tree;
+mod settings;
+mod usage;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, div, px};
+use gpui::{AnyElement, Context, Div, FontWeight, Stateful, div, px};
 
 use crate::app::App;
 use crate::kit::*;
+use crate::world::State;
+use parts::{Tip, heading, sign};
 
+/// What the middle shows.
 #[derive(Clone, Copy, PartialEq)]
-pub enum View {
-    Quiet,
-    Tree,
-    Projects,
-    Control,
-    Three,
-    Lights,
-}
-
-impl View {
-    pub const ALL: [View; 6] = [View::Quiet, View::Tree, View::Projects, View::Control, View::Three, View::Lights];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            View::Quiet => "Quiet",
-            View::Tree => "Agents in threads",
-            View::Projects => "By project",
-            View::Control => "Control room",
-            View::Three => "Three columns",
-            View::Lights => "Lights",
-        }
-    }
+pub enum Page {
+    /// The open thread or agent, or the place to begin one.
+    Thread,
+    Settings,
+    Usage,
 }
 
 impl App {
@@ -52,39 +33,184 @@ impl App {
         };
         self.input.update(cx, |i, _| i.set_placeholder(hint));
         let cx = &*cx;
-        let side = match self.view {
-            View::Quiet => self.quiet_side(cx),
-            View::Tree => self.tree_side(cx),
-            View::Projects => self.projects_side(cx),
-            View::Control => self.control_side(cx),
-            View::Three => self.three_side(cx),
-            View::Lights => self.lights_side(cx),
+        let (look, new) = (self.swarm.read(cx).look(), self.swarm.read(cx).open.is_empty());
+        let middle = match self.page {
+            Page::Settings => self.settings(cx),
+            Page::Usage => self.usage(cx),
+            Page::Thread if new => self.start(cx),
+            Page::Thread => self.thread(cx),
         };
-        let main = if !self.swarm.read(cx).open.is_empty() {
-            self.thread(cx)
-        } else {
-            match self.view {
-                View::Quiet => self.quiet_start(cx),
-                View::Tree => self.tree_start(cx),
-                View::Projects => self.projects_start(cx),
-                View::Control => self.control_start(cx),
-                View::Three => self.three_start(cx),
-                View::Lights => self.lights_start(cx),
-            }
+        let plain = self.page == Page::Thread && new;
+        row()
+            .size_full()
+            .items_start()
+            .when(!look.no_left, |d| d.child(self.left(cx)))
+            .child(col().flex_1().min_w_0().h_full().child(self.head(cx).when(!plain, |d| d.border_b_1())).child(div().flex_1().min_h_0().when(self.page != Page::Thread, |d| d.track_focus(&self.focus)).child(middle)))
+            .when(!look.no_right && self.page == Page::Thread, |d| d.child(self.right(cx)))
+    }
+
+    /// Above the middle: what is open, with a button for each side at its ends.
+    fn head(&self, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let look = self.swarm.read(cx).look();
+        let about = |d: Div| match self.page {
+            Page::Thread => self.thread_head(d, cx),
+            p => d
+                .child(cut(15., if p == Page::Settings { "Settings" } else { "Usage" }).font_weight(FontWeight::BOLD))
+                .child(link(&t, "close", "Close").on_click(cx.listener(|a, _, window, cx| a.show(Page::Thread, window, cx)))),
         };
-        let right: Option<AnyElement> = (self.view == View::Three).then(|| self.three_right(cx));
-        row().size_full().items_start().child(side).child(div().flex_1().min_w_0().h_full().child(main)).children(right)
+        let bar = row().flex_none().h(px(52.)).px(px(14.)).gap(px(10.)).border_color(t.line);
+        about(bar.child(self.fold(true, !look.no_left, cx))).when(self.page == Page::Thread, |d| d.child(self.fold(false, !look.no_right, cx)))
+    }
+
+    /// The button that folds a side away, or brings it back: a small picture of the window.
+    fn fold(&self, left: bool, open: bool, cx: &Context<Self>) -> Stateful<Div> {
+        let t = self.theme;
+        let side = div().w(px(5.)).h_full().when(open, |d| d.bg(t.muted));
+        let side = if left { side.border_r_1() } else { side.border_l_1() }.border_color(t.muted);
+        let keys = match (cfg!(target_os = "macos"), left) {
+            (true, true) => "⌘B",
+            (true, false) => "⌥⌘B",
+            (false, true) => "Ctrl B",
+            (false, false) => "Ctrl Alt B",
+        };
+        let tip = format!("{} the {}", if open { "Hide" } else { "Show" }, if left { "threads" } else { "agents" });
+        row()
+            .id(if left { "fold-left" } else { "fold-right" })
+            .flex_none()
+            .size(px(30.))
+            .justify_center()
+            .rounded(px(7.))
+            .cursor_pointer()
+            .hover(move |s| s.bg(t.hover))
+            .child(div().flex().w(px(17.)).h(px(13.)).rounded(px(3.)).overflow_hidden().border_1().border_color(t.muted).when(!left, |d| d.justify_end()).child(side))
+            .tooltip(move |_, cx| cx.new(|_| Tip(t, vec![tip.clone().into(), keys.into()])).into())
+            .on_click(cx.listener(move |a, _, _, cx| a.fold_side(left, cx)))
+    }
+
+    fn left(&self, cx: &Context<Self>) -> AnyElement {
+        let t = self.theme;
+        let w = self.swarm.read(cx).world();
+        let list = col().gap(px(1.)).children(w.threads().into_iter().enumerate().map(|(i, x)| self.thread_row(i, x, cx)));
+        let go = |id: &'static str, name: &'static str, side: String, page: Page| {
+            row()
+                .id(id)
+                .px(px(10.))
+                .py(px(6.))
+                .justify_between()
+                .rounded(px(8.))
+                .cursor_pointer()
+                .text_size(px(14.))
+                .text_color(t.muted)
+                .hover(move |s| s.bg(t.hover).text_color(t.text))
+                .when(self.page == page, |d| d.bg(t.accent.opacity(0.14)).text_color(t.text))
+                .child(name)
+                .child(small(&t, side))
+                .on_click(cx.listener(move |a, _, window, cx| a.show(page, window, cx)))
+        };
+        col()
+            .flex_none()
+            .w(px(230.))
+            .h_full()
+            .bg(t.panel)
+            .border_r_1()
+            .border_color(t.line)
+            .child(
+                col()
+                    .flex_none()
+                    .p(px(12.))
+                    .gap(px(10.))
+                    .child(row().px(px(6.)).pt(px(4.)).gap(px(9.)).child(mark(20.)).child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).child("Swarm")))
+                    .child(self.new_thread(cx)),
+            )
+            .child(div().id("side").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).pb(px(12.)).child(list))
+            .child(col().flex_none().p(px(8.)).gap(px(1.)).border_t_1().border_color(t.line).child(go("usage", "Usage", format!("{} today", w.cost().0), Page::Usage)).child(go("settings", "Settings", String::new(), Page::Settings)))
+            .into_any_element()
+    }
+
+    /// Before anything is said.
+    fn start(&self, cx: &Context<Self>) -> AnyElement {
+        let t = self.theme;
+        col()
+            .size_full()
+            .child(
+                col().flex_1().min_h_0().items_center().justify_center().gap(px(12.)).px(px(28.)).child(mark(42.)).child(title(&t, "Ready").text_size(px(24.))).child(body(&t, self.now_line(cx))).child(div().pt(px(8.)).child(self.project_chips(cx).justify_center())),
+            )
+            .child(self.foot(cx))
+            .into_any_element()
     }
 
     /// The open thread or agent.
     fn thread(&self, cx: &Context<Self>) -> AnyElement {
         col()
             .size_full()
-            .child(self.thread_head(cx))
             .child(div().id("chat").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll).child(
                 row().justify_center().px(px(28.)).py(px(24.)).child(div().w_full().min_w_0().max_w(px(720.)).child(self.transcript(cx))),
             ))
-            .child(self.foot(720., cx))
+            .child(self.foot(cx))
             .into_any_element()
     }
+
+    fn right(&self, cx: &Context<Self>) -> AnyElement {
+        let t = self.theme;
+        let s = self.swarm.read(cx);
+        let w = s.world();
+        // With a thread open its agents, also when one of them is open; if not, all.
+        let of = w.session(&s.open).map(|x| if x.is_agent() { x.chat.clone() } else { x.id.clone() });
+        let agents = w.agents(|a| of.as_ref().is_none_or(|c| *c == a.chat));
+        let working = agents.iter().filter(|a| a.state() == State::Working).count();
+        let more = agents.len().saturating_sub(40);
+        let side = if agents.is_empty() { String::new() } else { format!("{working} of {} working", agents.len()) };
+        col()
+            .flex_none()
+            .w(px(290.))
+            .h_full()
+            .py(px(16.))
+            .gap(px(8.))
+            .bg(t.panel)
+            .border_l_1()
+            .border_color(t.line)
+            .child(row().px(px(18.)).justify_between().child(heading(&t, if of.is_some() { "Agents of this thread" } else { "Agents" })).child(small(&t, side)))
+            .child(
+                div().id("agents").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).child(
+                    col()
+                        .when(agents.is_empty(), |d| d.child(small(&t, "Agents show up here when you ask for something.").px(px(10.))))
+                        .children(agents.into_iter().take(40).map(|a| {
+                            let tip = vec![a.name().into(), self.what(a, cx).into()];
+                            self.agent_row("right", a, true, cx).tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into())
+                        }))
+                        .when(more > 0, |d| d.child(small(&t, format!("and {more} more")).px(px(34.)))),
+                ),
+            )
+            .child(col().px(px(18.)).pt(px(14.)).border_t_1().border_color(t.line).child(self.machines(cx)))
+            .into_any_element()
+    }
+
+    /// The title of the open thread, and the way back from an agent to its thread.
+    fn thread_head(&self, head: Div, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let s = self.swarm.read(cx);
+        let w = s.world();
+        let Some(x) = w.session(&s.open) else { return head.child(div().flex_1()) };
+        let name = cut(15., x.name()).font_weight(FontWeight::BOLD);
+        if !x.is_agent() {
+            let (all, on) = (w.agents(|a| a.chat == x.id).len(), w.working(|a| a.chat == x.id));
+            let about = match (all, on) {
+                (0, _) => String::new(),
+                (1, 0) => "1 agent, finished".into(),
+                (n, 0) => format!("{}, all finished", count(n, "agent")),
+                (n, on) => format!("{on} of {} working", count(n, "agent")),
+            };
+            // The right side says it too, when it is there.
+            return head.child(name).when(s.look().no_right, |d| d.child(small(&t, about).flex_none()));
+        }
+        let back = w.session(&x.chat).map(|c| (c.id.clone(), c.name()));
+        head.when_some(back, |d, (id, title)| {
+            d.child(link(&t, "back", format!("‹  {title}")).max_w(px(240.)).truncate().on_click(cx.listener(move |a, _, window, cx| a.open(&id, window, cx))))
+        })
+        .child(sign(&t, x.state()))
+        .child(name)
+        .children(w.project(&x.project).map(|p| small(&t, p.name.clone()).flex_none()))
+    }
 }
+

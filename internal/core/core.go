@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -319,14 +320,14 @@ func (c *Core) stop(ctx context.Context, session string, why error) error {
 }
 
 func (c *Core) SetSetting(ctx context.Context, s wire.Setting) error {
-	if err := c.checkSetting(s); err != nil {
+	if err := c.checkSetting(ctx, s); err != nil {
 		return err
 	}
 	return c.write(ctx, nil, func(t *Tx) error { return t.setting(s) })
 }
 
 // checkSetting refuses a value that Swarm itself could not use later.
-func (c *Core) checkSetting(s wire.Setting) error {
+func (c *Core) checkSetting(ctx context.Context, s wire.Setting) error {
 	into := func(v any) error {
 		if err := json.Unmarshal(s.Value, v); err != nil {
 			return refuse("the setting %q cannot have this value: %v", s.Key, err)
@@ -351,6 +352,13 @@ func (c *Core) checkSetting(s wire.Setting) error {
 		}
 		if err := c.providers.Check(a.Model); err != nil {
 			return Refused{err}
+		}
+		for _, p := range c.providers.Status(ctx) {
+			for _, m := range p.Models {
+				if m.ID == a.Model && a.Effort != "" && !slices.Contains(m.Efforts, a.Effort) {
+					return refuse("%s does not know the effort %q; it has: %s", m.Name, a.Effort, cmp.Or(strings.Join(m.Efforts, ", "), "none to choose"))
+				}
+			}
 		}
 	}
 	return nil

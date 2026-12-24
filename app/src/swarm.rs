@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures::channel::mpsc::UnboundedSender;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -24,6 +24,15 @@ pub struct Provider {
     pub problem: String,
     pub fix: Option<Fix>,
     pub recommended: BTreeMap<String, Agent>,
+    pub models: Vec<Model>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Model {
+    pub id: String,
+    pub name: String,
+    pub efforts: Vec<String>,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -34,7 +43,7 @@ pub struct Fix {
     pub link: String,
 }
 
-#[derive(Clone, Default, Deserialize)]
+#[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Agent {
     pub model: String,
@@ -145,6 +154,15 @@ pub struct Event {
     pub step: Option<Value>,
     pub project: Option<Project>,
     pub gone: Option<Gone>,
+    pub setting: Option<Setting>,
+}
+
+/// Something the person chose. Swarm keeps it, so it is the same in every client.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Setting {
+    pub key: String,
+    pub value: Value,
 }
 
 #[derive(Default, Deserialize)]
@@ -220,6 +238,18 @@ impl Api {
 
     pub fn projects(&self) -> Result<Vec<Project>, String> {
         self.field("/projects", "projects")
+    }
+
+    pub fn settings(&self) -> Result<Vec<Setting>, String> {
+        self.field("/settings", "settings")
+    }
+
+    pub fn set(&self, key: &str, value: Value) -> Result<(), String> {
+        self.call::<Value>("PUT", &format!("/settings/{key}"), Some(value)).map(|_| ())
+    }
+
+    pub fn remove_project(&self, id: &str) -> Result<(), String> {
+        self.call::<Value>("DELETE", &format!("/projects/{id}"), None).map(|_| ())
     }
 
     /// All sessions, last changed first, and the number to follow the stream from.

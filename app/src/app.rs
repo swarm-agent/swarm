@@ -1,16 +1,14 @@
 //! The window: which screen it shows, and the box to write in that they share.
 
-use std::collections::HashSet;
-
 use gpui::prelude::*;
-use gpui::{Context, Entity, Focusable, ScrollHandle, Window, actions, div, px};
+use gpui::{Context, Entity, FocusHandle, Focusable, ScrollHandle, Window, actions, div, px};
 
-use crate::home::View;
+use crate::home::Page;
 use crate::kit::*;
-use crate::state::{Place, Swarm, Told};
+use crate::state::{Place, Role, Swarm, Told};
 use crate::text_input::TextInput;
 
-actions!(app, [Send, New]);
+actions!(app, [Send, New, FoldLeft, FoldRight, Settings, Back]);
 
 pub struct App {
     pub swarm: Entity<Swarm>,
@@ -18,17 +16,21 @@ pub struct App {
     light: bool,
     pub input: Entity<TextInput>,
     pub scroll: ScrollHandle,
-    pub view: View,
+    /// Has the keys while there is no box to write in.
+    pub focus: FocusHandle,
+    pub page: Page,
+    /// Whose models are shown to choose from.
+    pub picking: Option<Role>,
+    /// The project that is about to be removed, if the person is sure.
+    pub removing: Option<String>,
     /// The first start is over.
     inside: bool,
-    /// Threads or projects whose agents are all shown.
-    pub unfolded: HashSet<String>,
-    /// With the bar to go through the versions.
+    /// With the bar to try things out.
     trial: bool,
 }
 
 impl App {
-    pub fn new(place: Place, view: View, window: &mut Window, cx: &mut Context<Self>) -> App {
+    pub fn new(place: Place, window: &mut Window, cx: &mut Context<Self>) -> App {
         let theme = Theme::dark();
         let trial = place.trial;
         let swarm = cx.new(|cx| Swarm::new(place, cx));
@@ -36,8 +38,12 @@ impl App {
         cx.observe(&swarm, |a, s, cx| {
             // Who has projects and no open suggestion is not new here, or not any more:
             // projects can also be added by just saying so.
+            if s.read(cx).look().light != a.light {
+                a.turn(cx);
+            }
             let s = s.read(cx);
-            if !a.inside && s.loaded && !s.world().projects.is_empty() && !s.running && s.cards.iter().all(|c| c.off || c.added) {
+            let done = !s.world().projects.is_empty() && !s.running && s.cards.iter().all(|c| c.off || c.added);
+            if !a.inside && s.loaded && (done || s.look().skipped) {
                 a.enter(cx);
             }
             cx.notify();
@@ -58,7 +64,7 @@ impl App {
         })
         .detach();
         window.focus(&input.focus_handle(cx));
-        App { swarm, theme, light: false, input, scroll: ScrollHandle::new(), view, inside: false, unfolded: Default::default(), trial }
+        App { swarm, theme, light: false, input, scroll: ScrollHandle::new(), focus: cx.focus_handle(), page: Page::Thread, picking: None, removing: None, inside: false, trial }
     }
 
     pub fn send(&mut self, _: &mut Window, cx: &mut Context<Self>) {
@@ -73,8 +79,7 @@ impl App {
     /// Opens a thread or an agent; nothing for a new thread.
     pub fn open(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.swarm.update(cx, |s, cx| s.open(id, cx));
-        window.focus(&self.input.focus_handle(cx));
-        cx.notify();
+        self.show(Page::Thread, window, cx);
     }
 
     /// Puts the beginning of a message in the box.
@@ -84,11 +89,21 @@ impl App {
         cx.notify();
     }
 
-    pub fn unfold(&mut self, id: &str, cx: &mut Context<Self>) {
-        if !self.unfolded.remove(id) {
-            self.unfolded.insert(id.to_string());
+    pub fn show(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        (self.page, self.picking, self.removing) = (page, None, None);
+        if page == Page::Thread {
+            window.focus(&self.input.focus_handle(cx));
+        } else {
+            window.focus(&self.focus);
         }
         cx.notify();
+    }
+
+    pub fn fold_side(&mut self, left: bool, cx: &mut Context<Self>) {
+        if self.inside {
+            let side = move |l: &mut crate::state::Look| if left { l.no_left = !l.no_left } else { l.no_right = !l.no_right };
+            self.swarm.update(cx, |s, cx| s.set_look(side, cx));
+        }
     }
 
     /// From the first start into the app. If agents work already it stays with them; if
@@ -106,12 +121,15 @@ impl App {
 
     /// Straight into the app, without projects.
     pub fn skip(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        link(&self.theme, "skip", "Skip for now").on_click(cx.listener(|a, _, _, cx| a.enter(cx)))
+        link(&self.theme, "skip", "Skip for now").on_click(cx.listener(|a, _, _, cx| {
+            a.swarm.update(cx, |s, cx| s.set_look(|l| l.skipped = true, cx));
+            a.enter(cx);
+        }))
     }
 
     fn again(&mut self, cx: &mut Context<Self>) {
         self.inside = false;
-        self.unfolded.clear();
+        self.page = Page::Thread;
         self.input.update(cx, |i, cx| i.set_text("", cx));
         self.swarm.update(cx, |s, cx| s.restart(cx));
         cx.notify();
@@ -131,20 +149,11 @@ impl App {
         let (out, example) = (s.signed_out, s.example.is_some());
         let on = move |d: gpui::Stateful<gpui::Div>| d.bg(t.accent.opacity(0.16)).text_color(t.text);
         let mut bar = row().flex_none().h(px(44.)).px(px(12.)).gap(px(2.)).bg(t.panel).border_t_1().border_color(t.line);
-        bar = bar.child(link(&t, "again", "First start").when(!self.inside, on).on_click(cx.listener(|a, _, _, cx| a.again(cx)))).child(small(&t, "|").px(px(4.)));
-        for (i, v) in View::ALL.into_iter().enumerate() {
-            bar = bar.child(link(&t, ("view", i), format!("{}  {}", i + 1, v.name())).when(self.inside && v == self.view, on).on_click(cx.listener(move |a, _, _, cx| {
-                a.view = v;
-                if !a.inside {
-                    a.enter(cx);
-                }
-                cx.notify();
-            })));
-        }
+        bar = bar.child(link(&t, "again", "First start").when(!self.inside, on).on_click(cx.listener(|a, _, _, cx| a.again(cx))));
         bar.child(div().flex_1())
             .when(self.inside, |d| {
                 d.child(link(&t, "example", if example { "Example: on" } else { "Show a busy example" }).when(example, on).on_click(cx.listener(|a, _, _, cx| {
-                    a.unfolded.clear();
+                    a.page = Page::Thread;
                     a.swarm.update(cx, |s, cx| s.show_example(s.example.is_none(), cx));
                 })))
             })
@@ -154,7 +163,7 @@ impl App {
                     a.again(cx);
                 })))
             })
-            .child(link(&t, "light", if self.light { "Dark" } else { "Light" }).on_click(cx.listener(|a, _, _, cx| a.turn(cx))))
+            .child(link(&t, "light", if self.light { "Dark" } else { "Light" }).on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.set_look(|l| l.light = !l.light, cx)))))
     }
 }
 
@@ -169,6 +178,18 @@ impl Render for App {
             .on_action(cx.listener(|a, _: &New, window, cx| {
                 if a.inside {
                     a.open("", window, cx);
+                }
+            }))
+            .on_action(cx.listener(|a, _: &FoldLeft, _, cx| a.fold_side(true, cx)))
+            .on_action(cx.listener(|a, _: &FoldRight, _, cx| a.fold_side(false, cx)))
+            .on_action(cx.listener(|a, _: &Settings, window, cx| {
+                if a.inside {
+                    a.show(Page::Settings, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|a, _: &Back, window, cx| {
+                if a.page != Page::Thread {
+                    a.show(Page::Thread, window, cx);
                 }
             }))
             .bg(t.bg)

@@ -11,7 +11,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use futures::StreamExt;
 use futures::channel::mpsc::unbounded;
 use gpui::{Context, EventEmitter};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::swarm::*;
 use crate::world::{HOUR, Hour, State, World, clock};
@@ -40,6 +41,33 @@ pub struct Live {
     pub text: String,
 }
 
+/// How the window looks. Swarm keeps it like every other setting.
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Look {
+    pub light: bool,
+    pub no_left: bool,
+    pub no_right: bool,
+    /// The first start was skipped, so it does not come back.
+    pub skipped: bool,
+}
+
+/// Who a model is chosen for.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Role {
+    Orchestrator,
+    Agents,
+}
+
+impl Role {
+    fn key(self) -> &'static str {
+        match self {
+            Role::Orchestrator => "orchestrator",
+            Role::Agents => "tasks",
+        }
+    }
+}
+
 /// Where Swarm is, and which home folder it looks in.
 #[derive(Clone)]
 pub struct Place {
@@ -55,6 +83,8 @@ pub struct Swarm {
     /// Ends what still runs for an earlier start.
     stop: Arc<AtomicBool>,
     pub problem: String,
+    /// Why something in the settings could not be changed.
+    pub refused: String,
     pub providers: BTreeMap<String, Provider>,
     /// Only while trying things out: show the providers as if nobody had signed in.
     pub signed_out: bool,
@@ -63,6 +93,7 @@ pub struct Swarm {
     /// Whether it is known if there are projects.
     pub loaded: bool,
     world: World,
+    settings: BTreeMap<String, Value>,
     /// Only while trying things out: an example of a busy day, shown instead of what is
     /// really there.
     pub example: Option<World>,
@@ -84,6 +115,8 @@ pub struct Swarm {
     pub adding: bool,
 }
 
+const LOOK: &str = "app";
+
 pub enum Told {
     /// Something new is in the chat.
     Chat,
@@ -104,12 +137,14 @@ impl Swarm {
             daemon: None,
             stop: Default::default(),
             problem: String::new(),
+            refused: String::new(),
             providers: Default::default(),
             signed_out: false,
             signing_in: false,
             folders: None,
             loaded: false,
             world: World::default(),
+            settings: Default::default(),
             example: None,
             used: true,
             first: true,
@@ -133,7 +168,10 @@ impl Swarm {
         let old = self.daemon.take();
         cx.background_executor().spawn(async move { drop(old) }).detach();
         let signed_out = self.signed_out;
-        *self = Swarm { signed_out, ..Swarm::new(self.place.clone(), cx) };
+        // The look belongs to who sits here, not to what is tried out.
+        let look = Look { skipped: false, ..self.look() };
+        let settings = [(LOOK.to_string(), json!(look))].into();
+        *self = Swarm { signed_out, settings, ..Swarm::new(self.place.clone(), cx) };
         cx.notify();
     }
 
@@ -206,8 +244,9 @@ impl Swarm {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
-        self.ask(cx, |api| Ok((api.projects()?, api.sessions()?)), |s, got, cx| {
-            let Some((projects, (sessions, seq))) = s.fail(got) else { return };
+        self.ask(cx, |api| Ok((api.projects()?, api.settings()?, api.sessions()?)), |s, got, cx| {
+            let Some((projects, settings, (sessions, seq))) = s.fail(got) else { return };
+            s.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
             (s.world.projects, s.world.sessions) = (projects, sessions);
             s.loaded = true;
             s.follow(seq, cx);
@@ -260,9 +299,10 @@ impl Swarm {
                         return;
                     }
                     let (at, midnight) = (now(), clock(now()).1);
-                    let ask = move |api: Api| Ok((api.usage(midnight, "")?, api.usage(at - 23 * HOUR, "hour")?));
+                    let ask = move |api: Api| Ok((api.usage(midnight, "")?, api.usage(at - 23 * HOUR, "hour")?, api.usage(at - 30 * 24 * HOUR, "project")?));
                     s.ask(cx, ask, move |s, got, _| {
-                        let Ok((today, hours)) = got else { return };
+                        let Ok((today, hours, month)) = got else { return };
+                        s.world.month = month;
                         s.world.today = today.into_iter().next().unwrap_or_default();
                         let hour = |i: i64| {
                             let name = clock(at - i * HOUR).0;
@@ -309,8 +349,9 @@ impl Swarm {
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
-        self.ask(cx, |api| Ok((api.projects()?, api.sessions()?.0)), |s, got, cx| {
-            let Some((projects, sessions)) = s.fail(got) else { return };
+        self.ask(cx, |api| Ok((api.projects()?, api.settings()?, api.sessions()?.0)), |s, got, cx| {
+            let Some((projects, settings, sessions)) = s.fail(got) else { return };
+            s.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
             (s.world.projects, s.used) = (projects, true);
             for x in sessions {
                 s.session(x);
@@ -370,6 +411,9 @@ impl Swarm {
             if let Some(p) = e.project {
                 self.world.put_project(p);
                 self.mark_added();
+            }
+            if let Some(x) = e.setting {
+                self.settings.insert(x.key, x.value);
             }
             if let Some(g) = e.gone {
                 self.world.projects.retain(|p| g.kind != "project" || p.id != g.id);
@@ -441,6 +485,103 @@ impl Swarm {
     /// Whether the last thing the Orchestrator did was to suggest these cards.
     pub fn is_shown(&self, call: &str) -> bool {
         self.cards_from == call
+    }
+
+    fn setting<T: serde::de::DeserializeOwned + Default>(&self, key: &str) -> T {
+        self.settings.get(key).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
+    }
+
+    /// Shown at once; Swarm's own answer comes with the stream, also to other clients.
+    fn set(&mut self, key: &'static str, value: Value, cx: &mut Context<Self>) {
+        let old = self.settings.insert(key.to_string(), value.clone());
+        self.refused.clear();
+        cx.notify();
+        self.ask(cx, move |api| api.set(key, value), move |s, got, _| {
+            if let Err(e) = got {
+                s.refused = e;
+                s.settings.insert(key.to_string(), old.unwrap_or_default());
+            }
+        });
+    }
+
+    pub fn look(&self) -> Look {
+        self.setting(LOOK)
+    }
+
+    pub fn set_look(&mut self, change: impl FnOnce(&mut Look), cx: &mut Context<Self>) {
+        let mut look = self.look();
+        change(&mut look);
+        self.set(LOOK, json!(look), cx);
+    }
+
+    fn recommended(&self, role: Role) -> Agent {
+        self.providers.values().filter(|p| p.ready).find_map(|p| p.recommended.get(role.key()).cloned()).unwrap_or_default()
+    }
+
+    /// Who works in this role, and why. Like in Swarm, agents follow an Orchestrator that
+    /// was given another model, until they have one of their own.
+    pub fn agent(&self, role: Role) -> (Agent, &'static str) {
+        let (own, best): (Agent, Agent) = (self.setting(role.key()), self.recommended(role));
+        if !own.model.is_empty() {
+            let same = own == best;
+            return (own, if same { "Recommended" } else { "Your choice" });
+        }
+        if role == Role::Agents {
+            let lead = self.agent(Role::Orchestrator).0;
+            if lead != self.recommended(Role::Orchestrator) {
+                return (lead, "Same as the Orchestrator");
+            }
+        }
+        (best, "Recommended")
+    }
+
+    pub fn model(&self, id: &str) -> Option<&Model> {
+        self.providers.values().flat_map(|p| &p.models).find(|m| m.id == id)
+    }
+
+    pub fn model_name(&self, id: &str) -> String {
+        self.model(id).map_or(id.rsplit('/').next().unwrap_or(id).to_string(), |m| m.name.clone())
+    }
+
+    /// Keeps the thinking level if the model has it.
+    pub fn choose_model(&mut self, role: Role, id: &str, cx: &mut Context<Self>) {
+        let (now, best) = (self.agent(role).0, self.recommended(role));
+        let efforts = self.model(id).map(|m| m.efforts.clone()).unwrap_or_default();
+        let has = |e: &str| efforts.iter().any(|x| x == e);
+        let effort = match () {
+            _ if id == best.model => best.effort,
+            _ if has(&now.effort) => now.effort,
+            _ if has("medium") => "medium".into(),
+            _ => String::new(),
+        };
+        self.set(role.key(), json!(Agent { model: id.into(), effort }), cx);
+    }
+
+    pub fn choose_effort(&mut self, role: Role, effort: &str, cx: &mut Context<Self>) {
+        let model = self.agent(role).0.model;
+        self.set(role.key(), json!(Agent { model, effort: effort.into() }), cx);
+    }
+
+    /// What the Orchestrator was told to remember.
+    pub fn remembered(&self) -> Vec<String> {
+        self.setting("remembered")
+    }
+
+    pub fn forget(&mut self, note: &str, cx: &mut Context<Self>) {
+        let left: Vec<String> = self.remembered().into_iter().filter(|n| n != note).collect();
+        self.set("remembered", json!(left), cx);
+    }
+
+    /// Only the card: no file is touched.
+    pub fn remove_project(&mut self, id: &str, cx: &mut Context<Self>) {
+        let id = id.to_string();
+        self.ask(cx, move |api| api.remove_project(&id), |s, got, _| s.refused = got.err().unwrap_or_default());
+    }
+
+    /// A folder as people write it: "~/code/shop".
+    pub fn tidy(&self, path: &str) -> String {
+        let home = self.place.home.clone().or_else(std::env::home_dir).unwrap_or_default();
+        std::path::Path::new(path).strip_prefix(&home).map_or(path.to_string(), |p| format!("~/{}", p.display()))
     }
 
     pub fn is_ready(&self) -> bool {

@@ -20,14 +20,12 @@ const USAGE: &str = "swarm-app opens Swarm in a window, and starts it if it is n
   --dir FOLDER    where Swarm keeps everything; ~/.swarm if not given
   --home FOLDER   where to look for repositories; your home folder if not given
   --try           a new, empty Swarm that is gone when the window closes, with a bar
-                  to go through the versions of the main screen
-  --view 1..6     the version of the main screen to show
+                  to begin again or to fill it with a made-up busy day
 ";
 
 fn main() {
     let home = std::env::home_dir().unwrap_or_default();
     let mut place = state::Place { dir: home.join(".swarm"), home: None, trial: false };
-    let mut view = home::View::Quiet;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().map(PathBuf::from);
@@ -35,10 +33,6 @@ fn main() {
             "--dir" => place.dir = value().unwrap_or(place.dir),
             "--home" => place.home = value(),
             "--try" => (place.trial, place.dir) = (true, std::env::temp_dir().join("swarm-try")),
-            "--view" => {
-                let n = value().and_then(|v| v.to_str()?.parse::<usize>().ok()).unwrap_or(1);
-                view = home::View::ALL[n.clamp(1, 6) - 1];
-            }
             _ => {
                 print!("{USAGE}");
                 std::process::exit(2);
@@ -50,6 +44,10 @@ fn main() {
         let field = Some("TextInput");
         cx.bind_keys([
             KeyBinding::new("secondary-n", app::New, Some("App")),
+            KeyBinding::new("secondary-b", app::FoldLeft, Some("App")),
+            KeyBinding::new("secondary-alt-b", app::FoldRight, Some("App")),
+            KeyBinding::new("secondary-,", app::Settings, Some("App")),
+            KeyBinding::new("escape", app::Back, Some("App")),
             KeyBinding::new("enter", app::Send, Some("Composer")),
             KeyBinding::new("shift-enter", Newline, field),
             KeyBinding::new("backspace", Backspace, field),
@@ -74,7 +72,7 @@ fn main() {
             app_id: Some("swarm".into()),
             ..Default::default()
         };
-        cx.open_window(options, |window, cx| cx.new(|cx| app::App::new(place, view, window, cx))).expect("open the window");
+        cx.open_window(options, |window, cx| cx.new(|cx| app::App::new(place, window, cx))).expect("open the window");
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
                 // Not from inside the event that closed the window: gpui 0.2.2 panics then.

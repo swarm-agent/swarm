@@ -12,15 +12,6 @@ use crate::swarm::Provider;
 
 const LOOK: &str = "Look at the repositories I use and suggest which to add.";
 
-/// "claude/claude-opus-5-6" as people say it.
-fn model(id: &str) -> String {
-    let id = id.rsplit('/').next().unwrap_or(id).trim_start_matches("claude-");
-    let mut words = id.split('-');
-    let name = words.next().unwrap_or("");
-    let number: Vec<&str> = words.collect();
-    format!("{}{} {}", name[..1.min(name.len())].to_uppercase(), &name[1.min(name.len())..], number.join("."))
-}
-
 impl App {
     pub fn onboarding(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let s = self.swarm.read(cx);
@@ -36,7 +27,7 @@ impl App {
         let mut talk = col().w_full().min_w_0().max_w(px(720.)).gap(px(18.)).child(mark(38.)).child(
             col().gap(px(8.)).child(title(&t, "Hi, I'm your Orchestrator")).child(body(&t, "You tell me what you want done, in any of your projects. I give the work to agents, many at once, and come back when it is finished.")),
         );
-        talk = talk.child(if ready { body(&t, "I think with this:") } else { body(&t, "First I need an AI to think with. One is enough.") }).child(self.connect(cx));
+        talk = talk.child(if ready { body(&t, "I think with this:") } else { body(&t, "First I need an AI to think with. One is enough.") }).child(self.connect(true, cx));
         if ready && fresh {
             let some = found.unwrap_or(0) > 0;
             let next = match found {
@@ -55,7 +46,8 @@ impl App {
             .child(row().flex_none().justify_center().px(px(28.)).pb(px(20.)).child(div().w_full().min_w_0().max_w(px(720.)).child(self.composer(ready, cx))))
     }
 
-    fn connect(&self, cx: &Context<Self>) -> Div {
+    /// The providers; `who_too` says which models are recommended.
+    pub fn connect(&self, who_too: bool, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let s = self.swarm.read(cx);
         if s.providers.is_empty() {
@@ -66,7 +58,7 @@ impl App {
         col().gap(px(10.)).children(list.into_iter().enumerate().map(|(i, (key, p))| {
             let ready = p.ready && !out;
             let who = match (p.recommended.get("orchestrator"), p.recommended.get("tasks")) {
-                (Some(o), Some(k)) => format!("Orchestrator: {}, {} thinking.  Agents: {}, {} thinking.", model(&o.model), o.effort, model(&k.model), k.effort),
+                (Some(o), Some(k)) => format!("Orchestrator: {}, {} thinking.  Agents: {}, {} thinking.", s.model_name(&o.model), o.effort, s.model_name(&k.model), k.effort),
                 _ => String::new(),
             };
             let label = p.fix.as_ref().map_or(format!("Sign in to {}", p.name), |f| f.label.clone());
@@ -79,7 +71,7 @@ impl App {
                         (_, true) => d.child(working(&t, "signing", "Finish in your browser")),
                         _ => d.child(button(&t, ("fix", i), label, true, true).on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.fix(&key, cx))))),
                     }),
-            ).when(ready && !who.is_empty(), |d| d.child(small(&t, who)))
+            ).when(ready && who_too && !who.is_empty(), |d| d.child(small(&t, who)))
         }))
     }
 

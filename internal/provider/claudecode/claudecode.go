@@ -19,6 +19,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -114,18 +116,61 @@ func (p *Provider) check(ctx context.Context) ([]provider.Model, error) {
 }
 
 // models turns Claude Code's own list into Swarm's. "default" is left out: it
-// may mean another model tomorrow.
+// may mean another model tomorrow. An older Claude Code does not name the newest models,
+// but takes them: those that the price list has are put before the one they follow.
 func (h hello) models() (list []provider.Model) {
+	known := map[string]bool{}
+	for _, m := range h.Models {
+		name, _, _ := strings.Cut(m.ResolvedModel, "[")
+		known[prices.Undated(name)] = true
+	}
 	for _, m := range h.Models {
 		if m.Value != "default" {
 			it := provider.Model{ID: m.Value, Name: m.DisplayName, Efforts: m.SupportedEffortLevels}
 			if name, _, _ := strings.Cut(m.ResolvedModel, "["); name != "" { // a size can stand behind it
 				it.Price = seller + "/" + name
+				if family(name) == m.Value { // a short name is the newest one that Claude Code knows
+					for _, id := range newer(name) {
+						if !known[id] {
+							list = append(list, provider.Model{ID: id, Name: strings.TrimPrefix(prices.List()[seller].Models[id].Name, "Claude "), Efforts: m.SupportedEffortLevels, Price: seller + "/" + id})
+						}
+					}
+				}
 			}
 			list = append(list, it)
 		}
 	}
 	return
+}
+
+// family is "opus" for "claude-opus-5-6".
+func family(model string) string {
+	name, _, _ := strings.Cut(strings.TrimPrefix(model, "claude-"), "-")
+	return name
+}
+
+// newer has the models of the same family with a higher number, the newest first.
+func newer(model string) (list []string) {
+	number := func(id string) (n []int) {
+		for _, s := range strings.Split(strings.TrimPrefix(prices.Undated(id), "claude-"+family(id)+"-"), "-") {
+			i, err := strconv.Atoi(s)
+			if err != nil {
+				return nil
+			}
+			n = append(n, i)
+		}
+		return n
+	}
+	if number(model) == nil {
+		return nil
+	}
+	for id := range prices.List()[seller].Models {
+		if family(id) == family(model) && slices.Compare(number(id), number(model)) > 0 {
+			list = append(list, id)
+		}
+	}
+	slices.SortFunc(list, func(a, b string) int { return slices.Compare(number(b), number(a)) })
+	return list
 }
 
 var (

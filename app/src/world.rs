@@ -63,6 +63,8 @@ pub struct World {
     pub today: Usage,
     /// The last 24 hours, oldest first.
     pub hours: Vec<Hour>,
+    /// What each project used in the last 30 days.
+    pub month: Vec<Usage>,
     /// What each agent did last, in words.
     pub doing: HashMap<String, String>,
 }

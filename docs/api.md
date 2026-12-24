@@ -25,7 +25,7 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | `POST /v1/tasks` `{key, chat, project, folder, environment, title, brief, model, effort}` | starts a task. `folder` is needed if the project has several. With `chat`, that chat hears when it ends |
 | `POST /v1/chats/{id}/take` `{tasks}` | gives tasks to this chat |
 | `GET /v1/wakeups?chat=ID`, `POST /v1/wakeups` `{chat, note, at, every, until}`, `DELETE /v1/wakeups/{id}` | wake-ups; `every` is in milliseconds, and 0 means once |
-| `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value |
+| `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value. `orchestrator` and `tasks` are `{model, effort}` for new chats and new tasks, `{}` leaves the choice to Swarm; `remembered` is the list of what every chat knows. A client may keep its own under its name, as the app does |
 | `GET /v1/sessions/{id}/steps?after=0&limit=200` | the finished steps of a session with a number above `after`: model, time, tokens, cost |
 | `GET /v1/usage?since=0&by=day,served` | totals of finished steps, and `seq`, the number to follow from; see [Usage and cost](#usage-and-cost). With `session`, `project` or `chat` only those; a chat comes with its tasks |
 | `GET /v1/prices` | the price list: for each seller its models with their prices in dollars for a million tokens, the page they are from and the day they were read |
