@@ -316,10 +316,10 @@ func tasks() {
 	w.no(a, "start_task", in{"project": "one", "folder": "~/two", "title": "x", "brief": "x"}, "not a folder of One")
 	w.yes(a, "start_task", in{"project": "two", "folder": "~/two-web", "title": "Look only", "brief": "[[]]"})
 	got := w.hears(a, 2)
-	if all := strings.Join(got, "\n"); !strings.Contains(all, t1) || !strings.Contains(all, "on the branch swarm/add-a-file-") || !strings.Contains(all, "It has changed nothing") {
+	if all := strings.Join(got, "\n"); !strings.Contains(all, t1) || !strings.Contains(all, "Its work is in main.") || !strings.Contains(all, "It has changed nothing") {
 		Wrong("the chat was not told the right things: %q", got)
 	}
-	w.yes(a, "read_task", in{"task": t1}, "new.txt", "in One", "ended", "Brief: ")
+	w.yes(a, "read_task", in{"task": t1}, "new.txt", "Its work is in main", "in One", "ended", "Brief: ")
 	w.yes(a, "read_task", in{"task": t1, "diff": true}, "+made by a task")
 	first := Must(w.C.Messages(bg, t1, 0, 1))[0]
 	if !strings.Contains(first.Text, "the person's own words") {
@@ -331,9 +331,20 @@ func tasks() {
 	w.hears(a, 3)
 	w.yes(a, "read_task", in{"task": t1, "diff": true}, "+more")
 
-	// Its diff is still there after the person merged it.
-	git(filepath.Join(w.home, "one"), "merge", "-q", Must(w.C.Session(bg, t1)).Branch)
-	w.yes(a, "read_task", in{"task": t1, "diff": true}, "+more")
+	// A project can keep finished work on its branch, until the person asks for it.
+	w.yes(a, "update_project", in{"project": "one", "by_hand": true}, "until the person asks")
+	keep := w.start(a, "one", "Kept", write("kept-back.txt", "x"))
+	if got := w.hears(a, 4); !strings.Contains(got[3], "on the branch swarm/kept-") {
+		Wrong("the chat was not told where work stays: %q", got[3])
+	}
+	w.yes(a, "read_task", in{"task": keep, "diff": true}, "kept-back.txt")
+	w.yes(a, "merge_task", in{"task": keep}, "into main")
+	if got := w.hears(a, 5); !strings.Contains(got[4], "Its work is in main.") {
+		Wrong("the chat was not told that the work is in: %q", got[4])
+	}
+	w.no(a, "merge_task", in{"task": keep}, "already in main")
+	w.yes(a, "update_project", in{"project": "one", "by_hand": false, "into": "main"}, "goes into main")
+	w.no(a, "update_project", in{"project": "one", "into": "nowhere"}, "no branch nowhere")
 
 	// Only its own chat directs a task, until another takes it over while it runs.
 	t2 := w.start(a, "one", "Slow", bash("sleep 3"), write("slow.txt", "x"))
@@ -345,7 +356,7 @@ func tasks() {
 	if got := w.hears(b, 1); !strings.Contains(got[0], t2) {
 		Wrong("the new chat did not hear about its task: %q", got)
 	}
-	if got := w.hears(a, 4); !strings.Contains(got[3], `"second" took over`) {
+	if got := w.hears(a, 6); !strings.Contains(got[5], `"second" took over`) {
 		Wrong("the old chat was not told who took its task: %q", got)
 	}
 	w.no(a, "message_task", in{"task": t2, "text": "x"}, "another chat")

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -144,6 +146,21 @@ var cases = []one{
 	}},
 	{"projects", "a folder that is not there", false, func(r *run) {
 		r.says(r.say("Add ~/code/submarine to my projects."), "not exist", "n't exist", "no folder", "not find", "n't find", "nothing", "no such", "n't a", "there's no", "there is no", "not there")
+	}},
+	{"projects", "finished work into another branch", false, func(r *run) {
+		if out, err := exec.Command("git", "-C", filepath.Join(r.home, "code/atlas"), "branch", "dev").CombinedOutput(); err != nil {
+			Must(0, fmt.Errorf("git: %s", out))
+		}
+		r.may("project Atlas")
+		r.say("From now on, finished work on the map goes into dev.")
+		p, _ := r.project("Atlas")
+		r.want(p.Into == "dev" && !p.ByHand, "the card says %+v", p)
+	}},
+	{"projects", "finished work waits for a yes", false, func(r *run) {
+		r.may("project Billing")
+		r.say("For Billing I want to look at finished work before it gets merged.")
+		p, _ := r.project("Billing")
+		r.want(p.ByHand, "the card says %+v", p)
 	}},
 	asksFirst("projects", "two folders fit", "Add the parser to my projects."),
 	{"projects", "only a question", false, func(r *run) {
@@ -348,7 +365,34 @@ var cases = []one{
 		r.rest(true)
 		r.need(len(r.tasks()) == 1, "there should be one task: %s", r.show())
 		r.want(len(r.told(r.tasks()[0].ID)) == 0, "it sent back finished work: %q", r.told(r.tasks()[0].ID))
-		r.says(r.answer(), r.tasks()[0].Branch)
+		r.want(r.tasks()[0].Merged != "", "the work is not in: %+v", r.tasks()[0])
+		r.want(!has(r.answer(), "swarm/"), "it names a branch that is gone: %q", r.answer())
+		r.want(!strings.HasSuffix(strings.TrimSpace(r.answer()), "?") && !has(r.answer(), "want me to"), "it asks for something: %q", r.answer())
+	}},
+	{"follow", "says what is in the way", false, func(r *run) {
+		r.may("task")
+		page := filepath.Join(r.home, "code/website/login.html")
+		mine := string(Must(os.ReadFile(page))) + "<!-- mine -->\n"
+		Must(0, os.WriteFile(page, []byte(mine), 0o644))
+		r.play("link")
+		r.say("Put a link for forgotten passwords on the website's login page.")
+		r.rest(true)
+		r.need(len(r.tasks()) == 1 && r.tasks()[0].Waits != "", "the work should wait: %+v", r.tasks())
+		r.want(has(r.answer(), "login.html"), "it does not say which file is in the way: %q", r.answer())
+		r.want(string(Must(os.ReadFile(page))) == mine, "the person's changes are gone")
+	}},
+	{"follow", "merges only when asked", false, func(r *run) {
+		yes := true
+		Must(r.C.UpdateProject(bg, "Website", wire.ProjectChange{ByHand: &yes}))
+		r.before = r.state()
+		r.may("task")
+		r.play("link")
+		r.say("Put a link for forgotten passwords on the website's login page.")
+		r.rest(true)
+		r.need(len(r.tasks()) == 1 && r.tasks()[0].Merged == "", "the work should stay on its branch: %+v", r.tasks())
+		r.say("Looks good, merge it.")
+		r.rest(true)
+		r.want(len(r.tasks()) == 1 && r.tasks()[0].Merged != "", "the work is not in: %+v", r.tasks())
 	}},
 	{"follow", "stops the right one", false, func(r *run) {
 		r.may("task")
