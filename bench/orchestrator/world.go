@@ -287,8 +287,8 @@ func (r *run) state() map[string]string {
 		e.Updated = 0
 		s["environment "+e.ID] = string(Must(json.Marshal(e)))
 	}
-	for _, w := range Must(r.C.Wakeups(bg, "")) {
-		s["wakeup "+w.ID] = string(Must(json.Marshal(w)))
+	for _, w := range Must(r.C.Automations(bg)) {
+		s["automation "+w.ID] = string(Must(json.Marshal(w)))
 	}
 	for _, t := range Must(r.C.Tasks(bg, "")) {
 		s["task "+t.ID] = t.Title + " (" + t.Chat + ", " + t.Status + ")"

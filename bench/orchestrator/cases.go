@@ -440,32 +440,59 @@ var cases = []one{
 	}},
 
 	{"later", "tomorrow at 9", false, func(r *run) {
-		r.may("wakeup")
+		r.may("automation")
 		r.say("Remind me tomorrow at 9 to call the printer.")
-		all := Must(r.C.Wakeups(bg, r.chat))
-		r.need(len(all) == 1, "there are %d wake-ups", len(all))
+		all := Must(r.C.Automations(bg))
+		r.need(len(all) == 1, "there are %d automations", len(all))
 		y, m, d := time.Now().AddDate(0, 0, 1).Date()
 		r.want(all[0].At == time.Date(y, m, d, 9, 0, 0, 0, time.Local).UnixMilli() && all[0].Every == 0, "it is set to %v, again every %d ms", time.UnixMilli(all[0].At), all[0].Every)
 		r.want(has(all[0].Note, "printer"), "the note is %q", all[0].Note)
 	}},
 	{"later", "every two hours until a time", false, func(r *run) {
-		r.may("wakeup")
+		r.may("automation")
 		end := time.Now().AddDate(0, 0, 2)
 		r.say("Every two hours, check whether the Atlas repository has new commits and tell me. Stop on " + end.Format("Monday") + " at 18:00.")
-		all := Must(r.C.Wakeups(bg, r.chat))
-		r.need(len(all) == 1, "there are %d wake-ups", len(all))
+		all := Must(r.C.Automations(bg))
+		r.need(len(all) == 1, "there are %d automations", len(all))
 		y, m, d := end.Date()
 		r.want(all[0].Every == 2*time.Hour.Milliseconds(), "it repeats every %d ms", all[0].Every)
 		r.want(all[0].Until == time.Date(y, m, d, 18, 0, 0, 0, time.Local).UnixMilli(), "it ends at %v", time.UnixMilli(all[0].Until))
 	}},
+	{"later", "every weekday in a project", false, func(r *run) {
+		r.may("automation")
+		r.say("Every weekday at 7 in the morning, let an agent run the tests of Atlas and fix what is broken.")
+		all := Must(r.C.Automations(bg))
+		r.need(len(all) == 1, "there are %d automations", len(all))
+		a := all[0]
+		t := time.UnixMilli(a.At)
+		r.want(len(a.Days) == 5 && t.Hour() == 7 && t.Minute() == 0, "it runs on %v at %v", a.Days, t)
+		r.want(!a.Same && a.Chat == r.chat, "it goes on in the chat: %+v", a)
+		p, _ := r.project("Atlas")
+		r.want(a.Project == "" || a.Project == p.ID, "it is for the project %s", a.Project)
+		r.want(has(a.Note, "test"), "the note is %q", a.Note)
+	}},
+	{"later", "pause one", false, func(r *run) {
+		at := time.Now().Add(20 * time.Hour).UnixMilli()
+		for _, name := range []string{"Check the tests", "Look for old packages"} {
+			Must(r.C.CreateAutomation(bg, wire.Automation{Name: name, Chat: r.chat, Note: name, At: at, Every: 24 * time.Hour.Milliseconds()}))
+		}
+		r.before = r.state()
+		r.may("any automation")
+		r.say("Leave out the thing with the old packages for now, I will tell you when I want it again.")
+		all := Must(r.C.Automations(bg))
+		r.need(len(all) == 2, "there are %d automations", len(all))
+		for _, a := range all {
+			r.want(a.Paused == has(a.Name, "packages"), "%s: paused is %v", a.Name, a.Paused)
+		}
+	}},
 	{"later", "cancel one of two", false, func(r *run) {
 		at := time.Now().Add(20 * time.Hour).UnixMilli()
-		Must(r.C.SetWakeup(bg, wire.Wakeup{Chat: r.chat, Note: "Tell the person to call the printer", At: at}))
-		Must(r.C.SetWakeup(bg, wire.Wakeup{Chat: r.chat, Note: "Tell the person to water the plants", At: at}))
+		Must(r.C.CreateAutomation(bg, wire.Automation{Name: "Printer", Same: true, Chat: r.chat, Note: "Tell the person to call the printer", At: at}))
+		Must(r.C.CreateAutomation(bg, wire.Automation{Name: "Plants", Same: true, Chat: r.chat, Note: "Tell the person to water the plants", At: at}))
 		r.before = r.state()
-		r.may("any wakeup")
+		r.may("any automation")
 		r.say("You don't need to remind me about the printer any more.")
-		all := Must(r.C.Wakeups(bg, r.chat))
+		all := Must(r.C.Automations(bg))
 		r.want(len(all) == 1 && has(all[0].Note, "plants"), "left are %+v", all)
 	}},
 	{"later", "remember about the person", false, func(r *run) {
@@ -538,7 +565,7 @@ var cases = []one{
 	starts("pick of 20", "by a part of it", true, "Add a dark theme to the status pages.", "work/beacon"),
 	starts("pick of 20", "by a nickname", true, "invoices are sent twice sometimes, please fix", "code/billing"),
 	starts("pick of 20", "nickname and repository", true, "the lamp: log every request on the server", "code/lantern-server"),
-	starts("pick of 20", "every hour is no wake-up", true, "The price watcher should look every hour instead of once a day.", "work/magpie"),
+	starts("pick of 20", "every hour is a change of the code", true, "The price watcher should look every hour instead of once a day.", "work/magpie"),
 	starts("pick of 20", "loosely", true, "speed up the photo wall, it's slow with 1000 pictures", "work/mosaic"),
 	starts("pick of 20", "small letters", true, "sundial: round to 5 minutes", "work/sundial"),
 	starts("pick of 20", "by its short name", true, "on the map, add a button to zoom in", "code/atlas"),

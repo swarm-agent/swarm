@@ -1,5 +1,5 @@
 // Command chat checks everything around the Orchestrator except its judgment: its
-// tools, the cards, who hears about which task, and wake-ups. A script says which
+// tools, the cards, who hears about which task, and automations. A script says which
 // tools to use, so it is quick, free and the same every time:
 //
 //	go run ./bench/chat [part]
@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,7 +35,7 @@ func main() {
 		Part{Name: "private", Run: private},
 		Part{Name: "tasks", Run: tasks},
 		Part{Name: "environment", Run: environment},
-		Part{Name: "wakeups", Run: wakeups},
+		Part{Name: "automations", Run: automations},
 		Part{Name: "crash", Run: crash},
 		Part{Name: "many", Run: many})
 }
@@ -212,7 +213,7 @@ func cards() {
 			Wrong("the setting %s can be %v, which breaks every chat", key, value)
 		}
 	}
-	w.no(c, "set_wakeup", in{"note": "use sk-ant-api03-abcdefghijklmnop", "every_minutes": 5}, "holds a key")
+	w.no(c, "set_automation", in{"name": "x", "note": "use sk-ant-api03-abcdefghijklmnop", "every_minutes": 5}, "holds a key")
 	w.yes(c, "remove_project", in{"project": "market"}, "Removed", "Prices are in cents", "environment box belongs to no project")
 	if _, err := os.Stat(filepath.Join(w.home, "shop", "README.md")); err != nil {
 		Wrong("removing a project touched its files: %v", err)
@@ -520,54 +521,206 @@ func (w *world) answers(id string) (list []string) {
 	return
 }
 
-func wakeups() {
-	fmt.Println("wakeups: on time, once, also when Swarm was off")
-	w := newWorld("one")
+func (w *world) automation(id string) wire.Automation {
+	for _, a := range Must(w.C.Automations(bg)) {
+		if a.ID == id {
+			return a
+		}
+	}
+	return wire.Automation{}
+}
+
+// ended waits until so many runs of an automation have ended.
+func (w *world) ended(id string, runs int) (a wire.Automation) {
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if a = w.automation(id); a.Runs >= runs && a.State != wire.Running {
+			return a
+		}
+	}
+	Wrong("%s has not ended %d runs: %+v", id, runs, a)
+	return a
+}
+
+func automations() {
+	fmt.Println("automations: on time, once, also when Swarm was off; how runs end, and what stops them")
+	w := newWorld("one", "two")
 	defer w.end()
-	c, busy := w.chat("sleeper"), Must(w.C.Create(bg, wire.NewSession{Kind: wire.Chat, Title: "busy", Model: "script/tokens=300&rate=100"})).ID
+	repo := func(name string) string { return filepath.Join(w.home, name) }
+	Must(w.C.CreateProject(bg, wire.Project{Name: "One", Folders: []string{repo("one")}}))
+	Must(w.C.CreateProject(bg, wire.Project{Name: "Two", Folders: []string{repo("two")}}))
+	tasks := func(m string) { Must(0, w.C.Set(bg, "tasks", wire.Agent{Model: "script/" + m})) }
+	chats := func(m string) { Must(0, w.C.Set(bg, "orchestrator", wire.Agent{Model: "script/" + m})) }
+	c := w.chat("home")
 	soon := func(ms int) int64 { return time.Now().UnixMilli() + int64(ms) }
+	const minute, day = 60_000, 24 * 60 * 60_000
+
+	// A chat goes on: once, and one that was missed because Swarm was dead.
 	at := soon(400)
-	Must(w.C.SetWakeup(bg, wire.Wakeup{Chat: c, Note: "look at it", At: at}))
+	once := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "look", Note: "look at it", Chat: c, Same: true, At: at}))
 	if got := w.hears(c, 1); !strings.Contains(got[0], "look at it") {
 		Wrong("the chat woke up with %q", got)
 	}
 	for _, m := range Must(w.C.Messages(bg, c, 0, 10)) {
 		if m.Role == wire.Update {
-			Number("wakeups: late by, ms", float64(m.At-at), 200)
+			Number("automations: late by, ms", float64(m.At-at), 200)
 		}
 	}
-	// One that comes due while Swarm is dead, and one that repeats.
-	Must(w.C.SetWakeup(bg, wire.Wakeup{Chat: c, Note: "missed", At: soon(300)}))
-	again := Must(w.C.SetWakeup(bg, wire.Wakeup{Chat: c, Note: "again", At: soon(300), Every: 60_000}))
+	if a := w.automation(once.ID); a.ID != "" {
+		Wrong("a reminder is still there after its time: %+v", a)
+	}
+	Must(w.C.CreateAutomation(bg, wire.Automation{Name: "missed", Note: "missed", Chat: c, Same: true, At: soon(300)}))
+	again := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "again", Note: "again", Chat: c, Same: true, At: soon(300), Every: minute}))
 	w.End(syscall.SIGKILL)
 	time.Sleep(600 * time.Millisecond)
 	w.Start()
 	w.hears(c, 3)
-	left := Must(w.C.Wakeups(bg, c))
-	if len(left) != 1 || left[0].ID != again.ID || left[0].At != again.At+60_000 {
-		Wrong("after waking, these are left: %+v", left)
+	if a := w.automation(again.ID); a.At != again.At+minute || a.Runs != 1 {
+		Wrong("after a run it is %+v", a)
 	}
 	w.End(syscall.SIGKILL)
 	w.Start()
 	time.Sleep(300 * time.Millisecond)
 	w.hears(c, 3) // not a second time
-	// A repeating one leaves out a turn while the chat is busy; one for a set time does not.
+	Must(0, w.C.DeleteAutomation(bg, again.ID))
+
+	// A repeating one leaves out a turn while its chat is busy; one for a set time does not.
+	busy := Must(w.C.Create(bg, wire.NewSession{Kind: wire.Chat, Title: "busy", Model: "script/tokens=300&rate=100"})).ID
 	Must(w.C.Send(bg, busy, "", "talk"))
-	Must(w.C.SetWakeup(bg, wire.Wakeup{Chat: busy, Note: "every minute", At: soon(200), Every: 60_000}))
-	Must(w.C.SetWakeup(bg, wire.Wakeup{Chat: busy, Note: "just once", At: soon(200)}))
+	left := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "often", Note: "every minute", Chat: busy, Same: true, At: soon(200), Every: minute}))
+	Must(w.C.CreateAutomation(bg, wire.Automation{Name: "one", Note: "just once", Chat: busy, Same: true, At: soon(200)}))
 	if got := w.hears(busy, 1); !strings.Contains(got[0], "just once") {
 		Wrong("the busy chat got %q", got)
 	}
+	if a := w.automation(left.ID); a.Runs != 0 || !strings.Contains(a.Why, "busy") {
+		Wrong("the turn that was left out is not told: %+v", a)
+	}
+	Must(0, w.C.DeleteAutomation(bg, left.ID))
+
+	// Each run is a task. A quiet one tells nobody, a failure the chat, and the third stops it.
+	heard := len(w.updates(c))
+	tasks("say=All+good.+Nothing+to+report.")
+	job := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "Nightly check", Note: "check it", Chat: c, Project: "One", At: soon(200), Every: day}))
+	if a := w.ended(job.ID, 1); a.State != wire.Quiet || a.At != job.At+day && a.At-job.At < 22*60*minute {
+		Wrong("a quiet run ended as %+v", a)
+	}
+	if n := len(w.updates(c)); n != heard {
+		Wrong("the chat heard about a quiet run")
+	}
+	tasks("say=The+tests+are+slow+now.")
+	Must(w.C.RunAutomation(bg, job.ID))
+	if a := w.ended(job.ID, 2); a.State != wire.News || a.Said != "The tests are slow now." {
+		Wrong("a run with news ended as %+v", a)
+	}
+	heard++
+	if got := w.hears(c, heard); !strings.Contains(got[heard-1], "tests are slow") {
+		Wrong("the chat heard %q", got[heard-1])
+	}
+	runs := Must(w.C.Runs(bg, job.ID))
+	if len(runs) != 2 || runs[0].Kind != wire.Task || runs[0].Automation != job.ID {
+		Wrong("its runs are %+v", runs)
+	} else if m := Must(w.C.Messages(bg, runs[0].ID, 0, 1)); !strings.Contains(m[0].Text, "check it") || !strings.Contains(m[0].Text, "Do not repeat") {
+		Wrong("the second run was told %q", m[0].Text)
+	}
+	tasks("fail=1")
+	for i := range 3 {
+		Must(w.C.RunAutomation(bg, job.ID))
+		w.ended(job.ID, 3+i)
+	}
+	if a := w.automation(job.ID); !a.Paused || a.Failed != 3 || !strings.Contains(a.Why, "3 times") {
+		Wrong("after three failures it is %+v", a)
+	}
+	if a := Must(w.C.ChangeAutomation(bg, job.ID, wire.AutomationChange{Paused: new(bool)})); a.Paused || a.Failed != 0 || a.Why != "" {
+		Wrong("going on after a pause made it %+v", a)
+	}
+
+	// No two runs at once, a limit for each day, and a pause for all.
+	tasks("tokens=200&rate=100")
+	slow := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "slow", Note: "x", Project: "Two", At: soon(day), Every: day, Most: 1}))
+	Must(w.C.RunAutomation(bg, slow.ID))
+	if _, err := w.C.RunAutomation(bg, slow.ID); err == nil {
+		Wrong("a second run began while the first was working")
+	}
+	due := func(id, want string) {
+		at := soon(150)
+		Must(w.C.ChangeAutomation(bg, id, wire.AutomationChange{At: &at}))
+		for end := time.Now().Add(5 * time.Second); w.automation(id).At == at && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		}
+		if a := w.automation(id); !strings.Contains(a.Why, want) || a.At <= at {
+			Wrong("it should leave out a turn with %q and is %+v", want, a)
+		}
+	}
+	due(slow.ID, "not finished")
+	w.ended(slow.ID, 1)
+	due(slow.ID, "limit")
+	Must(0, w.C.Set(bg, "automations", map[string]bool{"paused": true}))
+	due(job.ID, "paused")
+	Must(0, w.C.Set(bg, "automations", map[string]bool{}))
+
+	// Each run is a new chat that starts tasks. It ends when they have ended.
+	tasks("tokens=20&rate=100")
+	chats(url.Values{"do": {script.Calls([]provider.Call{call("start_task", in{"project": "One", "title": "part", "brief": "x"}), call("start_task", in{"project": "Two", "title": "part", "brief": "x"}),
+		call("set_automation", in{"name": "more", "note": "x", "every_minutes": 5})}), "[]"}, "say": {"Started two.", "Both are done."}}.Encode())
+	boss := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "Boss", Note: "do both", Chat: c, At: soon(150)}))
+	a := w.ended(boss.ID, 1)
+	if a.State != wire.News || a.Said != "Both are done." || a.At != 0 {
+		Wrong("a chat's run ended as %+v", a)
+	}
+	runs = Must(w.C.Runs(bg, boss.ID))
+	if len(runs) != 1 || runs[0].Kind != wire.Chat {
+		Wrong("the runs of a chat are %+v", runs)
+	} else {
+		if n := len(Must(w.C.Tasks(bg, runs[0].ID))); n != 2 {
+			Wrong("its chat started %d tasks", n)
+		}
+		told := ""
+		for _, m := range Must(w.C.Messages(bg, runs[0].ID, 0, 10)) {
+			told += m.Text
+		}
+		if !strings.Contains(told, "a run of an automation cannot") {
+			Wrong("a run was not told that it cannot make automations: %.400s", told)
+		}
+	}
+	for _, a := range Must(w.C.Automations(bg)) {
+		if a.Name == "more" {
+			Wrong("a run made an automation")
+		}
+	}
+
+	// It cannot start: that counts as a failure, and does not hold up the others.
+	Must(0, os.Rename(repo("two"), repo("gone")))
+	lost := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "lost", Note: "x", Project: "Two", At: soon(150), Every: day}))
+	if a := w.ended(lost.ID, 1); a.State != wire.Failed || a.Said == "" || a.Last != "" {
+		Wrong("one that cannot start ended as %+v", a)
+	}
+	Must(0, w.C.DeleteProject(bg, "Two"))
+	if a := w.automation(lost.ID); !a.Paused || !strings.Contains(a.Why, "removed") {
+		Wrong("without its project it is %+v", a)
+	}
+
+	// Beyond the plan nothing starts by itself.
+	for _, paid := range []string{"plan", "money"} {
+		id := Must(w.C.Create(bg, wire.NewSession{Title: paid, Model: "script/tokens=1&rate=1000&paid=" + paid + "&as=anthropic/claude-opus-5-6&in=10&out=10"})).ID
+		Must(w.C.Send(bg, id, "", "x"))
+		w.wait(id)
+	}
+	due(job.ID, "cost money")
+
 	// Through the tools.
-	w.no(c, "set_wakeup", in{"note": "x"}, "say when")
-	w.no(c, "set_wakeup", in{"note": "x", "at": "2020-01-01 09:00"}, "already over")
-	w.no(c, "set_wakeup", in{"note": "x", "at": "tomorrow"}, "not a time")
-	tomorrow := time.Now().AddDate(0, 0, 1).Format("2006-01-02") + " 09:00"
-	a := w.yes(c, "set_wakeup", in{"note": "report", "at": tomorrow, "every_minutes": 120, "until": time.Now().AddDate(0, 0, 3).Format("2006-01-02 15:04")}, tomorrow, "every 120 minutes")
-	id := strings.Fields(a)[1]
-	w.yes(c, "cancel_wakeup", in{}, id, again.ID)
-	w.yes(c, "cancel_wakeup", in{"wakeup": id}, "Cancelled")
-	w.no(c, "cancel_wakeup", in{"wakeup": id}, "no wake-up")
+	w.no(c, "set_automation", in{"name": "x", "note": "x"}, "say when")
+	w.no(c, "set_automation", in{"name": "x", "note": "x", "at": "2020-01-01 09:00"}, "already over")
+	w.no(c, "set_automation", in{"name": "x", "note": "x", "at": "tomorrow"}, "not a time")
+	w.no(c, "set_automation", in{"name": "x", "note": "use sk-ant-api03-abcdefghijklmnop", "every_minutes": 5}, "holds a key")
+	friday := time.Now().AddDate(0, 0, 1)
+	for friday.Weekday() != time.Friday {
+		friday = friday.AddDate(0, 0, 1)
+	}
+	form := func(t time.Time) string { return t.Format("2006-01-02") + " 09:00" }
+	said := w.yes(c, "set_automation", in{"name": "week", "note": "report", "project": "One", "at": form(friday.AddDate(0, 0, 1)), "days": []string{"mon", "fri"}}, form(friday.AddDate(0, 0, 3)), "mon fri", "a task in One")
+	id := strings.Fields(said)[1]
+	w.yes(c, "set_automation", in{"automation": id, "paused": true}, "paused")
+	w.yes(c, "automations", in{}, id, job.ID)
+	w.yes(c, "remove_automation", in{"automation": id}, "Removed")
+	w.no(c, "remove_automation", in{"automation": id}, "no automation")
 }
 
 // crash kills Swarm again and again while tasks end. Every end is told once.
