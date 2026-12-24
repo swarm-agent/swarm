@@ -291,6 +291,10 @@ func main() {
 	st := all.Status(bg)[name]
 	known := slices.ContainsFunc(st.Models, func(m provider.Model) bool { return m.ID == model })
 	say(st.Ready && known, "status", "%d models in %d ms %s", len(st.Models), time.Since(began).Milliseconds(), st.Problem)
+	for what, a := range st.Recommended {
+		listed := slices.ContainsFunc(st.Models, func(m provider.Model) bool { return m.ID == a.Model && slices.Contains(m.Efforts, a.Effort) })
+		say(listed, "recommended", "for %s: %s, %s", what, a.Model, a.Effort)
+	}
 	if !st.Ready {
 		os.Exit(1)
 	}

@@ -460,6 +460,9 @@ func rules() {
 	if _, err := s.C.Send(bg, "nobody", "", "x"); !errors.As(err, &no) || no.Code != 404 {
 		Wrong("rules: an unknown session was not refused: %v", err)
 	}
+	if err := s.C.Set(bg, "tasks", wire.Agent{Model: "script/tokens=20", Effort: "silly"}); !errors.As(err, &no) || no.Code != 400 {
+		Wrong("rules: an effort that the model does not know was not refused: %v", err)
+	}
 	// A disk that refuses writes for a while loses nothing.
 	const script = "script/tokens=30&rate=60&steps=3"
 	disk := s.sessions(20, "disk", script)
