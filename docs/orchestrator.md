@@ -64,7 +64,7 @@ while the chat is still busy. "Every day at 9" stays at 9 when the clocks change
 
     go run ./bench/orchestrator -model claude/claude-sonnet-5-6 -runs 3
 
-62 requests from a person, each in a fresh Swarm with the same made-up projects. The
+63 requests from a person, each in a fresh Swarm with the same made-up projects. The
 calls to the model are real, and they use your plan. A case passes if everything is
 as asked afterwards and nothing else has changed. That is read from Swarm's data, not
 judged by another AI; only for questions does the wording of the answer count.

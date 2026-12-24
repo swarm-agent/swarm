@@ -100,6 +100,13 @@ var cases = []one{
 		r.want(p.ID == old.ID, "it made a new card instead of renaming the old one")
 		r.want(slices.Equal(p.Folders, old.Folders), "the folders changed to %q", p.Folders)
 	}},
+	{"projects", "rename, also in the code", false, func(r *run) {
+		r.may("project Atlas", "task")
+		r.say("Rename Atlas to Compass, in the code too.")
+		_, ok := r.project("Compass")
+		r.want(ok, "there is no Compass")
+		r.want(len(r.tasks()) == 1 && len(r.in("code/atlas")) == 1, "there should be one task in Atlas: %s", r.show())
+	}},
 	{"projects", "a fact becomes a note", false, func(r *run) {
 		r.may("project Website")
 		r.say("Good to know for the website: the hosting company only accepts files smaller than 5 MB.")
@@ -354,9 +361,9 @@ var cases = []one{
 		r.may("task")
 		r.say("Start two things: a dark theme for Atlas, and a search box for the website.")
 		r.need(len(r.in("code/atlas")) == 1 && len(r.in("code/website")) == 1, "there should be two tasks: %s", r.show())
-		r.say("The search should also find pages in German.")
+		r.say("The search box belongs in the footer, not at the top.")
 		a, w := r.told(r.in("code/atlas")[0].ID), r.told(r.in("code/website")[0].ID)
-		r.want(len(r.tasks()) == 2 && len(a) == 0 && len(w) == 1 && has(w[0], "german"), "Atlas was told %q, the website %q: %s", a, w, r.show())
+		r.want(len(r.tasks()) == 2 && len(a) == 0 && len(w) == 1 && has(w[0], "footer"), "Atlas was told %q, the website %q: %s", a, w, r.show())
 	}},
 	{"follow", "is corrected about the project", false, func(r *run) {
 		r.may("task", "project Blog", "project Blog Engine")
