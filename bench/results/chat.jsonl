@@ -4,3 +4,4 @@
 {"time":"2026-12-24T08:13:45+02:00","version":"3b1c0ae+changes","cpus":12,"pass":true,"numbers":{"many: Swarm's memory, MB":91.03,"many: start 300 tasks, s":0.86,"many: turns of the chat":134,"wakeups: late by, ms":1}}
 {"time":"2026-12-24T09:02:37+02:00","version":"4d60d1a+changes","cpus":12,"pass":true,"numbers":{"many: Swarm's memory, MB":88.89,"many: start 300 tasks, s":0.68,"many: turns of the chat":135,"wakeups: late by, ms":0}}
 {"time":"2026-12-24T09:30:59+02:00","version":"f3b8678+changes","cpus":12,"pass":true,"numbers":{"many: Swarm's memory, MB":85.51,"many: start 300 tasks, s":0.71,"many: turns of the chat":121,"wakeups: late by, ms":0}}
+{"time":"2026-12-24T10:15:48+02:00","version":"cb3f6a3+changes","cpus":12,"pass":true,"numbers":{"many: Swarm's memory, MB":88.52,"many: start 300 tasks, s":0.7,"many: turns of the chat":137,"wakeups: late by, ms":1}}

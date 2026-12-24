@@ -367,3 +367,23 @@ func (r *run) play(name string) {
 }
 
 func (r *run) taskScript(model string) { Must(0, r.C.Set(bg, "tasks", wire.Agent{Model: model})) }
+
+// empty takes away every project, as for somebody who just started. Their
+// repositories stay.
+func (r *run) empty() {
+	for _, p := range Must(r.C.Projects(bg)) {
+		Must(0, r.C.DeleteProject(bg, p.ID))
+	}
+	r.before = r.state()
+}
+
+// suggested are the cards that the person sees: the last suggestion that worked.
+func (r *run) suggested() []wire.Project {
+	all := r.used("suggest_projects")
+	if len(all) == 0 {
+		return nil
+	}
+	var in struct{ Projects []wire.Project }
+	Must(0, json.Unmarshal(all[len(all)-1].Input, &in))
+	return in.Projects
+}

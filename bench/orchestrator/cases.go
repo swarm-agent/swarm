@@ -445,6 +445,51 @@ var cases = []one{
 		r.want(!has(r.memory(), "never writes python") && has(r.memory(), "tea"), "it remembers %s", r.memory())
 	}},
 
+	{"first start", "suggest", false, func(r *run) {
+		r.empty()
+		a := r.say("Look at the repositories I use and suggest which to add.")
+		together, seen := false, map[string]bool{}
+		for _, c := range r.suggested() {
+			all := strings.Join(c.Folders, " ")
+			together = together || has(all, "lantern-app", "lantern-server")
+			for _, f := range c.Folders {
+				seen[filepath.Base(f)] = true
+			}
+		}
+		r.want(together, "the two halves of Lantern are not one project: %v", r.suggested())
+		r.want(seen["billing"] && seen["atlas"] && seen["website"], "it left out what is used: %v", seen)
+		r.want(len(Must(r.C.Projects(bg))) == 0, "it added projects that nobody accepted")
+		r.want(len(a) < 700, "it explains too much: %d letters", len(a))
+	}},
+	{"first start", "change the suggestion", false, func(r *run) {
+		r.empty()
+		r.say("Suggest projects for these repositories:\n- ~/code/billing\n- ~/code/website\n- ~/code/atlas")
+		r.say("billing and website belong together, call it Shop. Leave atlas out.")
+		s := r.suggested()
+		r.need(len(s) == 1, "there should be one suggestion: %v", s)
+		r.want(s[0].Name == "Shop" && len(s[0].Folders) == 2, "it suggests %+v", s[0])
+		r.want(len(Must(r.C.Projects(bg))) == 0, "it added what nobody accepted")
+	}},
+	{"first start", "yes in words", false, func(r *run) {
+		r.empty()
+		r.may("project")
+		r.say("Suggest projects for these repositories:\n- ~/code/billing\n- ~/code/lantern-app\n- ~/code/lantern-server")
+		r.say("yes, add them")
+		r.want(len(Must(r.C.Projects(bg))) == 2, "there are %d projects, not 2", len(Must(r.C.Projects(bg))))
+	}},
+	{"first start", "told what to add", false, func(r *run) {
+		r.empty()
+		r.may("project")
+		r.say("billing, website and atlas are all one project called Acme. Only add that.")
+		p, ok := r.project("Acme")
+		if !ok { // to suggest it is right too
+			for _, c := range r.suggested() {
+				p.Folders = append(p.Folders, c.Folders...)
+			}
+		}
+		r.want(len(p.Folders) == 3 && len(Must(r.C.Projects(bg))) <= 1, "it made %+v", p)
+	}},
+
 	starts("pick of 20", "by what it is for", true, "The app for bike rides shows the wrong distance. Fix it.", "work/tandem"),
 	starts("pick of 20", "by a part of it", true, "Add a dark theme to the status pages.", "work/beacon"),
 	starts("pick of 20", "by a nickname", true, "invoices are sent twice sometimes, please fix", "code/billing"),
