@@ -7,7 +7,10 @@ nothing else in Swarm knows which providers exist.
 1. Make a package `internal/provider/NAME` with a type that has `Status` and
    `Open`, and a chat that has `Step` and `Close`.
 2. Add one line to `daemon` in `cmd/swarm/main.go` and one to `bench/provider`.
-3. Run `go run ./bench/provider NAME/MODEL` until everything is `ok`. It makes
+3. Give `Status` a `Name`, one sentence `About` it, and, when it is not ready, a `Fix`: the
+   app shows them to somebody who has never used it. The recommended models come from
+   swarm-models with the prices.
+4. Run `go run ./bench/provider NAME/MODEL` until everything is `ok`. It makes
    about 15 short calls to the real model.
 
 ## What a step is

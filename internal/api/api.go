@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,7 +18,12 @@ import (
 
 const Version = "0.1.0"
 
-func Handler(c *core.Core) http.Handler {
+// Computer is where Swarm runs, as far as clients can look at it.
+type Computer interface {
+	Folders(ctx context.Context) (wire.Folders, error)
+}
+
+func Handler(c *core.Core, pc Computer) http.Handler {
 	m := http.NewServeMux()
 	on := func(pattern string, f func(r *http.Request) (any, error)) {
 		m.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -30,6 +36,7 @@ func Handler(c *core.Core) http.Handler {
 	on("GET /v1/providers", func(r *http.Request) (any, error) {
 		return map[string]any{"providers": c.Providers(r.Context())}, nil
 	})
+	on("GET /v1/folders", func(r *http.Request) (any, error) { return pc.Folders(r.Context()) })
 	on("GET /v1/sessions", func(r *http.Request) (any, error) {
 		limit, err := num(r, "limit", 100, 1000)
 		if err != nil {

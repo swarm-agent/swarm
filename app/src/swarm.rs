@@ -1,0 +1,321 @@
+//! Swarm's API: HTTP and JSON over a socket that only this user can open. Nothing
+//! here knows about windows.
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use futures::channel::mpsc::UnboundedSender;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Provider {
+    pub name: String,
+    pub about: String,
+    pub ready: bool,
+    pub problem: String,
+    pub fix: Option<Fix>,
+    pub recommended: BTreeMap<String, Agent>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Fix {
+    pub label: String,
+    pub command: Vec<String>,
+    pub link: String,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Agent {
+    pub model: String,
+    pub effort: String,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Folder {
+    pub path: String,
+    pub name: String,
+    pub used: i64,
+    pub git: bool,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub about: String,
+    pub folders: Vec<String>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Session {
+    pub id: String,
+    pub kind: String,
+    pub chat: String,
+    pub title: String,
+    pub status: String,
+    pub error: String,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Message {
+    pub session: String,
+    pub n: i64,
+    pub step: i64,
+    pub role: String,
+    pub text: String,
+    pub calls: Vec<Call>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Call {
+    pub id: String,
+    pub name: String,
+    pub input: Value,
+    pub failed: bool,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Frame {
+    pub reset: bool,
+    pub text: Vec<Delta>,
+    pub events: Vec<Event>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Delta {
+    pub session: String,
+    pub step: i64,
+    #[serde(rename = "try")]
+    pub attempt: i64,
+    pub think: bool,
+    pub off: usize,
+    pub text: String,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Event {
+    pub seq: i64,
+    pub session: Option<Session>,
+    pub message: Option<Message>,
+    pub project: Option<Project>,
+    pub gone: Option<Gone>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Gone {
+    pub kind: String,
+    pub id: String,
+}
+
+/// What the stream tells the window.
+pub enum News {
+    Frame(Frame),
+    /// The connection was lost and is there again, or Swarm says that too much was
+    /// missed: load everything again.
+    Reload,
+}
+
+#[derive(Clone)]
+pub struct Api {
+    socket: PathBuf,
+}
+
+impl Api {
+    pub fn new(dir: &Path) -> Api {
+        Api { socket: dir.join("swarm.sock") }
+    }
+
+    /// HTTP/1.0, so that the answer is not cut into chunks and ends with the connection.
+    fn ask(&self, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, BufReader<UnixStream>), String> {
+        let lost = |e: std::io::Error| format!("Swarm does not answer: {e}");
+        let mut s = UnixStream::connect(&self.socket).map_err(lost)?;
+        let body = body.map(Value::to_string).unwrap_or_default();
+        write!(s, "{method} /v1{path} HTTP/1.0\r\nHost: swarm\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).map_err(lost)?;
+        let mut r = BufReader::new(s);
+        let mut line = String::new();
+        r.read_line(&mut line).map_err(lost)?;
+        let code = line.split(' ').nth(1).and_then(|c| c.parse().ok()).ok_or("Swarm gave no proper answer")?;
+        while line.trim() != "" {
+            line.clear();
+            r.read_line(&mut line).map_err(lost)?;
+        }
+        Ok((code, r))
+    }
+
+    pub fn call<T: DeserializeOwned>(&self, method: &str, path: &str, body: Option<Value>) -> Result<T, String> {
+        let (code, mut r) = self.ask(method, path, body.as_ref())?;
+        let mut text = String::new();
+        r.read_to_string(&mut text).map_err(|e| e.to_string())?;
+        if code >= 400 {
+            let why = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["error"].as_str().map(str::to_string));
+            return Err(why.unwrap_or(text));
+        }
+        serde_json::from_str(&text).map_err(|e| format!("Swarm's answer to {path} cannot be read: {e}"))
+    }
+
+    /// One field of an answer.
+    fn field<T: DeserializeOwned>(&self, path: &str, field: &str) -> Result<T, String> {
+        let mut v: Value = self.call("GET", path, None)?;
+        serde_json::from_value(v[field].take()).map_err(|e| format!("Swarm's answer to {path} cannot be read: {e}"))
+    }
+
+    pub fn up(&self) -> bool {
+        self.call::<Value>("GET", "/status", None).is_ok()
+    }
+
+    pub fn providers(&self) -> Result<BTreeMap<String, Provider>, String> {
+        self.field("/providers", "providers")
+    }
+
+    pub fn folders(&self) -> Result<Vec<Folder>, String> {
+        self.field("/folders", "folders")
+    }
+
+    pub fn projects(&self) -> Result<Vec<Project>, String> {
+        self.field("/projects", "projects")
+    }
+
+    /// The last chat, and the number to follow the stream from.
+    pub fn sessions(&self) -> Result<(Vec<Session>, i64), String> {
+        let mut v: Value = self.call("GET", "/sessions", None)?;
+        let list = serde_json::from_value(v["sessions"].take()).map_err(|e| e.to_string())?;
+        Ok((list, v["seq"].as_i64().unwrap_or(0)))
+    }
+
+    pub fn messages(&self, session: &str, after: i64) -> Result<Vec<Message>, String> {
+        self.field(&format!("/sessions/{session}/messages?after={after}&limit=1000"), "messages")
+    }
+
+    /// A chat on the model that is chosen or recommended for the Orchestrator.
+    pub fn new_chat(&self, title: &str) -> Result<Session, String> {
+        self.call("POST", "/sessions", Some(json!({"kind": "chat", "title": title})))
+    }
+
+    pub fn send(&self, session: &str, text: &str) -> Result<(), String> {
+        self.call::<Value>("POST", &format!("/sessions/{session}/messages"), Some(json!({"text": text}))).map(|_| ())
+    }
+
+    pub fn stop(&self, session: &str) -> Result<(), String> {
+        self.call::<Value>("POST", &format!("/sessions/{session}/stop"), Some(json!({}))).map(|_| ())
+    }
+
+    pub fn add_project(&self, name: &str, about: &str, folders: &[String], nicknames: &[String]) -> Result<Project, String> {
+        self.call("POST", "/projects", Some(json!({"name": name, "about": about, "folders": folders, "nicknames": nicknames})))
+    }
+
+    /// Follows everything that changes until `stop` is set.
+    pub fn follow(self, mut seq: i64, stop: Arc<AtomicBool>, to: UnboundedSender<News>) {
+        let mut lost = false;
+        while !stop.load(Ordering::Relaxed) {
+            if let Ok((200, r)) = self.ask("GET", &format!("/events?after={seq}&text=all"), None) {
+                if std::mem::take(&mut lost) && to.unbounded_send(News::Reload).is_err() {
+                    return;
+                }
+                for line in r.lines() {
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let Ok(line) = line else { break };
+                    if let Some(id) = line.strip_prefix("id:") {
+                        seq = id.trim().parse().unwrap_or(seq);
+                    } else if let Some(data) = line.strip_prefix("data:") {
+                        let Ok(f) = serde_json::from_str::<Frame>(data) else { continue };
+                        let news = if f.reset { News::Reload } else { News::Frame(f) };
+                        if to.unbounded_send(news).is_err() {
+                            return;
+                        }
+                    }
+                }
+            }
+            lost = true;
+            std::thread::sleep(Duration::from_millis(300));
+        }
+    }
+}
+
+/// Swarm in one folder: the one that is running there, or one that this starts.
+pub struct Daemon {
+    pub api: Api,
+    /// Only a Swarm to try things out ends with the app. A real one goes on working.
+    trial: Option<(Child, PathBuf)>,
+}
+
+impl Daemon {
+    pub fn start(dir: &Path, home: Option<&Path>, trial: bool) -> Result<Daemon, String> {
+        let api = Api::new(dir);
+        if !trial && api.up() {
+            return Ok(Daemon { api, trial: None });
+        }
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let log = std::fs::File::create(dir.join("app-start.log")).map_err(|e| e.to_string())?;
+        let mut c = Command::new(program());
+        c.arg("daemon").arg("--dir").arg(dir);
+        if let Some(home) = home {
+            c.arg("--home").arg(home);
+        }
+        // A process group of its own: closing the terminal of the app does not end it.
+        std::os::unix::process::CommandExt::process_group(&mut c, 0);
+        #[cfg(target_os = "linux")]
+        if trial {
+            // Also when the app is killed.
+            unsafe {
+                std::os::unix::process::CommandExt::pre_exec(&mut c, || {
+                    libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                    Ok(())
+                });
+            }
+        }
+        let mut child = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(log).spawn().map_err(|e| format!("Swarm could not be started: {e}"))?;
+        for _ in 0..200 {
+            if api.up() {
+                return Ok(Daemon { api, trial: trial.then(|| (child, dir.to_path_buf())) });
+            }
+            if let Ok(Some(_)) = child.try_wait() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = child.kill();
+        let why = std::fs::read_to_string(dir.join("app-start.log")).unwrap_or_default();
+        Err(format!("Swarm did not start. {}", why.lines().last().unwrap_or("")))
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        if let Some((child, dir)) = &mut self.trial {
+            unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+            let _ = child.wait();
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+/// The `swarm` program: named by SWARM_BIN, next to the app, or in PATH.
+fn program() -> PathBuf {
+    if let Some(p) = std::env::var_os("SWARM_BIN") {
+        return p.into();
+    }
+    let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("swarm")));
+    beside.filter(|p| p.exists()).unwrap_or("swarm".into())
+}

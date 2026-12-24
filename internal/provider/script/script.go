@@ -82,7 +82,7 @@ func Text(answerTo string, step, n int, think bool) string {
 }
 
 func (Provider) Status(context.Context) provider.Status {
-	return provider.Status{Ready: true, Models: []provider.Model{{ID: "tokens=20", Name: "Scripted text, not an AI"}}}
+	return provider.Status{Name: "Script", About: "Plays a script, for benchmarks.", Ready: true, Models: []provider.Model{{ID: "tokens=20", Name: "Scripted text, not an AI"}}}
 }
 
 func (Provider) Open(_ context.Context, s provider.Setup) (provider.Chat, error) {

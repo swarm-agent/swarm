@@ -12,6 +12,20 @@ type Project struct {
 	Updated   int64    `json:"updated"`
 }
 
+// Folder is a repository on this computer that could become a project.
+type Folder struct {
+	Path string `json:"path"`
+	Name string `json:"name"` // the path as people write it, such as ~/code/shop
+	Used int64  `json:"used"` // when Git last did something in it
+	Git  bool   `json:"git"`  // false for a plain folder
+}
+
+// Folders is what was found, used last first.
+type Folders struct {
+	Folders []Folder `json:"folders"`
+	Cut     bool     `json:"cut,omitempty"` // it took too long, so some can be missing
+}
+
 // ProjectChange changes only what is in it.
 type ProjectChange struct {
 	Name            *string  `json:"name,omitempty"`

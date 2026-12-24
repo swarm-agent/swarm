@@ -1,0 +1,226 @@
+//! Colors and the small parts that all screens are made of.
+
+use std::ops::Range;
+use std::time::Duration;
+
+use gpui::prelude::*;
+use gpui::{Animation, AnimationExt, AnyElement, Div, ElementId, FontWeight, HighlightStyle, Hsla, SharedString, Stateful, StyledText, div, pulsating_between, px, rgb};
+
+#[derive(Clone, Copy)]
+pub struct Theme {
+    pub bg: Hsla,
+    pub panel: Hsla,
+    pub card: Hsla,
+    pub hover: Hsla,
+    pub line: Hsla,
+    pub strong: Hsla,
+    pub text: Hsla,
+    pub muted: Hsla,
+    pub faint: Hsla,
+    pub accent: Hsla,
+    pub on_accent: Hsla,
+    pub ok: Hsla,
+    pub err: Hsla,
+}
+
+pub const FONT: &str = "Lato";
+pub const MONO: &str = "JetBrains Mono";
+
+fn c(hex: u32) -> Hsla {
+    rgb(hex).into()
+}
+
+impl Theme {
+    pub fn dark() -> Theme {
+        Theme {
+            bg: c(0x0e1013),
+            panel: c(0x13161a),
+            card: c(0x181b20),
+            hover: c(0x1e2228),
+            line: c(0x262a31),
+            strong: c(0x3a404a),
+            text: c(0xe9ebee),
+            muted: c(0xa3a9b3),
+            faint: c(0x6d7480),
+            accent: c(0x87ceeb),
+            on_accent: c(0x0b1a21),
+            ok: c(0x6fd39a),
+            err: c(0xf08a7c),
+        }
+    }
+
+    pub fn light() -> Theme {
+        Theme {
+            bg: c(0xf6f7f9),
+            panel: c(0xeef0f3),
+            card: c(0xffffff),
+            hover: c(0xe9edf1),
+            line: c(0xdde1e7),
+            strong: c(0xb9c0ca),
+            text: c(0x191c21),
+            muted: c(0x545b66),
+            faint: c(0x808894),
+            accent: c(0x14708f),
+            on_accent: c(0xffffff),
+            ok: c(0x1c8650),
+            err: c(0xb43d2c),
+        }
+    }
+
+    pub fn input(&self) -> crate::text_input::InputColors {
+        crate::text_input::InputColors { placeholder: self.faint, cursor: self.accent, selection: self.accent.opacity(0.3) }
+    }
+}
+
+pub fn row() -> Div {
+    div().flex().flex_row().items_center()
+}
+
+pub fn col() -> Div {
+    div().flex().flex_col()
+}
+
+pub fn title(t: &Theme, text: impl Into<SharedString>) -> Div {
+    div().text_size(px(28.)).line_height(px(36.)).font_weight(FontWeight::BOLD).text_color(t.text).child(text.into())
+}
+
+pub fn small(t: &Theme, text: impl Into<SharedString>) -> Div {
+    div().text_size(px(13.)).line_height(px(19.)).text_color(t.faint).child(text.into())
+}
+
+pub fn body(t: &Theme, text: impl Into<SharedString>) -> Div {
+    div().text_size(px(15.)).line_height(px(23.)).text_color(t.muted).child(text.into())
+}
+
+pub fn button(t: &Theme, id: impl Into<ElementId>, label: impl Into<SharedString>, main: bool, on: bool) -> Stateful<Div> {
+    let t = *t;
+    row()
+        .id(id)
+        .flex_none()
+        .h(px(38.))
+        .px(px(18.))
+        .justify_center()
+        .rounded(px(8.))
+        .text_size(px(14.5))
+        .font_weight(FontWeight::BOLD)
+        .border_1()
+        .map(|d| if main { d.bg(t.accent).border_color(t.accent).text_color(t.on_accent) } else { d.border_color(t.strong).text_color(t.text) })
+        .map(|d| match (on, main) {
+            (true, true) => d.cursor_pointer().hover(move |s| s.bg(t.accent.opacity(0.85))),
+            (true, false) => d.cursor_pointer().hover(move |s| s.bg(t.hover)),
+            (false, _) => d.opacity(0.4),
+        })
+        .child(label.into())
+}
+
+/// A quiet button in a line of text.
+pub fn link(t: &Theme, id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    let t = *t;
+    div().id(id).flex_none().px(px(8.)).py(px(4.)).rounded(px(6.)).text_size(px(13.)).text_color(t.muted).cursor_pointer().hover(move |s| s.bg(t.hover).text_color(t.text)).child(label.into())
+}
+
+pub fn tick(t: &Theme, on: bool) -> Div {
+    row()
+        .flex_none()
+        .size(px(20.))
+        .justify_center()
+        .rounded(px(6.))
+        .border_1()
+        .text_size(px(13.))
+        .font_weight(FontWeight::BOLD)
+        .map(|d| if on { d.bg(t.accent).border_color(t.accent).text_color(t.on_accent).child("✓") } else { d.border_color(t.strong) })
+}
+
+pub fn panel(t: &Theme) -> Div {
+    col().bg(t.card).border_1().border_color(t.line).rounded(px(12.))
+}
+
+/// A dot that breathes while something goes on.
+pub fn busy(t: &Theme, id: impl Into<ElementId>) -> AnyElement {
+    div()
+        .flex_none()
+        .size(px(8.))
+        .rounded_full()
+        .bg(t.accent)
+        .with_animation(id, Animation::new(Duration::from_millis(1400)).repeat().with_easing(pulsating_between(0.25, 1.)), |d, v| d.opacity(v))
+        .into_any_element()
+}
+
+/// Text of a model: paragraphs, points, **bold**, `code` and blocks of code.
+pub fn prose(t: &Theme, text: &str) -> Div {
+    let mut all = col().gap(px(8.)).text_size(px(15.)).line_height(px(23.)).text_color(t.text);
+    let mut code: Option<Vec<String>> = None;
+    let block = |lines: Vec<String>| div().p(px(12.)).rounded(px(8.)).bg(t.card).border_1().border_color(t.line).font_family(MONO).text_size(px(13.)).line_height(px(20.)).child(lines.join("\n"));
+    for l in text.lines().map(str::trim_end) {
+        let inner = l.trim_start();
+        if inner.starts_with("```") {
+            match code.take() {
+                Some(lines) => all = all.child(block(lines)),
+                None => code = Some(vec![]),
+            }
+            continue;
+        }
+        if let Some(lines) = &mut code {
+            lines.push(l.to_string());
+            continue;
+        }
+        if inner.is_empty() {
+            continue;
+        }
+        let point = inner.strip_prefix("- ").or_else(|| inner.strip_prefix("* "));
+        let head = inner.trim_start_matches('#');
+        let line = match point {
+            Some(p) => div().flex().gap(px(9.)).child(div().flex_none().text_color(t.faint).child("•")).child(div().flex_1().min_w_0().child(styled(t, p, false))),
+            None => div().child(styled(t, head.trim_start(), head.len() < inner.len())),
+        };
+        all = all.child(line);
+    }
+    // Still being written.
+    all.children(code.map(block))
+}
+
+fn styled(t: &Theme, line: &str, heavy: bool) -> StyledText {
+    let mut out = String::new();
+    let mut marks: Vec<(Range<usize>, HighlightStyle)> = vec![];
+    let bold = HighlightStyle { font_weight: Some(FontWeight::BOLD), ..Default::default() };
+    let code = HighlightStyle { color: Some(t.accent), ..Default::default() };
+    let mut rest = line;
+    while !rest.is_empty() {
+        let found = [("**", bold), ("`", code)].into_iter().find_map(|(m, style)| {
+            let inner = rest.strip_prefix(m)?;
+            let end = inner.find(m).filter(|e| *e > 0)?;
+            Some((&inner[..end], &inner[end + m.len()..], style))
+        });
+        if let Some((inner, after, style)) = found {
+            marks.push((out.len()..out.len() + inner.len(), style));
+            out.push_str(inner);
+            rest = after;
+        } else {
+            let c = rest.chars().next().unwrap();
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    if heavy {
+        marks = vec![(0..out.len(), bold)];
+    }
+    StyledText::new(out).with_highlights(marks)
+}
+
+pub fn count(n: usize, one: &str) -> String {
+    match n {
+        1 => format!("1 {one}"),
+        _ => format!("{n} {one}s"),
+    }
+}
+
+pub fn ago(at: i64) -> String {
+    let min = (crate::state::now() - at).max(0) / 60_000;
+    match min {
+        0 => "just now".into(),
+        1..60 => format!("{min} min ago"),
+        60..1440 => count((min / 60) as usize, "hour") + " ago",
+        1440..86400 => count((min / 1440) as usize, "day") + " ago",
+        _ => count((min / 43200) as usize, "month") + " ago",
+    }
+}

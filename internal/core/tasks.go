@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -120,10 +121,38 @@ func (c *Core) taskModel(ctx context.Context, chat string) (a wire.Agent, err er
 		return a, err
 	}
 	if chat == "" {
-		return a, refuse(`no model is chosen for tasks: name one, or set "tasks"`)
+		return c.recommended(ctx, "tasks")
 	}
 	s, err := c.Session(ctx, chat)
-	return wire.Agent{Model: s.Model, Effort: s.Effort}, err
+	if err != nil {
+		return a, err
+	}
+	a = wire.Agent{Model: s.Model, Effort: s.Effort}
+	// Who chose another model than the recommended one for the chat wants it for its
+	// tasks too.
+	for _, p := range c.providers.Status(ctx) {
+		if best, ok := p.Recommended["tasks"]; ok && a == p.Recommended["orchestrator"] {
+			return best, nil
+		}
+	}
+	return a, nil
+}
+
+// recommended is the model that a connected provider recommends, for when the person
+// chose none.
+func (c *Core) recommended(ctx context.Context, what string) (wire.Agent, error) {
+	all := c.providers.Status(ctx)
+	why := "no provider is connected"
+	for _, name := range slices.Sorted(maps.Keys(all)) {
+		p := all[name]
+		if a, ok := p.Recommended[what]; ok && p.Ready {
+			return a, nil
+		}
+		if p.Problem != "" {
+			why = p.Problem
+		}
+	}
+	return wire.Agent{}, refuse("no model is chosen, and none can be recommended: %s", why)
 }
 
 // agent reads one of the two settings that choose a model.

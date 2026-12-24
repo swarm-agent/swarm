@@ -23,7 +23,9 @@ import (
 	"sync"
 	"time"
 
+	"swarm/internal/prices"
 	"swarm/internal/provider"
+	"swarm/wire"
 )
 
 // Provider is Claude Code on this computer.
@@ -60,13 +62,25 @@ func (p *Provider) Status(ctx context.Context) provider.Status {
 	defer cancel()
 	models, err := p.check(ctx)
 	if ctx.Err() == context.Canceled {
-		return provider.Status{Problem: "the check was cut off"} // says nothing about Claude Code
+		return about(provider.Status{Problem: "the check was cut off"}) // says nothing about Claude Code
 	}
-	p.status, p.checked = provider.Status{Ready: err == nil, Models: models}, time.Now()
+	p.status, p.checked = about(provider.Status{Ready: err == nil, Models: models}), time.Now()
 	if err != nil {
 		p.status.Problem = err.Error()
+		switch {
+		case errors.Is(err, notHere):
+			p.status.Fix = &wire.Fix{Label: "Get Claude Code", Link: "https://claude.com/claude-code"}
+		case errors.Is(err, signedOut):
+			p.status.Fix = &wire.Fix{Label: "Sign in to Claude", Command: []string{"claude", "auth", "login"}}
+		}
 	}
 	return p.status
+}
+
+func about(s provider.Status) provider.Status {
+	s.Name, s.About = "Claude", "Uses your Claude plan through Claude Code. No key needed."
+	s.Recommended = prices.List()[seller].Recommended
+	return s
 }
 
 func (p *Provider) check(ctx context.Context) ([]provider.Model, error) {
@@ -82,7 +96,7 @@ func (p *Provider) check(ctx context.Context) ([]provider.Model, error) {
 		return nil, fmt.Errorf("Claude Code did not say whether it is signed in: %v", err)
 	}
 	if !auth.LoggedIn {
-		return nil, errors.New("Claude Code is not signed in. Run: claude auth login")
+		return nil, signedOut
 	}
 	proc, err := p.start(provider.Setup{}, state{})
 	if err != nil {
@@ -114,10 +128,15 @@ func (h hello) models() (list []provider.Model) {
 	return
 }
 
+var (
+	notHere   = &provider.Error{Kind: provider.SignIn, Text: "Claude Code is not installed, or its folder is not in Swarm's PATH. See https://claude.com/claude-code"}
+	signedOut = &provider.Error{Kind: provider.SignIn, Text: "Claude Code is not signed in. Run: claude auth login"}
+)
+
 func find() (string, error) {
 	path, err := exec.LookPath("claude")
 	if err != nil {
-		return "", &provider.Error{Kind: provider.SignIn, Text: "Claude Code is not installed, or its folder is not in Swarm's PATH. See https://claude.com/claude-code"}
+		return "", notHere
 	}
 	return path, nil
 }

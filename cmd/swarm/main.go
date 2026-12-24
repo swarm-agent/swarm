@@ -32,11 +32,10 @@ const usage = `swarm runs AI agents in parallel.
 
   swarm daemon   run Swarm (stop it with Ctrl+C; running work carries on at the next start)
   swarm chat     talk to the Orchestrator, which knows your projects and gives work
-                 to agents: swarm chat --model claude/sonnet
-                 With --session ID it is an earlier chat. With a message after
+                 to agents. With --session ID it is an earlier chat. With a message after
                  it, it answers and ends
   swarm do       give one agent a task in the Git repository of this folder:
-                 swarm do --model claude/opus "fix the failing test"
+                 swarm do "fix the failing test"
                  It works in its own copy; the result is a new branch. With
                  --session ID it is a message to an agent that worked before
   swarm usage    tokens and cost at list price, by day: swarm usage --days 7 --by project,model
@@ -45,6 +44,7 @@ const usage = `swarm runs AI agents in parallel.
   swarm status   show whether Swarm is running
   swarm check    look for damage in the database, with Swarm stopped
 
+Both use the model that is recommended for them. --model and --effort choose another.
 Everything is in ~/.swarm. Use --dir for another folder.
 The Orchestrator looks for projects in your home folder; swarm daemon --home changes that.
 `
@@ -154,7 +154,7 @@ func daemon(dir, home string, scripted bool) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	srv := &http.Server{Handler: api.Handler(c), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: api.Handler(c, desk), ReadHeaderTimeout: 10 * time.Second}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
 	log.Printf("Swarm %s is running in %s", api.Version, dir)

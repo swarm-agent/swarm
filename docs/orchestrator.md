@@ -27,7 +27,7 @@ wants remembered. Nothing else is saved from one chat to the next.
 
 | | |
 | --- | --- |
-| Projects | read, add, change, remove; make a new repository |
+| Projects | read, suggest, add, change, remove; make a new repository |
 | Environments | read, add, change, remove |
 | Tasks | start, list, read, message, stop, take over from another chat |
 | Later | set and cancel a wake-up |
@@ -37,6 +37,15 @@ wants remembered. Nothing else is saved from one chat to the next.
 It has no shell and changes no file of a project. It reads below the person's home
 folder and in their projects, but no hidden files and none whose name says that they
 hold keys, such as `prod.env` or `secrets.yaml`.
+
+## The first start
+
+While there is no project, its rules also say how to begin: look at what the
+repositories are, group what belongs together and call `suggest_projects`. That adds
+nothing. Swarm only checks that every folder is a repository agents can start from and
+that nothing is there twice. A client shows the last such call as cards to accept, and
+adds them with `POST /v1/projects`; the person can also just answer. A changed
+suggestion is a new call with all of it.
 
 ## Tasks
 
@@ -52,7 +61,9 @@ hold keys, such as `prod.env` or `secrets.yaml`.
 - Its work stays on its branch. Nothing merges it yet.
 
 The setting `tasks`, such as `{"model": "claude/sonnet"}`, says which model tasks use.
-Without it they use the model of their chat. `orchestrator` does the same for new chats.
+`orchestrator` does the same for new chats. Without them, a new chat uses what its
+provider recommends for `orchestrator`, and its tasks what is recommended for `tasks`.
+The tasks of a chat on any other model use the model of the chat.
 
 ## Wake-ups
 

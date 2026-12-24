@@ -12,11 +12,16 @@ branch. This needs Linux with bubblewrap.
 
     go build -o swarm ./cmd/swarm
     ./swarm daemon      # everything is kept in ~/.swarm
-    swarm chat --model claude/opus      # talk to the Orchestrator
-    swarm do --model claude/opus "fix the failing test"   # or one agent, in this folder
+    swarm chat          # talk to the Orchestrator
+    swarm do "fix the failing test"   # or one agent, in this folder
     swarm usage         # tokens and cost by day; --session ID shows one agent turn by turn
     swarm status
     swarm check         # looks for damage, with Swarm stopped
+
+The app is in [`app`](app/README.md):
+
+    cd app && cargo build --release && go build -C .. -o app/target/release/swarm ./cmd/swarm
+    ./target/release/swarm-app --try    # an empty Swarm to look at, gone when you close it
 
 ## Where things are
 
@@ -32,6 +37,7 @@ branch. This needs Linux with bubblewrap.
 | `internal/provider` | the one way to an AI; one folder for each provider |
 | `internal/prices` | what every model costs, and the command that takes it from swarm-models |
 | `internal/api` | the HTTP API |
+| `app` | the desktop app: a client like any other |
 | `wire` | the JSON clients see |
 | `client` | a Go client |
 | `bench/core` | checks storage and streaming; results in `bench/results` |

@@ -210,6 +210,12 @@ func (s Set) Status(ctx context.Context) map[string]Status {
 				models[i] = m
 			}
 			st.Models = models
+			best := map[string]wire.Agent{}
+			for what, a := range st.Recommended {
+				a.Model = name + "/" + a.Model
+				best[what] = a
+			}
+			st.Recommended = best
 			mu.Lock()
 			all[name] = st
 			mu.Unlock()

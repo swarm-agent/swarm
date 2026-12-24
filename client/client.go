@@ -97,6 +97,12 @@ func (c *Client) Create(ctx context.Context, in wire.NewSession) (s wire.Session
 	return
 }
 
+// Folders lists the repositories on Swarm's computer that could become projects.
+func (c *Client) Folders(ctx context.Context) (out wire.Folders, err error) {
+	err = c.call(ctx, "GET", "/folders", nil, &out)
+	return
+}
+
 // Providers says which providers and models can be used now.
 func (c *Client) Providers(ctx context.Context) (map[string]wire.Provider, error) {
 	var out struct{ Providers map[string]wire.Provider }

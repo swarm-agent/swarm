@@ -217,6 +217,9 @@ func (c *Core) Create(ctx context.Context, in wire.NewSession) (s wire.Session, 
 		}
 		if in.Model == "" {
 			a, err := c.agent(ctx, "orchestrator")
+			if err == nil && a.Model == "" {
+				a, err = c.recommended(ctx, "orchestrator")
+			}
 			if err != nil {
 				return s, err
 			}

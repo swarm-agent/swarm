@@ -52,9 +52,23 @@ type NewSession struct {
 
 // Provider is a connection to an AI and what it can do now.
 type Provider struct {
-	Ready   bool    `json:"ready"`
-	Problem string  `json:"problem,omitempty"` // what is wrong and how to fix it
-	Models  []Model `json:"models"`
+	Name    string `json:"name"`  // as people know it, such as "Claude"
+	About   string `json:"about"` // one sentence: what a person needs for it
+	Ready   bool   `json:"ready"`
+	Problem string `json:"problem,omitempty"` // what is wrong and how to fix it
+	Fix     *Fix   `json:"fix,omitempty"`     // the same as something an app can offer
+	// Recommended says which model to use for what: "orchestrator" and "tasks",
+	// like the settings.
+	Recommended map[string]Agent `json:"recommended,omitempty"`
+	Models      []Model          `json:"models"`
+}
+
+// Fix is what makes a provider ready. It has a page to open or a command to run, on
+// the computer of the person and as that person.
+type Fix struct {
+	Label   string   `json:"label"` // for a button
+	Command []string `json:"command,omitempty"`
+	Link    string   `json:"link,omitempty"`
 }
 
 type Model struct {
@@ -70,6 +84,8 @@ type Seller struct {
 	Source  string            `json:"source"`  // the page they are from
 	Checked string            `json:"checked"` // the day they were read
 	Models  map[string]Priced `json:"models"`  // by the name that the service uses
+	// Recommended has a model of this seller for "orchestrator" and for "tasks".
+	Recommended map[string]Agent `json:"recommended,omitempty"`
 }
 
 type Priced struct {

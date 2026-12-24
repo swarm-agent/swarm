@@ -19,16 +19,13 @@ func do(dir, model, effort, session, text string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	if strings.TrimSpace(text) == "" {
-		return errors.New("say what to do, such as: swarm do --model claude/opus \"fix the failing test\"")
+		return errors.New("say what to do, such as: swarm do \"fix the failing test\"")
 	}
 	c := client.New(dir)
 	if _, err := c.Status(ctx); err != nil {
 		return fmt.Errorf("Swarm is not running in %s. Start it with: swarm daemon", dir)
 	}
 	if session == "" {
-		if model == "" {
-			return fmt.Errorf("name a model with --model. %s", known(ctx, c))
-		}
 		here, err := os.Getwd()
 		if err != nil {
 			return err
@@ -39,7 +36,7 @@ func do(dir, model, effort, session, text string) error {
 		}
 		s, err := c.Create(ctx, wire.NewSession{Title: title, Model: model, Effort: effort, Repo: here})
 		if err != nil {
-			return err
+			return fmt.Errorf("%w. Or name a model with --model. %s", err, known(ctx, c))
 		}
 		session = s.ID
 	}

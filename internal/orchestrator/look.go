@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 
 	"swarm/internal/repo"
 	"swarm/internal/tools"
+	"swarm/wire"
 )
 
 func computer(b *bench) tools.Reader { return b.pc }
@@ -258,19 +260,17 @@ const (
 	findTime  = 5 * time.Second
 )
 
-// find walks the home folder for repositories. It does not go into them, or into
-// what is hidden or was installed.
-func (c pc) find(ctx context.Context, name string) (string, error) {
-	type hit struct {
-		path string
-		used time.Time
-		git  bool
-	}
-	var hits []hit
+// Folders gives the repositories below the home folder.
+func (d *Desk) Folders(ctx context.Context) (wire.Folders, error) { return d.pc.folders(ctx, "") }
+
+// folders walks the home folder for repositories. It does not go into them, or into
+// what is hidden or was installed. A name also finds folders without Git.
+func (c pc) folders(ctx context.Context, name string) (found wire.Folders, err error) {
+	hits := []wire.Folder{}
 	name = plainName(name)
 	end := time.Now().Add(findTime)
 	cut := false
-	err := filepath.WalkDir(c.home, func(p string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(c.home, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() || p == c.home {
 			return nil // what cannot be opened is skipped
 		}
@@ -294,14 +294,14 @@ func (c pc) find(ctx context.Context, name string) (string, error) {
 						used = s.ModTime()
 					}
 				}
-				hits = append(hits, hit{p, used, true})
+				hits = append(hits, wire.Folder{Path: p, Name: c.short(p), Used: used.UnixMilli(), Git: true})
 			}
 			return fs.SkipDir
 		}
 		if name != "" && strings.Contains(plainName(d.Name()), name) {
 			s, _ := os.Stat(p)
 			if s != nil {
-				hits = append(hits, hit{p, s.ModTime(), false})
+				hits = append(hits, wire.Folder{Path: p, Name: c.short(p), Used: s.ModTime().UnixMilli()})
 			}
 		}
 		if strings.Count(rel, string(filepath.Separator)) >= findDepth-1 {
@@ -309,18 +309,25 @@ func (c pc) find(ctx context.Context, name string) (string, error) {
 		}
 		return nil
 	})
-	if err != nil {
-		return "", err
-	}
-	slices.SortFunc(hits, func(a, b hit) int {
-		if a.git != b.git {
-			if a.git {
+	slices.SortFunc(hits, func(a, b wire.Folder) int {
+		if a.Git != b.Git {
+			if a.Git {
 				return -1
 			}
 			return 1
 		}
-		return b.used.Compare(a.used)
+		return cmp.Compare(b.Used, a.Used)
 	})
+	return wire.Folders{Folders: hits, Cut: cut}, err
+}
+
+// find is the same as a text for a model.
+func (c pc) find(ctx context.Context, name string) (string, error) {
+	found, err := c.folders(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	hits := found.Folders
 	var s []string
 	for i, h := range hits {
 		if i == findMost {
@@ -328,15 +335,15 @@ func (c pc) find(ctx context.Context, name string) (string, error) {
 			break
 		}
 		kind := "repository"
-		if !h.git {
+		if !h.Git {
 			kind = "folder without Git"
 		}
-		s = append(s, fmt.Sprintf("%s (%s, changed %s)", c.short(h.path), kind, ago(h.used.UnixMilli())))
+		s = append(s, fmt.Sprintf("%s (%s, changed %s)", h.Name, kind, ago(h.Used)))
 	}
 	if len(s) == 0 {
 		s = append(s, "nothing found")
 	}
-	if cut {
+	if found.Cut {
 		s = append(s, "(not all folders were searched: it took too long)")
 	}
 	return strings.Join(s, "\n"), nil

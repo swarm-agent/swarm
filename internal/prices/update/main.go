@@ -103,9 +103,20 @@ func read(path string) (s wire.Seller, err error) {
 	if err != nil {
 		return s, err
 	}
-	var in struct{ Models []model }
+	var in struct {
+		Models      []model
+		Recommended map[string]struct{ Model, Thinking string } `json:"recommendations"`
+	}
 	if err := json.Unmarshal(b, &in); err != nil {
 		return s, err
+	}
+	for theirs, ours := range map[string]string{"orchestrator": "orchestrator", "task": "tasks"} {
+		if r, ok := in.Recommended[theirs]; ok {
+			if s.Recommended == nil {
+				s.Recommended = map[string]wire.Agent{}
+			}
+			s.Recommended[ours] = wire.Agent{Model: r.Model, Effort: r.Thinking}
+		}
 	}
 	s.Models = map[string]wire.Priced{}
 	for _, m := range in.Models {
@@ -313,7 +324,11 @@ func encode(all map[string]wire.Seller) []byte {
 	names := slices.Sorted(maps.Keys(all))
 	for i, name := range names {
 		s := all[name]
-		fmt.Fprintf(&b, "%s: {\"source\": %s, \"checked\": %s, \"models\": {\n", line(name), line(s.Source), line(s.Checked))
+		fmt.Fprintf(&b, "%s: {\"source\": %s, \"checked\": %s, ", line(name), line(s.Source), line(s.Checked))
+		if len(s.Recommended) > 0 {
+			fmt.Fprintf(&b, "\"recommended\": %s, ", line(s.Recommended))
+		}
+		b.WriteString("\"models\": {\n")
 		ids := slices.Sorted(maps.Keys(s.Models))
 		for j, id := range ids {
 			fmt.Fprintf(&b, "  %s: %s%s\n", line(id), line(s.Models[id]), comma(j, len(ids)))
