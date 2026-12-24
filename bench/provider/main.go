@@ -90,6 +90,7 @@ func step(name string, c provider.Chat, news ...provider.Message) (provider.Mess
 	total.Input += r.Usage.Input
 	total.CacheRead += r.Usage.CacheRead
 	total.CacheWrite += r.Usage.CacheWrite
+	total.CacheWriteLong += r.Usage.CacheWriteLong
 	total.Output += r.Usage.Output
 	mu.Unlock()
 	return provider.Message{Role: provider.Assistant, Text: h.text.String(), Calls: r.Calls, State: r.State}, r, h
