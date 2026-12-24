@@ -44,10 +44,11 @@ results as the news of the next step.
 
 ## Prices
 
-`internal/prices/list.json` holds what each seller asks for its models, from its own public
-price page. `go run ./internal/prices/update` reads the pages again, needs no key, and says what is
-new. If a page has changed so that it cannot be read for sure, that seller keeps its old prices and
-the command fails. A new seller is one file in `internal/prices/update`.
+Models and prices are kept in one place, the swarm-models repository. Swarm has a small copy of
+what it needs, `internal/prices/list.json`, so that it runs without that repository. Never change
+the copy by hand: change swarm-models, generate it, then run `go run ./internal/prices/update`,
+which reads the folder next to this one and says what is new. `checked` is the day the seller was
+last read.
 
 Only the normal price counts, not the one for batches, for more speed or for a region. A
 model that is not in the list has no cost until it is; its steps get one at the next start.

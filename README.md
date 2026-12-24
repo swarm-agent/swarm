@@ -30,7 +30,7 @@ branch. This needs Linux with bubblewrap.
 | `internal/fence` | runs commands that reach only what they are given |
 | `internal/tools` | what an agent can do; one file for each tool |
 | `internal/provider` | the one way to an AI; one folder for each provider |
-| `internal/prices` | what every model costs, and the command that reads the price pages |
+| `internal/prices` | what every model costs, and the command that takes it from swarm-models |
 | `internal/api` | the HTTP API |
 | `wire` | the JSON clients see |
 | `client` | a Go client |

@@ -1,139 +1,274 @@
-// Command update makes the price list again from the public price pages of every
-// seller. It needs no key. When a page has changed so that it cannot be read for
-// sure, that seller keeps its old prices and the command fails.
+// Command update makes the price list from swarm-models, the one place where models
+// and their prices are kept. To change a price, change it there and run this again.
 //
-//	go run ./internal/prices/update            all of them
-//	go run ./internal/prices/update openai     only one
+//	go run ./internal/prices/update            from the folder next to this one
+//	go run ./internal/prices/update <folder>   from another one
 package main
 
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"maps"
-	"net/http"
+	"math"
 	"os"
+	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 
+	"swarm/internal/prices"
 	"swarm/wire"
 )
 
 const file = "internal/prices/list.json"
 
-// A seller has one file here, which turns its pages into prices. Only the normal
-// price counts, not the one for batches, for more speed or for a region.
-type seller struct {
-	pages []string // the first one is where a person can look a price up
-	read  func(pages []string) (map[string]wire.Priced, error)
-	least int // fewer models than this means the page was not understood
+// Codex is not here: swarm-models has no prices for it.
+var sellers = []string{"anthropic", "fireworks", "google", "openai", "openrouter"}
+
+// model is what this needs of a model in swarm-models.
+type model struct {
+	ID      string `json:"model_id"`
+	Name    string `json:"display_name"`
+	Context int64  `json:"context_window_tokens"`
+	Limits  struct {
+		Context int64 `json:"context_window_tokens"`
+		Output  int64 `json:"max_output_tokens"`
+	}
+	Modalities struct{ Output []string }
+	Pricing    struct {
+		Input   *float64 `json:"input_price_per_million_tokens"`
+		Output  *float64 `json:"output_price_per_million_tokens"`
+		Cached  *float64 `json:"cached_input_price_per_million_tokens"`
+		Billing struct{ Lines []line }
+	}
+	Sources []struct {
+		URL     string `json:"source_url"`
+		Fetched string `json:"fetched_at"`
+		Fields  []string
+	}
+	Own struct {
+		Fireworks struct {
+			Path string `json:"request_model_path"`
+		}
+		OpenRouter struct{ Pricing *tokenPrices }
+	} `json:"provider_specific"`
 }
 
-var sellers = map[string]seller{
-	"anthropic":  anthropic,
-	"openai":     openai,
-	"google":     google,
-	"fireworks":  fireworks,
-	"openrouter": openrouter,
+// line is one price for one kind of token under some conditions.
+type line struct {
+	Billable, Unit string
+	USD            float64 `json:"price_usd"`
+	If             struct {
+		Tier    string `json:"service_tier"`
+		Cache   string `json:"cache_operation"`
+		Cached  bool
+		Minutes int    `json:"ttl_minutes"`
+		Above   int64  `json:"prompt_tokens_gt"`
+		From    string `json:"effective_from"`
+	} `json:"conditions"`
 }
 
 func main() {
-	old := map[string]wire.Seller{}
-	if b, err := os.ReadFile(file); err == nil {
-		if err := json.Unmarshal(b, &old); err != nil {
-			fail(err)
-		}
-	}
-	names := slices.Sorted(maps.Keys(sellers))
+	from := "../swarm-models"
 	if len(os.Args) > 1 {
-		names = os.Args[1:]
+		from = os.Args[1]
 	}
-	now := maps.Clone(old)
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	bad := false
-	for _, name := range names {
-		s, ok := sellers[name]
-		if !ok {
-			fail(fmt.Errorf("there is no seller %q", name))
+	old, now := map[string]wire.Seller{}, map[string]wire.Seller{}
+	if b, err := os.ReadFile(file); err == nil {
+		check(json.Unmarshal(b, &old))
+	}
+	for _, name := range sellers {
+		s, err := read(filepath.Join(from, "dist/v1/models", name+".json"))
+		if err != nil {
+			check(fmt.Errorf("%s: %w", name, err))
 		}
-		wg.Go(func() {
-			models, err := s.load()
-			mu.Lock()
-			defer mu.Unlock()
-			if err != nil {
-				fmt.Printf("%s: NOT UPDATED: %v\n", name, err)
-				bad = true
-				return
-			}
-			now[name] = wire.Seller{Source: s.pages[0], Checked: time.Now().UTC().Format(time.DateOnly), Models: models}
-		})
+		now[name] = s
+		changes(name, old[name].Models, s.Models)
 	}
-	wg.Wait()
-	for _, name := range names {
-		changes(name, old[name].Models, now[name].Models)
-	}
-	compare(now)
-	if err := os.WriteFile(file, encode(now), 0o644); err != nil {
-		fail(err)
-	}
-	if bad {
+	check(os.WriteFile(file, encode(now), 0o644))
+}
+
+func check(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "prices:", err)
 		os.Exit(1)
 	}
 }
 
-func fail(err error) {
-	fmt.Fprintln(os.Stderr, "prices:", err)
-	os.Exit(1)
-}
-
-func (s seller) load() (map[string]wire.Priced, error) {
-	pages := make([]string, len(s.pages))
-	for i, url := range s.pages {
-		b, err := get(url)
-		if err != nil {
-			return nil, err
-		}
-		pages[i] = string(b)
-	}
-	models, err := s.read(pages)
+// read takes the models of one seller that write only text and have a price.
+func read(path string) (s wire.Seller, err error) {
+	b, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return s, err
 	}
-	if len(models) < s.least {
-		return nil, fmt.Errorf("only %d models were found, so the page must have changed", len(models))
+	var in struct{ Models []model }
+	if err := json.Unmarshal(b, &in); err != nil {
+		return s, err
 	}
-	for id, m := range models {
-		if id == "" || len(m.Rates) == 0 || m.Rates[0].Above != 0 || m.Rates[0].From != "" {
-			return nil, fmt.Errorf("%q has no normal price", id)
-		}
-		for _, r := range m.Rates {
-			if r.CacheRead != nil && *r.CacheRead > r.Input || r.Input < 0 || r.Output < 0 || r.Input > 1000 || r.Output > 5000 {
-				return nil, fmt.Errorf("%q has a price that cannot be right: %+v", id, r)
+	s.Models = map[string]wire.Priced{}
+	for _, m := range in.Models {
+		for _, from := range m.Sources {
+			if day, _, _ := strings.Cut(from.Fetched, "T"); day > s.Checked {
+				s.Checked = day
+			}
+			if s.Source == "" && slices.ContainsFunc(from.Fields, func(f string) bool { return strings.HasPrefix(f, "pricing") }) {
+				s.Source = from.URL
 			}
 		}
+		if !slices.Equal(m.Modalities.Output, []string{"text"}) || strings.HasSuffix(m.ID, ":batch") {
+			continue
+		}
+		rates, err := m.rates()
+		if err != nil {
+			fmt.Printf("%s is left out: %v\n", m.ID, err)
+			continue
+		}
+		if len(rates) == 0 {
+			continue
+		}
+		id := or(m.Own.Fireworks.Path, m.ID)
+		if bare := prices.Undated(id); !slices.ContainsFunc(in.Models, func(o model) bool { return o.ID == bare }) {
+			id = bare // it is found by its name with the day, too
+		}
+		if _, twice := s.Models[id]; twice {
+			return s, fmt.Errorf("%s is there twice", id)
+		}
+		s.Models[id] = wire.Priced{Name: m.Name, Context: or(m.Context, m.Limits.Context), Output: m.Limits.Output, Rates: rates}
 	}
-	return models, nil
+	if len(s.Models) == 0 {
+		return s, fmt.Errorf("no model has a price")
+	}
+	return s, nil
 }
 
-func get(url string) ([]byte, error) {
-	c := http.Client{Timeout: 60 * time.Second}
-	r, err := c.Get(url)
-	if err != nil {
+func or[T comparable](a, b T) T {
+	var none T
+	if a == none {
+		return b
+	}
+	return a
+}
+
+// rates are the normal prices of a model, the one that counts for every request first.
+// None means the price is not known.
+func (m model) rates() (list []wire.Rate, err error) {
+	if p := m.Own.OpenRouter.Pricing; p != nil {
+		list, err = p.rates(strings.Contains(m.ID, "google/"))
+	} else if list, err = fromLines(m.Pricing.Billing.Lines); len(list) == 0 && err == nil && m.Pricing.Input != nil && m.Pricing.Output != nil {
+		list = []wire.Rate{{Input: *m.Pricing.Input, CacheRead: m.Pricing.Cached, Output: *m.Pricing.Output}}
+	}
+	if err != nil || len(list) == 0 {
 		return nil, err
 	}
-	defer r.Body.Close()
-	if r.StatusCode != 200 {
-		return nil, fmt.Errorf("%s: %s", url, r.Status)
+	if list[0].Above != 0 || list[0].From != "" {
+		return nil, fmt.Errorf("it has no normal price")
 	}
-	return io.ReadAll(r.Body)
+	for _, r := range list {
+		if r.CacheRead != nil && *r.CacheRead > r.Input || r.Input < 0 || r.Output < 0 || r.Input > 1000 || r.Output > 5000 {
+			return nil, fmt.Errorf("a price cannot be right: %s", brief(r))
+		}
+	}
+	return list, nil
+}
+
+// fromLines puts the prices for text together that count at the same time and size.
+// Batches and other speeds are left out.
+func fromLines(lines []line) (list []wire.Rate, err error) {
+	type when struct {
+		from  string
+		above int64
+	}
+	type rate struct{ in, out, read, write, long *float64 }
+	all := map[when]*rate{}
+	for _, l := range lines {
+		if l.Unit != "million_tokens" || l.If.Tier != "standard" || l.Billable != "text_input" && l.Billable != "text_output" {
+			continue
+		}
+		at := when{l.If.From, l.If.Above}
+		if all[at] == nil {
+			all[at] = &rate{}
+		}
+		r := all[at]
+		var p **float64
+		switch {
+		case l.Billable == "text_output":
+			p = &r.out
+		case l.If.Cached || l.If.Cache == "read":
+			p = &r.read
+		case l.If.Cache == "write" && l.If.Minutes > 30:
+			p = &r.long
+		case l.If.Cache == "write":
+			p = &r.write
+		case l.If.Cache == "":
+			p = &r.in
+		default:
+			return nil, fmt.Errorf("%q is not known for a cache", l.If.Cache)
+		}
+		if *p != nil {
+			return nil, fmt.Errorf("two prices for the same: %+v", l)
+		}
+		*p = &l.USD
+	}
+	for at, r := range all {
+		if r.in == nil || r.out == nil {
+			return nil, nil // it is sold for more than text
+		}
+		list = append(list, wire.Rate{From: at.from, Above: at.above, Input: *r.in, CacheRead: r.read, CacheWrite: r.write, CacheWriteLong: r.long, Output: *r.out})
+	}
+	slices.SortFunc(list, func(a, b wire.Rate) int {
+		if a.From != b.From {
+			return strings.Compare(a.From, b.From)
+		}
+		return int(a.Above - b.Above)
+	})
+	return list, nil
+}
+
+// tokenPrices is how OpenRouter gives them: dollars for one token, as text. Its
+// other prices are for long requests, or for some hours of the day.
+type tokenPrices struct {
+	Prompt, Completion string
+	Read               string `json:"input_cache_read"`
+	Write              string `json:"input_cache_write"`
+	WriteLong          string `json:"input_cache_write_1h"`
+	Above              int64  `json:"min_prompt_tokens"`
+	Overrides          []tokenPrices
+}
+
+func (p tokenPrices) rates(google bool) (list []wire.Rate, err error) {
+	for i, q := range append([]tokenPrices{p}, p.Overrides...) {
+		if strings.HasPrefix(q.Prompt, "-") || i > 0 && q.Above == 0 {
+			return nil, nil // it changes with the model that is chosen, or by the hour
+		}
+		million := func(s string) *float64 {
+			if s == "" {
+				return nil
+			}
+			f, e := strconv.ParseFloat(s, 64)
+			if e != nil {
+				err = e
+			}
+			f = math.Round(f*1e12) / 1e6
+			return &f
+		}
+		in, out := million(q.Prompt), million(q.Completion)
+		if in == nil || out == nil {
+			return nil, fmt.Errorf("a price is missing")
+		}
+		r := wire.Rate{Above: q.Above, Input: *in, Output: *out, CacheRead: million(q.Read), CacheWrite: million(q.Write), CacheWriteLong: million(q.WriteLong)}
+		if w := r.CacheWrite; w != nil && google {
+			*w = math.Round((*w+r.Input)*1e6) / 1e6 // theirs is only for keeping it, on top of reading it
+		}
+		list = append(list, r)
+	}
+	return list, err
+}
+
+func brief(r wire.Rate) string {
+	b, _ := json.Marshal(r)
+	return string(b)
 }
 
 // changes says what is new, so a person can see whether it makes sense.
@@ -162,37 +297,6 @@ func changes(name string, old, now map[string]wire.Priced) {
 	}
 }
 
-// compare holds the makers' own prices against what OpenRouter says about them.
-// OpenRouter may sell for another price, so a difference is only something to look at.
-func compare(all map[string]wire.Seller) {
-	plain := strings.NewReplacer(".", "-", ":", "-")
-	theirs := map[string]wire.Priced{}
-	for id, m := range all["openrouter"].Models {
-		theirs[plain.Replace(id)] = m
-	}
-	same := 0
-	for _, name := range []string{"anthropic", "openai", "google"} {
-		for _, id := range slices.Sorted(maps.Keys(all[name].Models)) {
-			t, ok := theirs[name+"/"+plain.Replace(id)]
-			if !ok {
-				continue
-			}
-			a, b := all[name].Models[id].Rates[0], t.Rates[0]
-			if a.Input == b.Input && a.Output == b.Output && (a.CacheRead == nil || b.CacheRead == nil || *a.CacheRead == *b.CacheRead) {
-				same++
-			} else {
-				fmt.Printf("%s/%s: its maker says %s, OpenRouter %s\n", name, id, brief(a), brief(b))
-			}
-		}
-	}
-	fmt.Printf("%d models have the same price at their maker and at OpenRouter\n", same)
-}
-
-func brief(r wire.Rate) string {
-	b, _ := json.Marshal(r)
-	return string(b)
-}
-
 // encode writes one model a line, so a change is easy to read.
 func encode(all map[string]wire.Seller) []byte {
 	var b bytes.Buffer
@@ -201,7 +305,7 @@ func encode(all map[string]wire.Seller) []byte {
 		e := json.NewEncoder(&l)
 		e.SetEscapeHTML(false)
 		if err := e.Encode(v); err != nil {
-			fail(err)
+			check(err)
 		}
 		return strings.TrimSpace(l.String())
 	}
@@ -225,55 +329,4 @@ func comma(i, n int) string {
 		return ","
 	}
 	return ""
-}
-
-var errNoTable = errors.New("the price table was not found")
-
-// rows gives the cells of every row of the first Markdown table whose heading
-// begins like this, and the text after it.
-func rows(page, heading string) (list [][]string, rest string, err error) {
-	_, after, ok := strings.Cut(page, "\n"+heading)
-	if !ok {
-		return nil, "", errNoTable
-	}
-	_, after, _ = strings.Cut(after, "\n") // the rest of the heading
-	_, after, _ = strings.Cut(after, "\n") // the line below it
-	for strings.HasPrefix(after, "|") {
-		var row string
-		row, after, _ = strings.Cut(after, "\n")
-		cells := strings.Split(strings.Trim(strings.TrimSpace(row), "|"), "|")
-		for i := range cells {
-			cells[i] = strings.TrimSpace(cells[i])
-		}
-		list = append(list, cells)
-	}
-	return list, after, nil
-}
-
-var number = regexp.MustCompile(`^\\?\$(\d+(?:\.\d+)?)$`)
-
-// dollars reads a price that stands alone. A dash means there is none.
-func dollars(s string) (*float64, error) {
-	if s == "-" || s == "—" {
-		return nil, nil
-	}
-	m := number.FindStringSubmatch(s)
-	if m == nil {
-		return nil, fmt.Errorf("%q is not a price", s)
-	}
-	f, err := strconv.ParseFloat(m[1], 64)
-	return &f, err
-}
-
-// prices reads several at once.
-func prices(cells []string) ([]*float64, error) {
-	var list []*float64
-	for _, c := range cells {
-		p, err := dollars(c)
-		if err != nil {
-			return nil, err
-		}
-		list = append(list, p)
-	}
-	return list, nil
 }

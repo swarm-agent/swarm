@@ -1,5 +1,5 @@
 // Package prices knows what the makers of models charge for tokens. The list is
-// made from their public price pages; see update.
+// made from swarm-models, where the models of every seller are kept; see update.
 package prices
 
 import (
@@ -29,11 +29,14 @@ func List() map[string]wire.Seller { return list }
 // A service may answer with the day a model was made behind its name.
 var dated = regexp.MustCompile(`-(\d{8}|\d{4}-\d\d-\d\d)$`)
 
+// Undated is the name of a model without the day.
+func Undated(model string) string { return dated.ReplaceAllString(model, "") }
+
 func find(seller, model string) (wire.Priced, bool) {
 	models := list[seller].Models
 	m, ok := models[model]
 	if !ok {
-		m, ok = models[dated.ReplaceAllString(model, "")]
+		m, ok = models[Undated(model)]
 	}
 	return m, ok
 }
