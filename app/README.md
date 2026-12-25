@@ -32,6 +32,29 @@ Swarm itself runs on through all of this, and so do the agents. That also means 
 beside the app is not used yet: the one that runs goes on until it is ended, and the app starts the
 new one the next time it finds none running. The app does not say so.
 
+## In a fresh copy
+
+From nothing, Cargo builds the app's libraries for minutes and fills gigabytes, in every copy.
+`libs.sh` puts them into `target` already built, so that only the app is left to build. An
+environment for agents that work on Swarm has
+
+| | |
+| --- | --- |
+| Setup | `bash app/libs.sh` |
+| Check | `go build -o app/target/release/swarm ./cmd/swarm && go vet ./... && cd app && cargo build --release` |
+| Variables | `CARGO_PROFILE_DEV_DEBUG=line-tables-only`, `GOFLAGS=-trimpath` |
+
+- The libraries are for `cargo build --release`, `cargo build`, `cargo test` and `cargo check`. They
+  are built once, which takes minutes, and kept in `~/.cache/swarm-app-libs`: about 5 GB for each
+  state of `Cargo.lock`, `Cargo.toml`, `patches`, `libs.sh`, compiler and variables. When a new
+  one is built, those that no copy asked for in a week go. The folder can be deleted at any time.
+- Copies share the libraries as hard links, and never the app. Your own `target` is not touched.
+- With the first variable debug builds are smaller. With the second, Go builds the same code only
+  once for all copies.
+- Cargo builds GPUI again, for about a minute, when the files in `patches` are new on the disk: after a
+  change there, and after Swarm made a copy small and filled it again. `bash app/libs.sh` puts it right.
+- This needs the programs of GNU, so it is for Linux.
+
 | File | What it does |
 | --- | --- |
 | `src/swarm.rs` | the connection: requests, the live stream, starting Swarm |
@@ -46,4 +69,5 @@ new one the next time it finds none running. The app does not say so.
 | `src/example.rs` | the made-up busy day, only for `--try` |
 | `src/text_input.rs` | the text field |
 | `src/update.rs` | a newer build of the app: seeing it, and going over to it |
+| `libs.sh` | the libraries for a fresh copy, already built |
 | `patches` | two libraries of GPUI 0.2.2 with a small fix each; see `Cargo.toml` |

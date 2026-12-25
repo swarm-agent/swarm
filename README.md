@@ -25,6 +25,9 @@ The app is in [`app`](app/README.md):
     cd app && cargo build --release && go build -C .. -o app/target/release/swarm ./cmd/swarm
     ./target/release/swarm-app --try    # an empty Swarm to look at, gone when you close it
 
+Agents that work on Swarm itself build it quickly with the environment in
+[In a fresh copy](app/README.md#in-a-fresh-copy).
+
 ## Where things are
 
 | Folder | What it does |
