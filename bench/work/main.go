@@ -5,7 +5,12 @@
 // The agents follow a script, not an AI: each message says which tools to use, so
 // every answer is known beforehand. It costs nothing.
 //
-//	go run ./bench/work          every part, about a minute
+// The limit on the time for 100 agents goes by the processors that commands get, which
+// are all but a quarter: 30 s with 9 of 12, 45 s with 6 of 8. Every other limit is the same
+// on every computer. An agent's command sees only the processors that commands get, so
+// when an agent starts this on a computer with 8, it counts 6, and the limit is 54 s.
+//
+//	go run ./bench/work          every part, one to two minutes
 //	go run ./bench/work auto     one part: files, place, auto, service, limits, slow,
 //	                             waiting, crash, torn, odd or many
 package main
@@ -14,10 +19,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -585,6 +592,12 @@ func service() {
 	w.Start()
 }
 
+// forCommands is how many processors the commands of agents get: all but a quarter.
+func forCommands() int {
+	n := runtime.NumCPU()
+	return max(1, n-max(1, n/4))
+}
+
 // limits checks what happens when a command takes too much.
 func limits() {
 	fmt.Println("limits: long, loud and stopped commands")
@@ -615,9 +628,11 @@ func limits() {
 	says("a wrong input", a[5], true, "...does not fit the tool...")
 	says("a tool that is not there", a[6], true, "...no tool called...")
 	says("a bar that redraws itself", a[7], false, "c")
-	if n := runtime.NumCPU(); n > 1 {
+	if runtime.NumCPU() > 1 {
+		// The niceness of a command comes on top of the benchmark's own, and 19 is the most.
+		own := Must(strconv.Atoi(strings.TrimSpace(string(Must(exec.Command("nice").Output())))))
 		_, a := w.do(id, bash("nproc; nice"))
-		says("room for the person", a[0], false, fmt.Sprintf("%d\n10", n-max(1, n/4)))
+		says("room for the person", a[0], false, fmt.Sprintf("%d\n%d", forCommands(), min(19, own+10)))
 	}
 	Number("limits: eight calls, s", time.Since(start).Seconds(), 5)
 	if out, _ := exec.Command("pgrep", "-f", "^sleep "+mark).Output(); len(out) > 0 {
@@ -948,7 +963,9 @@ func many() {
 	w.WaitIdle(10 * time.Second)
 	close(stop)
 	<-watched
-	Number("many: 100 agents, 6 calls each, s", took, 30)
+	limit := math.Round(27000/float64(forCommands())) / 100
+	Number("many: limit for 100 agents, s", limit, 0) // kept in the result, as it is not the same everywhere
+	Number("many: 100 agents, 6 calls each, s", took, limit)
 	Number("many: copies at most, MB", float64(most), 1500)
 	Number("many: Swarm's memory, MB", Field(w.Proc("status"), "VmHWM")/1024, 250)
 	if c := w.copies(); len(c) > 0 {
