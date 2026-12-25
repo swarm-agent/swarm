@@ -240,10 +240,17 @@ pub struct Gone {
 /// What the stream tells the window.
 pub enum News {
     Frame(Frame),
+    /// Swarm does not answer any more. It is asked again until it does.
+    Lost,
     /// The connection was lost and is there again, or Swarm says that too much was
     /// missed: load everything again.
     Reload,
 }
+
+/// Nothing was asked.
+pub const SILENT: &str = "Swarm does not answer.";
+/// It was asked, and nobody knows whether it was done.
+pub const CUT: &str = "The connection was lost before Swarm answered.";
 
 #[derive(Clone)]
 pub struct Api {
@@ -252,18 +259,25 @@ pub struct Api {
 
 impl Api {
     pub fn new(dir: &Path) -> Api {
-        Api { socket: dir.join("swarm.sock") }
+        Api::at(dir.join("swarm.sock"))
     }
 
+    pub fn at(socket: PathBuf) -> Api {
+        Api { socket }
+    }
+
+    /// Asks once. A request that got no answer may have been done, so only the person asks again.
     /// HTTP/1.0, so that the answer is not cut into chunks and ends with the connection.
     fn ask(&self, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, BufReader<UnixStream>), String> {
-        let lost = |e: std::io::Error| format!("Swarm does not answer: {e}");
-        let mut s = UnixStream::connect(&self.socket).map_err(lost)?;
+        let mut s = UnixStream::connect(&self.socket).map_err(|_| SILENT)?;
+        let lost = |_| CUT;
         let body = body.map(Value::to_string).unwrap_or_default();
         write!(s, "{method} /v1{path} HTTP/1.0\r\nHost: swarm\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).map_err(lost)?;
         let mut r = BufReader::new(s);
         let mut line = String::new();
-        r.read_line(&mut line).map_err(lost)?;
+        if r.read_line(&mut line).map_err(lost)? == 0 {
+            return Err(CUT.into());
+        }
         let code = line.split(' ').nth(1).and_then(|c| c.parse().ok()).ok_or("Swarm gave no proper answer")?;
         while line.trim() != "" {
             line.clear();
@@ -358,13 +372,13 @@ impl Api {
     }
 
     /// A chat on the model that is chosen or recommended for the Orchestrator. Without a
-    /// title Swarm names it after its first message.
-    pub fn new_chat(&self, title: &str) -> Result<Session, String> {
-        self.call("POST", "/sessions", Some(json!({"kind": "chat", "title": title})))
+    /// title Swarm names it after its first message. The same key again is the same chat.
+    pub fn new_chat(&self, key: &str, title: &str) -> Result<Session, String> {
+        self.call("POST", "/sessions", Some(json!({"key": key, "kind": "chat", "title": title})))
     }
 
-    pub fn send(&self, session: &str, text: &str) -> Result<(), String> {
-        self.call::<Value>("POST", &format!("/sessions/{session}/messages"), Some(json!({"text": text}))).map(|_| ())
+    pub fn send(&self, key: &str, session: &str, text: &str) -> Result<(), String> {
+        self.call::<Value>("POST", &format!("/sessions/{session}/messages"), Some(json!({"key": key, "text": text}))).map(|_| ())
     }
 
     pub fn stop(&self, session: &str) -> Result<(), String> {
@@ -386,10 +400,10 @@ impl Api {
 
     /// Follows everything that changes until `stop` is set.
     pub fn follow(self, mut seq: i64, stop: Arc<AtomicBool>, to: UnboundedSender<News>) {
-        let mut lost = false;
+        let mut missed = 0;
         while !stop.load(Ordering::Relaxed) {
             if let Ok((200, r)) = self.ask("GET", &format!("/events?after={seq}&text=all"), None) {
-                if std::mem::take(&mut lost) && to.unbounded_send(News::Reload).is_err() {
+                if std::mem::take(&mut missed) > 0 && to.unbounded_send(News::Reload).is_err() {
                     return;
                 }
                 for line in r.lines() {
@@ -408,10 +422,28 @@ impl Api {
                     }
                 }
             }
-            lost = true;
-            std::thread::sleep(Duration::from_millis(300));
+            // Once can be Swarm cutting off who is too slow.
+            missed += 1;
+            if missed == 2 && to.unbounded_send(News::Lost).is_err() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(300 * missed.min(7)));
         }
     }
+}
+
+/// A program that is started so ends with the thread that started it, also when the app is
+/// killed. Only Linux knows this.
+pub fn ends_with_app(c: &mut Command) {
+    #[cfg(target_os = "linux")]
+    unsafe {
+        std::os::unix::process::CommandExt::pre_exec(c, || {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+            Ok(())
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = c;
 }
 
 /// Whether Swarm starts with the computer; `set` changes it first.
@@ -453,15 +485,8 @@ impl Daemon {
         }
         // A process group of its own: closing the terminal of the app does not end it.
         std::os::unix::process::CommandExt::process_group(&mut c, 0);
-        #[cfg(target_os = "linux")]
         if trial {
-            // Also when the app is killed.
-            unsafe {
-                std::os::unix::process::CommandExt::pre_exec(&mut c, || {
-                    libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
-                    Ok(())
-                });
-            }
+            ends_with_app(&mut c);
         }
         let mut child = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(log).spawn().map_err(|e| format!("Swarm could not be started: {e}"))?;
         for _ in 0..200 {

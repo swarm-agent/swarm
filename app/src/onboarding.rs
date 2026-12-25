@@ -3,7 +3,7 @@
 //! anything.
 
 use gpui::prelude::*;
-use gpui::{Context, Div, FontWeight, div, px};
+use gpui::{ClipboardItem, Context, Div, FontWeight, div, px};
 
 use crate::app::App;
 use crate::chat::working;
@@ -23,32 +23,34 @@ impl App {
         self.input.update(cx, |i, _| i.set_placeholder(hint));
         let t = self.theme;
         let s = self.swarm.read(cx);
+        let up = s.is_up();
         let (ready, fresh, found) = (s.is_ready(), s.messages.is_empty() && s.sending.is_none(), s.folders.as_ref().map(Vec::len));
         let mut talk = col().w_full().min_w_0().max_w(px(720.)).gap(px(18.)).child(mark(38.)).child(
             col().gap(px(8.)).child(title(&t, "Hi, I'm your Orchestrator")).child(body(&t, "You tell me what you want done, in any of your projects. I give the work to agents, many at once, and come back when it is finished.")),
         );
         talk = talk.child(if ready { body(&t, "I think with this:") } else { body(&t, "First I need an AI to think with. One is enough.") }).child(self.connect(true, cx));
         if ready {
-            talk = talk.child(body(&t, "Agents run commands on this computer, as you. When one could do harm:")).child(self.permissions(cx));
+            talk = talk.child(body(&t, format!("Agents run commands on {}, as you. When one could do harm:", self.swarm.read(cx).place.computer()))).child(self.permissions(cx));
         }
         if ready && fresh {
             let some = found.unwrap_or(0) > 0;
+            let there = self.swarm.read(cx).place.server.as_ref().map(|s| format!(" on {s}")).unwrap_or_default();
             let next = match found {
                 None => "I am looking for your repositories.".to_string(),
-                Some(0) => "I found no repositories in your home folder. Tell me what you want to build, or where your code is.".into(),
-                Some(n) => format!("I found {} in your home folder. Shall I look at the ones you use and suggest how to set them up? Or tell me yourself, below.", if n == 1 { "one repository".into() } else { format!("{n} repositories") }),
+                Some(0) => format!("I found no repositories in your home folder{there}. Tell me what you want to build, or where your code is."),
+                Some(n) => format!("I found {} in your home folder{there}. Shall I look at the ones you use and suggest how to set them up? Or tell me yourself, below.", if n == 1 { "one repository".into() } else { format!("{n} repositories") }),
             };
             talk = talk.child(body(&t, next).text_color(t.text)).when(some, |d| {
                 d.child(row().gap(px(10.)).child(button(&t, "look", "Yes, have a look", true, true).on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.send(LOOK.into(), cx))))).child(self.skip("skip", "Skip for now", cx)))
             });
         }
         talk = talk.child(self.transcript(cx));
-        let top = row().flex_none().h(px(40.)).px(px(14.)).justify_end().child(self.skip("leave", "Skip for now", cx));
+        let top = row().flex_none().px(px(12.)).pt(px(12.)).justify_between().child(self.which(cx)).child(self.skip("leave", "Skip for now", cx));
         col()
             .size_full()
             .child(top)
             .child(div().id("talk").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.reading.scroll).on_scroll_wheel(cx.listener(|a, _, _, cx| a.turned(cx))).child(row().justify_center().px(px(28.)).pb(px(36.)).child(talk)))
-            .child(row().flex_none().justify_center().px(px(28.)).pb(px(20.)).child(div().w_full().min_w_0().max_w(px(720.)).child(col().gap(px(10.)).child(self.asks(cx)).child(self.composer(ready, cx)))))
+            .child(row().flex_none().justify_center().px(px(28.)).pb(px(20.)).child(div().w_full().min_w_0().max_w(px(720.)).child(col().gap(px(10.)).child(self.asks(cx)).child(self.composer(ready && up, cx)))))
     }
 
     /// The providers; `who_too` says which models are recommended.
@@ -56,9 +58,10 @@ impl App {
         let t = self.theme;
         let s = self.swarm.read(cx);
         if s.providers.is_empty() {
-            return col().when(s.problem.is_empty(), |d| d.child(working(&t, "starting", "Starting Swarm and looking for a login")));
+            return col().when(s.problem.is_empty(), |d| d.child(working(&t, "starting", if s.place.server.is_some() { "Looking for a login" } else { "Starting Swarm and looking for a login" })));
         }
         let (out, waiting) = (s.signed_out, s.signing_in);
+        let server = s.place.server.as_ref();
         let list: Vec<(String, Provider)> = s.providers.iter().map(|(k, p)| (k.clone(), p.clone())).collect();
         col().gap(px(10.)).children(list.into_iter().enumerate().map(|(i, (key, p))| {
             let ready = p.ready && !out;
@@ -66,6 +69,13 @@ impl App {
                 (Some(o), Some(k)) => format!("Orchestrator: {}, {} thinking.  Agents: {}, {} thinking.", s.model_name(&o.model), o.effort, s.model_name(&k.model), k.effort),
                 _ => String::new(),
             };
+            // Only somebody on the server can sign in there.
+            let there = server.zip(p.fix.as_ref()).filter(|(_, f)| !ready && !f.command.is_empty()).map(|(s, f)| {
+                // Its folder for programs of one user is often not known to a command over ssh.
+                let command = format!("ssh -t {s} \x27PATH=~/.local/bin:$PATH {}\x27", f.command.join(" "));
+                self.in_terminal(format!("Sign in on {s}, in a terminal:"), command, cx)
+            });
+            let by_hand = there.is_some();
             let label = p.fix.as_ref().map_or(format!("Sign in to {}", p.name), |f| f.label.clone());
             panel(&t).p(px(18.)).gap(px(10.)).when(ready, |d| d.border_color(t.ok.opacity(0.5))).child(
                 row()
@@ -73,11 +83,24 @@ impl App {
                     .child(col().flex_1().min_w_0().gap(px(2.)).child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).child(p.name.clone())).child(small(&t, p.about.clone())))
                     .map(|d| match (ready, waiting) {
                         (true, _) => d.child(row().gap(px(8.)).text_size(px(14.)).text_color(t.ok).child("✓ Signed in")),
+                        _ if by_hand => d,
                         (_, true) => d.child(working(&t, "signing", "Finish in your browser")),
                         _ => d.child(button(&t, ("fix", i), label, true, true).on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.fix(&key, cx))))),
                     }),
-            ).when(ready && who_too && !who.is_empty(), |d| d.child(small(&t, who)))
+            ).children(there).when(ready && who_too && !who.is_empty(), |d| d.child(small(&t, who)))
         }))
+    }
+
+    /// Something the person has to run, with a button that copies it.
+    fn in_terminal(&self, why: String, command: String, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let line = div().flex_1().min_w_0().font_family(MONO).text_size(px(13.)).line_height(px(19.)).child(command.clone());
+        let copy = link(&t, "copy", if self.copied { "Copied" } else { "Copy" }).text_color(t.accent).on_click(cx.listener(move |a, _, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(command.clone()));
+            a.copied = true;
+            cx.notify();
+        }));
+        col().gap(px(6.)).child(small(&t, why)).child(row().gap(px(8.)).px(px(10.)).py(px(5.)).rounded(px(7.)).bg(t.bg).child(line).child(copy))
     }
 
     /// The projects the Orchestrator suggests, and the button that adds them.

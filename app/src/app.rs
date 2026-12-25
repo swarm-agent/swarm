@@ -6,7 +6,9 @@ use gpui::{Context, Entity, FocusHandle, Focusable, Window, actions, div, px};
 use crate::home::Page;
 use crate::kit::*;
 use crate::reading::Reading;
-use crate::state::{Place, Role, Swarm, Told};
+use crate::place::Place;
+use crate::state::{Role, Swarm, Told};
+use crate::switch::Switch;
 use crate::text_input::TextInput;
 use crate::update::Update;
 
@@ -31,6 +33,10 @@ pub struct App {
     pub inside: bool,
     /// A newer build of the app.
     pub update: Update,
+    /// Which Swarm this is, and the others.
+    pub switch: Switch,
+    /// The command to sign in on a server was copied.
+    pub copied: bool,
     /// With the bar to try things out.
     pub trial: bool,
 }
@@ -47,6 +53,7 @@ impl App {
             if s.read(cx).look().light != a.light {
                 a.turn(cx);
             }
+            a.arrived(cx);
             let s = s.read(cx);
             let done = !s.world().projects.is_empty() && !s.running && s.cards.iter().all(|c| c.off || c.added);
             if !a.inside && s.loaded && (done || s.look().skipped) {
@@ -60,6 +67,17 @@ impl App {
                 Told::End => a.reading.follow(),
                 Told::Added if !a.inside => a.enter(cx),
                 Told::Added => {}
+                // The person decides whether to send it again. What is typed since stays.
+                Told::Unsent(text) => a.input.update(cx, |i, cx| {
+                    if i.is_empty() {
+                        i.set_text(text.clone(), cx);
+                    }
+                }),
+                Told::Arrived(text) => a.input.update(cx, |i, cx| {
+                    if i.text() == *text {
+                        i.set_text("", cx);
+                    }
+                }),
             }
             cx.notify();
         })
@@ -70,12 +88,13 @@ impl App {
         })
         .detach();
         window.focus(&input.focus_handle(cx));
-        App { swarm, theme, light: false, input, reading: Reading::default(), focus: cx.focus_handle(), page: Page::Thread, picking: None, removing: None, stopping: None, inside: false, update: Update::None, trial }
+        let switch = Switch::new(theme.input(), cx);
+        App { switch, copied: false, swarm, theme, light: false, input, reading: Reading::default(), focus: cx.focus_handle(), page: Page::Thread, picking: None, removing: None, stopping: None, inside: false, update: Update::None, trial }
     }
 
     pub fn send(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let s = self.swarm.read(cx);
-        if !s.is_ready() || s.example.is_some() || s.sending.is_some() || self.input.read(cx).text().trim().is_empty() {
+        if !s.is_up() || !s.is_ready() || s.example.is_some() || s.sending.is_some() || self.input.read(cx).text().trim().is_empty() {
             return;
         }
         let text = self.input.update(cx, |i, cx| i.take_text(cx));
@@ -149,6 +168,7 @@ impl App {
         self.light = !self.light;
         self.theme = if self.light { Theme::light() } else { Theme::dark() };
         self.input.update(cx, |i, _| i.set_colors(self.theme.input()));
+        self.switch.set_colors(self.theme.input(), cx);
         cx.notify();
     }
 
@@ -180,10 +200,15 @@ impl App {
 impl Render for App {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
-        let screen = if self.inside { self.home(cx).into_any_element() } else { self.onboarding(cx).into_any_element() };
+        let screen = match () {
+            _ if self.inside => self.home(cx).into_any_element(),
+            _ if !self.trial && !self.swarm.read(cx).loaded => self.waiting(cx),
+            _ => self.onboarding(cx).into_any_element(),
+        };
         let trial = self.trial.then(|| self.trial_bar(cx).into_any_element());
         col()
             .size_full()
+            .relative()
             .key_context("App")
             .on_action(cx.listener(|a, _: &New, window, cx| {
                 if a.inside {
@@ -198,7 +223,9 @@ impl Render for App {
                 }
             }))
             .on_action(cx.listener(|a, _: &Back, window, cx| {
-                if a.page != Page::Thread {
+                if a.switch.is_open() {
+                    a.close_menu(window, cx);
+                } else if a.page != Page::Thread {
                     a.show(Page::Thread, window, cx);
                 }
             }))
@@ -206,7 +233,9 @@ impl Render for App {
             .font_family(FONT)
             .text_color(t.text)
             .child(div().flex_1().min_h_0().child(screen))
+            .children(self.lost(cx))
             .children(self.notice(false, cx))
             .children(trial)
+            .children(self.menu(cx))
     }
 }

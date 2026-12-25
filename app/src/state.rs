@@ -10,10 +10,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures::StreamExt;
 use futures::channel::mpsc::unbounded;
-use gpui::{Context, EventEmitter};
+use gpui::{Context, EventEmitter, Task};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::place::Place;
+use crate::remote::{Line, Remote};
 use crate::swarm::*;
 use crate::world::{HOUR, Hour, World, clock};
 
@@ -68,18 +70,28 @@ impl Role {
     }
 }
 
-/// Where Swarm is, and which home folder it looks in.
-#[derive(Clone)]
-pub struct Place {
-    pub dir: PathBuf,
-    pub home: Option<PathBuf>,
-    /// A Swarm of its own that is gone when the app ends.
-    pub trial: bool,
+/// What leads to Swarm, and ends when it is dropped.
+enum Way {
+    Here(Daemon),
+    There(Remote),
+}
+
+/// A message that Swarm did not confirm. Sent again it has the same key, so it arrives once.
+struct Unsent {
+    open: String,
+    /// The newest message there at that time.
+    after: i64,
+    text: String,
+    key: String,
 }
 
 pub struct Swarm {
     pub place: Place,
-    daemon: Option<Daemon>,
+    way: Option<Way>,
+    pub line: Line,
+    /// The person's home folder where Swarm is.
+    home: PathBuf,
+    unsent: Option<Unsent>,
     /// Ends what still runs for an earlier start.
     stop: Arc<AtomicBool>,
     pub problem: String,
@@ -128,6 +140,10 @@ pub enum Told {
     End,
     /// All cards that were on are projects now.
     Added,
+    /// This may not have arrived.
+    Unsent(String),
+    /// It had arrived.
+    Arrived(String),
 }
 
 impl EventEmitter<Told> for Swarm {}
@@ -139,8 +155,11 @@ pub fn now() -> i64 {
 impl Swarm {
     pub fn new(place: Place, cx: &mut Context<Self>) -> Swarm {
         let mut s = Swarm {
+            home: place.home.clone().or_else(std::env::home_dir).unwrap_or_default(),
             place,
-            daemon: None,
+            way: None,
+            line: Line::Connecting,
+            unsent: None,
             stop: Default::default(),
             problem: String::new(),
             refused: String::new(),
@@ -174,7 +193,7 @@ impl Swarm {
     /// Everything from the beginning. While trying out, with an empty Swarm.
     pub fn restart(&mut self, cx: &mut Context<Self>) {
         self.stop.store(true, Ordering::Relaxed);
-        let old = self.daemon.take();
+        let old = self.way.take();
         cx.background_executor().spawn(async move { drop(old) }).detach();
         let signed_out = self.signed_out;
         // The look belongs to who sits here, not to what is tried out.
@@ -184,13 +203,91 @@ impl Swarm {
         cx.notify();
     }
 
-    /// The app ends. A Swarm to try things out ends with it.
+    /// The app ends. A Swarm to try things out ends with it, and the way to a server.
     pub fn end(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        self.daemon = None;
+        self.way = None;
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
+        match self.place.server.clone() {
+            Some(host) => self.connect(host, cx),
+            None => self.start_here(cx),
+        }
+    }
+
+    /// Leads to a server, and stays with it: the way there comes back by itself.
+    fn connect(&mut self, host: String, cx: &mut Context<Self>) {
+        let (tell, mut lines) = unbounded();
+        match Remote::open(host, tell) {
+            Ok(r) => self.way = Some(Way::There(r)),
+            Err(e) => self.line = Line::Lost(e),
+        }
+        let (stop, mut first) = (self.stop.clone(), true);
+        cx.spawn(async move |this, cx| {
+            while let Some(line) = lines.next().await {
+                let go_on = this.update(cx, |s, cx| {
+                    if stop.load(Ordering::Relaxed) {
+                        return false;
+                    }
+                    s.turn(line);
+                    if let Line::Up(home) = &s.line {
+                        s.home = home.clone();
+                        if !s.loaded {
+                            s.load(cx);
+                        }
+                        if std::mem::take(&mut first) {
+                            s.watch_providers(cx);
+                            s.watch_use(cx);
+                        }
+                    }
+                    cx.notify();
+                    true
+                });
+                if !go_on.unwrap_or(false) {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn turn(&mut self, line: Line) {
+        // That it is lost is said once, and not for each thing that was asked then.
+        if matches!(line, Line::Lost(_)) && [SILENT, CUT].contains(&self.problem.as_str()) {
+            self.problem.clear();
+        }
+        self.line = line;
+    }
+
+    /// Whether Swarm answers, as far as the app knows.
+    pub fn is_up(&self) -> bool {
+        matches!(self.line, Line::Up(_))
+    }
+
+    /// Why there is nothing to see, or nothing new.
+    pub fn trouble(&self) -> Option<&String> {
+        match &self.line {
+            Line::Lost(why) => Some(why),
+            _ if !self.loaded && !self.problem.is_empty() => Some(&self.problem),
+            _ => None,
+        }
+    }
+
+    /// Tries again to reach Swarm, at once.
+    pub fn again(&mut self, cx: &mut Context<Self>) {
+        match &self.way {
+            Some(Way::There(r)) => {
+                r.again();
+                self.problem.clear();
+                self.line = Line::Connecting;
+                cx.notify();
+            }
+            _ => self.restart(cx),
+        }
+    }
+
+    fn start_here(&mut self, cx: &mut Context<Self>) {
         let mut place = self.place.clone();
         if place.trial {
             place.dir = place.dir.join(format!("{}-{}", std::process::id(), now()));
@@ -204,12 +301,13 @@ impl Swarm {
                 }
                 match started {
                     Ok(d) => {
-                        s.daemon = Some(d);
+                        s.way = Some(Way::Here(d));
+                        s.line = Line::Up(s.home.clone());
                         s.load(cx);
                         s.watch_providers(cx);
                         s.watch_use(cx);
                     }
-                    Err(e) => s.problem = e,
+                    Err(e) => (s.line, s.problem) = (Line::Lost(e.clone()), e),
                 }
                 cx.notify();
             });
@@ -218,12 +316,20 @@ impl Swarm {
     }
 
     fn api(&self) -> Option<Api> {
-        self.daemon.as_ref().map(|d| d.api.clone())
+        self.way.as_ref().map(|w| match w {
+            Way::Here(d) => d.api.clone(),
+            Way::There(r) => r.api.clone(),
+        })
     }
 
     /// Asks Swarm for something away from the window, then uses the answer in it.
     fn ask<T: Send + 'static>(&mut self, cx: &mut Context<Self>, ask: impl FnOnce(Api) -> Result<T, String> + Send + 'static, then: impl FnOnce(&mut Self, Result<T, String>, &mut Context<Self>) + 'static) {
-        let Some(api) = self.api() else { return };
+        self.asked(cx, ask, then).detach();
+    }
+
+    /// The same, for who waits until it is done.
+    fn asked<T: Send + 'static>(&mut self, cx: &mut Context<Self>, ask: impl FnOnce(Api) -> Result<T, String> + Send + 'static, then: impl FnOnce(&mut Self, Result<T, String>, &mut Context<Self>) + 'static) -> Task<()> {
+        let Some(api) = self.api() else { return Task::ready(()) };
         let stop = self.stop.clone();
         cx.spawn(async move |this, cx| {
             let got = cx.background_executor().spawn(async move { ask(api) }).await;
@@ -234,14 +340,15 @@ impl Swarm {
                 }
             });
         })
-        .detach();
     }
 
     fn fail<T>(&mut self, got: Result<T, String>) -> Option<T> {
         match got {
             Ok(v) => Some(v),
             Err(e) => {
-                self.problem = e;
+                if !matches!(self.line, Line::Lost(_)) {
+                    self.problem = e;
+                }
                 None
             }
         }
@@ -253,8 +360,10 @@ impl Swarm {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
-        self.ask(cx, |api| Ok((api.projects()?, api.settings()?, api.automations()?, api.sessions()?)), |s, got, cx| {
-            let Some((projects, settings, automations, (sessions, seq))) = s.fail(got) else { return };
+        // The sessions come first, with the number to follow from: what changes while the rest
+        // is read comes with the stream.
+        self.ask(cx, |api| Ok((api.sessions()?, api.projects()?, api.settings()?, api.automations()?)), |s, got, cx| {
+            let Some(((sessions, seq), projects, settings, automations)) = s.fail(got) else { return };
             s.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
             (s.world.projects, s.world.automations, s.world.sessions) = (projects, automations, sessions);
             s.world.sort_automations();
@@ -310,14 +419,17 @@ impl Swarm {
         cx.spawn(async move |this, cx| {
             while !stop.load(Ordering::Relaxed) {
                 let asked = this.update(cx, |s, cx| {
-                    s.ask(cx, |api| api.machine(), |s, got, _| s.world.machines = got.into_iter().collect());
+                    let mut asked = vec![s.asked(cx, |api| api.machine(), |s, got, _| s.world.machines = got.into_iter().collect())];
                     if !std::mem::take(&mut s.used) {
-                        return;
+                        return asked;
                     }
                     let (at, midnight) = (now(), clock(now()).1);
                     let ask = move |api: Api| Ok((api.usage(midnight, "")?, api.usage(at - 23 * HOUR, "hour")?, api.usage(at - 30 * 24 * HOUR, "project")?, api.usage(at - 30 * 24 * HOUR, "automation")?, api.usage(0, "chat")?));
-                    s.ask(cx, ask, move |s, got, _| {
-                        let Ok((today, hours, month, automated, chats)) = got else { return };
+                    asked.push(s.asked(cx, ask, move |s, got, _| {
+                        let Ok((today, hours, month, automated, chats)) = got else {
+                            s.used = true;
+                            return;
+                        };
                         s.world.spent = chats.into_iter().map(|u| (u.group.get("chat").cloned().unwrap_or_default(), u.cost_nanos)).collect();
                         s.world.automated = automated;
                         s.world.month = month;
@@ -328,11 +440,14 @@ impl Swarm {
                             Hour { name: name[11..].to_string(), used }
                         };
                         s.world.hours = (0..24).rev().map(hour).collect();
-                    });
+                    }));
+                    asked
                 });
-                if asked.is_err() {
-                    return;
-                }
+                // Not the next time before this is there: a server can be slow.
+                match asked {
+                    Ok(asked) => futures::future::join_all(asked).await,
+                    Err(_) => return,
+                };
                 cx.background_executor().timer(Duration::from_secs(3)).await;
             }
         })
@@ -353,7 +468,14 @@ impl Swarm {
                     }
                     match n {
                         News::Frame(f) => s.apply(f, cx),
-                        News::Reload => s.reload(cx),
+                        News::Lost if s.is_up() && s.place.server.is_some() => s.turn(Line::Lost(format!("Swarm on {} does not answer.", s.place.name()))),
+                        News::Lost => {}
+                        News::Reload => {
+                            if !s.is_up() {
+                                s.line = Line::Up(s.home.clone());
+                            }
+                            s.reload(cx)
+                        }
                     }
                     cx.notify();
                     true
@@ -369,6 +491,9 @@ impl Swarm {
     fn reload(&mut self, cx: &mut Context<Self>) {
         self.ask(cx, |api| Ok((api.projects()?, api.settings()?, api.automations()?, api.sessions()?.0)), |s, got, cx| {
             let Some((projects, settings, automations, sessions)) = s.fail(got) else { return };
+            // What went wrong while the way was lost is over.
+            s.problem.clear();
+            s.refused.clear();
             s.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
             (s.world.projects, s.world.automations, s.used) = (projects, automations, true);
             s.world.sort_automations();
@@ -537,7 +662,7 @@ impl Swarm {
         }
         let (open, after) = (self.open.clone(), self.messages.iter().map(|m| m.n).max().unwrap_or(0));
         let asked = open.clone();
-        self.ask(cx, move |api| api.messages(&asked, after), move |s, got, _| {
+        self.ask(cx, move |api| api.messages(&asked, after), move |s, got, cx| {
             // Something else was opened in the meantime.
             if s.open != open || s.example.is_some() {
                 return;
@@ -548,6 +673,10 @@ impl Swarm {
                 }
                 if m.role == "user" {
                     s.sending = None;
+                    if s.unsent.as_ref().is_some_and(|u| u.open == open && u.after < m.n && u.text == m.text.trim()) {
+                        s.unsent = None;
+                        cx.emit(Told::Arrived(m.text.trim().to_string()));
+                    }
                 }
                 if m.role == "assistant" {
                     s.written.retain(|l| l.step > m.step);
@@ -726,8 +855,7 @@ impl Swarm {
 
     /// A folder as people write it: "~/code/shop".
     pub fn tidy(&self, path: &str) -> String {
-        let home = self.place.home.clone().or_else(std::env::home_dir).unwrap_or_default();
-        std::path::Path::new(path).strip_prefix(&home).map_or(path.to_string(), |p| format!("~/{}", p.display()))
+        std::path::Path::new(path).strip_prefix(&self.home).map_or(path.to_string(), |p| format!("~/{}", p.display()))
     }
 
     pub fn is_ready(&self) -> bool {
@@ -766,7 +894,7 @@ impl Swarm {
     /// Does what makes a provider ready. The provider's own program signs the person
     /// in; Swarm never sees a password or key.
     pub fn fix(&mut self, name: &str, cx: &mut Context<Self>) {
-        self.signing_in = true;
+        self.signing_in = self.place.server.is_none();
         cx.notify();
         if self.signed_out {
             // Only to see it: nobody is signed in or out.
@@ -784,7 +912,8 @@ impl Swarm {
         if !fix.link.is_empty() {
             cx.open_url(&fix.link);
         }
-        if let Some((program, args)) = fix.command.split_first() {
+        // Here it would sign in this PC.
+        if let Some((program, args)) = fix.command.split_first().filter(|_| self.place.server.is_none()) {
             let run = Command::new(program).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
             match run {
                 Ok(mut child) => {
@@ -822,12 +951,16 @@ impl Swarm {
         cx.emit(Told::End);
         cx.notify();
         let (open, title) = (self.open.clone(), if self.first { "Setting up" } else { "" });
-        let to = open.clone();
+        let key = match self.unsent.take() {
+            Some(u) if (&u.open, &u.text) == (&open, &text) => u.key,
+            _ => format!("app-{}-{}", std::process::id(), now()),
+        };
+        let (to, words, same) = (open.clone(), text.clone(), key.clone());
         self.ask(
             cx,
             move |api| {
-                let to = if to.is_empty() { api.new_chat(title)?.id } else { to };
-                Ok((to.clone(), api.send(&to, &text)))
+                let to = if to.is_empty() { api.new_chat(&same, title)?.id } else { to };
+                Ok((to.clone(), api.send(&same, &to, &words)))
             },
             move |s, got, cx| {
                 if s.open != open || s.sending.is_none() {
@@ -837,8 +970,15 @@ impl Swarm {
                     s.open = to;
                     sent
                 });
+                // On a slow way the news of its end can be there before this is.
+                if let Some(x) = s.world.session(&s.open).filter(|x| open.is_empty() && x.messages > 0 && !x.runs()) {
+                    (s.running, s.problem) = (false, x.problem());
+                }
                 if let Err(e) = sent {
                     (s.sending, s.running, s.problem) = (None, false, e);
+                    cx.emit(Told::Unsent(text.clone()));
+                    let after = s.messages.iter().map(|m| m.n).max().unwrap_or(0);
+                    s.unsent = Some(Unsent { open: s.open.clone(), after, text, key });
                 }
                 s.read_messages(cx);
             },
@@ -877,7 +1017,7 @@ impl Swarm {
         self.adding = true;
         cx.notify();
         let cards: Vec<Card> = self.cards.iter().filter(|c| !c.off && !c.added).cloned().collect();
-        let home = self.place.home.clone().or_else(std::env::home_dir).unwrap_or_default();
+        let home = self.home.clone();
         let at = home.clone();
         self.ask(
             cx,

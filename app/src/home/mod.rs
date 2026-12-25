@@ -39,7 +39,9 @@ impl App {
         };
         self.input.update(cx, |i, _| i.set_placeholder(hint));
         let cx = &*cx;
-        let (look, new) = (self.swarm.read(cx).look(), self.swarm.read(cx).open.is_empty());
+        let s = self.swarm.read(cx);
+        // What was just said is shown at once, also where the thread takes a moment to begin.
+        let (look, new) = (s.look(), s.open.is_empty() && s.sending.is_none());
         let middle = match self.page {
             Page::Settings => self.settings(cx),
             Page::Usage => self.usage(cx),
@@ -134,7 +136,7 @@ impl App {
                     .flex_none()
                     .p(px(12.))
                     .gap(px(10.))
-                    .child(row().px(px(6.)).pt(px(4.)).gap(px(9.)).child(mark(20.)).child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).child("Swarm")))
+                    .child(self.which(cx))
                     .child(self.now_card(cx))
                     .child(self.new_thread(cx)),
             )
@@ -209,7 +211,7 @@ impl App {
                         .when(more > 0, |d| d.child(small(&t, format!("and {more} more")).px(px(34.)))),
                 ),
             )
-            .child(col().px(px(18.)).pt(px(14.)).border_t_1().border_color(t.line).child(self.machines(cx)))
+            .when(!w.machines.is_empty(), |d| d.child(col().px(px(18.)).pt(px(14.)).border_t_1().border_color(t.line).child(self.machines(cx))))
             .into_any_element()
     }
 

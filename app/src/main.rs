@@ -7,9 +7,12 @@ mod home;
 mod kit;
 mod onboarding;
 mod permit;
+mod place;
 mod reading;
+mod remote;
 mod state;
 mod swarm;
+mod switch;
 mod text_input;
 mod update;
 mod world;
@@ -22,6 +25,8 @@ const USAGE: &str = "swarm-app opens Swarm in a window, and starts it if it is n
 
   --dir FOLDER    where Swarm keeps everything; ~/.swarm if not given
   --home FOLDER   where to look for repositories; your home folder if not given
+  --server NAME   the Swarm on a server, by its SSH name; without it and without --dir the
+                  app opens the one that was chosen last
   --try           a new, empty Swarm that is gone when the window closes, with a bar
                   to begin again or to fill it with a made-up busy day
   --version       say which version this is
@@ -29,13 +34,21 @@ const USAGE: &str = "swarm-app opens Swarm in a window, and starts it if it is n
 
 fn main() {
     let home = std::env::home_dir().unwrap_or_default();
-    let mut place = state::Place { dir: home.join(".swarm"), home: None, trial: false };
+    let mut place = place::Place { dir: home.join(".swarm"), home: None, server: None, trial: false };
+    let mut chosen = false;
     let mut arrival = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().map(PathBuf::from);
         match a.as_str() {
-            "--dir" => place.dir = value().unwrap_or(place.dir),
+            "--dir" => (place.dir, chosen) = (value().unwrap_or(place.dir), true),
+            "--server" => match args.next().as_deref().and_then(remote::host) {
+                Some(name) => (place.server, chosen) = (Some(name), true),
+                None => {
+                    print!("{USAGE}");
+                    std::process::exit(2);
+                }
+            },
             "--home" => place.home = value(),
             "--try" => (place.trial, place.dir) = (true, std::env::temp_dir().join("swarm-try")),
             // How an older build starts this one, to go on where the person is.
@@ -49,6 +62,11 @@ fn main() {
                 std::process::exit(2);
             }
         }
+    }
+    if place.trial {
+        place.server = None;
+    } else if !chosen {
+        place.server = place::Known::read().server;
     }
     Application::new().run(move |cx| {
         use text_input::*;

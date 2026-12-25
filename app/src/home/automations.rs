@@ -301,7 +301,7 @@ impl App {
 
     /// Reads whether Swarm starts with the computer, or changes it.
     pub fn start_with_computer(&mut self, to: Option<bool>, cx: &mut Context<Self>) {
-        if !self.trial {
+        if !self.trial && self.swarm.read(cx).place.server.is_none() {
             self.swarm.update(cx, |s, cx| s.autostart(to, cx));
         }
     }

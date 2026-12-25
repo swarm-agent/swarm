@@ -1,7 +1,7 @@
 # The app
 
 Swarm in a window: Rust and [GPUI](https://gpui.rs). It is one client of the
-[API](../docs/api.md) and keeps nothing itself; if Swarm is not running, it starts it.
+[API](../docs/api.md) and keeps nothing itself but where Swarm is; if it is not running on this PC, the app starts it.
 
     cargo build --release
     go build -C .. -o app/target/release/swarm ./cmd/swarm
@@ -14,6 +14,23 @@ given with `--home`. Agents that are started there do real work, in copies.
 Both sides of the main screen fold away: Ctrl B the threads, Ctrl Alt B the agents. Ctrl N
 begins a thread, Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd instead of
 Ctrl. How the window looks is kept in Swarm, as the setting `app`.
+
+## A Swarm on a server
+
+At the top left stands which Swarm this is. A click there goes over to **This PC**, to a server
+that answered before, or to a new one: **Add a server** asks for the name you give `ssh`. All of
+`~/.ssh/config` counts, and the app never sees a key or password. Because it cannot answer
+questions either, `ssh NAME` has to work in a terminal without any. Swarm has to run there, with its
+folder at `~/.swarm`. `--server NAME` opens one for this time only.
+
+- One `ssh` holds the connection. It ends with the app, also when that is killed, or when you go over.
+- When the connection is lost, the app says so and connects again by itself, after 1 second and then
+  up to every 30. A network that is gone without a word is noticed after about 20 seconds. If the
+  server refuses you, it only tries again when you say so.
+- Nothing is sent twice by itself. A message that got no answer is in the box again, or in the thread
+  if it had arrived; sent again it arrives once. No Swarm is started on this PC instead.
+- To sign in to Claude there, the app shows the command for it. Starting with the computer is only for this PC.
+- Which one was open, and the servers, are in `~/.config/swarm-app.json`. To forget a server, take it out there.
 
 ## Automations
 
@@ -34,7 +51,7 @@ so in one line at the left, or below everything while the left side is folded aw
 start. A file that still changes, has the same in it, is older, or cannot say its `--version` does
 not count. Not with `--try`: that Swarm ends with its window.
 
-**Open** starts the new build with the same `--dir` and `--home`, tells it over a socket where the
+**Open** starts the new build with the same `--dir`, `--home` and `--server`, tells it over a socket where the
 person is, and ends the old one only when the new one has loaded the same: the page, the thread or
 agent, how far it was scrolled, the text that was not sent, and the window. Who was at the end is
 at the end again and follows; so is who read something that is not there any more. What is typed
@@ -71,6 +88,9 @@ environment for agents that work on Swarm has
 | File | What it does |
 | --- | --- |
 | `src/swarm.rs` | the connection: requests, the live stream, starting Swarm |
+| `src/remote.rs` | the connection to a server: `ssh`, its socket, and connecting again |
+| `src/place.rs` | where Swarm is, and the small file that keeps it |
+| `src/switch.rs` | going over to another Swarm, and what is said while there is no way to it |
 | `src/state.rs` | what the app knows and can do; no screen has knowledge of its own |
 | `src/kit.rs` | colors and small parts |
 | `src/chat.rs` | the conversation and the box to write in |

@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use crate::app::App;
 use crate::home::Page;
 use crate::kit::*;
-use crate::state::Place;
+use crate::place::Place;
 
 /// How often the program file is looked at.
 const LOOK: Duration = Duration::from_secs(2);
@@ -200,6 +200,9 @@ impl Next {
         if let Some(home) = &place.home {
             c.arg("--home").arg(home);
         }
+        if let Some(server) = &place.server {
+            c.arg("--server").arg(server);
+        }
         // A process group of its own: what ends this one does not end it.
         let child = c.stdin(OwnedFd::from(its)).process_group(0).spawn().map_err(|e| e.to_string())?;
         Ok(Next { child, link: Link(BufReader::new(mine)) })
@@ -351,11 +354,11 @@ impl App {
         cx.spawn_in(window, async move |this, cx| {
             let work = cx.background_executor().clone();
             loop {
-                let Ok((loaded, problem)) = this.read_with(cx, |a, cx| (a.swarm.read(cx).loaded, a.swarm.read(cx).problem.clone())) else { return };
+                let Ok((loaded, problem)) = this.read_with(cx, |a, cx| (a.swarm.read(cx).loaded, a.swarm.read(cx).trouble().cloned())) else { return };
                 if loaded {
                     break;
                 }
-                if !problem.is_empty() {
+                if let Some(problem) = problem {
                     let _ = link.say(problem); // the old one ends this one then
                     return;
                 }

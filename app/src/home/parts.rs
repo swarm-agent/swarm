@@ -215,7 +215,7 @@ impl App {
 
     pub fn write(&self, cx: &Context<Self>) -> Div {
         let s = self.swarm.read(cx);
-        self.composer(s.is_ready() || s.example.is_some(), cx)
+        self.composer(s.is_ready() && s.is_up() || s.example.is_some(), cx)
     }
 
     /// "3 agents are working."

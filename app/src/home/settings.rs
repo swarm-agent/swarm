@@ -10,7 +10,7 @@ use crate::state::Role;
 
 impl App {
     pub fn settings(&self, cx: &Context<Self>) -> AnyElement {
-        let refused = self.swarm.read(cx).refused.clone();
+        let (refused, here) = (self.swarm.read(cx).refused.clone(), self.swarm.read(cx).place.server.is_none());
         let page = col()
             .w_full()
             .min_w_0()
@@ -18,17 +18,17 @@ impl App {
             .gap(px(26.))
             .when(!refused.is_empty(), |d| d.child(small(&self.theme, refused).text_color(self.theme.err)))
             .child(self.part("Models", "For new threads and new agents. What runs now keeps its model.", col().gap(px(8.)).child(self.role(Role::Orchestrator, cx)).child(self.role(Role::Agents, cx))))
-            .child(self.part("Commands of agents", "They run on this computer, as you. A change counts at once, also for what waits now.", self.permissions(cx)))
+            .child(self.part("Commands of agents", format!("They run on {}, as you. A change counts at once, also for what waits now.", self.swarm.read(cx).place.computer()), self.permissions(cx)))
             .child(self.part("Connected", "", self.connect(false, cx)))
             .child(self.part("Projects", "To add or change one, just tell the Orchestrator.", self.projects(cx)))
             .child(self.part("What Swarm knows about you", "Say \u{201c}remember that…\u{201d} in any thread, and every thread knows it.", self.memory(cx)))
-            .when(!self.trial, |d| d.child(self.part("Start with the computer", "So automations and unfinished work go on without opening this window.", self.starts(cx))))
+            .when(!self.trial && here, |d| d.child(self.part("Start with the computer", "So automations and unfinished work go on without opening this window.", self.starts(cx))))
             .child(self.part("Look", "", self.colors(cx)));
         div().id("settings").size_full().overflow_y_scroll().child(row().justify_center().px(px(28.)).py(px(26.)).child(page)).into_any_element()
     }
 
-    fn part(&self, name: &'static str, about: &'static str, what: Div) -> Div {
-        let t = self.theme;
+    fn part(&self, name: &'static str, about: impl Into<SharedString>, what: Div) -> Div {
+        let (t, about) = (self.theme, about.into());
         col().gap(px(10.)).child(col().child(div().text_size(px(17.)).line_height(px(24.)).font_weight(FontWeight::BOLD).child(name)).when(!about.is_empty(), |d| d.child(small(&t, about)))).child(what)
     }
 

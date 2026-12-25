@@ -207,6 +207,8 @@ impl App {
         }
         if let Some(d) = s.doing() {
             parts.push((Part::Passing, working(&t, "doing", d).into_any_element()));
+        } else if s.is_opening() && s.is_up() && s.place.server.is_some() {
+            parts.push((Part::Passing, working(&t, "opening", "Opening").into_any_element()));
         }
         if !s.problem.is_empty() {
             parts.push((Part::Passing, small(&t, s.problem.clone()).text_color(t.err).into_any_element()));
