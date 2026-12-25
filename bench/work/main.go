@@ -1,13 +1,13 @@
 // Command work checks what an agent works with: its copy of a repository, its
 // tools, and its commands with the person's leave for risky ones. It uses Swarm only
-// through its API.
+// through its API, except in the part slow.
 //
 // The agents follow a script, not an AI: each message says which tools to use, so
 // every answer is known beforehand. It costs nothing.
 //
 //	go run ./bench/work          every part, about a minute
-//	go run ./bench/work auto     one part: files, place, auto, service, limits, waiting,
-//	                             crash, torn, odd or many
+//	go run ./bench/work auto     one part: files, place, auto, service, limits, slow,
+//	                             waiting, crash, torn, odd or many
 package main
 
 import (
@@ -25,6 +25,7 @@ import (
 	. "swarm/bench/kit"
 	"swarm/internal/provider"
 	"swarm/internal/provider/script"
+	"swarm/internal/run"
 	"swarm/wire"
 )
 
@@ -37,6 +38,7 @@ func main() {
 		Part{Name: "auto", Run: auto},
 		Part{Name: "service", Run: service},
 		Part{Name: "limits", Run: limits},
+		Part{Name: "slow", Run: slow},
 		Part{Name: "waiting", Run: waiting},
 		Part{Name: "crash", Run: crash},
 		Part{Name: "torn", Run: torn},
@@ -127,14 +129,29 @@ func (w *world) send(id string, steps ...[]provider.Call) {
 }
 
 // done waits until an agent has ended and gives what its tools answered since
-// message n.
+// message n. An agent can wait long for its turn, so what counts as hanging is a minute
+// in which nothing happens in all of Swarm, or in which others are served before it.
 func (w *world) done(id string, n int) (s wire.Session, answers []wire.Message) {
-	for end := time.Now().Add(60 * time.Second); ; time.Sleep(3 * time.Millisecond) {
+	var seq int64
+	began := time.Now()
+	quiet, look := began, began
+	for ; ; time.Sleep(3 * time.Millisecond) {
 		if s = Must(w.C.Session(bg, id)); s.Status != wire.Running {
 			break
 		}
-		if time.Now().After(end) {
-			Wrong("%s still runs after a minute", s.Title)
+		if time.Since(look) < 5*time.Second {
+			continue
+		}
+		look = time.Now()
+		if now := Must(w.C.Status(bg)).Seq; now != seq {
+			seq, quiet = now, look
+		}
+		if time.Since(quiet) > time.Minute {
+			Wrong("%s still runs, and nothing happened for a minute", s.Title)
+			break
+		}
+		if other := w.passed(s, began); other != "" {
+			Wrong("%s still runs, and %s asked later and got its answer a minute ago", s.Title, other)
 			break
 		}
 	}
@@ -144,6 +161,33 @@ func (w *world) done(id string, n int) (s wire.Session, answers []wire.Message) 
 		}
 	}
 	return
+}
+
+// passed names an agent whose command was asked for after the last sign of life of s, and
+// answered more than a minute ago. Commands get their turn one after the other, so an
+// agent that only waits for its own is not passed for so long.
+func (w *world) passed(s wire.Session, began time.Time) string {
+	since := max(s.Updated, began.UnixMilli())
+	ago := time.Now().Add(-time.Minute).UnixMilli()
+	if since > ago {
+		return ""
+	}
+	list, _, err := w.C.Sessions(bg, 200)
+	Must(0, err)
+	for _, o := range list {
+		if o.ID == s.ID || o.Updated < since {
+			continue
+		}
+		later := false
+		for _, m := range Must(w.C.Messages(bg, o.ID, 0, 1000)) {
+			if m.Role == "assistant" {
+				later = m.At > since
+			} else if later && m.Role == "tools" && m.At < ago && m.Calls[0].Name == "bash" && !m.Calls[0].Failed {
+				return o.Title
+			}
+		}
+	}
+	return ""
 }
 
 // do sends a message with calls and waits for all answers.
@@ -614,6 +658,31 @@ func limits() {
 	says("carry on after a stop", a[0], false, "half\n")
 }
 
+// busy is a file on a disk that has no time: the first write takes long.
+type busy struct {
+	strings.Builder
+	wait time.Duration
+}
+
+func (b *busy) Write(p []byte) (int, error) {
+	time.Sleep(b.wait)
+	b.wait = 0
+	return b.Builder.Write(p)
+}
+
+// slow runs a command by itself, because the API cannot make the disk busy.
+func slow() {
+	fmt.Println("slow: what a command wrote is kept when the disk is busy")
+	dir := Must(os.MkdirTemp("", "swarm-slow"))
+	defer os.RemoveAll(dir)
+	out, said := &busy{wait: 4 * time.Second}, &busy{wait: 4 * time.Second}
+	code, err := Must(run.New(dir)).Run(bg, run.Job{Dir: "/", Out: out, Err: said, Heavy: true,
+		Args: run.Shell(`echo begun; echo bad >&2; sleep 0.3; head -c 60000 /dev/zero | tr '\0' x; echo end; echo worse >&2`)})
+	if want := "begun\n" + strings.Repeat("x", 60000) + "end\n"; code != 0 || err != nil || out.String() != want || said.String() != "bad\nworse\n" {
+		Wrong("on a busy disk: code %d, %v, %d of %d bytes, and %q", code, err, out.Len(), len(want), said.String())
+	}
+}
+
 // waiting has far more commands that only wait than the computer has processors, and a
 // short one of another agent that must not wait for them.
 func waiting() {
@@ -761,6 +830,7 @@ func torn() {
 			}
 		}
 	}
+	w.WaitIdle(30 * time.Second) // an agent has ended a moment before its copy is gone
 	if left, _ := os.ReadDir(filepath.Join(w.repo, ".git/worktrees")); len(left) > 0 {
 		Wrong("%d copies that are gone are still in the person's repository", len(left))
 	}
@@ -866,7 +936,11 @@ func many() {
 			strings.HasPrefix(a[0].Text, fmt.Sprintf("d%d/sub/f3.txt:2:", i)) && strings.HasPrefix(a[3].Text, "1999\n 1 file changed") && a[5].Text == "+found it"
 		if !ok || w.git("diff", "--stat", "main", s.Branch) == "" {
 			if wrong++; wrong < 4 {
-				Wrong("agent %d: %s %s %.500v", i, s.Status, s.Error, a)
+				var ends []string
+				for _, m := range a {
+					ends = append(ends, m.Text[max(0, len(m.Text)-80):])
+				}
+				Wrong("agent %d: %s %s %q", i, s.Status, s.Error, ends)
 			}
 		}
 	}

@@ -70,6 +70,9 @@ func (w *world) end() {
 		Wrong("a hook of the repository was run")
 	}
 	w.WaitIdle(10 * time.Second) // an agent has ended a moment before its copy is gone
+	if left := w.git("for-each-ref", "refs/swarm"); left != "" {
+		Wrong("notes about merges are left: %s", left)
+	}
 	if left, _ := os.ReadDir(filepath.Join(w.Dir, "work", "copies")); len(left) > 0 {
 		Wrong("%d copies are left", len(left))
 	}
@@ -175,7 +178,7 @@ func (w *world) lands(id, into string) wire.Session {
 	if t := w.told(id); len(t) == 0 || !strings.Contains(t[len(t)-1], "Its work is in "+into) {
 		Wrong("the chat was not told that %q is in: %q", s.Title, t)
 	}
-	if left := w.git("for-each-ref", "refs/heads/swarm/*"+id[len(id)-6:], "refs/swarm"); left != "" {
+	if left := w.git("for-each-ref", "refs/heads/swarm/*"+id[len(id)-6:]); left != "" {
 		Wrong("after %q was merged these are left: %s", s.Title, left)
 	}
 	return s
@@ -245,6 +248,21 @@ func person() {
 	Must(0, os.Remove(filepath.Join(w.repo, "x.log")))
 	w.lands(t1, "main")
 	w.lands(t2, "main")
+
+	// Work that waits and then changes leaves no note about the old one.
+	w.put("later.txt", "private\n")
+	t = w.start("Changed while it waits", []calls{write("later.txt", "agent\n")}, []calls{write("more.txt", "x\n")})
+	w.stays(t, "later.txt")
+	Must(w.C.Send(bg, t, "", "more"))
+	w.stays(t, "later.txt")
+	Must(0, os.Remove(filepath.Join(w.repo, "later.txt")))
+	w.lands(t, "main")
+	w.put("b.txt", "mine again\n")
+	t = w.start("Clashes after it waited", []calls{write("b.txt", "agent\n")}, []calls{write("b.txt", "both\n")})
+	w.stays(t, "b.txt")
+	w.git("commit", "-q", "-am", "mine again")
+	w.lands(t, "main")
+	w.same("settled after it waited", w.has("b.txt")+w.has("later.txt")+w.has("more.txt"), "both\nagent\nx\n")
 
 	// They go to another branch while the agent works.
 	t = w.start("Elsewhere by now", []calls{bash("sleep 1; echo x > late.txt")})
