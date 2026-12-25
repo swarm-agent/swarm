@@ -15,7 +15,7 @@ import (
 // at the same time since then.
 func (w *Workshop) Turn(ctx context.Context) (done func(), beside func() bool, err error) {
 	t := w.turns
-	if done, err = t.take(ctx); err != nil {
+	if done, err = t.take(ctx, nil); err != nil {
 		return nil, nil, err
 	}
 	t.mu.Lock()
@@ -71,7 +71,7 @@ func (w *Workshop) Alone(ctx context.Context) (done func(), err error) {
 }
 
 // Take waits for a turn for something heavy that is no command of an agent.
-func (w *Workshop) Take(ctx context.Context) (done func(), err error) { return w.turns.take(ctx) }
+func (w *Workshop) Take(ctx context.Context) (done func(), err error) { return w.turns.take(ctx, nil) }
 
 // Asks says whether it is a command of an agent that talks through this connection.
 func (w *Workshop) Asks(c net.Conn) bool { return w.runner.Asks(c) }

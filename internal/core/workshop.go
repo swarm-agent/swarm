@@ -39,6 +39,9 @@ type Job struct {
 	Project     *wire.Project     // if the agent works for one
 	Environment *wire.Environment // if it has one
 	Lost        string            // what became of the environment it had, if it is not there any more
+	Check       string            // what Swarm runs on the finished work before it pushes it, if it does
+
+	Waits func(bool) // is told when a command waits for its turn, and when it has it
 }
 
 // Bench is the place of one agent. One goroutine uses it at a time.

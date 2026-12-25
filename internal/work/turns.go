@@ -37,6 +37,7 @@ type waiter struct {
 const (
 	between   = 200 * time.Millisecond // two commands that begin beyond those that always can
 	patience  = 3 * time.Second        // with processors that are busy
+	longWait  = time.Second            // after which a wait is worth to be noted
 	busyMost  = 0.6                    // of the processors: commands never get more than 0.75
 	freeLeast = 0.25                   // of the memory: what one command can take at most
 )
@@ -50,8 +51,9 @@ func newTurns() *turns {
 	}}
 }
 
-// take waits for a turn. done gives it back.
-func (t *turns) take(ctx context.Context) (done func(), err error) {
+// take waits for a turn. done gives it back. waits, if there is one, hears when that takes
+// long, and when it is over.
+func (t *turns) take(ctx context.Context, waits func(bool)) (done func(), err error) {
 	t.mu.Lock()
 	if t.runs < t.always && t.still == nil {
 		t.runs++
@@ -66,6 +68,15 @@ func (t *turns) take(ctx context.Context) (done func(), err error) {
 		go t.serve()
 	}
 	t.mu.Unlock()
+	if waits != nil {
+		select {
+		case <-mine:
+		case <-ctx.Done():
+		case <-time.After(longWait):
+			waits(true)
+			defer waits(false)
+		}
+	}
 	select {
 	case <-mine:
 		return t.done, nil

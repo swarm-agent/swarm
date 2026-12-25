@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"swarm/internal/provider"
 	"swarm/wire"
@@ -29,6 +31,9 @@ func (c *Core) StartTask(ctx context.Context, in wire.NewTask) (wire.Session, er
 func (c *Core) startTask(ctx context.Context, in wire.NewTask, automation string, also func(*Tx, string) error) (s wire.Session, err error) {
 	if strings.TrimSpace(in.Brief) == "" {
 		return s, refuse("the task has no brief")
+	}
+	if in.Minutes < 0 || in.Minutes > mostMinutes {
+		return s, refuse("minutes is from 1 to %d, or 0 for the usual %d", mostMinutes, usualMinutes)
 	}
 	if err := noSecret(in.Title, in.Brief); err != nil {
 		return s, err
@@ -109,7 +114,7 @@ func (c *Core) startTask(ctx context.Context, in wire.NewTask, automation string
 		}
 		id := newID("t")
 		if err := t.newSession(wire.Session{ID: id, Kind: wire.Task, Title: title, Model: model.Model, Effort: model.Effort, Repo: top, Into: into,
-			Chat: in.Chat, Project: p.ID, Environment: env, Automation: automation}, in.Key, base); err != nil {
+			Chat: in.Chat, Project: p.ID, Environment: env, Automation: automation, Minutes: cmp.Or(in.Minutes, usualMinutes)}, in.Key, base); err != nil {
 			return err
 		}
 		if _, err := t.hear(id, string(provider.User), "", in.Brief, true); err != nil {
@@ -202,6 +207,7 @@ func (c *Core) Tasks(ctx context.Context, chat string, limit int) ([]wire.Sessio
 		if err != nil {
 			return nil, err
 		}
+		s.spend(time.Now().UnixMilli())
 		list = append(list, s.Session)
 	}
 	return list, rows.Err()
@@ -358,6 +364,15 @@ func (c *Core) about(ctx context.Context, s sessionRow) (Job, error) {
 			j.Lost = "The environment that you were given, " + e.Name + ", is on another computer now."
 		default:
 			j.Environment = &e
+		}
+	}
+	delivered, err := c.Deliveries(ctx)
+	if err != nil {
+		return j, err
+	}
+	for _, d := range delivered {
+		if d.On && d.Project == s.Project && d.Folder == s.Repo && d.From == s.Into {
+			j.Check = d.Check
 		}
 	}
 	return j, nil

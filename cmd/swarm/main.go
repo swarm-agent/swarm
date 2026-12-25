@@ -291,12 +291,16 @@ func status(dir string) error {
 		for _, w := range []struct {
 			is   bool
 			what string
-		}{{a.Asks != nil, "waits for your OK"}, {a.Rests > 0, "waits for the plan"}, {a.Merging, "its work goes in"}} {
+		}{{a.Asks != nil, "waits for your OK"}, {a.Rests > 0, "waits for the plan"}, {a.Merging, "its work goes in"}, {a.Late, "over its time"}} {
 			if w.is {
 				what += ", " + w.what
 			}
 		}
-		fmt.Printf("  %s  %-50s %6s  $%.2f  %s\n", a.ID, a.Title, time.Since(time.UnixMilli(a.Since)).Round(time.Second), float64(a.Cost)/1e9, what)
+		took := time.Since(time.UnixMilli(a.Since)).Round(time.Second).String()
+		if a.Kind == wire.Task {
+			took = a.Spent.String()
+		}
+		fmt.Printf("  %s  %-50s %6s  $%.2f  %s\n", a.ID, a.Title, took, float64(a.Cost)/1e9, what)
 	}
 	return nil
 }

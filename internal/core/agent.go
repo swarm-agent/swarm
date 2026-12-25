@@ -185,6 +185,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		if err != nil {
 			return err
 		}
+		job.Waits = func(waits bool) { c.queue(id, waits) }
 		in := ctx
 		if s.pending > 0 { // the copy is there with work in it, which also a stop has to save
 			in = context.WithoutCancel(ctx)

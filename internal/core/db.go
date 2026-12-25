@@ -206,6 +206,17 @@ create table deliveries(
 	project text primary key,
 	body text not null -- all of it, as JSON
 ) without rowid;
+`, `
+-- Where the time of a session went, in milliseconds. It counts from here on.
+alter table sessions add column thinking integer not null default 0;
+alter table sessions add column commands integer not null default 0;
+alter table sessions add column waiting integer not null default 0;
+alter table sessions add column counted integer not null default 0; -- up to when
+alter table sessions add column queued integer not null default 0;  -- its command waits for its turn
+alter table sessions add column minutes integer not null default 0; -- of a task: its chat is told when it works for longer
+alter table sessions add column late integer not null default 0;    -- that was done
+update sessions set minutes=30 where kind='task';
+update sessions set counted=cast(unixepoch('subsec')*1000 as integer) where status='running';
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

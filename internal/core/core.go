@@ -96,6 +96,14 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 		return nil, err
 	}
 	go c.writer()
+	ids, err := c.ids(running)
+	if err == nil && len(ids) > 0 { // before anything else is saved
+		err = c.write(context.Background(), nil, func(t *Tx) error { return t.wasOff(ids) })
+	}
+	if err != nil {
+		c.Close()
+		return nil, err
+	}
 	if err := c.priceOld(); err != nil {
 		c.Close()
 		return nil, err
@@ -107,6 +115,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	}
 	go c.prune()
 	go c.ring()
+	go c.late()
 	go c.again()
 	return c, nil
 }
@@ -128,6 +137,9 @@ func (c *Core) Close() {
 	}
 	if err := c.hub.savePartials(); err != nil {
 		log.Printf("save half-written text: %v", err)
+	}
+	if err := c.countAll(); err != nil {
+		log.Printf("count the time of the agents: %v", err)
 	}
 	c.hub.closeAll()
 	c.judge.Close()
@@ -156,6 +168,7 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		return wire.Session{}, err
 	}
 	was, waits, merged, held := s.Status, s.Waits, s.Merged, s.holds()
+	s.spend(t.now)
 	if err := f(&s); err != nil {
 		return wire.Session{}, err
 	}
@@ -164,7 +177,7 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		s.Since = t.now
 	}
 	if s.Status != wire.Running {
-		s.Rests, s.asking = 0, nil
+		s.Rests, s.asking, s.queued = 0, nil, false
 	}
 	s.Asks = s.asking.waits()
 	t.freed = t.freed || held && !s.holds()
@@ -184,8 +197,8 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		settles = string(b)
 	}
 	// The cost is what the steps say, also those that f has just counted.
-	if err := t.row("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,asks=?,since=? where id=? returning cost,unpriced",
-		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, asks, s.Since, id).Scan(&s.Cost, &s.Unpriced); err != nil {
+	if err := t.row("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,asks=?,since=?,thinking=?,commands=?,waiting=?,counted=?,queued=?,late=? where id=? returning cost,unpriced",
+		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, asks, s.Since, s.Spent.Thinking, s.Spent.Commands, s.Spent.Waiting, s.counted, s.queued, s.Late, id).Scan(&s.Cost, &s.Unpriced); err != nil {
 		return wire.Session{}, err
 	}
 	if err := t.event(wire.Event{Session: &s.Session}); err != nil {
@@ -211,8 +224,8 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 
 func (t *Tx) newSession(s wire.Session, key, base string) error {
 	s.Status, s.Created, s.Updated, s.Since = wire.Idle, t.now, t.now, t.now
-	if _, err := t.exec("insert into sessions(id,key,kind,chat,project,environment,title,model,effort,repo,base,target,automation,status,created,updated,since) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-		s.ID, nullable(key), s.Kind, s.Chat, s.Project, s.Environment, s.Title, s.Model, s.Effort, s.Repo, base, s.Into, s.Automation, s.Status, s.Created, s.Updated, s.Since); err != nil {
+	if _, err := t.exec("insert into sessions(id,key,kind,chat,project,environment,title,model,effort,repo,base,target,automation,status,created,updated,since,minutes) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		s.ID, nullable(key), s.Kind, s.Chat, s.Project, s.Environment, s.Title, s.Model, s.Effort, s.Repo, base, s.Into, s.Automation, s.Status, s.Created, s.Updated, s.Since, s.Minutes); err != nil {
 		return err
 	}
 	return t.event(wire.Event{Session: &s})

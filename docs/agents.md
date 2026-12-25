@@ -80,6 +80,12 @@ does not work, the person decides. Choosing Bypass lets everything run that wait
 Git runs programs that settings in a repository can name. Swarm turns these off
 whenever it looks at files that an agent can change.
 
+## Testing
+
+An agent is told to test what it changed once, with the quickest thing that really shows that it works, and to fix the
+cause of what fails instead of getting around it. If Swarm [delivers](delivering.md) the branch that its work goes into, it also gets the
+check command and is told not to run all of it: Swarm does that once, before it pushes.
+
 ## What it does not do
 
 - Auto is a judgement and not a wall. A model can be wrong, and a script that an agent

@@ -83,6 +83,7 @@ type NewTask struct {
 	Brief       string `json:"brief"`
 	Model       string `json:"model,omitempty"` // empty: the setting "tasks", or else the model of the chat
 	Effort      string `json:"effort,omitempty"`
+	Minutes     int    `json:"minutes,omitempty"` // the chat is told when it works for longer; 0: 30
 }
 
 // Agent is the value of the settings "orchestrator" and "tasks".

@@ -25,7 +25,7 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | `GET`, `PATCH /v1/projects/{ref}/delivery` | where checked work of the project goes, and how that is; see [Delivering](#delivering) |
 | `GET`, `PATCH`, `DELETE /v1/environments/{ref}` | one card, by ID or name. `PATCH` has `name`, `about`, `setup`, `check`, `server`, `add_projects`, `remove_projects`, `set_variables`, `remove_variables` |
 | `GET /v1/tasks?chat=ID&limit=100` | tasks, of one chat or of all |
-| `POST /v1/tasks` `{key, chat, project, folder, environment, title, brief, model, effort}` | starts a task. `folder` is needed if the project has several. With `chat`, that chat hears when it ends |
+| `POST /v1/tasks` `{key, chat, project, folder, environment, title, brief, model, effort, minutes}` | starts a task. `folder` is needed if the project has several. With `chat`, that chat hears when it ends, and once if it works for longer than `minutes`, 30 if left out |
 | `POST /v1/chats/{id}/take` `{tasks}` | gives tasks to this chat |
 | `GET /v1/automations`, `POST /v1/automations` `{name, note, chat, same, project, folder, environment, after, wait, at, every, days, until, most}`, `PATCH /v1/automations/{id}`, `DELETE /v1/automations/{id}` | work that starts by itself; `every` is in milliseconds, 0 means once, and `days` are such as `mon`. With `after` it starts after work went into a project; see [Automations](#automations) and `wire.Automation` |
 | `POST /v1/automations/{id}/run`, `GET /v1/automations/{id}/runs` | start a run now; the newest 50 runs, as sessions |
@@ -71,6 +71,10 @@ Each `data` line is one update. Apply `text` first, then `events`.
     anything, and a stop works meanwhile.
     `since` is when it came into its status, so for a running one how long it works. `cost_nanos`
     is what its steps have cost so far, of a chat without its tasks; `unpriced` steps are missing in it.
+    `spent` is where its time went while it was `running`, in all its turns, in milliseconds: `thinking` (the
+    model), `commands` (and other tools) and `waiting` (for the person, the plan, the turn of a command, its work to go
+    in, or Swarm to be there again). Together they are its whole time. An event counts up to that event, an answer to a request up
+    to now. What was before Swarm counted this is missing.
   - `message`: a finished message without its text. If your live copy has the
     same `step` and `try` and as many bytes as `text_bytes` and `think_bytes`,
     it is the message. If not, get it with `after=n-1&limit=1`.
@@ -125,10 +129,12 @@ The work of a task goes into `into`, a branch of the person, when the agent is d
 - `unfinished`: the agent ended without finishing, for example with a question. Its work
   is on `branch`.
 
+`minutes` is how long it may work before its chat is told, and `late` says that this was done. Nothing is cut off.
+
 `POST /v1/tasks/{id}/merge` brings in work that stayed on `branch`.
 
 A message with the role `update` is from Swarm, not from the person: a task that
-ended or was stopped by the person, or an automation.
+ended, works for too long or was stopped by the person, or an automation.
 
 ## Automations
 

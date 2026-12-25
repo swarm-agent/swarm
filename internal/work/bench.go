@@ -28,6 +28,7 @@ type bench struct {
 	system string
 	env    *wire.Environment // nil without one
 	tools  []tools.Tool[tools.Place]
+	waits  func(bool) // is told when a command waits for its turn, and when it has it
 
 	mu   sync.Mutex // the copy is also shrunk while the agent thinks
 	copy *repo.Copy
@@ -194,7 +195,7 @@ func (b *bench) Search(ctx context.Context, pattern, p, files string) ([]string,
 
 // Command waits for its turn and for room, opens the whole copy and runs a line of shell.
 func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (string, error) {
-	done, err := b.w.turns.take(ctx)
+	done, err := b.w.turns.take(ctx, b.waits)
 	if err != nil {
 		return "", err
 	}

@@ -1,7 +1,11 @@
 // Package wire holds the JSON that travels between Swarm and every client.
 package wire
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+	"time"
+)
 
 // What a session is doing.
 const (
@@ -47,8 +51,28 @@ type Session struct {
 	Cost        int64  `json:"cost_nanos"`         // list price of its steps so far, in billionths of a dollar; of a chat without its tasks
 	Unpriced    int    `json:"unpriced,omitempty"` // steps that are missing in it, because their price is not known
 	Since       int64  `json:"since"`              // when it came into its status
+	Spent       Spent  `json:"spent"`              // where its time went while it was running, in every turn
+	Minutes     int    `json:"minutes,omitempty"`  // of a task: its chat is told when it works for longer
+	Late        bool   `json:"late,omitempty"`     // that was done
 	Created     int64  `json:"created"`            // milliseconds since 1970, like every time here
 	Updated     int64  `json:"updated"`
+}
+
+// Spent is the time that a session was running, in milliseconds. Together the parts are all
+// of it. In an event it counts up to that event, otherwise up to the answer.
+type Spent struct {
+	Thinking int64 `json:"thinking"` // the model, and what it writes
+	Commands int64 `json:"commands"` // these and all other tools
+	Waiting  int64 `json:"waiting"`  // for the person, the plan, a turn for a command, its work to go in, or Swarm to be there again
+}
+
+func (s Spent) All() int64 { return s.Thinking + s.Commands + s.Waiting }
+
+// String shows whole seconds that add up too.
+func (s Spent) String() string {
+	at := func(ms int64) time.Duration { return time.Duration(ms/1000) * time.Second }
+	a, b, all := at(s.Thinking), at(s.Thinking+s.Commands), at(s.All())
+	return fmt.Sprintf("%v in all, %v thinking, %v commands, %v waiting", all, a, b-a, all-b)
 }
 
 // NewSession asks for a session. The same Key gives back the same session.

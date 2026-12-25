@@ -27,9 +27,13 @@ var taskTools = []tools.Tool[*bench]{
 			"folder":{"type":"string","description":"which repository, if the project has several"},
 			"environment":{"type":"string"},
 			"title":{"type":"string","description":"a few words"},
-			"brief":{"type":"string","description":"the goal, what counts as done, and what it cannot find in the code"}},
+			"brief":{"type":"string","description":"the goal, what counts as done, and what it cannot find in the code; under 1,500 characters"},
+			"minutes":{"type":"integer","description":"leave it out, unless the work clearly needs more than 30 or the person named a time: you are told once if it works for longer"}},
 		"required":["project","title","brief"],"additionalProperties":false}`,
-		func(ctx context.Context, b *bench, in struct{ Project, Folder, Environment, Title, Brief string }) (string, error) {
+		func(ctx context.Context, b *bench, in struct {
+			Project, Folder, Environment, Title, Brief string
+			Minutes                                    int
+		}) (string, error) {
 			var err error
 			if in.Folder != "" {
 				if in.Folder, err = b.pc.full(in.Folder); err != nil {
@@ -46,7 +50,7 @@ var taskTools = []tools.Tool[*bench]{
 			if asked != "" {
 				in.Brief += "\n\nFor context, the person's own words. Parts that the brief leaves out are done elsewhere:\n> " + strings.ReplaceAll(asked, "\n", "\n> ")
 			}
-			t, err := b.core.StartTask(ctx, wire.NewTask{Chat: b.chat.ID, Project: in.Project, Folder: in.Folder, Environment: in.Environment, Title: in.Title, Brief: in.Brief})
+			t, err := b.core.StartTask(ctx, wire.NewTask{Chat: b.chat.ID, Project: in.Project, Folder: in.Folder, Environment: in.Environment, Title: in.Title, Brief: in.Brief, Minutes: in.Minutes})
 			if err != nil {
 				return "", err
 			}
@@ -208,7 +212,7 @@ func (b *bench) lines(ctx context.Context, tasks []wire.Session) (string, error)
 		if t.Asks != nil {
 			rests = ", waits until the person allows a risky command in the app (" + t.Asks.Why + ")"
 		}
-		s = append(s, fmt.Sprintf("%s %s: %q in %s, %s, cost %s%s%s", t.ID, said(t), t.Title, where, since(t), cost(t), chat, rests))
+		s = append(s, fmt.Sprintf("%s %s: %q in %s, %s (%s), cost %s%s%s", t.ID, said(t), t.Title, where, since(t), t.Spent, cost(t), chat, rests))
 	}
 	return strings.Join(s, "\n"), nil
 }

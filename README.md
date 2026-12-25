@@ -134,16 +134,18 @@ and every benchmark that uses no plan. It ends with a few lines: the commit, **G
 
 ## Rules for changes
 
-- No unit tests. The benchmark says whether a part works and how fast. While you work, run the one
-  for your part: `go run ./bench/core`, `go run ./bench/work`, `go run ./bench/chat`,
-  `go run ./bench/merge` or `go run ./bench/usage`, one after the other; each takes one to two minutes.
-- Before a commit goes into dev, run `go run ./cmd/check` on it: see
-  [Is a commit good?](#is-a-commit-good) It runs all of these, `bench/app`, `bench/permit` and
-  `bench/claudecode`.
-- After a change to the app, or to what it gets from Swarm, run `go run ./bench/app`: see
+- No unit tests. The benchmark says whether a part works and how fast.
+- Test what you changed, once, with the quickest thing that really shows that it works: try it, or run the one
+  benchmark that covers it, such as `go run ./bench/core`, `./bench/work`, `./bench/chat`, `./bench/merge` or `./bench/usage`.
+  Most take the name of one part, such as `go run ./bench/chat many`. What passed needs no second run.
+- If it fails, fix the cause. Never get around a test, weaken it, or write code that only fits the test.
+- The whole `go run ./cmd/check` runs once, at the end: see [Is a commit good?](#is-a-commit-good) Where Swarm
+  [delivers](docs/delivering.md) the project, it does that by itself before it pushes, so do not run it yourself.
+  Otherwise run it once on the commit that you push.
+- After a change to what the app shows or does, the benchmark is `go run ./bench/app`: see
   [Checking it](app/README.md#checking-it). Several can run at once.
-- After a change to the Orchestrator's rules or tools, run `go run ./bench/orchestrator`.
-  It uses your plan.
+- After a change to the Orchestrator's rules or tools, run `go run ./bench/orchestrator` once, with `-only` for
+  the cases that it touches. It uses your plan.
 - `go run ./bench/agents -n 50` with `-model` and `-task-model` lets that many real agents
   work at once. It stops before the computer runs out of memory. It uses your plan.
 - After a change to a provider, run `go run ./bench/provider` with one of its

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"swarm/wire"
 )
@@ -20,6 +21,8 @@ type sessionRow struct {
 	settles []string // the files in question
 	knows   bool     // not saved: the chat of this task stopped it itself
 	asking  *asking  // the command that the person has to allow
+	queued  bool     // its command waits for its turn
+	counted int64    // up to when Spent counts
 }
 
 // waits is what clients see of it.
@@ -31,14 +34,15 @@ func (a *asking) waits() *wire.Ask {
 }
 
 const (
-	sessionCols = "select id,kind,chat,project,environment,title,model,effort,repo,branch,status,error,messages,steps,try,base,pending,created,updated,target,merged,landing,waits,unfinished,clashes,given,settles,rests,automation,asks,cost,unpriced,since from sessions"
+	sessionCols = "select id,kind,chat,project,environment,title,model,effort,repo,branch,status,error,messages,steps,try,base,pending,created,updated,target,merged,landing,waits,unfinished,clashes,given,settles,rests,automation,asks,cost,unpriced,since,thinking,commands,waiting,minutes,late,counted,queued from sessions"
 	messageCols = "select session,n,step,try,role,model,text,think,calls,cut,at from messages"
 )
 
 func scanSession(r scanner) (s sessionRow, err error) {
 	var settles, asks string
 	err = r.Scan(&s.ID, &s.Kind, &s.Chat, &s.Project, &s.Environment, &s.Title, &s.Model, &s.Effort, &s.Repo, &s.Branch, &s.Status, &s.Error, &s.Messages, &s.Steps, &s.try, &s.base, &s.pending, &s.Created, &s.Updated,
-		&s.Into, &s.Merged, &s.landing, &s.Waits, &s.Unfinished, &s.clashes, &s.given, &settles, &s.Rests, &s.Automation, &asks, &s.Cost, &s.Unpriced, &s.Since)
+		&s.Into, &s.Merged, &s.landing, &s.Waits, &s.Unfinished, &s.clashes, &s.given, &settles, &s.Rests, &s.Automation, &asks, &s.Cost, &s.Unpriced, &s.Since,
+		&s.Spent.Thinking, &s.Spent.Commands, &s.Spent.Waiting, &s.Minutes, &s.Late, &s.counted, &s.queued)
 	s.Merging = s.landing
 	if err == nil && settles != "" {
 		err = json.Unmarshal([]byte(settles), &s.settles)
@@ -101,13 +105,16 @@ func (c *Core) Sessions(ctx context.Context, limit int, before int64, beforeID s
 		if err != nil {
 			return nil, 0, err
 		}
+		s.spend(time.Now().UnixMilli())
 		list = append(list, s.Session)
 	}
 	return list, seq, rows.Err()
 }
 
 func (c *Core) session(ctx context.Context, id string) (sessionRow, error) {
-	return scanSession(c.r.QueryRowContext(context.WithoutCancel(ctx), sessionCols+" where id=?", id))
+	s, err := scanSession(c.r.QueryRowContext(context.WithoutCancel(ctx), sessionCols+" where id=?", id))
+	s.spend(time.Now().UnixMilli())
+	return s, err
 }
 
 func (c *Core) Session(ctx context.Context, id string) (wire.Session, error) {

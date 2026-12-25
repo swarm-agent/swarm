@@ -57,6 +57,12 @@ suggestion is a new call with all of it.
   the same change as the end of the task, so it is neither lost nor doubled in a crash.
   A chat that is idle starts to work; a busy one sees it at its next step.
 - The report in it is marked as a quote, so it cannot pass for words of the person.
+- A task that works for longer than 30 minutes, or the `minutes` it was started with, is reported to its chat once, with
+  where the time went: the model thinking, commands, and waiting. It goes on undisturbed, and the
+  chat decides: let it go on, narrow it, or stop it. The time of all its turns counts, also while it waits, but not while
+  its finished work goes in. A task without a chat, such as a run of an automation, is reported to nobody.
+- Briefs are short, under 1,500 characters: the goal, what counts as done, and what cannot be found in the code. They ask for no repeated
+  whole runs, series of measurements or research of small misses.
 - If the person stops a task, its chat finds a note about it, but does not start to work.
 - Finished work goes into the person's branch by itself: see [merging](merging.md).
 - It pushes nothing and has no tool for that. If the person lets Swarm [deliver](delivering.md) a project, its rules and the card say so to the

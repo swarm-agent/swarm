@@ -125,6 +125,7 @@ func (c *Core) Runs(ctx context.Context, id string, limit int) ([]wire.Session, 
 		if err != nil {
 			return nil, err
 		}
+		s.spend(time.Now().UnixMilli())
 		list = append(list, s.Session)
 	}
 	return list, rows.Err()
