@@ -12,19 +12,29 @@ import (
 // turns decides when a command can run. A few always can. More begin as long as the
 // computer has room, one after another, so that each shows how much it takes before the
 // next one begins. Commands that only wait, such as for a server, hold up nobody.
+//
+// Full processors only make everything slower, and a long build can keep them full for an
+// hour. So nobody waits long for them, as most commands are short. Memory is different:
+// without it programs die.
 type turns struct {
 	always int
 	most   int
-	look   func() (room bool)
+	look   func() (memory, processors bool) // whether there is room
 
 	mu   sync.Mutex
 	runs int
-	line []chan struct{} // who waits, the longest wait first
-	asks bool            // somebody looks for room for them
+	line []waiter // the longest wait first
+	asks bool     // somebody looks for room for them
+}
+
+type waiter struct {
+	turn  chan struct{}
+	since time.Time
 }
 
 const (
 	between   = 200 * time.Millisecond // two commands that begin beyond those that always can
+	patience  = 3 * time.Second        // with processors that are busy
 	busyMost  = 0.8                    // of the processors
 	freeLeast = 0.25                   // of the memory: what one command can take at most
 )
@@ -32,9 +42,9 @@ const (
 func newTurns() *turns {
 	m := computer.NewMeter()
 	n := runtime.NumCPU()
-	return &turns{always: max(2, n/4), most: max(8, 4*n), look: func() bool {
+	return &turns{always: max(2, n/4), most: max(8, 4*n), look: func() (memory, processors bool) {
 		c := m.Look()
-		return c.CPU != nil && *c.CPU < busyMost && c.Memory != nil && float64(*c.Memory-*c.MemoryUsed) > freeLeast*float64(*c.Memory)
+		return c.Memory != nil && float64(*c.Memory-*c.MemoryUsed) > freeLeast*float64(*c.Memory), c.CPU != nil && *c.CPU < busyMost
 	}}
 }
 
@@ -47,7 +57,7 @@ func (t *turns) take(ctx context.Context) (done func(), err error) {
 		return t.done, nil
 	}
 	mine := make(chan struct{})
-	t.line = append(t.line, mine)
+	t.line = append(t.line, waiter{mine, time.Now()})
 	if !t.asks {
 		t.asks = true
 		go t.serve()
@@ -61,7 +71,7 @@ func (t *turns) take(ctx context.Context) (done func(), err error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for i, w := range t.line {
-		if w == mine {
+		if w.turn == mine {
 			t.line = append(t.line[:i], t.line[i+1:]...)
 			return nil, context.Cause(ctx)
 		}
@@ -86,7 +96,7 @@ func (t *turns) next() {
 }
 
 func (t *turns) begin() {
-	close(t.line[0])
+	close(t.line[0].turn)
 	t.line = t.line[1:]
 	t.runs++
 }
@@ -95,9 +105,9 @@ func (t *turns) begin() {
 func (t *turns) serve() {
 	for {
 		time.Sleep(between)
-		room := t.look()
+		memory, processors := t.look()
 		t.mu.Lock()
-		if room && len(t.line) > 0 && t.runs < t.most {
+		if len(t.line) > 0 && t.runs < t.most && memory && (processors || time.Since(t.line[0].since) > patience) {
 			t.begin()
 		}
 		if len(t.line) == 0 {

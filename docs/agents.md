@@ -61,8 +61,9 @@ does not work, the person decides. Choosing Bypass lets everything run that wait
 - A command gets a quarter of the memory, at least 2 GB, and lower priority than the
   person's programs. This needs systemd; without it Swarm's log says so.
 - A quarter as many commands as the computer has threads, at least two, can always run at once.
-  More begin one after another while the processors are under 80 % and a quarter of the memory is
-  free, up to four for each thread. So one that only waits, such as for a server, holds up nobody.
+  More begin one after another while a quarter of the memory is free, up to four for each thread:
+  at once if the processors are under 80 %, and after 3 seconds if they are busy. So neither one
+  that only waits, such as for a server, nor a long build holds up the others.
   The others wait for their turn.
 - What a command starts ends with it, and all of it ends with Swarm.
 - `$TMPDIR` is a scratch folder of the agent, deleted when it ends.
