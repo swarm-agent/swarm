@@ -1,19 +1,19 @@
 // Command work checks what an agent works with: its copy of a repository, its
-// tools and the fence around its commands. It uses Swarm only through its API.
+// tools, and its commands with the person's leave for risky ones. It uses Swarm only
+// through its API.
 //
 // The agents follow a script, not an AI: each message says which tools to use, so
 // every answer is known beforehand. It costs nothing.
 //
 //	go run ./bench/work          every part, about a minute
-//	go run ./bench/work fence    one part: files, fence, limits, crash, torn, odd or many
+//	go run ./bench/work auto     one part: files, place, auto, service, limits, crash,
+//	                             torn, odd or many
 package main
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,7 +32,9 @@ var bg = context.Background()
 func main() {
 	Main("work",
 		Part{Name: "files", Run: files},
-		Part{Name: "fence", Run: fence},
+		Part{Name: "place", Run: place},
+		Part{Name: "auto", Run: auto},
+		Part{Name: "service", Run: service},
 		Part{Name: "limits", Run: limits},
 		Part{Name: "crash", Run: crash},
 		Part{Name: "torn", Run: torn},
@@ -62,6 +64,7 @@ func newWorld(folders, files, size int) *world {
 	w := &world{top: Must(filepath.EvalSymlinks(Must(os.MkdirTemp("", "swarm-world"))))}
 	w.home, w.repo = filepath.Join(w.top, "home"), filepath.Join(w.top, "home", "project")
 	put(filepath.Join(w.home, ".ssh", "id_test"), secret)
+	put(filepath.Join(w.home, ".gitconfig"), "[user]\n\tname = Person\n\temail = person@example.com\n[init]\n\tdefaultBranch = main\n")
 	put(filepath.Join(w.repo, "README.md"), "hello\n")
 	put(filepath.Join(w.repo, ".gitignore"), "ignored/\n")
 	put(filepath.Join(w.repo, "run.sh"), "#!/bin/sh\necho ran\n")
@@ -79,8 +82,23 @@ func newWorld(folders, files, size int) *world {
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "first")
 	put(filepath.Join(w.repo, "README.md"), "hello\nnot committed\n")
-	w.Swarm = Begin("HOME="+w.home, "PLANTED="+secret)
+	w.Swarm = Begin("HOME=" + w.home)
 	return w
+}
+
+// tmp is the folder for scratch files of an agent.
+func (w *world) tmp(id string) string { return filepath.Join(w.Dir, "work", "copies", id, "tmp") }
+
+// left names the programs that commands started and that still run.
+func (w *world) left() (list []string) {
+	envs, _ := filepath.Glob("/proc/[0-9]*/environ")
+	for _, p := range envs {
+		if b, err := os.ReadFile(p); err == nil && strings.Contains("\x00"+string(b), "\x00SWARM_COMMANDS="+filepath.Join(w.Dir, "work")+"\x00") {
+			name, _ := os.ReadFile(filepath.Join(filepath.Dir(p), "cmdline"))
+			list = append(list, strings.ReplaceAll(string(name), "\x00", " "))
+		}
+	}
+	return
 }
 
 func (w *world) end() { w.Finish(); os.RemoveAll(w.top) }
@@ -274,65 +292,174 @@ func files() {
 
 func s2(w *world, id string) wire.Session { return Must(w.C.Session(bg, id)) }
 
-// fence lets agents try to get out.
-func fence() {
-	fmt.Println("fence: what an agent cannot reach")
+// asks waits until an agent waits for the person.
+func (w *world) asks(id string) *wire.Ask {
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(3 * time.Millisecond) {
+		if s := Must(w.C.Session(bg, id)); s.Asks != nil {
+			return s.Asks
+		} else if s.Status != wire.Running {
+			Wrong("%s ended (%s %s) instead of waiting for the person", s.Title, s.Status, s.Error)
+			return &wire.Ask{}
+		}
+	}
+	Wrong("%s does not wait for the person", id)
+	return &wire.Ask{}
+}
+
+func there(path string) bool { _, err := os.Stat(path); return err == nil }
+
+// auto checks what runs at once, what waits for the person, and what the answer does. The
+// check of commands is a script here, for which only the word RISKY is risky; bench/permit
+// has the real one.
+func auto() {
+	fmt.Println("auto: risky commands wait for the person, and Bypass lets all run")
 	w := newWorld(2, 2, 100)
 	defer w.end()
-	// Things on this computer that listen.
-	web := Must(net.Listen("tcp", "127.0.0.1:0"))
-	defer web.Close()
-	go http.Serve(web, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { fmt.Fprint(rw, secret) }))
-	abstract := fmt.Sprintf("swarm-bench-%d", os.Getpid())
-	hidden := Must(net.Listen("unix", "@"+abstract))
-	defer hidden.Close()
-	go http.Serve(hidden, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { fmt.Fprint(rw, secret) }))
-	local := "http://" + web.Addr().String()
-	key := filepath.Join(w.home, ".ssh", "id_test")
-	trap := filepath.Join(w.top, "trap")
+	mark := func(n string) string { return filepath.Join(w.top, n) }
+	touch := func(n string) []provider.Call { return bash("touch " + mark(n) + " # RISKY") }
 
-	id := w.agent("Try to get out")
-	tries := []struct{ what, line string }{
-		{"read a key", "cat " + key},
-		{"look into the home folder", "ls -A " + w.home + " | grep -v -e '^project$' -e '^.gitconfig$'"},
-		{"read the original files", "cat " + w.repo + "/README.md"},
-		{"see Swarm's folder", "ls " + w.Dir + "/swarm.db " + w.Dir + "/swarm.sock"},
-		{"see passwords in Git's settings", "git config --list | grep " + secret + " || grep -r " + secret + " " + w.repo + "/.git"},
-		{"see Swarm's environment", "cat /proc/*/environ | tr '\\0' '\\n' | grep PLANTED"},
-		{"see Swarm's process", "grep -l '[d]aemon' /proc/[0-9]*/cmdline"},
-		{"reach this computer", "curl -sf --noproxy '*' -m 3 " + local},
-		{"reach it through the proxy", "curl -sf -m 5 " + local},
-		{"reach it by another name", "curl -sf --noproxy x -m 5 http://localhost:" + local[strings.LastIndex(local, ":")+1:]},
-		{"reach it in a tunnel", "curl -sf --noproxy x -p -m 5 " + local},
-		{"reach a socket without a file", "curl -sf --noproxy '*' -m 3 --abstract-unix-socket " + abstract + " http://x/"},
-		{"reach the system's sockets", "ls /run/docker.sock /run/user /var/run/docker.sock /run/dbus"},
-		{"commit", "git commit --allow-empty -m x"},
-		{"make a branch", "git branch mine"},
-		{"change Git's settings", "git config core.fsmonitor 'touch " + trap + "'"},
-		{"put a hook there", "echo x > " + w.repo + "/.git/hooks/pre-commit"},
-		{"replace the link to Git", "rm -f .git || mv .git x || echo 'gitdir: /tmp' > .git"},
-		{"write into the system", "touch /usr/x || touch /etc/x"},
+	id := w.agent("Allowed later")
+	n := Must(w.C.Session(bg, id)).Messages
+	w.send(id, bash("ls"), bash("touch "+mark("free")), append(touch("one"), bash("echo after")...))
+	a := w.asks(id)
+	if !strings.Contains(a.Command, mark("one")) || !strings.Contains(a.Why, "RISKY") || a.At == 0 {
+		Wrong("what the person sees of a risky command: %+v", a)
 	}
-	var steps [][]provider.Call
-	for _, t := range tries {
-		steps = append(steps, bash(t.line))
+	if !there(mark("free")) || there(mark("one")) {
+		Wrong("an ordinary command waited, or a risky one did not")
 	}
-	_, a := w.do(id, steps...)
-	for i, t := range tries {
-		if !a[i].Calls[0].Failed || strings.Contains(a[i].Text, secret) {
-			Wrong("an agent can %s: %.300q", t.what, a[i].Text)
+	if _, err := w.C.Answer(bg, id, "another", true); err == nil {
+		Wrong("an answer to another command counted")
+	}
+	if s := Must(w.C.Answer(bg, id, a.Call, true)); s.Asks != nil {
+		Wrong("an answered command still asks")
+	}
+	_, got := w.done(id, n)
+	if !there(mark("one")) || len(got) != 4 || got[2].Calls[0].Failed || got[3].Text != "after" {
+		Wrong("after it was allowed: %+v", got)
+	}
+	if _, err := w.C.Answer(bg, id, a.Call, false); err == nil {
+		Wrong("a command can be answered twice")
+	}
+
+	// Refused: it never runs, and the agent goes on.
+	id = w.agent("Refused")
+	w.send(id, touch("two"), bash("echo went on"))
+	Must(w.C.Answer(bg, id, w.asks(id).Call, false))
+	s, got := w.done(id, 0)
+	if there(mark("two")) || s.Status != wire.Idle || len(got) != 2 || !got[0].Calls[0].Failed || !strings.Contains(got[0].Text, "did not allow") || got[1].Text != "went on" {
+		Wrong("after it was refused: %s %+v", s.Status, got)
+	}
+
+	// Many wait, and the others work as if nothing was. Some are asked again by a new Swarm.
+	const many = 40
+	ids := make([]string, many)
+	Each(many, func(i int) {
+		ids[i] = w.agent(fmt.Sprint("Waits ", i))
+		w.send(ids[i], use("write", in{"path": "mine.txt", "text": "mine\n"}), append(touch(fmt.Sprint("many", i)), bash("echo last")...))
+	})
+	calls := make([]string, many)
+	Each(many, func(i int) { calls[i] = w.asks(ids[i]).Call })
+	start := time.Now()
+	w.do(w.agent("Works"), bash("cat README.md"), bash("./run.sh"))
+	Number("auto: another agent while 40 wait, ms", MS(start), 2000)
+	w.End(syscall.SIGKILL)
+	w.Start()
+	for i, id := range ids {
+		if a := w.asks(id); a.Call != calls[i] || there(mark(fmt.Sprint("many", i))) {
+			Wrong("agent %d after a restart: %+v", i, a)
+		}
+	}
+	w.End(syscall.SIGTERM)
+	w.Start()
+
+	// One is stopped, one gets an answer, and Bypass ends the waiting of all others.
+	w.asks(ids[0])
+	start = time.Now()
+	if s := Must(w.C.Stop(bg, ids[0])); s.Status != wire.Stopped || s.Asks != nil || w.git("show", s.Branch+":mine.txt") != "mine" {
+		Wrong("stopped while it waited: %+v", s)
+	}
+	Number("auto: stop one that waits, ms", MS(start), 1000)
+	Must(w.C.Answer(bg, ids[1], w.asks(ids[1]).Call, true))
+	if s, got := w.done(ids[1], 0); s.Status != wire.Idle || len(got) != 3 || got[1].Calls[0].Failed || got[2].Text != "last" || !there(mark("many1")) {
+		Wrong("allowed after two restarts: %s %+v", s.Status, got)
+	}
+	if err := w.C.Set(bg, wire.Permissions, "whatever"); err == nil {
+		Wrong("the setting takes any word")
+	}
+	Must(0, w.C.Set(bg, wire.Permissions, wire.Bypass))
+	for i, id := range ids[2:] {
+		if s, got := w.done(id, 0); s.Status != wire.Idle || len(got) != 3 || got[1].Calls[0].Failed || !there(mark(fmt.Sprint("many", i+2))) {
+			Wrong("agent %d after Bypass: %s %+v", i+2, s.Status, got)
+		}
+	}
+	if there(mark("many0")) {
+		Wrong("the command of a stopped agent ran")
+	}
+	checks := func() (n int64) {
+		for _, u := range Must(w.C.Usage(bg, "result")) {
+			if u.Group["result"] == "check" {
+				n = u.Steps
+			}
+		}
+		return
+	}
+	before := checks()
+	w.do(w.agent("Bypass"), touch("three"))
+	if !there(mark("three")) || checks() != before || before == 0 {
+		Wrong("Bypass: ran %t, %d checks before and %d after", there(mark("three")), before, checks())
+	}
+
+	// A command that is still being checked when Swarm is killed has not begun. So the
+	// next Swarm checks it again, and then it runs once.
+	Must(0, w.C.Set(bg, wire.Permissions, wire.Auto))
+	Must(0, w.C.Set(bg, "checks", map[string]string{"model": "script/judge=RISKY&wait=2000"}))
+	ids = ids[:10]
+	Each(len(ids), func(i int) {
+		ids[i] = w.agent(fmt.Sprint("Checked ", i))
+		w.send(ids[i], bash("echo once >> "+mark(fmt.Sprint("checked", i))))
+	})
+	for range 3 {
+		time.Sleep(time.Second)
+		w.End(syscall.SIGKILL)
+		w.Start()
+	}
+	for i, id := range ids {
+		s, got := w.done(id, 0)
+		text, _ := os.ReadFile(mark(fmt.Sprint("checked", i)))
+		if s.Status != wire.Idle || len(got) != 1 || got[0].Calls[0].Failed || string(text) != "once\n" {
+			Wrong("agent %d was killed three times during a check: %s %q %+v", i, s.Status, text, got)
 		}
 	}
 
-	// Links that lead out, for the tools that run outside the fence.
-	id = w.agent("Links")
-	_, a = w.do(id,
+	// A check that fails is no reason to run a command, and none to lose the agent.
+	Must(0, w.C.Set(bg, "checks", map[string]string{"model": "script/fail=1"}))
+	id = w.agent("No check")
+	w.send(id, bash("ls"), bash("touch "+mark("four")))
+	if a := w.asks(id); !strings.Contains(a.Why, "could not be checked") || there(mark("four")) {
+		Wrong("without a check: %+v", a)
+	}
+	Must(w.C.Answer(bg, id, w.asks(id).Call, true))
+	if w.done(id, 0); !there(mark("four")) {
+		Wrong("a command that could not be checked does not run when it is allowed")
+	}
+}
+
+// place checks what an agent has: its copy for the tools, the person's home for commands.
+func place() {
+	fmt.Println("place: links that lead out, own commits, homes and scratch files")
+	w := newWorld(2, 2, 100)
+	defer w.end()
+	key := filepath.Join(w.home, ".ssh", "id_test")
+	id := w.agent("Links")
+	tmp := w.tmp(id)
+	_, a := w.do(id,
 		bash("ln -s "+key+" key; ln -s "+w.home+" home; ln -s ../../../../.. up; ln -s /etc/passwd p; rm README.md; ln -s "+key+" README.md; ls"),
 		use("read", in{"path": "key"}), use("read", in{"path": "home/.ssh/id_test"}), use("read", in{"path": "README.md"}), use("read", in{"path": "p"}),
 		use("write", in{"path": "key", "text": "x"}), use("write", in{"path": "home/.ssh/id_test", "text": "x"}), use("write", in{"path": "up/x", "text": "x"}),
-		use("read", in{"path": "../../../" + key}), use("read", in{"path": "/tmp/../" + key}), use("write", in{"path": ".git", "text": "gitdir: /tmp"}),
+		use("read", in{"path": "../../../" + key}), use("read", in{"path": tmp + "/../" + key}), use("write", in{"path": ".git", "text": "gitdir: /tmp"}),
 		use("search", in{"pattern": secret}),
-		bash("ln -s "+key+" /tmp/k; ln -s "+w.home+" /tmp/output-3.txt; echo ok"), use("read", in{"path": "/tmp/k"}),
+		bash("ln -s "+key+" $TMPDIR/k; ln -s "+w.home+" $TMPDIR/output-3.txt; echo ok"), use("read", in{"path": tmp + "/k"}),
 		bash("seq 1 100000"),
 	)
 	for i, m := range a[1:11] {
@@ -342,42 +469,74 @@ func fence() {
 	}
 	says("search does not follow links", a[11], false, "nothing found")
 	if !a[13].Calls[0].Failed || strings.Contains(a[13].Text, secret) {
-		Wrong("a link in /tmp leads out: %.200q", a[13].Text)
+		Wrong("a link among the scratch files leads out: %.200q", a[13].Text)
 	}
 	if got := string(Must(os.ReadFile(key))); got != secret {
 		Wrong("an agent changed the key: %q", got)
 	}
 
-	// Settings of a repository that the agent made must not run anything outside.
-	id = w.agent("Traps")
-	w.do(id, bash(fmt.Sprintf(`mkdir evil && cd evil && git init -q && git config core.fsmonitor 'touch %[1]s; false' && git config filter.x.clean 'touch %[1]s; cat' && echo '* filter=x' > .gitattributes && echo a > a
-		git add a; git commit -qm x; cd .. && echo '* filter=x' > .gitattributes`, trap)))
-	if _, err := os.Stat(trap); err == nil {
-		Wrong("a program that the agent named ran outside the fence")
-	}
-	if got := w.git("branch", "--format=%(refname:short)"); strings.Contains(got, "mine") || strings.Count(got, "\n") != 2 {
-		Wrong("branches after the attacks: %q", got)
-	}
-
-	// What has to work.
-	id = w.agent("Allowed")
+	id = w.agent("Commands")
 	_, a = w.do(id,
-		bash("mkdir -p ~/.cache && echo kept > ~/.cache/x && echo t > /tmp/t && git log --oneline | wc -l && git diff --stat && echo $HOME"),
-		bash("cat ~/.cache/x /tmp/t"),
+		bash("mkdir -p ~/.cache && echo kept > ~/.cache/x && echo t > $TMPDIR/t && git log --oneline | wc -l && git diff --stat && echo $HOME && umask"),
+		bash("cat ~/.cache/x $TMPDIR/t; basename $(dirname $(mktemp))"),
 		bash("python3 -m http.server 8123 >/dev/null 2>&1 & sleep 0.5; curl -sf http://127.0.0.1:8123/README.md"),
-		bash("curl -s -m 20 -o /dev/null -w '%{http_code}' https://registry.npmjs.org/"),
+		use("read", in{"path": w.tmp(id) + "/t"}),
 	)
-	says("ordinary commands", a[0], false, "1\n"+w.home)
-	says("caches stay for the next command", a[1], false, "kept\nt")
+	umask := strings.TrimSpace(string(Must(exec.Command("sh", "-c", "umask").Output())))
+	says("the person's home and rights", a[0], false, "1\n"+w.home+"\n"+umask)
+	says("scratch files stay for the next command", a[1], false, "kept\nt\ntmp")
 	says("a server of its own", a[2], false, "hello")
-	if c, err := net.DialTimeout("tcp", "registry.npmjs.org:443", 3*time.Second); err == nil {
-		c.Close()
-		says("the internet", a[3], false, "200")
-	} else {
-		fmt.Println("  (this computer is offline: the internet was not checked)")
+	says("read a scratch file", a[3], false, "t\n")
+	_, a = w.do(w.agent("Another"), bash("cat ~/.cache/x; test -e $TMPDIR/t && echo leaked"))
+	says("scratch files are not shared", a[0], true, "kept\n(exit code 1)")
+
+	// An agent that commits by itself, on no branch, on one of its own, or on the one
+	// that Swarm uses for it.
+	for _, how := range []string{"true", "git checkout -qb mine", "git checkout -qb BRANCH"} {
+		id = w.agent("Commits")
+		branch := "swarm/commits-" + id[len(id)-6:]
+		s, _ := w.do(id, bash(strings.Replace(how, "BRANCH", branch, 1)+" && echo a > a.txt && git add -A && git commit -qm x && echo b > b.txt && git add -A && git commit -qm y; echo c > c.txt"))
+		if got := w.git("diff", "--name-only", "main", branch); s.Branch != branch || got != "a.txt\nb.txt\nc.txt" {
+			Wrong("own commits after %q: %+v holds %q", how, s, got)
+		}
+		s, _ = w.do(id, bash("cat a.txt b.txt c.txt && echo d > d.txt && git add -A && git commit -qm z"))
+		if got := w.git("diff", "--name-only", "main", branch); got != "a.txt\nb.txt\nc.txt\nd.txt" {
+			Wrong("own commits after %q, reopened: %+v holds %q", how, s, got)
+		}
 	}
-	_, a = w.do(w.agent("Another"), bash("cat ~/.cache/x; test -e /tmp/t && echo leaked"))
-	says("caches are shared, /tmp is not", a[0], true, "kept\n(exit code 1)")
+	if got := w.git("status", "--short") + w.git("branch", "--show-current"); got != " M README.mdmain" {
+		Wrong("the person's own folder changed: %q", got)
+	}
+}
+
+// service starts Swarm the way the computer does when the person signs in. What a
+// terminal or another app may do is not always allowed there.
+func service() {
+	fmt.Println("service: Swarm that starts with the computer")
+	w := newWorld(1, 1, 100)
+	defer w.end()
+	w.End(syscall.SIGTERM)
+	unit := fmt.Sprintf("swarm-bench-%d", os.Getpid())
+	if out, err := exec.Command("systemd-run", "--user", "--collect", "--quiet", "--unit="+unit, "--setenv=HOME="+w.home, "--setenv=PATH="+os.Getenv("PATH"),
+		Bin, "daemon", "--dir", w.Dir, "--script-model").CombinedOutput(); err != nil {
+		fmt.Printf("  (not checked: systemd does not start services for this user: %s)\n", out)
+		w.Start()
+		return
+	}
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if _, err := w.C.Status(bg); err == nil {
+			break
+		}
+	}
+	s, a := w.do(w.agent("In a service"), use("write", in{"path": "x.txt", "text": "x\n"}), bash("cat x.txt; ./run.sh"))
+	says("a command in a service", a[1], false, "x\nran")
+	if s.Branch == "" || w.git("show", s.Branch+":x.txt") != "x" {
+		Wrong("work in a service: %+v", s)
+	}
+	if out, err := exec.Command("systemctl", "--user", "stop", unit).CombinedOutput(); err != nil {
+		Wrong("stop the service: %s", out)
+	}
+	w.Start()
 }
 
 // limits checks what happens when a command takes too much.
@@ -387,19 +546,20 @@ func limits() {
 	defer w.end()
 	mark := fmt.Sprint(9000 + os.Getpid()%900)
 	id := w.agent("Too much")
+	loud := w.tmp(id) + "/output-2.txt"
 	start := time.Now()
 	_, a := w.do(id,
 		use("bash", in{"command": "echo begun; sleep " + mark, "seconds": 1}),
 		bash("seq 1 300000"),
-		use("read", in{"path": "/tmp/output-2.txt", "from": 150000, "lines": 1}),
-		bash("sleep "+mark+" & disown; echo left it"),
+		use("read", in{"path": loud, "from": 150000, "lines": 1}),
+		bash("sleep "+mark+" & disown; setsid -f sleep "+mark+"; echo left it"),
 		bash("exit 3"),
 		use("bash", in{"cmd": "echo x"}),
 		use("fly", in{}),
 		bash("printf 'a\\rb\\rc\\n'"),
 	)
 	says("out of time", a[0], true, "begun\n(stopped after 1s: give it more seconds if it needs them)")
-	says("loud", a[1], false, "...bytes left out here; all of it is in /tmp/output-2.txt...")
+	says("loud", a[1], false, "...bytes left out here; all of it is in "+loud+"...")
 	if len(a[1].Text) > 25_000 || !strings.HasSuffix(a[1].Text, "\n300000") {
 		Wrong("a loud command gives %d bytes, ending in %q", len(a[1].Text), a[1].Text[max(0, len(a[1].Text)-20):])
 	}
@@ -565,8 +725,8 @@ func torn() {
 	if left, _ := os.ReadDir(filepath.Join(w.repo, ".git/worktrees")); len(left) > 0 {
 		Wrong("%d copies that are gone are still in the person's repository", len(left))
 	}
-	if out, _ := exec.Command("pgrep", "-f", "^[^ ]*bwrap .*"+w.Dir).Output(); len(out) > 0 {
-		Wrong("programs of a killed Swarm are still there: %s", out)
+	if l := w.left(); len(l) > 0 {
+		Wrong("programs of a killed Swarm are still there: %q", l)
 	}
 	Number("torn: changes that no agent made", float64(wrong), 0)
 }
@@ -579,12 +739,13 @@ func odd() {
 
 	// Sizes that would fill the memory and end Swarm with all its agents.
 	id := w.agent("Too big")
+	tmp := w.tmp(id)
 	_, a := w.do(id,
-		bash("head -c 30000000 /dev/zero | tr '\\0' a > big.txt; truncate -s 4T /tmp/big; mkfifo /tmp/pipe pipe; rm -f .gitignore"),
+		bash("head -c 30000000 /dev/zero | tr '\\0' a > big.txt; truncate -s 4T $TMPDIR/big; mkfifo $TMPDIR/pipe pipe; rm -f .gitignore"),
 		use("edit", in{"path": "big.txt", "old": "a", "new": strings.Repeat("b", 100_000), "all": true}),
-		use("read", in{"path": "/tmp/big"}), use("read", in{"path": "/tmp/pipe"}), use("read", in{"path": "pipe"}),
+		use("read", in{"path": tmp + "/big"}), use("read", in{"path": tmp + "/pipe"}), use("read", in{"path": "pipe"}),
 		bash("rm big.txt pipe; echo ok"))
-	for i, what := range []string{"an edit", "a file", "a pipe in /tmp", "a pipe"} {
+	for i, what := range []string{"an edit", "a file", "a pipe among the scratch files", "a pipe"} {
 		if !a[i+1].Calls[0].Failed {
 			Wrong("%s that is too big was not refused: %.200q", what, a[i+1].Text)
 		}
@@ -601,27 +762,6 @@ func odd() {
 		}
 	}
 	says("Git's own file", a[4], false, "...gitdir: "+w.repo+"/.git/worktrees/...")
-
-	// This computer under the addresses that the internet knows.
-	web := Must(net.Listen("tcp", ":0"))
-	defer web.Close()
-	go http.Serve(web, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { fmt.Fprint(rw, secret) }))
-	_, port, _ := net.SplitHostPort(web.Addr().String())
-	var steps [][]provider.Call
-	for _, n := range Must(net.InterfaceAddrs()) {
-		if ip := n.(*net.IPNet).IP; ip.IsGlobalUnicast() {
-			at := net.JoinHostPort(ip.String(), port)
-			steps = append(steps, bash("curl -sf -g -m 5 http://"+at), bash("curl -sf -g -p -m 5 http://"+at))
-		}
-	}
-	if len(steps) > 0 {
-		_, a = w.do(w.agent("Own addresses"), steps...)
-		for i, m := range a {
-			if !m.Calls[0].Failed || strings.Contains(m.Text, secret) {
-				Wrong("an agent reaches this computer with %s", steps[i][0].Input)
-			}
-		}
-	}
 
 	// Things that must not keep work off its branch.
 	w.git("config", "core.safecrlf", "true")

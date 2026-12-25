@@ -82,6 +82,8 @@ type Swarm struct {
 func Begin(env ...string) *Swarm {
 	s := &Swarm{Dir: Must(os.MkdirTemp("", "swarm-bench")), Env: env}
 	s.Start()
+	// A script checks the commands too, so no benchmark uses the person's plan for it.
+	Must(0, s.C.Set(bg, "checks", map[string]string{"model": "script/judge=RISKY"}))
 	return s
 }
 

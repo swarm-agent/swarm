@@ -423,8 +423,8 @@ func many() {
 }
 
 func crash() {
-	const n = 60
-	fmt.Printf("crash: %d tasks finish and clash while Swarm is killed 20 times\n", n)
+	const n, kills = 60, 20
+	fmt.Printf("crash: %d tasks finish and clash while Swarm is killed %d times\n", n, kills)
 	w := newWorld()
 	defer w.end()
 	Each(n, func(i int) {
@@ -432,13 +432,17 @@ func crash() {
 		if i%3 == 0 {
 			steps[1] = append(steps[1], write("list.txt", fmt.Sprintf("first\nitem %d\n", i))...)
 		}
-		// A call that was cut off is not made again, so the script makes it more often.
-		steps = append(steps, steps[1], steps[1])
+		// A call that was cut off is not made again, so the script makes it more often: it
+		// has to work once, however the kills fall.
 		u := union("list.txt")
-		settle := []calls{u, u, u, u}
+		var settle []calls
+		for range kills {
+			steps, settle = append(steps, steps[1]), append(settle, u)
+		}
+		settle = append(settle, u)
 		w.start(fmt.Sprint("task ", i), steps, settle, settle, settle)
 	})
-	for i := range 20 {
+	for i := range kills {
 		time.Sleep(time.Duration(80+i*37%400) * time.Millisecond)
 		w.End(syscall.SIGKILL)
 		w.Start()
