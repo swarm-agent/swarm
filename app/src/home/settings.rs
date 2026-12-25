@@ -56,7 +56,7 @@ impl App {
                 .when(!self.trial && on == self.all.here(), |d| d.child(self.part("Start with the computer", "So automations and unfinished work go on without opening this window.", self.starts(cx))))
                 .when(!self.trial, |d| d.child(self.part("Dev mode", format!("Swarm on {} goes over to every new commit of its branch dev by itself, while no agent works.", s.place.computer()), self.dev_mode(on, cx)))),
         };
-        div().id("settings").size_full().overflow_y_scroll().child(row().justify_center().px(px(28.)).py(px(26.)).child(page)).into_any_element()
+        div().id("settings").size_full().overflow_y_scroll().track_scroll(&self.scroll).child(row().justify_center().px(px(28.)).py(px(26.)).child(page)).into_any_element()
     }
 
     /// What follows is about one computer: this one.

@@ -132,6 +132,9 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	})
 	on("PUT /v1/settings/{key}", func(r *http.Request) (any, error) {
 		s := wire.Setting{Key: r.PathValue("key")}
+		if s.Key == wire.InUse && byAgent(r.Context()) {
+			return nil, core.Refuse("only the person changes which provider is in use, not a command of an agent")
+		}
 		if err := body(r, &s.Value); err != nil {
 			return nil, err
 		}

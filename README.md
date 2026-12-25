@@ -66,7 +66,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `bench/orchestrator` | how well a real model does what a person asks |
 | `bench/agents` | many real agents at the same time on one project; it uses your plan |
 | `bench/provider` | checks a provider with real calls; the same checks for every one |
-| `bench/services` | keys, tools, faults and long conversations of the services with a plain API, which a stand-in plays by their documentation |
+| `bench/services` | keys, the provider in use, tools, faults and long conversations of the services with a plain API, which a stand-in plays by their documentation |
 | `bench/claudecode` | breaks the connection of Claude Code on purpose; free |
 | `docs/api.md` | the API for client authors |
 | `docs/merging.md` | how finished work gets into your branch, and when it does not |

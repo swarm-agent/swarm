@@ -29,7 +29,7 @@ impl App {
         let mut talk = col().w_full().min_w_0().max_w(px(720.)).gap(px(18.)).child(mark(38.)).child(
             col().gap(px(8.)).child(title(&t, "Hi, I'm your Orchestrator")).child(body(&t, "You tell me what you want done, in any of your projects. I give the work to agents, many at once, and come back when it is finished.")),
         );
-        talk = talk.child(if ready { body(&t, "I think with this:") } else { body(&t, "First I need an AI to think with. One is enough.") }).child(self.providers(&self.swarm, true, cx));
+        talk = talk.child(if ready { body(&t, "I think with this:") } else { body(&t, if s.agent(Role::Orchestrator).0.model.is_empty() { "First I need an AI to think with. One is enough.".into() } else { s.needs() }) }).child(self.providers(&self.swarm, true, cx));
         if ready {
             talk = talk.child(self.thinks(cx));
             talk = talk.child(body(&t, format!("Agents run commands on {}, as you. When one could do harm:", self.swarm.read(cx).place.computer()))).child(self.permissions(&self.swarm, cx));

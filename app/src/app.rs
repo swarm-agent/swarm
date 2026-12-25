@@ -1,13 +1,14 @@
 //! The window: which screen it shows, the box to write in that they share, and the computers.
 
 use gpui::prelude::*;
-use gpui::{Context, Entity, FocusHandle, Focusable, Window, actions, div, px};
+use gpui::{Context, Entity, FocusHandle, Focusable, ScrollHandle, Window, actions, div, px};
 
 use crate::computers::Computers;
 use crate::home::sides::{Pull, Side};
 use crate::home::{Form, KeyForm, Menu, Page, Picker};
 use crate::kit::*;
 use crate::reading::Reading;
+use crate::shown::Shown;
 use crate::place::{Known, Place};
 use crate::state::{Look, Swarm, Told};
 use crate::swarm::Held;
@@ -32,6 +33,9 @@ pub struct App {
     pub theme: Theme,
     pub input: Entity<TextInput>,
     pub reading: Reading,
+    /// Of the settings, and of the page before anything is said.
+    pub scroll: ScrollHandle,
+    pub shown: Shown,
     /// Has the keys while there is no box to write in.
     pub focus: FocusHandle,
     pub page: Page,
@@ -79,7 +83,7 @@ impl App {
         })
         .detach();
         window.focus(&input.focus_handle(cx));
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, choosing: false, removing: None, delivering: None, stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, choosing: false, removing: None, delivering: None, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         for name in servers {
             app.join(|cx| Swarm::new(Place::server(name, once), false, cx), cx);
@@ -181,6 +185,11 @@ impl App {
         }
     }
 
+    /// What moves the providers and the models that are on the screen now.
+    pub fn scrolls(&self) -> &ScrollHandle {
+        if self.inside { &self.scroll } else { &self.reading.scroll }
+    }
+
     pub fn look(&self) -> Look {
         self.known.look.clone().unwrap_or_default()
     }
@@ -232,7 +241,7 @@ impl App {
     }
 
     pub fn show(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        (self.delivering, self.keying) = (None, None);
+        (self.delivering, self.keying, self.scroll) = (None, None, ScrollHandle::new());
         (self.page, self.picking, self.removing, self.stopping, self.tab, self.copied, self.menu) = (page, None, None, None, None, false, Menu::Closed);
         if matches!(page, Page::Automations | Page::Settings) {
             self.start_with_computer(None, cx);

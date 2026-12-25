@@ -12,7 +12,7 @@ use futures::channel::oneshot;
 use gpui::{Context, Task};
 
 use crate::signin;
-use crate::state::{Swarm, now};
+use crate::state::{Role, Swarm, now};
 use crate::swarm::Provider;
 
 /// How long the app looks often whether something is different, after it sent the person away.
@@ -66,6 +66,8 @@ pub struct Connecting {
     pub said: Option<(String, String)>,
     /// Somebody has just signed in there, and did not say yet that they know what that means.
     pub new: Option<String>,
+    /// It has just become ready, while another one is in use.
+    pub fresh: Option<String>,
     /// Until when to look often.
     away: i64,
     /// Goes up when an answer is newer than what was asked before.
@@ -80,8 +82,20 @@ pub fn open_page(link: &str, cx: &gpui::App) {
 }
 
 impl Swarm {
+    /// Whether a new thread can begin. Another provider that is ready does not help: only the
+    /// person goes over to it.
     pub fn is_ready(&self) -> bool {
-        !self.signed_out && self.providers.values().any(|p| p.ready)
+        let lead = self.agent(Role::Orchestrator).0.model;
+        !self.signed_out && if lead.is_empty() { self.providers.values().any(|p| p.ready) } else { self.provider_of(&lead).is_some_and(|p| p.ready) }
+    }
+
+    /// What to say above the list while nothing can begin.
+    pub fn needs(&self) -> String {
+        let on = self.place.computer();
+        match self.provider_of(&self.agent(Role::Orchestrator).0.model) {
+            Some(p) if !self.signed_out => format!("New work on {on} goes to {}, which cannot be used now. Put that right, or use another one.", p.name),
+            _ => format!("Swarm on {on} needs an AI to think with. One is enough."),
+        }
     }
 
     /// The providers as they are to be shown.
@@ -105,7 +119,7 @@ impl Swarm {
                 }
                 loop {
                     cx.background_executor().timer(Duration::from_secs(2)).await;
-                    let often = this.read_with(cx, |s, _| !s.providers.values().any(|p| p.ready) || now() < s.connecting.away);
+                    let often = this.read_with(cx, |s, _| !s.is_ready() || now() < s.connecting.away);
                     if often.unwrap_or(true) || stop.load(Ordering::Relaxed) {
                         break;
                     }
@@ -123,7 +137,8 @@ impl Swarm {
                 s.providers = all;
                 let done = |x: &Signing| s.providers.get(&x.provider).is_some_and(|p| p.ready && p.connect != "page");
                 if !s.signed_out && s.connecting.signing.as_ref().is_some_and(done) {
-                    (s.connecting.signing, s.connecting.away) = (None, 0);
+                    s.connecting.fresh = s.connecting.signing.take().map(|x| x.provider.clone());
+                    s.connecting.away = 0;
                 }
             }
         })
@@ -141,6 +156,8 @@ impl Swarm {
         match got {
             Ok(p) => {
                 self.signed_out = false;
+                let new = p.ready && self.providers.get(name).is_none_or(|old| !old.ready);
+                self.connecting.fresh = new.then(|| name.to_string());
                 self.providers.insert(name.to_string(), p);
             }
             Err(why) => self.connecting.said = Some((name.to_string(), why)),

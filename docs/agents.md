@@ -47,7 +47,7 @@ With Auto, `internal/permit` decides in this order:
 1. **Rules**, in no time: commands that only look, or that change only the agent's copy
    and its scratch folder, and the usual ones that build and test. Only what is
    understood completely counts; everything else goes on to the next step.
-2. **A model**: the one for tasks, on its lowest thinking level. It gets the command, the task's title and
+2. **A model**: the one for tasks, or else the one that the [provider in use](providers.md#the-provider-in-use) recommends, on its lowest thinking level. It gets the command, the task's title and
    the folders, and answers `low`, or `high` with the reason. This takes one to two seconds and is
    counted in the usage of the agent, with the result `check`. A command that was
    found harmless is not asked about again. The setting `checks`, a `{model, effort}`, names another model.

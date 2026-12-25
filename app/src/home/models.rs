@@ -7,6 +7,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, Entity, Focusable, FontWeight, UniformListScrollHandle, Window, div, px, uniform_list};
 
 use crate::app::App;
+use crate::computers::key;
 use crate::kit::*;
 use crate::state::{Role, Swarm};
 use crate::text_input::TextInput;
@@ -107,6 +108,8 @@ impl App {
         };
         let (open, to) = (picker.is_some(), on.clone());
         panel(&t)
+            .relative()
+            .child(self.shown.keep(key(on, &format!("models/{}", role.key())), open, self.scrolls()))
             .p(px(16.))
             .gap(px(12.))
             .child(

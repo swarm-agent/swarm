@@ -70,8 +70,8 @@ suggestion is a new call with all of it.
   on the remote. It starts a task for that.
 
 The setting `tasks`, such as `{"model": "claude/sonnet"}`, says which model tasks use.
-`orchestrator` does the same for new chats. Without them, a new chat uses what its
-provider recommends for `orchestrator`, and its tasks what is recommended for `tasks`.
+`orchestrator` does the same for new chats. Without them, a new chat uses what the
+[provider in use](providers.md#the-provider-in-use) recommends for `orchestrator`, and its tasks what is recommended for `tasks`.
 The tasks of a chat on any other model use the model of the chat.
 
 ## Automations

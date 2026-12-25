@@ -13,6 +13,7 @@ mod providers;
 mod reading;
 mod remote;
 mod select;
+mod shown;
 mod signin;
 mod state;
 mod swarm;

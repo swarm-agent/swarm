@@ -62,6 +62,10 @@ name of one belongs into its code.
   `swarm-app.json` keeps that it was read.
 - The app asks again how the providers are when the settings open, every two seconds while none is ready, and for ten minutes after it sent
   somebody to a page or a program.
+- **In use** marks the provider that new work goes to. Swarm says which one it is, and only the person changes it: each other one that
+  is ready has **Use this one**, which stands out right after it was connected. It sets the recommended models of that provider for the Orchestrator, the
+  agents and the checks of commands, in place of those that were chosen by hand. While the one in use is not ready, the app says so and offers the others.
+- What opens in the list of providers or models, and what goes wrong there, scrolls into view with its buttons.
 - **Models**: the Orchestrator and the agents each have a model and how hard it thinks, from all providers that are ready. The list can be
   searched, also by maker or provider; Enter takes the first one. Of each provider six are shown until you ask for all. Prices
   are only there for providers with a key. If the provider of a chosen model is not ready any more, the settings say so.
@@ -115,9 +119,9 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app pictures    # also keeps a picture of every step
 
 Starts the app on a screen that nobody sees and does with mouse and keyboard what a person does:
-the first start, a thread, copying text from it into the box, a task whose work goes in, a command that
+the first start with a wrong key at the last provider, a thread, copying text from it into the box, a task whose work goes in, a command that
 waits for an OK, stopping an agent, the pages, another theme and back, signing in on a page without
-and then with the use of the plan, connecting with a wrong and a right key, searching for a model and choosing it and its effort, folding both panels with their
+and then with the use of the plan, connecting with a wrong and a right key, using that provider in place of the first, searching for a model and choosing it and its effort, folding both panels with their
 buttons and with the keys, pulling the edge of the threads, putting the agents on the other side and
 back, closing the window. After each step it checks whether the right thing happened, and looks
 whether the window shows it. What happened it asks Swarm; how the window looks only the app knows,
@@ -178,6 +182,7 @@ environment for agents that work on Swarm has
 | `src/select.rs` | text that wraps, and in a thread can be selected with the mouse and copied |
 | `src/onboarding.rs` | the first start: a conversation that ends with your projects |
 | `src/providers.rs` | connecting, changing and removing a provider on one computer |
+| `src/shown.rs` | scrolls so that what was opened is in view |
 | `src/signin.rs` | waiting for the browser after a sign-in on a page |
 | `src/permit.rs` | Auto or Bypass, and the commands that wait for you |
 | `src/home` | the main screen: threads on the left, the open one in the middle, its agents on the right; automations, usage and settings |

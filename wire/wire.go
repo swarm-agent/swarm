@@ -230,6 +230,10 @@ const (
 	Bypass      = "bypass" // nothing is checked
 )
 
+// InUse is the setting with the name of the provider whose recommended models new work and the
+// checks of commands use.
+const InUse = "provider"
+
 type Setting struct {
 	Key   string          `json:"key"`
 	Value json.RawMessage `json:"value"`

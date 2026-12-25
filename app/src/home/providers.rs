@@ -57,12 +57,15 @@ impl App {
         let sure = self.removing.as_ref() == Some(&of);
         let way = p.way();
         let by_key = p.connect == "key";
+        let used = !s.signed_out && s.in_use() == name;
+        let scroll = self.scrolls().clone();
 
         // How it is, in words that say what to do.
         let who = if p.account.is_empty() { String::new() } else { format!(" as {}", p.account) };
         let state = match (p.ready, p.connected) {
             (true, _) => Some(small(&t, format!("✓ {}{who}", if by_key { "Connected" } else { "Signed in" })).text_color(t.ok)),
             (_, true) => Some(small(&t, if by_key { "There is a key, but it cannot be used now".to_string() } else { format!("Signed in{who}, but it cannot be used yet") }).text_color(t.err).font_weight(FontWeight::BOLD)),
+            _ if used => Some(small(&t, "New work cannot begin until this is connected again, or you use another one").text_color(t.err)),
             _ => None,
         };
         let problem = (!p.ready && !p.problem.is_empty() && (p.connected || !matches!(way, Way::Key | Way::Page))).then(|| small(&t, sentence(&p.problem)).text_color(t.muted));
@@ -79,6 +82,11 @@ impl App {
         });
 
         let main = match &way {
+            _ if p.ready && !used && !p.recommended.is_empty() && !s.signed_out => {
+                let (on, name) = (on.clone(), name.clone());
+                let fresh = c.fresh.as_ref() == Some(&name);
+                Some(button(&t, ("use-this", i), "Use this one", fresh, true).on_click(cx.listener(move |_, _, _, cx| on.update(cx, |s, cx| s.use_provider(&name, cx)))))
+            }
             _ if p.ready || asking || signing.is_some() || form.is_some() || there.is_some() => None,
             Way::None => None,
             way => {
@@ -103,7 +111,7 @@ impl App {
                 let on = on.clone();
                 d = d.child(link(&t, ("check", i), "Check again").on_click(cx.listener(move |_, _, _, cx| on.update(cx, |s, cx| s.check_providers(cx)))));
             }
-            if p.connected && by_key && main.is_none() {
+            if p.connected && by_key && (p.ready || main.is_none()) {
                 let (on, name) = (on.clone(), name.clone());
                 d = d.child(link(&t, ("change", i), "Change key").on_click(cx.listener(move |a, _, window, cx| a.ask_key(&on, &name, window, cx))));
             }
@@ -160,7 +168,7 @@ impl App {
             let (on, name) = (on.clone(), name.clone());
             row()
                 .gap(px(2.))
-                .child(small(&t, format!("Agents on {} cannot use {} then.", s.place.computer(), p.name)).pr(px(6.)))
+                .child(small(&t, format!("Agents on {} cannot use {} then.{}", s.place.computer(), p.name, if used { " New work waits until you use another one." } else { "" })).pr(px(6.)))
                 .child(link(&t, "provider-sure", if by_key { "Remove the key" } else { "Sign out" }).text_color(t.err).on_click(cx.listener(move |a, _, _, cx| {
                     a.removing = None;
                     on.update(cx, |s, cx| s.disconnect(&name, cx));
@@ -171,7 +179,10 @@ impl App {
                 })))
         });
 
+        let open = form.is_some() || waits.is_some() || said.is_some() || new.is_some() || ask.is_some();
         col()
+            .relative()
+            .child(self.shown.keep(of.clone(), open, &scroll))
             .px(px(16.))
             .py(px(13.))
             .gap(px(8.))
@@ -185,7 +196,12 @@ impl App {
                             .flex_1()
                             .min_w(px(270.))
                             .gap(px(1.))
-                            .child(div().text_size(px(15.)).line_height(px(22.)).font_weight(FontWeight::BOLD).child(p.name.clone()))
+                            .child(
+                                row()
+                                    .gap(px(8.))
+                                    .child(div().text_size(px(15.)).line_height(px(22.)).font_weight(FontWeight::BOLD).child(p.name.clone()))
+                                    .when(used, |d| d.child(div().px(px(7.)).rounded(t.round(6.)).bg(t.pick).text_size(px(12.)).line_height(px(18.)).child("In use"))),
+                            )
                             .child(small(&t, p.about.clone()))
                             .children(state)
                             .children(problem),

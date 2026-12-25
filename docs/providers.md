@@ -16,6 +16,18 @@ Look first at [what is there](#a-service-with-a-plain-api) for a service with a 
 4. Run `go run ./bench/provider NAME/MODEL` until everything is `ok`. It makes
    about 15 short calls to the real model.
 
+## The provider in use
+
+One provider is in use on each computer. New chats and tasks, and the checks of commands, take the models that it
+recommends, unless the person chose others. Its name is the setting `provider`. Swarm finds it once: the one of the
+newest thread, or without any work the first one that is ready. If several are ready then, there is none until the
+person says which.
+
+After that only the person changes it. Connecting another provider does not, and neither does trouble with this one, a
+sign-out, removing it, or a restart. While it is not ready, new work is refused with the reason and what to do, and a
+command whose check needs it waits for the person. Nothing goes to another provider instead. A provider that
+recommends no model cannot be in use, but its models can be chosen.
+
 ## What a step is
 
 One step is one time the model writes. It ends when the model wants tools or has

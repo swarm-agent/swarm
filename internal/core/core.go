@@ -494,10 +494,13 @@ func (c *Core) SetSetting(ctx context.Context, s wire.Setting) error {
 				return err
 			}
 		}
+		if s.Key == wire.InUse {
+			return t.use(s)
+		}
 		return t.setting(s)
 	})
 	c.nudge(free...)
-	if s.Key == "checks" || s.Key == "tasks" {
+	if s.Key == "checks" || s.Key == "tasks" || s.Key == wire.InUse {
 		c.judge.Forget()
 	}
 	return err
@@ -541,6 +544,15 @@ func (c *Core) checkSetting(ctx context.Context, s wire.Setting) error {
 		if strings.HasPrefix(v.Remote, "-") {
 			return refuse("%q is no address of a repository", v.Remote)
 		}
+	case wire.InUse:
+		var name string
+		if err := into(&name); err != nil {
+			return err
+		}
+		if c.providers[name] == nil {
+			return refuse("there is no provider called %q", name)
+		}
+		return checkUse(c.providers.One(ctx, name))
 	case "orchestrator", "tasks", "checks":
 		var a wire.Agent
 		if err := into(&a); err != nil || a.Model == "" {
@@ -596,6 +608,7 @@ func (c *Core) prune() {
 
 // Providers says which providers and models can be used now.
 func (c *Core) Providers(ctx context.Context) map[string]provider.Status {
+	c.settle(ctx)
 	return c.providers.Status(ctx)
 }
 

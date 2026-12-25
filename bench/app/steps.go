@@ -25,6 +25,8 @@ var steps = []struct {
 	do   func(*person)
 }{
 	{"first start", (*person).firstStart},
+	{"a key in the first conversation", (*person).firstKey},
+	{"first project", (*person).firstProject},
 	{"new thread", (*person).newThread},
 	{"copy text", (*person).copies},
 	{"task goes in", (*person).task},
@@ -67,11 +69,14 @@ var (
 	pauseAll      = image.Pt(width-93, 95)
 	graphite      = image.Pt(420, 149) // the first and the last theme, at the top of the settings
 	sand          = image.Pt(996, 149)
-	signIn        = image.Pt(960, 435) // of the first provider in the settings
-	allow         = image.Pt(960, 475) // the same button once somebody is signed in
-	pasteKey      = image.Pt(984, 445) // of the service, after five turns of the wheel
-	modelOf       = image.Pt(900, 708) // of the Orchestrator below it, once that has its key
-	lowest        = image.Pt(440, 762) // the first effort of that
+	signIn        = image.Pt(960, 435)                 // of the first provider in the settings
+	allow         = image.Pt(960, 475)                 // the same button once somebody is signed in
+	talk          = image.Rect(220, 0, 980, height-90) // the first conversation, above the box to write in
+	another       = image.Pt(270, 355)                 // below the provider there that is ready
+	lastKey       = image.Pt(876, 670)                 // of the last service there that takes a key
+	pasteKey      = image.Pt(984, 445)                 // of the service, after five turns of the wheel
+	modelOf       = image.Pt(900, 708)                 // of the Orchestrator below it, once that has its key
+	lowest        = image.Pt(440, 302)                 // the first effort of that, once the list of models was open
 )
 
 const strip = 46 // the width of a folded panel
@@ -272,7 +277,43 @@ func (p *person) firstStart() {
 	}
 	p.drawn()
 	p.shows("the first start", window, p.before)
-	talk := image.Rect(0, 0, width/2, height) // without the button that signs in
+}
+
+// firstKey opens the field for a key at the last service that takes one, far down in the first
+// conversation. The field, its button and what is wrong have to be above the box to write in.
+func (p *person) firstKey() {
+	p.still()
+	was := p.look()
+	p.click(another)
+	p.shows("all providers", talk, was)
+	p.still()
+	was = p.look()
+	p.click(lastKey)
+	p.shows("the field for a key", talk, was)
+	wrong := "made-up-wrong-" + p.good[len(p.good)-9:]
+	seen := func(what string) {
+		p.write(wrong)
+		p.until("the button to connect is not in view "+what, func() bool { _, there := p.look().button(talk); return there })
+	}
+	seen("once the field is open")
+	p.key("Return")
+	red := func() bool { return p.look().reds(talk) > 100 }
+	p.until("what is wrong with the key is not in view", red)
+	seen("below what is wrong")
+	if !red() {
+		fail("what is wrong with the key is not in view while another one is written")
+	}
+	if p.all != "" {
+		p.keep(p.all, "wrong key in the first conversation")
+	}
+	p.key("Escape")
+	p.until("the form is still open", func() bool { _, there := p.look().button(talk); return !there })
+	p.xdo("mousemove", "600", "400", "click", "--repeat", "40", "--delay", "10", "5", "mousemove", fmt.Sprint(width/2), "2")
+	p.still()
+}
+
+func (p *person) firstProject() {
+	talk := image.Rect(0, 0, width/2, height) // without the buttons of the providers
 	first := p.press("to look for repositories", talk)
 	p.until("the Orchestrator suggested no project", func() bool {
 		list := p.sessions()
@@ -589,10 +630,17 @@ func (p *person) connects() {
 	p.press("to connect", page)
 	p.until("the provider is not ready with a good key", func() bool { return is().Ready })
 	p.until("the window still says that the key is wrong", func() bool { return !red() })
-	p.until("the form is still open", func() bool {
-		_, there := p.look().button(image.Rect(page.Min.X, pasteKey.Y, page.Max.X, height))
-		return !there
-	})
+	// Another one is in use, and a model was chosen by hand. Both stay until the person says so.
+	used := func() (name string) { p.setting(wire.InUse, &name); return }
+	chosen := func() (a wire.Agent) { p.setting("orchestrator", &a); return }
+	if used() != paged || !strings.HasPrefix(chosen().Model, "script/") {
+		fail("after another provider was connected %q is in use, and the Orchestrator has %q", used(), chosen().Model)
+	}
+	row := image.Rect(page.Max.X-400, pasteKey.Y-20, page.Max.X, pasteKey.Y+60)
+	p.press("to use this one", row)
+	p.until("the new provider is not in use", func() bool { return used() == service && chosen().Model == "" })
+	p.until("the button to use it is still there", func() bool { _, there := p.look().button(row); return !there })
+	p.set("checks", wire.Agent{Model: "script/judge=RISKY"})
 	secrets := append(p.shop.Account.Saw().Secrets, p.good, wrong)
 	filepath.WalkDir(p.dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() || filepath.Dir(path) == filepath.Join(p.swarm, "keys") {
@@ -616,6 +664,9 @@ func (p *person) chooses() {
 	was := p.look()
 	p.click(modelOf)
 	p.shows("the models", page, was)
+	p.until("the end of the list of models, with the effort below it, is not in view", func() bool {
+		return p.look().accents(image.Rect(page.Min.X, 500, page.Max.X, height)) > 500
+	})
 	p.write(words)
 	p.still()
 	if p.all != "" {

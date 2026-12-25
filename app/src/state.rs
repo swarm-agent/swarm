@@ -75,7 +75,7 @@ pub enum Role {
 }
 
 impl Role {
-    fn key(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
             Role::Orchestrator => "orchestrator",
             Role::Agents => "tasks",
@@ -157,6 +157,8 @@ pub struct Swarm {
 }
 
 /// Where the look was kept before.
+/// The setting with the provider in use.
+const IN_USE: &str = "provider";
 const LOOK: &str = "app";
 
 pub enum Told {
@@ -844,8 +846,33 @@ impl Swarm {
         self.settings.get(LOOK).and_then(|v| serde_json::from_value(v.clone()).ok())
     }
 
+    /// The provider that new work goes to, as Swarm keeps it. Empty while there is none.
+    pub fn in_use(&self) -> String {
+        self.setting(IN_USE)
+    }
+
+    /// The person takes this one, with the models that it recommends in place of those that were
+    /// chosen before. Swarm forgets these by itself.
+    pub fn use_provider(&mut self, name: &str, cx: &mut Context<Self>) {
+        let old = self.settings.clone();
+        for key in ["orchestrator", "tasks", "checks"] {
+            self.settings.remove(key);
+        }
+        self.settings.insert(IN_USE.into(), json!(name));
+        self.refused.clear();
+        (self.connecting.fresh, self.connecting.said) = (None, None);
+        cx.notify();
+        let (to, name) = (json!(name), name.to_string());
+        self.ask(cx, move |api| api.set(IN_USE, to), move |s, got, _| {
+            if let Err(why) = got {
+                s.settings = old;
+                s.connecting.said = Some((name, why));
+            }
+        });
+    }
+
     pub fn recommended(&self, role: Role) -> Agent {
-        self.providers.values().filter(|p| p.ready).find_map(|p| p.recommended.get(role.key()).cloned()).unwrap_or_default()
+        self.providers.get(&self.in_use()).and_then(|p| p.recommended.get(role.key()).cloned()).unwrap_or_default()
     }
 
     /// Who works in this role, and why. Like in Swarm, agents follow an Orchestrator that
@@ -858,6 +885,11 @@ impl Swarm {
         }
         if role == Role::Agents {
             let lead = self.agent(Role::Orchestrator).0;
+            // Of another provider too, its recommended models belong together.
+            let pair = self.provider_of(&lead.model).filter(|p| p.recommended.get(Role::Orchestrator.key()) == Some(&lead));
+            if let Some(work) = pair.and_then(|p| p.recommended.get(role.key())) {
+                return (work.clone(), "Recommended");
+            }
             if lead != self.recommended(Role::Orchestrator) {
                 return (lead, "Same as the Orchestrator");
             }

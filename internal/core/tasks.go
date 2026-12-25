@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -155,23 +154,6 @@ func (c *Core) taskModel(ctx context.Context, chat string) (a wire.Agent, err er
 		}
 	}
 	return a, nil
-}
-
-// recommended is the model that a connected provider recommends, for when the person
-// chose none.
-func (c *Core) recommended(ctx context.Context, what string) (wire.Agent, error) {
-	all := c.providers.Status(ctx)
-	why := "no provider is connected"
-	for _, name := range slices.Sorted(maps.Keys(all)) {
-		p := all[name]
-		if a, ok := p.Recommended[what]; ok && p.Ready {
-			return a, nil
-		}
-		if p.Problem != "" && (p.Connected || p.Connect == wire.Program) { // the others are only not used
-			why = p.Problem
-		}
-	}
-	return wire.Agent{}, refuse("no model is chosen, and none can be recommended: %s", why)
 }
 
 // agent reads one of the two settings that choose a model.

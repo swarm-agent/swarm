@@ -16,6 +16,8 @@ func (c *Core) SetKey(ctx context.Context, name, key string) (provider.Status, e
 	if !ok {
 		return provider.Status{}, c.other(name, "a key")
 	}
+	c.settle(ctx)
+	defer c.settle(ctx)
 	if err := p.SetKey(ctx, key); err != nil {
 		text := err.Error()
 		if key != "" {
@@ -63,6 +65,8 @@ func (c *Core) SignedIn(ctx context.Context, name, address string) (provider.Sta
 	if err != nil {
 		return provider.Status{}, err
 	}
+	c.settle(ctx)
+	defer c.settle(ctx)
 	if err := p.Answer(ctx, address); err != nil {
 		return provider.Status{}, Refused{err}
 	}
@@ -74,6 +78,7 @@ func (c *Core) SignOut(ctx context.Context, name string) (provider.Status, error
 	if err != nil {
 		return provider.Status{}, err
 	}
+	c.settle(ctx)
 	if err := p.SignOut(ctx); err != nil {
 		return provider.Status{}, Refused{err}
 	}
