@@ -147,7 +147,7 @@ impl App {
         let written = |l: &Live| (Part::Text(l.step), prose(&t, l.text.trim()).into_any_element());
         let mut lives = s.lives().peekable();
         let bubble = |text: &str| {
-            row().justify_end().child(div().max_w(px(460.)).px(px(16.)).py(px(10.)).rounded(px(14.)).bg(t.accent.opacity(0.14)).text_size(px(15.)).line_height(px(23.)).text_color(t.text).child(text.trim().to_string())).into_any_element()
+            row().justify_end().child(div().max_w(px(460.)).px(px(16.)).py(px(10.)).rounded(t.round(14.)).bg(t.fill).border_1().border_color(t.frame).text_size(px(15.)).line_height(px(23.)).text_color(t.text).child(text.trim().to_string())).into_any_element()
         };
         let mut show = None;
         let mut stopped = 0; // many can be stopped at once, and that is one line
@@ -234,10 +234,10 @@ impl App {
             .gap(px(10.))
             .p(px(10.))
             .pl(px(16.))
-            .rounded(px(14.))
+            .rounded(t.round(14.))
             .bg(t.card)
             .border_1()
-            .border_color(t.strong)
+            .border_color(t.frame)
             .when(!on, |d| d.opacity(0.45))
             .child(div().flex_1().min_w_0().py(px(7.)).text_size(px(15.)).text_color(t.text).child(self.input.clone()))
             .children(self.goes_to(cx))

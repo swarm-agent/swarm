@@ -110,12 +110,10 @@ impl App {
             _ => "Stop".into(),
         };
         let (on, to) = (on.cloned(), id.to_string());
-        link(&t, gpui::ElementId::Name(format!("stop-{key}").into()), label)
+        chip(&t, gpui::ElementId::Name(format!("stop-{key}").into()), label)
             .px(px(7.))
             .py(px(0.))
             .line_height(px(18.))
-            .border_1()
-            .border_color(t.line)
             .when(sure, |d| d.border_color(t.err).text_color(t.err))
             .on_click(cx.listener(move |a, _, _, cx| {
                 cx.stop_propagation(); // it can be in a row that opens something
@@ -173,7 +171,7 @@ impl App {
         }
         // Each computer can be paused alone, such as from a terminal there.
         let (paused, go) = (self.all.with_automations(true, cx), self.all.with_automations(false, cx));
-        let names = |list: &[&Entity<Swarm>]| list.iter().map(|on| self.all.name(on, cx)).collect::<Vec<_>>().join(", ");
+        let names = |list: &[&Entity<Swarm>]| list.iter().map(|on| self.all.there(on, cx)).collect::<Vec<_>>().join(", ");
         let rest = if go.is_empty() { "Automations are paused".to_string() } else { format!("Paused on {}", names(&paused)) };
         let line = |text: String| row().child(cut(13., text).text_color(t.faint));
         col()
@@ -181,12 +179,10 @@ impl App {
             .px(px(11.))
             .py(px(9.))
             .gap(px(2.))
-            .rounded(px(9.))
-            .bg(t.card)
-            .border_1()
-            .border_color(if self.page == Page::Now { t.accent } else { t.line })
+            .rounded(t.round(9.))
+            .when(self.page == Page::Now, |d| d.bg(t.pick))
             .cursor_pointer()
-            .hover(move |s| s.border_color(t.strong))
+            .hover(move |s| s.bg(t.hover))
             .on_click(cx.listener(|a, _, window, cx| a.show(Page::Now, window, cx)))
             .child(
                 row()

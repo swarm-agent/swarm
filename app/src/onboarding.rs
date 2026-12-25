@@ -109,7 +109,7 @@ impl App {
             a.copied = true;
             cx.notify();
         }));
-        col().gap(px(6.)).child(small(&t, why)).child(row().gap(px(8.)).px(px(10.)).py(px(5.)).rounded(px(7.)).bg(t.bg).child(line).child(copy))
+        col().gap(px(6.)).child(small(&t, why)).child(row().gap(px(8.)).px(px(10.)).py(px(5.)).rounded(t.round(7.)).bg(t.bg).child(line).child(copy))
     }
 
     /// The projects the Orchestrator suggests, and the button that adds them.
@@ -152,7 +152,7 @@ impl App {
             let mut chips = div().flex().flex_wrap().items_center().gap(px(6.)).pt(px(2.)).child(small(&t, "Left out:"));
             for (i, f) in left.into_iter().take(8).enumerate() {
                 let name = f.name.rsplit('/').next().unwrap_or(&f.name).to_string();
-                chips = chips.child(link(&t, ("left", i), format!("+ {name}")).border_1().border_color(t.line).on_click(cx.listener(move |a, _, _, cx| {
+                chips = chips.child(chip(&t, ("left", i), format!("+ {name}")).on_click(cx.listener(move |a, _, _, cx| {
                     a.swarm.update(cx, |s, cx| {
                         s.add_card(&f);
                         cx.notify();

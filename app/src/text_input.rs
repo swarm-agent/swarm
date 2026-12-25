@@ -54,6 +54,8 @@ pub struct TextInput {
     /// Never wraps (a name).
     one_line: bool,
     line_height: f32,
+    /// How wide it was the last time it was drawn.
+    drawn: Pixels,
     content: SharedString,
     placeholder: SharedString,
     selected_range: Range<usize>,
@@ -73,6 +75,7 @@ impl TextInput {
             secret: false,
             one_line: false,
             line_height: 20.,
+            drawn: px(0.),
             content: "".into(),
             placeholder: placeholder.into(),
             selected_range: 0..0,
@@ -676,9 +679,11 @@ impl Element for TextElement {
                 _ => None,
             });
             let line_height = window.line_height();
-            let height = match width {
-                Some(w) => element.lay_out(w, window, cx).0.height().max(line_height),
-                None => line_height,
+            // The layout also tries it in places that are too narrow for a word. The box would
+            // become as tall as that, so there it says how tall it really is.
+            let height = match width.filter(|w| *w > px(80.)).unwrap_or(element.input.read(cx).drawn) {
+                w if w > px(0.) => element.lay_out(w, window, cx).0.height().max(line_height),
+                _ => line_height,
             };
             size(width.unwrap_or(px(0.)), height)
         });
@@ -694,6 +699,10 @@ impl Element for TextElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
+        if self.input.read(cx).drawn != bounds.size.width {
+            self.input.update(cx, |i, _| i.drawn = bounds.size.width);
+            window.request_animation_frame();
+        }
         let (laid, placeholder) = self.lay_out(bounds.size.width, window, cx);
         let input = self.input.read(cx);
         let selected_range = input.selected_range.clone();

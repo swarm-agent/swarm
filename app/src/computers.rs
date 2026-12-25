@@ -63,6 +63,11 @@ impl Computers {
         if same > 1 { place.name() } else { place.short() }.to_string()
     }
 
+    /// The same inside a sentence.
+    pub fn there(&self, on: &Entity<Swarm>, cx: &App) -> String {
+        if on == self.here() { "this PC".into() } else { self.name(on, cx) }
+    }
+
     /// Things from more than one computer are shown.
     pub fn is_mixed(&self, cx: &App) -> bool {
         self.all.iter().filter(|on| on.read(cx).loaded).count() > 1

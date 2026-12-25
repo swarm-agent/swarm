@@ -13,6 +13,7 @@ use gpui::{Context, EventEmitter, Task};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::home::sides::{Panel, Side};
 use crate::place::Place;
 use crate::remote::{Home, Line, Remote};
 use crate::swarm::*;
@@ -46,11 +47,24 @@ pub struct Live {
 #[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Look {
-    pub light: bool,
+    /// The ID of a theme; empty for the usual one.
+    pub theme: String,
+    /// The threads are folded away, and the agents.
     pub no_left: bool,
     pub no_right: bool,
+    pub threads: Panel,
+    pub agents: Panel,
     /// The first start was skipped, so it does not come back.
     pub skipped: bool,
+}
+
+impl Look {
+    pub fn panel(&mut self, side: Side) -> &mut Panel {
+        match side {
+            Side::Threads => &mut self.threads,
+            Side::Agents => &mut self.agents,
+        }
+    }
 }
 
 /// Who a model is chosen for.

@@ -2,18 +2,20 @@
 //! Swarm really does is here.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, Entity, FontWeight, SharedString, Stateful, div, px};
+use gpui::{AnyElement, Context, Div, Entity, FontWeight, SharedString, Stateful, div, px, relative};
 
+use super::sides::Side;
 use crate::app::App;
 use crate::computers::key;
 use crate::kit::*;
 use crate::state::{Role, Swarm};
+use crate::theme::themes;
 
 impl App {
     pub fn settings(&self, cx: &Context<Self>) -> AnyElement {
         let on = self.tab.as_ref().unwrap_or(&self.swarm);
         let s = on.read(cx);
-        let page = col().w_full().min_w_0().max_w(px(720.)).gap(px(26.)).child(self.part("Look", "", self.colors(cx))).when(!self.all.servers().is_empty(), |d| d.child(self.tabs(on, cx)));
+        let page = col().w_full().min_w_0().max_w(px(720.)).gap(px(26.)).child(self.part("Look", "", self.looks(cx))).when(!self.all.servers().is_empty(), |d| d.child(self.tabs(on, cx)));
         let page = match self.no_way(on, cx) {
             Some(why) => page.child(why),
             None => page
@@ -48,7 +50,7 @@ impl App {
     /// One of several values that are all in sight.
     fn choice(&self, id: impl Into<gpui::ElementId>, name: impl Into<SharedString>, on: bool) -> Stateful<Div> {
         let t = self.theme;
-        link(&t, id, name).px(px(11.)).border_1().map(|d| if on { d.border_color(t.accent).bg(t.accent.opacity(0.14)).text_color(t.text) } else { d.border_color(t.line) })
+        chip(&t, id, name).px(px(11.)).when(on, |d| d.bg(t.accent).border_color(t.accent).text_color(t.on_accent).hover(move |s| s.bg(t.accent).text_color(t.on_accent)))
     }
 
     fn role(&self, on: &Entity<Swarm>, role: Role, cx: &Context<Self>) -> Div {
@@ -72,7 +74,7 @@ impl App {
                     .child(col().flex_1().min_w_0().child(div().text_size(px(15.)).font_weight(FontWeight::BOLD).child(name)).child(small(&t, what)))
                     .child(small(&t, about))
                     .child(
-                        self.choice(("model", n), format!("{}  {}", s.model_name(&now.model), if open { "▴" } else { "▾" }), open).text_color(t.text).on_click(cx.listener(move |a, _, _, cx| {
+                        self.choice(("model", n), format!("{}  {}", s.model_name(&now.model), if open { "▴" } else { "▾" }), false).text_color(t.text).on_click(cx.listener(move |a, _, _, cx| {
                             a.picking = if a.picking == Some(role) { None } else { Some(role) };
                             cx.notify();
                         })),
@@ -157,8 +159,38 @@ impl App {
         row().gap(px(6.)).children([("On", true), ("Off", false)].map(|(name, to)| self.choice(name, name, now == Some(to)).on_click(cx.listener(move |a, _, _, cx| a.start_with_computer(Some(to), cx)))))
     }
 
-    fn colors(&self, cx: &Context<Self>) -> Div {
-        let light = self.look().light;
-        row().gap(px(6.)).children([("Dark", false), ("Light", true)].map(|(name, to)| self.choice(name, name, light == to).on_click(cx.listener(move |a, _, _, cx| a.set_look(|l| l.light = to, cx)))))
+    /// The themes as small pictures of the window, and where the panels are.
+    fn looks(&self, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let tiles = themes().map(|x| {
+            let on = x.id == t.id;
+            let bar = |w: f32, color| div().h(px(4.)).w(relative(w)).rounded(x.round(2.)).bg(color);
+            let picture = row()
+                .h(px(74.))
+                .overflow_hidden()
+                .rounded(t.round(8.))
+                .border_1()
+                .border_color(if on { t.accent } else { t.line })
+                .bg(x.bg)
+                .child(col().w(relative(0.32)).h_full().p(px(7.)).gap(px(6.)).bg(x.panel).border_r_1().border_color(x.edge).child(bar(0.9, x.muted)).child(bar(0.6, x.faint)).child(bar(0.75, x.faint)))
+                .child(col().flex_1().h_full().p(px(8.)).gap(px(6.)).child(bar(0.8, x.text)).child(bar(0.55, x.muted)).child(div().flex_1()).child(row().h(px(14.)).px(px(4.)).justify_end().rounded(x.round(4.)).bg(x.card).border_1().border_color(x.frame).child(div().size(px(6.)).rounded(x.round(2.)).bg(x.accent))));
+            col()
+                .id(x.id)
+                .w(px(130.))
+                .gap(px(6.))
+                .cursor_pointer()
+                .child(picture)
+                .child(small(&t, x.name).font_family(x.font()).text_color(if on { t.text } else { t.muted }))
+                .on_click(cx.listener(move |a, _, _, cx| a.set_look(|l| l.theme = x.id.into(), cx)))
+        });
+        let place = |side: Side, name: &'static str| {
+            let left = self.is_left(side);
+            let one = |label: &'static str, to: bool| self.choice((name, to as usize), label, left == to).on_click(cx.listener(move |a, _, _, cx| a.set_left(side, to, cx)));
+            row().gap(px(6.)).child(small(&t, name).w(px(76.))).child(one("Left", true)).child(one("Right", false))
+        };
+        col()
+            .gap(px(16.))
+            .child(div().flex().flex_wrap().gap(px(14.)).children(tiles))
+            .child(col().gap(px(8.)).child(place(Side::Threads, "Threads")).child(place(Side::Agents, "Agents")).child(small(&t, "You can also pull a panel by its head to the other side, and pull its edge to make it wider.")))
     }
 }

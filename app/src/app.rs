@@ -4,12 +4,14 @@ use gpui::prelude::*;
 use gpui::{Context, Entity, FocusHandle, Focusable, Window, actions, div, px};
 
 use crate::computers::Computers;
+use crate::home::sides::{Pull, Side};
 use crate::home::{Menu, Page};
 use crate::kit::*;
 use crate::reading::Reading;
 use crate::place::{Known, Place};
 use crate::state::{Look, Role, Swarm, Told};
 use crate::text_input::TextInput;
+use crate::theme::themes;
 use crate::update::Update;
 
 actions!(app, [Send, New, FoldLeft, FoldRight, Settings, Back]);
@@ -27,12 +29,13 @@ pub struct App {
     pub tab: Option<Entity<Swarm>>,
     pub menu: Menu,
     pub theme: Theme,
-    light: bool,
     pub input: Entity<TextInput>,
     pub reading: Reading,
     /// Has the keys while there is no box to write in.
     pub focus: FocusHandle,
     pub page: Page,
+    /// A panel that is pulled wider or to another side now.
+    pub pull: Pull,
     /// Whose models are shown to choose from.
     pub picking: Option<Role>,
     /// The project that is about to be removed, if the person is sure.
@@ -57,8 +60,7 @@ impl App {
         // Who has a server does not need a Swarm here as well.
         place.starts = servers.is_empty();
         let swarm = cx.new(|cx| Swarm::new(place, servers.is_empty(), cx));
-        let light = known.look.as_ref().is_some_and(|l| l.light);
-        let theme = if light { Theme::light() } else { Theme::dark() };
+        let theme = Theme::of(known.look.as_ref().map_or("", |l| &l.theme));
         let input = cx.new(|cx| TextInput::new("", theme.input(), cx));
         cx.on_app_quit(|a, cx| {
             let ways: Vec<_> = a.all.iter().map(|on| on.update(cx, |s, _| s.end())).collect();
@@ -72,7 +74,7 @@ impl App {
         })
         .detach();
         window.focus(&input.focus_handle(cx));
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, light, input, reading: Reading::default(), focus: cx.focus_handle(), page: Page::Thread, picking: None, removing: None, stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, removing: None, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         for name in servers {
             app.join(|cx| Swarm::new(Place::server(name, once), false, cx), cx);
@@ -168,9 +170,8 @@ impl App {
         let mut look = self.look();
         change(&mut look);
         self.known.change(|k| k.look = Some(look.clone()));
-        if look.light != self.light {
-            self.light = look.light;
-            self.theme = if self.light { Theme::light() } else { Theme::dark() };
+        if look.theme != self.theme.id {
+            self.theme = Theme::of(&look.theme);
             self.input.update(cx, |i, _| i.set_colors(self.theme.input()));
         }
         cx.notify();
@@ -224,9 +225,12 @@ impl App {
         cx.notify();
     }
 
-    pub fn fold_side(&mut self, left: bool, cx: &mut Context<Self>) {
+    pub fn fold_side(&mut self, side: Side, cx: &mut Context<Self>) {
         if self.inside {
-            self.set_look(|l| if left { l.no_left = !l.no_left } else { l.no_right = !l.no_right }, cx);
+            self.set_look(|l| match side {
+                Side::Threads => l.no_left = !l.no_left,
+                Side::Agents => l.no_right = !l.no_right,
+            }, cx);
         }
     }
 
@@ -284,8 +288,8 @@ impl App {
         let t = self.theme;
         let s = self.all.here().read(cx);
         let (out, example) = (s.signed_out, s.example.is_some());
-        let on = move |d: gpui::Stateful<gpui::Div>| d.bg(t.accent.opacity(0.16)).text_color(t.text);
-        let mut bar = row().flex_none().h(px(44.)).px(px(12.)).gap(px(2.)).bg(t.panel).border_t_1().border_color(t.line);
+        let on = move |d: gpui::Stateful<gpui::Div>| d.bg(t.pick).text_color(t.text);
+        let mut bar = row().flex_none().h(px(44.)).px(px(12.)).gap(px(2.)).bg(t.panel).border_t_1().border_color(t.edge);
         bar = bar.child(link(&t, "again", "First start").when(!self.inside, on).on_click(cx.listener(|a, _, _, cx| a.again(cx))));
         bar.child(div().flex_1())
             .when(self.inside, |d| {
@@ -299,7 +303,7 @@ impl App {
                     a.again(cx);
                 })))
             })
-            .child(link(&t, "light", if self.light { "Dark" } else { "Light" }).on_click(cx.listener(|a, _, _, cx| a.set_look(|l| l.light = !l.light, cx))))
+            .children(themes().map(|x| link(&t, x.id, x.name).when(x.id == t.id, on).on_click(cx.listener(move |a, _, _, cx| a.set_look(|l| l.theme = x.id.into(), cx)))))
     }
 }
 
@@ -321,8 +325,8 @@ impl Render for App {
                     a.new_thread(window, cx);
                 }
             }))
-            .on_action(cx.listener(|a, _: &FoldLeft, _, cx| a.fold_side(true, cx)))
-            .on_action(cx.listener(|a, _: &FoldRight, _, cx| a.fold_side(false, cx)))
+            .on_action(cx.listener(|a, _: &FoldLeft, _, cx| a.fold_side(Side::Threads, cx)))
+            .on_action(cx.listener(|a, _: &FoldRight, _, cx| a.fold_side(Side::Agents, cx)))
             .on_action(cx.listener(|a, _: &Settings, window, cx| {
                 if a.inside {
                     a.show(Page::Settings, window, cx);
@@ -336,7 +340,7 @@ impl Render for App {
                 }
             }))
             .bg(t.bg)
-            .font_family(FONT)
+            .font_family(t.font())
             .text_color(t.text)
             .child(div().flex_1().min_h_0().child(screen))
             .children(self.notice(false, cx))

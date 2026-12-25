@@ -142,7 +142,7 @@ impl App {
             .key_context("Composer")
             .on_action(cx.listener(|a, _: &crate::app::Send, window, cx| a.add_server(window, cx)))
             .child(small(&t, "The name you give ssh, such as you@server"))
-            .child(row().px(px(10.)).py(px(6.)).rounded(px(8.)).bg(t.bg).border_1().border_color(t.strong).text_size(px(14.)).child(name.clone()))
+            .child(row().px(px(10.)).py(px(6.)).rounded(t.round(8.)).bg(t.bg).border_1().border_color(t.frame).text_size(px(14.)).child(name.clone()))
             .child(
                 row()
                     .ml(px(-8.))
@@ -188,7 +188,7 @@ impl App {
             return None;
         }
         let open = self.menu == Menu::Where;
-        let chosen = link(&t, "where", format!("on {}  ▾", self.all.name(&self.swarm, cx))).max_w(px(220.)).truncate().when(!open, |d| {
+        let chosen = link(&t, "where", format!("on {}  ▾", self.all.there(&self.swarm, cx))).max_w(px(220.)).truncate().when(!open, |d| {
             // While it is open, a click anywhere closes it.
             d.on_click(cx.listener(|a, _, _, cx| {
                 a.menu = Menu::Where;
@@ -196,14 +196,14 @@ impl App {
             }))
         });
         let list = || {
-            panel(&t).absolute().bottom(px(34.)).right_0().w(px(230.)).p(px(5.)).border_color(t.strong).shadow_lg().occlude().on_mouse_down_out(cx.listener(|a, _, window, cx| a.close_menu(window, cx))).children(self.all.iter().enumerate().map(|(i, on)| {
+            panel(&t).absolute().bottom(px(34.)).right_0().w(px(230.)).p(px(5.)).border_color(t.frame).occlude().on_mouse_down_out(cx.listener(|a, _, window, cx| a.close_menu(window, cx))).children(self.all.iter().enumerate().map(|(i, on)| {
                 let (up, to) = (on.read(cx).is_up(), on.clone());
                 row()
                     .id(("goes-to", i))
                     .px(px(10.))
                     .py(px(6.))
                     .gap(px(10.))
-                    .rounded(px(8.))
+                    .rounded(t.round(8.))
                     .child(cut(14., self.all.name(on, cx)))
                     .when(*on == self.swarm, |d| d.child(div().text_size(px(13.)).text_color(t.accent).child("✓")))
                     .map(|d| match up {

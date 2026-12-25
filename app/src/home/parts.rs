@@ -40,7 +40,7 @@ impl Render for Tip {
     fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
         let t = self.0;
         let lines = self.1.iter().enumerate().map(|(i, l)| div().text_color(if i == 0 { t.text } else { t.muted }).child(l.clone()));
-        col().max_w(px(320.)).px(px(12.)).py(px(8.)).rounded(px(8.)).bg(t.card).border_1().border_color(t.strong).font_family(FONT).text_size(px(13.)).line_height(px(19.)).children(lines)
+        col().max_w(px(320.)).px(px(12.)).py(px(8.)).rounded(t.round(8.)).bg(t.card).border_1().border_color(t.strong).font_family(t.font()).text_size(px(13.)).line_height(px(19.)).children(lines)
     }
 }
 
@@ -81,13 +81,13 @@ impl App {
             .px(px(10.))
             .py(px(8.))
             .gap(px(10.))
-            .rounded(px(8.))
+            .rounded(t.round(8.))
             .cursor_pointer()
             .text_size(px(14.5))
             .hover(move |s| s.bg(t.hover))
             .child(div().w(px(14.)).text_center().text_color(t.accent).font_weight(FontWeight::BOLD).child("+"))
             .child(div().flex_1().child("New thread"))
-            .when(self.page == Page::Thread && self.swarm.read(cx).open.is_empty(), |d| d.bg(t.accent.opacity(0.14)))
+            .when(self.page == Page::Thread && self.swarm.read(cx).open.is_empty(), |d| d.bg(t.pick))
             .child(small(&t, if cfg!(target_os = "macos") { "⌘N" } else { "Ctrl N" }))
             .on_click(cx.listener(|a, _, window, cx| a.new_thread(window, cx)))
     }
@@ -103,10 +103,10 @@ impl App {
             .px(px(10.))
             .py(px(7.))
             .gap(px(10.))
-            .rounded(px(8.))
+            .rounded(t.round(8.))
             .cursor_pointer()
             .hover(move |s| s.bg(t.hover))
-            .when(open, |d| d.bg(t.accent.opacity(0.14)))
+            .when(open, |d| d.bg(t.pick))
             .on_click(cx.listener(move |a, _, window, cx| a.open(&on, &to, window, cx)))
     }
 
@@ -199,7 +199,7 @@ impl App {
     pub fn project_chips(&self, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let list = &self.swarm.read(cx).world().projects;
-        let chips = list.iter().enumerate().take(8).map(|(i, p)| self.about(link(&t, ("chip", i), format!("In {}…", p.name)).px(px(12.)).py(px(6.)).border_1().border_color(t.line), i, cx));
+        let chips = list.iter().enumerate().take(8).map(|(i, p)| self.about(chip(&t, ("chip", i), format!("In {}…", p.name)).px(px(12.)).py(px(6.)), i, cx));
         div().flex().flex_wrap().gap(px(8.)).children(chips)
     }
 

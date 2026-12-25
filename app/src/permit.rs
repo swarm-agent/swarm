@@ -40,7 +40,7 @@ impl App {
                 .gap(px(6.))
                 .cursor_pointer()
                 .hover(move |s| s.border_color(t.strong))
-                .when(on, |d| d.border_color(t.accent).bg(t.accent.opacity(0.1)))
+                .when(on, |d| d.border_color(t.accent))
                 .child(row().gap(px(10.)).child(tick(&t, on)).child(div().text_size(px(15.)).font_weight(FontWeight::BOLD).child(name)).child(small(&t, tag)))
                 .child(body(&t, about).text_size(px(14.)).line_height(px(20.)))
                 .on_click(cx.listener(move |_, _, _, cx| swarm.update(cx, |s, cx| s.set_bypass(to, cx))))
@@ -63,11 +63,7 @@ impl App {
             .children(all.into_iter().take(SHOWN).enumerate().filter_map(|(i, (on, x))| {
                 let a = x.asks.as_ref()?;
                 let project = on.read(cx).world().project(&x.project).map(|p| format!("in {} ", p.name)).unwrap_or_default();
-                let place = match on == self.all.here() {
-                    _ if !mixed => String::new(),
-                    true => " on this PC".into(),
-                    false => format!(" on {}", self.all.name(on, cx)),
-                };
+                let place = if mixed { format!(" on {}", self.all.there(on, cx)) } else { String::new() };
                 let (there, to) = (on.clone(), x.id.clone());
                 let answer = |id: &'static str, label: &'static str, main: bool, allow: bool| {
                     let (on, session, call) = (on.clone(), x.id.clone(), a.call.clone());
@@ -84,7 +80,7 @@ impl App {
                                 .child(link(&t, ("asks", i), x.name()).px(px(0.)).text_size(px(14.)).text_color(t.text).font_weight(FontWeight::BOLD).max_w(px(330.)).truncate().on_click(cx.listener(move |a, _, window, cx| a.open(&there, &to, window, cx))))
                                 .child(small(&t, format!("{project}wants to run{place}"))),
                         )
-                        .child(div().w_full().min_w_0().px(px(10.)).py(px(7.)).rounded(px(7.)).bg(t.bg).font_family(MONO).text_size(px(13.)).line_height(px(19.)).child(part(&a.command)))
+                        .child(div().w_full().min_w_0().px(px(10.)).py(px(7.)).rounded(t.round(7.)).bg(t.bg).font_family(MONO).text_size(px(13.)).line_height(px(19.)).child(part(&a.command)))
                         .child(row().gap(px(8.)).child(body(&t, sentence(&a.why)).flex_1().min_w_0().text_size(px(14.)).line_height(px(20.))).child(answer("refuse", "Don't allow", false, false)).child(answer("allow", "Allow", true, true))),
                 )
             }))
