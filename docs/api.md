@@ -136,7 +136,8 @@ a project (a name or nickname is taken too), it starts after work went into the 
 of these: a request with both is refused. Then these are different:
 
 - `wait`: a run begins when nothing more went in for so many milliseconds, at most an hour. Left out
-  it is 120,000. Five times that after the first, a run begins although more goes in.
+  it is 120,000. Five times that after the first, a run begins although more goes in. A change
+  moves `at` at once if work waits for its time; if the new time is over, the run begins.
 - `new`: how many pieces of work are in that no run was told of yet.
 - `at`: when the next run begins. It is 0 while there is nothing new, which does not mean that the automation has
   ended. When it is over and the run has not begun, the work waits, and `why` says for what. After a run that

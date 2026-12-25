@@ -180,8 +180,8 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 			return s.Session, err
 		}
 	}
-	if s.Automation != "" && (was == wire.Running && s.Status != wire.Running || waits != s.Waits) {
-		if err = t.ran(s.Session); err != nil {
+	if was == wire.Running && s.Status != wire.Running || waits != s.Waits {
+		if err = t.left(s.Session, s.Chat); err != nil {
 			return s.Session, err
 		}
 	}
@@ -223,7 +223,8 @@ func (t *Tx) hear(id, role, key, text string, wake bool) (m wire.Message, err er
 		if wake && (s.Status != wire.Running || s.landing) {
 			s.Status, s.Error, s.landing, s.Waits = wire.Running, "", false, ""
 			t.wake = append(t.wake, id)
-			if s.Kind == wire.Chat && s.Automation == "" { // a new turn: only what begins it counts
+			// In a new turn only what begins it counts, unless there is work of the one before.
+			if s.Automation == "" && (s.Kind == wire.Chat || s.Merged != "" || s.Branch == "") {
 				if _, err := t.exec("update sessions set led='' where id=? and led<>''", id); err != nil {
 					return err
 				}

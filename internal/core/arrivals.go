@@ -19,7 +19,7 @@ import (
 // automations led to what it does: a run is led by its own and by those that led to the
 // work it began for, a task by those of the chat that starts, messages or merges it, and
 // a turn of a chat by those of whatever began it. When the person begins the turn, that
-// is none.
+// is none. So it is with a task whose work is in, or that has none, unless a run started it.
 
 const (
 	quiet    = 2 * time.Minute // without more work before a run begins, if nobody says another time
@@ -57,18 +57,23 @@ func (t *Tx) arrives(s wire.Session) error {
 		if _, err := t.exec("insert into arrivals(automation,at,what,led) values(?,?,?,?)", a.ID, t.now, what, strings.Join(led, " ")); err != nil {
 			return err
 		}
-		var first int64 // of those since the last run began
-		if err := t.row("select coalesce(min(at),?) from arrivals where automation=? and at>?", t.now, a.ID, a.LastAt).Scan(&first); err != nil {
+		a.New++
+		if a.At, err = t.when(a); err != nil {
 			return err
 		}
-		a.New++
-		a.At = min(t.now+a.Wait, first+longest*a.Wait)
 		if err := t.put(a); err != nil {
 			return err
 		}
 		t.rouse = true
 	}
 	return nil
+}
+
+// when says when the run for the work that is there begins.
+func (t *Tx) when(a wire.Automation) (int64, error) {
+	var first, last int64 // the first of those since the last run began
+	err := t.row("select coalesce(min(case when at>? then at end),max(at)),max(at) from arrivals where automation=?", a.LastAt, a.ID).Scan(&first, &last)
+	return min(last+a.Wait, first+longest*a.Wait), err
 }
 
 // arrived is the work that a run is told of.

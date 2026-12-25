@@ -286,7 +286,7 @@ func (c *Core) ChangeAutomation(ctx context.Context, id string, ch wire.Automati
 		if a, err = t.automation(id); err != nil {
 			return err
 		}
-		was := a.After
+		was, wait, at := a.After, a.Wait, a.At
 		clock := ch.At != nil || ch.Every != nil && *ch.Every != 0 || ch.Days != nil && len(*ch.Days) > 0 || ch.Until != nil && *ch.Until != 0
 		switch after := ch.After != nil && *ch.After != ""; {
 		case after && clock:
@@ -342,6 +342,10 @@ func (c *Core) ChangeAutomation(ctx context.Context, id string, ch wire.Automati
 		}
 		if was != "" && a.After != was {
 			if err := t.tellsOf(&a, math.MaxInt64); err != nil {
+				return err
+			}
+		} else if a.New > 0 && at > 0 && a.Wait != wait {
+			if a.At, err = t.when(a); err != nil {
 				return err
 			}
 		}
@@ -609,8 +613,10 @@ func (t *Tx) hinders(a wire.Automation, wanted bool, run string, woke bool) (str
 }
 
 // works says whether a run still has something to do, also if it only waits to go in.
+// A task that its chat took over is part of it, whoever started that.
 func (t *Tx) works(id string, waits bool, but string) (busy bool, err error) {
-	err = t.row("select exists(select 1 from sessions where automation=? and id<>? and (status=? or ? and waits<>''))", id, but, wire.Running, waits).Scan(&busy)
+	const its = "(automation=?1 or chat in (select id from sessions where automation=?1 and kind='chat')) and id<>?2"
+	err = t.row("select exists(select 1 from sessions where status='running' and "+its+") or ?3 and exists(select 1 from sessions where waits<>'' and "+its+")", id, but, waits).Scan(&busy)
 	return
 }
 
@@ -647,10 +653,25 @@ func after(at, every, now int64) int64 {
 	return next(turns)
 }
 
-// ran looks at a run when one of its agents has stopped.
-func (t *Tx) ran(s wire.Session) error {
-	a, err := scanAutomation(t.row("select body from automations where id=?", s.Automation))
-	if errors.Is(err, sql.ErrNoRows) || err == nil && s.ID != a.Last && s.Chat != a.Last {
+// left looks at the runs that a session was part of, by itself or through a chat, when
+// it has stopped or another chat has it now.
+func (t *Tx) left(s wire.Session, chat string) error {
+	var list string // a task of one run can be with the chat of another
+	if err := t.row("select coalesce(group_concat(distinct automation),'') from sessions where id in (?,?) and automation<>''", s.ID, chat).Scan(&list); err != nil {
+		return err
+	}
+	for _, id := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' }) {
+		if err := t.ran(id, s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ran looks at the last run of an automation when an agent of one has stopped.
+func (t *Tx) ran(id string, s wire.Session) error {
+	a, err := scanAutomation(t.row("select body from automations where id=?", id))
+	if errors.Is(err, sql.ErrNoRows) || err == nil && s.ID != a.Last && s.Chat != a.Last && a.State != wire.Running {
 		return nil
 	} else if err != nil {
 		return err

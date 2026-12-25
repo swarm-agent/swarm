@@ -82,8 +82,9 @@ together, so a crash never doubles or loses one.
   news, questions and failures reach the person: on the desktop, on the page Automations, and
   as a line in the chat where it was made. That line does not wake the chat.
 - **No repeats.** Each run is told what the last one ended with.
-- **Limits.** Runs of one automation never overlap; a run counts until its work is in. There
-  are at most 24 runs a day unless it says otherwise. After three failures in a row it pauses.
+- **Limits.** Runs of one automation never overlap; a run counts until its work is in. If it
+  is a chat, that means every task that it started, wherever that is now, and every task that it took over
+  from another chat, until one takes it away again. There are at most 24 runs a day unless it says otherwise. After three failures in a row it pauses.
   Nothing starts for five hours after a step that cost money although there is a plan. A turn
   by the clock that is left out says why. The setting `automations` `{"paused":true}` stops all.
 - **Who may make them.** The Orchestrator, in answer to the person, also without being asked
@@ -101,7 +102,7 @@ runs work in can be different.
   the project names a branch (`into`), only that one counts; if not, whichever the work went into.
   What you commit yourself does not start anything, nor does work from before the automation was made.
 - **One run for several.** A run begins when nothing more went in for two minutes, or for as long as
-  `wait` says, and at the latest after five times that. It is told which work went in since the run
+  `wait` says, and at the latest after five times that. A new `wait` counts at once, also for work that is there already. It is told which work went in since the run
   before: title, task, commit, branch and folder.
 - **Nothing is lost.** What goes in while a run works leads to one more run afterwards. The same
   holds for every other limit. Work that goes in while the automation or all of them are paused, after its
@@ -115,7 +116,10 @@ runs work in can be different.
   work starts none of these. Led to it means: it is a run; a run's chat started it, sent it a message or
   brought it in; or it is such a task of a run that began because of this work. So two automations that
   watch each other's work both run once for yours and then stop. If work of yours and of such a run
-  begin a run together, its work counts as led by both.
+  begin a run together, its work counts as led by both. A task that you started and that a run's chat only takes
+  over stays yours, and its work counts. If the run also sends it a message or brings it in, what goes in then
+  is the run's, with all that is not in yet. Once that is in, the next message decides anew: after one of yours
+  the work is yours again. Tasks that a run started stay the run's.
 - **With `same`** the runs are turns of a chat that you also use. What counts is what began the turn:
   the automation, the end of a task that it led to, or you. A message of yours into a turn that is still working does
   not change whose turn it is. The next run waits until the chat is idle and the tasks of the last one are in.

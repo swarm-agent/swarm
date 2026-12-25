@@ -241,6 +241,9 @@ func (c *Core) TakeTasks(ctx context.Context, chat string, ids []string) (list [
 				if _, err := t.hear(before, update, "", fmt.Sprintf("The chat %q took over the task %s, %q. You no longer hear about it.", to.Title, id, s.Title), false); err != nil && err != ErrNotFound {
 					return err
 				}
+				if err := t.left(s, before); err != nil { // the run may have waited only for this
+					return err
+				}
 			}
 		}
 		return nil
