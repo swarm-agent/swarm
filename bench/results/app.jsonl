@@ -1,0 +1,1 @@
+{"time":"2026-12-25T12:15:28Z","version":"fe6d333d1+changes","cpus":6,"pass":true,"numbers":{"1 first start, s":2.13,"10 close the window, s":0.13,"2 new thread, s":0.99,"3 task goes in, s":0.75,"4 command waits for an OK, s":1.01,"5 stop an agent, s":1.57,"6 automations, s":1.58,"7 usage, s":0.67,"8 settings, s":1.92,"9 fold both sides, s":1.09,"all steps, s":11.84}}

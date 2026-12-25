@@ -75,6 +75,31 @@ Swarm itself runs on through all of this, and so do the agents. That also means 
 beside the app is not used yet: the one that runs goes on until it is ended, and the app starts the
 new one the next time it finds none running. The app does not say so.
 
+## Checking it
+
+    go run ./bench/app             # from the top folder; builds the app and Swarm first
+    go run ./bench/app pictures    # also keeps a picture of every step
+
+Starts the app on a screen that nobody sees and does with mouse and keyboard what a person does:
+the first start, a thread, a task whose work goes in, a command that waits for an OK, stopping an
+agent, the pages, folding both sides, closing the window. After each step it asks Swarm whether
+the right thing happened, and looks whether the window shows it. It takes about 10 seconds
+after the building, and ends with PASS or FAIL and the reason.
+
+- The app starts its Swarm by itself, in a new folder with a home and a repository of its own. A script
+  plays every model, and the `claude` that Swarm finds is one that is signed out. So no plan is used, and
+  nothing of yours is seen or changed.
+- After a FAIL the screen before the step and at its end are kept, with the logs, and it says where.
+- Nothing goes on running afterwards, also when it is interrupted or killed. Several can run at once.
+- Main buttons are found by their color. The other places it clicks are at the top of
+  `bench/app/steps.go`: when something moves in the window, they move too, in a commit of their own.
+- It does not read what the window says: a wrong word, or a color that is hard to see, passes.
+- With more than about three at once on a computer like the one of 6 processors where it was measured, the
+  app sometimes starts with a window that stays black until the mouse moves. That is a fault of the app or
+  its window library, so it is a FAIL and says so.
+- This needs Linux with Xvfb, i3, xdotool and Mesa's software driver for Vulkan. If that is not the
+  `lvp_icd` in `/usr/share/vulkan/icd.d`, name its file in `VK_ICD_FILENAMES`.
+
 ## In a fresh copy
 
 From nothing, Cargo builds the app's libraries for minutes and fills gigabytes, in every copy.

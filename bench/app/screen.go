@@ -1,0 +1,214 @@
+package main
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"image"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	. "swarm/bench/kit"
+	"swarm/client"
+)
+
+const width, height = 1180, 800 // the size that the app opens with
+
+// person sits at a screen that nobody sees, with a home folder, a Swarm and an app of
+// their own.
+type person struct {
+	*run
+	C      *client.Client
+	home   string
+	swarm  string // the folder of Swarm
+	env    []string
+	app    *exec.Cmd
+	ended  chan struct{} // closed when the app has ended
+	appEnd error
+	before *picture // the screen when the step began
+	all    string   // a folder for pictures of every step, if they are wanted
+}
+
+func (p *person) path(name ...string) string {
+	return filepath.Join(append([]string{p.dir}, name...)...)
+}
+
+// sit makes the home and the screen. Nothing of the person who runs this benchmark is in
+// the environment: no login, no keys, no desktop.
+func (r *run) sit() *person {
+	p := &person{run: r, home: r.dir + "/home", swarm: r.dir + "/swarm"}
+	p.C = client.New(p.swarm)
+	for _, d := range []string{"home", "swarm", "bin", "tmp", "runtime"} {
+		Must(0, os.Mkdir(p.path(d), 0o700))
+	}
+	// A copy, so an app that is built meanwhile neither changes this run nor is offered in it.
+	Must(0, os.WriteFile(p.path("bin", "swarm-app"), Must(os.ReadFile("app/target/release/swarm-app")), 0o700))
+	// The app starts Swarm by itself, as always, but gets one that also has the script.
+	program(p.path("bin", "swarm"), `[ "$1" = daemon ] && exec "`+Bin+`" "$@" --script-model
+exec "`+Bin+`" "$@"`)
+	// Swarm finds this Claude Code before any other. It is signed out, and notes who asks.
+	program(p.path("bin", "claude"), `echo "$*" >> "`+p.path("claude")+`"
+[ "$*" = "auth status" ] && echo '{"loggedIn": false}'
+exit 1`)
+
+	for _, k := range []string{"USER", "LOGNAME", "LANG", "LC_ALL", "TZ"} {
+		if v, ok := os.LookupEnv(k); ok {
+			p.env = append(p.env, k+"="+v)
+		}
+	}
+	p.env = append(p.env, mark+"="+p.dir, "PATH="+p.path("bin")+":"+os.Getenv("PATH"), "HOME="+p.home, "TMPDIR="+p.path("tmp"),
+		"XDG_RUNTIME_DIR="+p.path("runtime"), "DBUS_SESSION_BUS_ADDRESS=disabled:", "SWARM_BIN="+p.path("bin", "swarm"), "VK_ICD_FILENAMES="+Must(vulkan()))
+
+	// Xvfb says which number it found free, so many can run at once.
+	from, to, err := os.Pipe()
+	Must(0, err)
+	screen := p.command("Xvfb", "-displayfd", "3", "-screen", "0", fmt.Sprintf("%dx%dx24", width, height), "-nolisten", "tcp", "-nocursor", "-fbdir", p.dir)
+	screen.ExtraFiles = []*os.File{to}
+	Must(0, p.start(screen, "screen.log"))
+	to.Close()
+	from.SetReadDeadline(time.Now().Add(30 * time.Second))
+	number, err := bufio.NewReader(from).ReadString('\n')
+	if from.Close(); err != nil {
+		Must(0, fmt.Errorf("Xvfb did not start: %w\n%s", err, p.log("screen.log")))
+	}
+	p.env = append(p.env, "DISPLAY=:"+strings.TrimSpace(number))
+
+	Must(0, os.WriteFile(p.path("i3"), []byte(`# i3 config file (v4)
+font pango:monospace 8
+default_border none
+default_floating_border none
+focus_follows_mouse no
+ipc-socket `+p.path("i3.sock")+`
+bindsym Mod1+F4 kill
+`), 0o600))
+	windows := p.command("i3", "-c", p.path("i3"))
+	Must(0, p.start(windows, "i3.log"))
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if p.command("i3-msg", "-s", p.path("i3.sock"), "-t", "get_version").Run() == nil { // it has begun to look after windows
+			return p
+		} else if time.Now().After(end) {
+			Must(0, fmt.Errorf("i3 did not start: %s", p.log("i3.log")))
+		}
+	}
+}
+
+// vulkan is the file of Mesa's driver that draws without a graphics card.
+func vulkan() (string, error) {
+	if f := os.Getenv("VK_ICD_FILENAMES"); f != "" {
+		return f, nil
+	}
+	list, _ := filepath.Glob("/usr/share/vulkan/icd.d/lvp_icd*.json")
+	if len(list) == 0 {
+		return "", errors.New("Mesa's software Vulkan driver is not here: no lvp_icd in /usr/share/vulkan/icd.d")
+	}
+	return list[0], nil
+}
+
+func program(file, text string) {
+	Must(0, os.WriteFile(file, []byte("#!/bin/sh\n"+text+"\n"), 0o700))
+}
+
+func (p *person) command(name string, args ...string) *exec.Cmd {
+	c := exec.CommandContext(bg, name, args...)
+	if name == "swarm-app" {
+		c = exec.CommandContext(bg, p.path("bin", name), args...)
+	}
+	c.Env, c.Dir = p.env, p.home
+	return c
+}
+
+func (p *person) start(c *exec.Cmd, log string) error {
+	f, err := os.Create(p.path(log))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	c.Stdout, c.Stderr = f, f
+	return c.Start()
+}
+
+func (p *person) log(name string) string {
+	b, _ := os.ReadFile(p.path(name))
+	return strings.TrimSpace(string(b))
+}
+
+func (p *person) open() {
+	p.app = p.command("swarm-app", "--dir", p.swarm, "--home", p.home)
+	need(0, p.start(p.app, "app.log"))
+	p.ended = make(chan struct{})
+	go func() { p.appEnd = p.app.Wait(); close(p.ended) }()
+}
+
+// xdo moves the mouse and presses keys, like hands do.
+func (p *person) xdo(args ...string) {
+	if out, err := p.command("xdotool", args...).CombinedOutput(); err != nil {
+		fail("xdotool %s: %v %s", strings.Join(args, " "), err, out)
+	}
+}
+
+func (p *person) key(k string) { p.xdo("key", k) }
+
+// click leaves the mouse at the top, where nothing lights up under it.
+func (p *person) click(at image.Point) {
+	p.xdo("mousemove", fmt.Sprint(at.X), fmt.Sprint(at.Y), "sleep", "0.05", "click", "1", "sleep", "0.05", "mousemove", fmt.Sprint(width/2), "2")
+}
+
+func (p *person) write(text string) { p.xdo("type", "--delay", "8", text) }
+
+// stopped ends a step that went wrong.
+type stopped struct{}
+
+var step string // the one that goes on
+
+func fail(f string, a ...any) {
+	if cut.Load() {
+		select {} // the process is about to end
+	}
+	Wrong("%s: %s", step, fmt.Sprintf(f, a...))
+	panic(stopped{})
+}
+
+// need is Must for what the app or Swarm has to answer: the step fails, not the benchmark.
+func need[T any](v T, err error) T {
+	if err != nil {
+		fail("%v", err)
+	}
+	return v
+}
+
+// patience is long, so that a busy computer is no fault. Nobody waits longer than it takes.
+const patience = 20 * time.Second
+
+// until waits for something to become true.
+func (p *person) until(what string, is func() bool) {
+	for end := time.Now().Add(patience); !is(); time.Sleep(30 * time.Millisecond) {
+		select {
+		case <-p.ended:
+			fail("the app ended by itself (%v): %s", p.appEnd, last(p.log("app.log")))
+		default:
+		}
+		if time.Now().After(end) {
+			fail("%s, not even after %v", what, patience)
+		}
+	}
+}
+
+func last(log string) string {
+	lines := strings.Split(log, "\n")
+	return strings.Join(lines[max(0, len(lines)-3):], " | ")
+}
+
+func (p *person) look() *picture { return need(read(p.path("Xvfb_screen0"))) }
+
+// daemon is the Swarm that the app started; 0 if there is none.
+func (p *person) daemon() int {
+	for _, x := range marked(p.dir) {
+		if strings.HasPrefix(x.name, Bin+" daemon ") {
+			return x.pid
+		}
+	}
+	return 0
+}

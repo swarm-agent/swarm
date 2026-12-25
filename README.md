@@ -57,6 +57,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `bench/chat` | checks projects, tasks, reports and automations, with a script instead of an AI |
 | `bench/merge` | checks how finished work gets into the person's branch, with a script instead of an AI |
 | `bench/usage` | checks cost, live totals and the speed of both, with made-up numbers |
+| `bench/app` | goes through the real app like a person, on a screen that nobody sees, with a script instead of an AI |
 | `bench/orchestrator` | how well a real model does what a person asks |
 | `bench/agents` | many real agents at the same time on one project; it uses your plan |
 | `bench/provider` | checks a provider with real calls; the same checks for every one |
@@ -96,6 +97,8 @@ Agents that work on Swarm itself build it quickly with the environment in
 - No unit tests. The benchmark says whether a part works and how fast. Run
   `go run ./bench/core`, `go run ./bench/work`, `go run ./bench/chat`,
   `go run ./bench/merge` and `go run ./bench/usage` before a commit, one after the other; each takes about a minute.
+- After a change to the app, or to what it gets from Swarm, run `go run ./bench/app`: see
+  [Checking it](app/README.md#checking-it). Several can run at once.
 - After a change to the Orchestrator's rules or tools, run `go run ./bench/orchestrator`.
   It uses your plan.
 - `go run ./bench/agents -n 50` with `-model` and `-task-model` lets that many real agents

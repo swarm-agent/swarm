@@ -1,0 +1,155 @@
+// Command app checks the whole app. It starts the real one, built from the code as it is, on
+// a screen that nobody sees, with a Swarm, a home folder and a repository of its own, and
+// does with mouse and keyboard what a person does:
+//
+//	go run ./bench/app [pictures]
+//
+// After each step it asks Swarm whether the right thing happened, and looks at the screen.
+// With "pictures" it keeps one of every step, and says where. A script plays the model, and
+// a Claude Code that is signed out stands before the real one, so no plan is used.
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	. "swarm/bench/kit"
+)
+
+func main() {
+	if len(os.Args) == 3 && os.Args[1] == keeps {
+		keep(os.Args[2])
+		return
+	}
+	pictures := len(os.Args) == 2 && os.Args[1] == "pictures"
+	if len(os.Args) > 1 && !pictures {
+		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [pictures]")
+		os.Exit(2)
+	}
+	os.Args = os.Args[:1]
+	r := begin()
+	build := exec.Command("cargo", "build", "--release", "--quiet")
+	build.Dir = "app"
+	if out, err := build.CombinedOutput(); err != nil {
+		Must(0, fmt.Errorf("build of the app: %w\n%s", err, out))
+	}
+	Main("app", Part{Name: "app", Run: func() { r.all(pictures) }})
+	r.end()
+}
+
+// bg ends after far more time than a run takes, so that nothing waits for ever for a Swarm or a
+// screen that hangs.
+var bg = context.Background()
+
+func (r *run) all(pictures bool) {
+	limit, cancel := context.WithTimeout(bg, 5*time.Minute)
+	defer cancel()
+	bg = limit
+	p := r.sit()
+	if pictures {
+		p.all = Must(os.MkdirTemp(r.tmp, "swarm-app-pictures"))
+		fmt.Println("  pictures are in", p.all)
+	}
+	good, began := true, time.Now()
+	for i, s := range steps {
+		start := time.Now()
+		step = s.name
+		good = p.try(func() { s.do(p) })
+		if p.all != "" {
+			p.keep(p.all, fmt.Sprintf("%d %s", i+1, s.name))
+		}
+		if !good {
+			p.keepFailed()
+			for _, s := range steps[i+1:] {
+				fmt.Printf("  not tried: %s\n", s.name)
+			}
+			break
+		}
+		Number(fmt.Sprintf("%d %s, s", i+1, s.name), time.Since(start).Seconds(), 0)
+	}
+	Number("all steps, s", time.Since(began).Seconds(), 0)
+	step = "afterwards"
+	p.models()
+	if good && !p.try(p.leave) {
+		p.keepFailed()
+	}
+	r.end()
+}
+
+// try does one step and says whether it went well.
+func (p *person) try(do func()) (good bool) {
+	defer func() {
+		if e := recover(); e != nil {
+			if _, ok := e.(stopped); !ok {
+				panic(e)
+			}
+			good = false
+		}
+	}()
+	p.before = p.look()
+	do()
+	return true
+}
+
+func (p *person) keep(dir, name string) {
+	if s, err := read(p.path("Xvfb_screen0")); err == nil {
+		s.save(filepath.Join(dir, name+".png"))
+	}
+}
+
+// keepFailed keeps what helps to see what went wrong.
+func (p *person) keepFailed() {
+	dir := Must(os.MkdirTemp(p.tmp, "swarm-app-failed"))
+	if p.before != nil {
+		p.before.save(filepath.Join(dir, "before.png"))
+	}
+	p.keep(dir, "failed")
+	for from, to := range map[string]string{"app.log": "app.log", "swarm/app-start.log": "swarm.log"} {
+		os.WriteFile(filepath.Join(dir, to), []byte(p.log(from)+"\n"), 0o600)
+	}
+	fmt.Printf("  the screen before %q and when it failed, and the logs, are in %s\n", step, dir)
+}
+
+// models looks whether anything tried to use a real model.
+func (p *person) models() {
+	for l := range strings.SplitSeq(p.log("claude"), "\n") {
+		if l != "" && l != "auth status" {
+			Wrong("Claude Code was asked for more than whether it is signed in: claude %.200s", l)
+		}
+	}
+	list, _ := p.C.Usage(bg, "provider") // without an answer there is nothing to see
+	for _, u := range list {
+		if u.Group["provider"] != "script" {
+			Wrong("another model than the script was used: %+v", u)
+		}
+	}
+}
+
+// leave ends Swarm after all steps went well, and looks at what is left behind.
+func (p *person) leave() {
+	if log := p.log("app.log"); strings.Contains(log, "panicked") {
+		Wrong("the app's log has a panic: %s", last(log))
+	}
+	if log := p.log("swarm/app-start.log"); strings.Contains(log, "constraint") || strings.Contains(log, "panic") {
+		Wrong("Swarm's log has errors: %s", last(log))
+	}
+	pid := p.daemon()
+	if pid == 0 {
+		fail("the Swarm that the app started is not there any more")
+	}
+	need(0, syscall.Kill(pid, syscall.SIGTERM))
+	p.until("Swarm did not end", func() bool { return p.daemon() == 0 })
+	if out, err := exec.Command(Bin, "check", "--dir", p.swarm).CombinedOutput(); err != nil {
+		Wrong("swarm check: %s", strings.TrimSpace(string(out)))
+	}
+	p.until("the app or Swarm left programs running", func() bool {
+		return !slices.ContainsFunc(marked(p.dir), func(x process) bool { return !strings.HasPrefix(x.name, "Xvfb ") && !strings.HasPrefix(x.name, "i3 ") })
+	})
+}
