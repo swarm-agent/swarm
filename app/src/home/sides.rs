@@ -205,7 +205,8 @@ impl App {
         row()
             .id(("head", side as usize))
             .flex_none()
-            .w_full()
+            // In numbers: with long text further down, GPUI takes "full" for less.
+            .w(px(self.width(side) - 1.))
             .h(px(52.))
             .px(px(12.))
             .gap(px(6.))
