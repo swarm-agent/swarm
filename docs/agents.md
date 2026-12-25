@@ -86,9 +86,27 @@ whenever it looks at files that an agent can change.
   commands made in the last seconds before it can be lost.
 - Nothing limits how much disk space one command fills. No new command starts with
   less than 2 GB free.
-- Commands were never tried on a Mac.
+- On a Mac some of this is missing; see below.
 - Repositories that keep branches in Git's newer `reftable` format are refused.
 - Submodules are empty, and files in Git LFS are only their pointers.
+
+## On a Mac
+
+`GOOS=darwin go build ./cmd/swarm` makes the program, for `GOARCH=arm64` and `amd64`. It was only
+built and checked with `go vet`, never run on a Mac. From the code, this is different there:
+
+- Commands have no limit on memory or on how many programs they start, and no lower priority.
+- A command is ended together with its process group. A program that left the group, such as one
+  started with `setsid` or by a shell with job control, goes on.
+- If Swarm is killed, commands that were running go on, and the next Swarm neither finds nor ends
+  them. They can still change a copy that an agent works in again.
+- Swarm does not know how busy the processors and the memory are. So only the commands that can
+  always run do, a quarter as many as the computer has threads and at least two, and the others
+  wait even if the computer is idle.
+- `swarm autostart on` does not keep your `PATH` there, so Swarm may not find `claude`, or a `git` that
+  is not the system's. After a crash Swarm is not started again.
+
+[Providers](providers.md) says what Claude Code does when Swarm is killed.
 
 ## Adding a tool
 
