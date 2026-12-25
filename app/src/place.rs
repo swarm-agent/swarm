@@ -1,9 +1,12 @@
 //! Where Swarm is: on this PC or on a server. The app keeps this itself, in a small file,
-//! because it has to know it before it can ask any Swarm.
+//! because it has to know it before it can ask any Swarm, and with it what is about the app
+//! and not about one computer.
 
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+
+use crate::state::Look;
 
 #[derive(Clone)]
 pub struct Place {
@@ -14,11 +17,27 @@ pub struct Place {
     pub server: Option<String>,
     /// A Swarm of its own that is gone when the app ends.
     pub trial: bool,
+    /// On this PC: Swarm is started if it does not run.
+    pub starts: bool,
+    /// A server that is only for this time, and not kept.
+    pub once: bool,
 }
 
 impl Place {
+    pub fn server(name: String, once: bool) -> Place {
+        Place { dir: PathBuf::new(), home: None, server: Some(name), trial: false, starts: false, once }
+    }
+
     pub fn name(&self) -> &str {
         self.server.as_deref().unwrap_or("This PC")
+    }
+
+    /// The name of the computer alone: "you@box.example.com" is "box".
+    pub fn short(&self) -> &str {
+        let name = self.name();
+        let host = name.rsplit('@').next().unwrap_or(name);
+        let is_number = host.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ':');
+        if is_number { host } else { host.split('.').next().filter(|h| !h.is_empty()).unwrap_or(host) }
     }
 
     /// The same inside a sentence.
@@ -27,12 +46,19 @@ impl Place {
     }
 }
 
-/// What the file has: where the person was, and the servers that answered once.
+/// What the file has.
 #[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Known {
-    pub server: Option<String>,
+    /// The servers that answered once.
     pub servers: Vec<String>,
+    /// Where the person wants new threads: a server, or "" for this PC. None if they never said.
+    pub threads: Option<String>,
+    /// None until something was chosen, here or in Swarm, which kept it before.
+    pub look: Option<Look>,
+    /// Only while trying things out: nothing is kept.
+    #[serde(skip)]
+    pub trial: bool,
 }
 
 impl Known {
@@ -45,16 +71,19 @@ impl Known {
         std::fs::read(Known::file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
     }
 
-    /// The person is there now. If it cannot be kept, the app starts on this PC the next time.
-    pub fn keep(&mut self, server: Option<&str>) {
-        let mut new = self.clone();
-        new.server = server.map(str::to_string);
-        new.servers.extend(server.filter(|s| !self.servers.iter().any(|k| k == s)).map(str::to_string));
-        if new == *self {
+    /// Changes it, here and in the file. Another window may have changed the file since.
+    pub fn change(&mut self, change: impl Fn(&mut Known)) {
+        change(self);
+        if self.trial {
             return;
         }
-        *self = new;
-        let (file, text) = (Known::file(), serde_json::to_string(self).unwrap_or_default());
+        let old = Known::read();
+        let mut new = old.clone();
+        change(&mut new);
+        if new == old {
+            return;
+        }
+        let (file, text) = (Known::file(), serde_json::to_string(&new).unwrap_or_default());
         let next = file.with_extension("new");
         let _ = file.parent().map(std::fs::create_dir_all);
         let _ = std::fs::write(&next, text).and_then(|_| std::fs::rename(&next, &file));

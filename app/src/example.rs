@@ -1,4 +1,4 @@
-//! A made-up busy day, only with --try: many threads, agents and computers, to see how
+//! A made-up busy day, only with --try: many threads and agents on two computers, to see how
 //! the screens hold up. None of it is in Swarm, and nothing here ever ran.
 
 use serde_json::json;
@@ -15,41 +15,50 @@ const PROJECTS: [(&str, &str, &[&str]); 5] = [
     ("Atlas", "Maps that work without a connection.", &["~/code/atlas"]),
 ];
 
-/// Title, project, agents, how many of them work, minutes since the last change.
-const THREADS: [(&str, usize, usize, usize, i64); 10] = [
-    ("Move the shop to the new checkout", 0, 48, 21, 0),
-    ("Translate Atlas into 12 languages", 4, 36, 12, 1),
-    ("Find out why photos sort slowly", 2, 6, 3, 4),
-    ("Answer in Spanish and French too", 3, 9, 2, 11),
-    ("Write the missing tests of the API", 0, 24, 0, 52),
-    ("Dark mode for Field Notes", 1, 5, 0, 130),
-    ("What changed in Acorn this week?", 0, 0, 0, 200),
-    ("Update all dependencies", 0, 14, 0, 1500),
-    ("Plan the 2.0 of Field Notes", 1, 0, 0, 2900),
-    ("Setting up", 0, 0, 0, 4400),
+/// Which of the projects are on the server too, where the first two threads that work are.
+const SHARED: [usize; 2] = [0, 4];
+
+/// Whether it is on the server, title, project, agents, how many of them work, minutes since
+/// the last change.
+const THREADS: [(bool, &str, usize, usize, usize, i64); 10] = [
+    (true, "Move the shop to the new checkout", 0, 48, 21, 0),
+    (true, "Translate Atlas into 12 languages", 4, 36, 12, 1),
+    (false, "Find out why photos sort slowly", 2, 6, 3, 4),
+    (false, "Answer in Spanish and French too", 3, 9, 2, 11),
+    (true, "Write the missing tests of the API", 0, 24, 0, 52),
+    (false, "Dark mode for Field Notes", 1, 5, 0, 130),
+    (true, "What changed in Acorn this week?", 0, 0, 0, 200),
+    (true, "Update all dependencies", 0, 14, 0, 1500),
+    (false, "Plan the 2.0 of Field Notes", 1, 0, 0, 2900),
+    (false, "Setting up", 0, 0, 0, 4400),
 ];
 
 const WHAT: [&str; 12] = ["Cart page", "Address form", "Payment step", "Order emails", "Stock check", "Price rounding", "Coupon codes", "Guest checkout", "Error pages", "Speed of the list", "Search box", "Receipts"];
 const DO: [&str; 4] = ["rebuild", "test", "clean up", "write docs"];
 const NOW: [&str; 6] = ["Reading cart.ts", "Changing form.tsx", "Running the tests", "Searching for old calls", "Writing checkout.go", "Thinking"];
 
-/// Thread, agent, and the risky command that it waits with.
-const ASKS: [(usize, usize, &str, &str); 3] = [
-    (0, 2, "git push origin checkout-v2", "uploads the changes to the shared online project, where others see them"),
-    (1, 4, "rm -rf ~/code/atlas/tiles", "deletes the folder tiles in your own project, not in the agent's copy"),
-    (0, 5, "npm publish", "puts the package online for everyone"),
+/// Whether it is on the server, thread there, agent, and the risky command that it waits with.
+const ASKS: [(bool, usize, usize, &str, &str); 3] = [
+    (true, 0, 2, "git push origin checkout-v2", "uploads the changes to the shared online project, where others see them"),
+    (false, 1, 1, "rm -rf ~/code/bakery-bot/data", "deletes the folder data in your own project, not in the agent's copy"),
+    (true, 0, 5, "npm publish", "puts the package online for everyone"),
 ];
 
-pub fn world() -> World {
+/// This PC, and a server. The same IDs are on both, which happens to nobody but has to work.
+pub fn worlds() -> [(&'static str, World); 2] {
+    [("", world(false)), ("garage", world(true))]
+}
+
+fn world(server: bool) -> World {
     let at = now();
     let mut w = World::default();
-    for (i, (name, about, folders)) in PROJECTS.iter().enumerate() {
+    for (i, (name, about, folders)) in PROJECTS.iter().enumerate().filter(|(i, _)| !server || SHARED.contains(i)) {
         w.projects.push(Project { id: format!("p{i}"), name: name.to_string(), about: about.to_string(), folders: folders.iter().map(|f| f.to_string()).collect() });
     }
-    for (t, (title, project, agents, working, min)) in THREADS.into_iter().enumerate() {
+    for (t, (_, title, project, agents, working, min)) in THREADS.into_iter().filter(|x| x.0 == server).enumerate() {
         let chat = format!("t{t}");
         let status = |on| if on { "running" } else { "idle" }.to_string();
-        w.sessions.push(Session { id: chat.clone(), kind: "chat".into(), title: title.into(), status: status(t == 0), since: at - min * 60_000, updated: at - min * 60_000, ..Default::default() });
+        w.sessions.push(Session { id: chat.clone(), kind: "chat".into(), title: title.into(), status: status(server && t == 0), since: at - min * 60_000, updated: at - min * 60_000, ..Default::default() });
         w.spent.insert(chat.clone(), agents as i64 * 730_000_000 + 410_000_000);
         for a in 0..agents {
             let id = format!("{chat}a{a}");
@@ -67,7 +76,7 @@ pub fn world() -> World {
                 error: if failed { "The tests of this project do not start.".into() } else { String::new() },
                 into: "main".into(),
                 merged: if a < working || failed { String::new() } else { format!("example-{t}-{a}") },
-                asks: ASKS.iter().find(|x| (x.0, x.1) == (t, a)).map(|x| Ask { call: "example".into(), command: x.2.into(), why: x.3.into(), at: at - 60_000 }),
+                asks: ASKS.iter().find(|x| (x.0, x.1, x.2) == (server, t, a)).map(|x| Ask { call: "example".into(), command: x.3.into(), why: x.4.into(), at: at - 60_000 }),
                 cost_nanos: (a as i64 * 37 % 90 + 12) * 10_000_000,
                 since: at - (min + if a < working { a as i64 * 3 % 19 } else { a as i64 * 3 }) * 60_000,
                 updated: at - (min + if a < working { 0 } else { a as i64 * 3 }) * 60_000,
@@ -95,17 +104,21 @@ pub fn world() -> World {
         auto(2, "Check the maps of Atlas", 4, 11, 24, "question", "The map of Norway has two sources now. Which one should count?"),
         auto(3, "Update packages with known holes", 2, 80, 168, "quiet", ""),
     ];
+    // What is about a project of the server is there.
+    w.automations.retain(|a| server == ["p0", "p4"].contains(&a.project.as_str()));
     let gb = 1024f64.powi(3);
     let machine = |name: &str, cores, cpu, all: f64, used: f64| Machine { name: name.into(), cores, cpu: Some(cpu), memory: Some(all * gb), memory_used: Some(used * gb) };
-    w.machines = vec![machine("this computer", 12, 0.46, 16., 9.2), machine("garage server", 32, 0.71, 64., 38.), machine("cloud box", 16, 0.08, 32., 4.1)];
+    w.machine = Some(if server { machine("garage", 32, 0.71, 64., 38.) } else { machine("desk", 12, 0.46, 16., 9.2) });
+    let share = |n: i64| if server { n * 3 / 4 } else { n - n * 3 / 4 };
     let hour = |i: i64| {
         let n = [0, 0, 0, 0, 0, 0, 1, 3, 8, 14, 19, 12, 9, 17, 23, 26, 21, 15, 9, 6, 4, 2, 1, 0][clock(at - i * HOUR).0[11..13].parse::<usize>().unwrap_or(0)];
-        Hour { name: clock(at - i * HOUR).0[11..].to_string(), used: used(n) }
+        Hour { name: clock(at - i * HOUR).0[11..].to_string(), used: used(share(n)) }
     };
     w.hours = (0..24).rev().map(hour).collect();
-    w.today = used(94);
+    w.today = used(share(94));
     let part = |(i, n): (usize, i64)| Usage { group: [("project".to_string(), if i < 5 { format!("p{i}") } else { String::new() })].into(), ..used(n) };
-    w.month = [810, 95, 140, 60, 420, 230].into_iter().enumerate().map(part).collect();
+    let month = [810, 95, 140, 60, 420, 230].into_iter().enumerate();
+    w.month = month.map(|(i, n)| if i == 5 || SHARED.contains(&i) { (i, share(n)) } else { (i, if server { 0 } else { n }) }).map(part).collect();
     w
 }
 

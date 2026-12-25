@@ -5,13 +5,14 @@
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, FontWeight, Stateful, div, px};
+use gpui::{AnyElement, Context, Div, Entity, FontWeight, Stateful, div, px};
 
 use super::Page;
 use super::parts::{heading, sign, stat};
 use crate::app::App;
+use crate::computers::key;
 use crate::kit::*;
-use crate::state::now;
+use crate::state::{Swarm, now};
 use crate::swarm::Session;
 use crate::world::{State, World, dollars, until};
 
@@ -78,12 +79,6 @@ impl World {
     pub fn failed_today(&self) -> usize {
         self.sessions.iter().filter(|s| s.is_agent() && s.state() == State::Failed && s.since >= crate::world::clock(now()).1).count()
     }
-
-    /// Nothing else says what comes next, if nothing works.
-    fn next(&self, all_paused: bool) -> Option<String> {
-        let a = self.automations.iter().find(|a| a.comes(all_paused))?;
-        Some(format!("Next: {}, {}", until(a.at), a.name))
-    }
 }
 
 /// How long something takes already: "4m", "1h 12m".
@@ -97,18 +92,24 @@ fn long(since: i64) -> String {
 }
 
 impl App {
-    /// Stops an agent, a thread with its agents, or with "" everything. If it is more than
-    /// one, the button first asks whether the person is sure.
-    pub fn stop(&self, place: &'static str, id: &str, n: usize, cx: &Context<Self>) -> Stateful<Div> {
+    /// Nothing else says what comes next, if nothing works.
+    fn next(&self, cx: &Context<Self>) -> Option<String> {
+        let (_, a) = self.all.automations(cx).into_iter().find(|(on, a)| on.read(cx).is_up() && a.comes(on.read(cx).all_paused()))?;
+        Some(format!("Next: {}, {}", until(a.at), a.name))
+    }
+
+    /// Stops an agent or a thread with its agents, or without a computer everything on all of
+    /// them. If it is more than one, the button first asks whether the person is sure.
+    pub fn stop(&self, place: &'static str, on: Option<&Entity<Swarm>>, id: &str, n: usize, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
-        let key = format!("{place}{id}");
+        let key = format!("{place}{}", on.map_or(String::new(), |on| key(on, id)));
         let sure = self.stopping.as_ref() == Some(&key);
-        let label = match (sure, id.is_empty()) {
+        let label = match (sure, on.is_none()) {
             (true, _) => format!("Stop {n}?"),
             (_, true) => "Stop all".into(),
             _ => "Stop".into(),
         };
-        let to = id.to_string();
+        let (on, to) = (on.cloned(), id.to_string());
         link(&t, gpui::ElementId::Name(format!("stop-{key}").into()), label)
             .px(px(7.))
             .py(px(0.))
@@ -133,7 +134,13 @@ impl App {
                     .detach();
                 } else {
                     a.stopping = None;
-                    a.swarm.update(cx, |s, cx| s.halt(&to, true, cx));
+                    let all: Vec<_> = match &on {
+                        Some(on) => vec![on.clone()],
+                        None => a.all.iter().filter(|on| on.read(cx).is_up()).cloned().collect(),
+                    };
+                    for on in all {
+                        on.update(cx, |s, cx| s.halt(&to, true, cx));
+                    }
                 }
                 cx.notify();
             }))
@@ -142,13 +149,9 @@ impl App {
     /// The short form at the left.
     pub fn now_card(&self, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
-        let s = self.swarm.read(cx);
-        let w = s.world();
-        let working = w.working(|_| true);
-        let asks = w.asking();
-        let busy = w.busy();
-        let leads = busy.iter().filter(|(_, x)| x.leads).count();
-        let all = w.sessions.iter().filter(|s| s.runs()).count();
+        let (working, all) = (self.all.working(cx), self.all.running(cx));
+        let (asks, busy, lost) = (self.all.asking(cx), self.all.busy(cx), self.all.lost(cx));
+        let leads = busy.iter().filter(|(_, (_, x))| x.leads).count();
         let first = match (working, leads, asks.len()) {
             (0, 0, 0) => "Nothing is running".to_string(),
             (0, _, _) => "No agent is working".into(),
@@ -163,10 +166,15 @@ impl App {
             (n, 0) => Some(format!("{n} Orchestrators working")),
             (n, z) => Some(format!("Orchestrators: {n} working, {z} asleep")),
         };
-        let mut done = format!("{} done today", w.finished_today());
-        if w.failed_today() > 0 {
-            done += &format!(", {} failed", w.failed_today());
+        let (finished, failed) = (self.all.finished_today(cx), self.all.failed_today(cx));
+        let mut done = format!("{finished} done today");
+        if failed > 0 {
+            done += &format!(", {failed} failed");
         }
+        // Each computer can be paused alone, such as from a terminal there.
+        let (paused, go) = (self.all.with_automations(true, cx), self.all.with_automations(false, cx));
+        let names = |list: &[&Entity<Swarm>]| list.iter().map(|on| self.all.name(on, cx)).collect::<Vec<_>>().join(", ");
+        let rest = if go.is_empty() { "Automations are paused".to_string() } else { format!("Paused on {}", names(&paused)) };
         let line = |text: String| row().child(cut(13., text).text_color(t.faint));
         col()
             .id("now")
@@ -186,90 +194,91 @@ impl App {
                     .gap(px(8.))
                     .child(if all > 0 { sign(&t, State::Working) } else { sign(&t, State::Stopped) })
                     .child(cut(14., first).font_weight(FontWeight::BOLD))
-                    .when(all > 0, |d| d.child(self.stop("card", "", all, cx))),
+                    .when(all > 0, |d| d.child(self.stop("card", None, "", all, cx))),
             )
-            .children(asks.first().map(|x| {
-                let id = x.id.clone();
+            .children(asks.first().map(|(on, x)| {
+                let (on, id) = ((*on).clone(), x.id.clone());
                 let text = if asks.len() == 1 { "1 waits for you".to_string() } else { format!("{} wait for you", asks.len()) };
                 row().id("wait").gap(px(8.)).cursor_pointer().text_size(px(13.)).line_height(px(21.)).text_color(t.accent).hover(|s| s.underline()).child(sign(&t, State::Asks)).child(text).on_click(cx.listener(move |a, _, window, cx| {
                     cx.stop_propagation();
-                    a.open(&id, window, cx)
+                    a.open(&on, &id, window, cx)
                 }))
             }))
+            .when(!lost.is_empty(), |d| d.child(line(format!("No answer from {}", names(&lost)))))
             .children(lead.map(line))
-            .when(w.finished_today() + w.failed_today() > 0, |d| d.child(line(done)))
-            .children(w.next(s.all_paused()).filter(|_| all == 0 && !s.all_paused()).map(line))
-            .when(s.all_paused() && w.automations.iter().any(|a| a.lives()), |d| {
-                d.child(row().justify_between().child(small(&t, "Automations are paused")).child(link(&t, "go-on", "Go on").py(px(1.)).on_click(cx.listener(|a, _, _, cx| {
+            .when(finished + failed > 0, |d| d.child(line(done)))
+            .children(self.next(cx).filter(|_| all == 0).map(line))
+            .when(!paused.is_empty(), |d| {
+                d.child(row().justify_between().child(cut(13., rest).text_color(t.faint)).child(link(&t, "go-on", "Go on").py(px(1.)).on_click(cx.listener(|a, _, _, cx| {
                     cx.stop_propagation();
-                    a.swarm.update(cx, |s, cx| s.pause_all(false, cx))
+                    a.pause_all(false, cx)
                 }))))
             })
-            .child(row().justify_between().child(small(&t, "Today")).child(small(&t, w.cost().0).text_color(t.text)))
+            .child(row().justify_between().child(small(&t, "Today")).child(small(&t, self.all.used_today(cx).cost().0).text_color(t.text)))
             .into_any_element()
     }
 
     /// Everything that works, thread by thread.
     pub fn now_page(&self, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
-        let s = self.swarm.read(cx);
-        let w = s.world();
-        let (busy, asks) = (w.busy(), w.asking().len());
-        let (cost, about) = w.cost();
+        let (busy, asks) = (self.all.busy(cx), self.all.asking(cx).len());
+        let (cost, about) = self.all.used_today(cx).cost();
         let tile = |d: Div| panel(&t).flex_1().min_w_0().px(px(16.)).py(px(13.)).child(d);
-        let failed = w.failed_today();
+        let failed = self.all.failed_today(cx);
         let tiles = div()
             .flex()
             .gap(px(12.))
-            .child(tile(stat(&t, "Agents working", w.working(|_| true).to_string(), if asks == 0 { "none waits for you".into() } else { format!("{asks} more for you to look at") })))
-            .child(tile(stat(&t, "Finished today", w.finished_today().to_string(), if failed == 0 { "none failed".into() } else { format!("{failed} failed") })))
+            .child(tile(stat(&t, "Agents working", self.all.working(cx).to_string(), if asks == 0 { "none waits for you".into() } else { format!("{asks} more for you to look at") })))
+            .child(tile(stat(&t, "Finished today", self.all.finished_today(cx).to_string(), if failed == 0 { "none failed".into() } else { format!("{failed} failed") })))
             .child(tile(stat(&t, "Cost today", cost, about)));
-        // Agents that were started without a chat, such as with "swarm do".
-        let alone: Vec<_> = w.sessions.iter().filter(|s| s.kind != "chat" && s.chat.is_empty() && s.runs()).collect();
+        let alone = self.all.alone(cx);
+        let problems = self.all.iter().map(|on| on.read(cx).problem.clone()).filter(|p| !p.is_empty());
         let page = col()
             .w_full()
             .min_w_0()
             .max_w(px(840.))
             .gap(px(16.))
             .child(tiles)
-            .when(!s.problem.is_empty(), |d| d.child(small(&t, s.problem.clone()).text_color(t.err)))
-            .when(busy.is_empty() && alone.is_empty(), |d| d.child(panel(&t).p(px(16.)).child(small(&t, w.next(s.all_paused()).unwrap_or("Nothing is running. Agents show up here as soon as they work.".into())))))
-            .children(busy.iter().map(|(chat, x)| {
-                let id = chat.id.clone();
-                let mine = w.agents(|a| a.chat == chat.id && a.runs());
+            .children(problems.map(|p| small(&t, p).text_color(t.err)))
+            .when(busy.is_empty() && alone.is_empty(), |d| d.child(panel(&t).p(px(16.)).child(small(&t, self.next(cx).unwrap_or("Nothing is running. Agents show up here as soon as they work.".into())))))
+            .children(busy.iter().map(|(on, (chat, x))| {
+                let (to, id) = ((*on).clone(), chat.id.clone());
+                let mine = on.read(cx).world().agents(|a| a.chat == chat.id && a.runs());
                 let more = mine.len().saturating_sub(MOST);
                 let head = row()
                     .gap(px(12.))
                     .px(px(10.))
                     .child(
                         row()
-                            .id(gpui::ElementId::Name(format!("busy-{id}").into()))
+                            .id(gpui::ElementId::Name(format!("busy-{}", key(on, &id)).into()))
                             .flex_1()
                             .min_w_0()
                             .cursor_pointer()
                             .hover(move |s| s.text_color(t.accent))
                             .child(cut(15., chat.name()).font_weight(FontWeight::BOLD))
-                            .on_click(cx.listener(move |a, _, window, cx| a.open(&id, window, cx))),
+                            .on_click(cx.listener(move |a, _, window, cx| a.open(&to, &id, window, cx))),
                     )
+                    .children(self.tag(on, cx))
                     .child(small(&t, format!("{} · {}", x.lead(), x.agents())).flex_none())
                     .child(small(&t, dollars(x.cost)).flex_none().text_color(t.text))
-                    .child(self.stop("page", &chat.id, x.runs(), cx));
-                panel(&t).px(px(6.)).py(px(11.)).gap(px(6.)).child(head.pb(px(4.))).gap(px(0.)).children(mine.into_iter().take(MOST).map(|a| self.agent_row("now", a, cx))).when(more > 0, |d| d.child(small(&t, format!("and {more} more")).px(px(34.))))
+                    .child(self.stop("page", Some(on), &chat.id, x.runs(), cx));
+                panel(&t).px(px(6.)).py(px(11.)).gap(px(6.)).child(head.pb(px(4.))).gap(px(0.)).children(mine.into_iter().take(MOST).map(|a| self.agent_row("now", on, a, cx))).when(more > 0, |d| d.child(small(&t, format!("and {more} more")).px(px(34.))))
             }))
-            .when(!alone.is_empty(), |d| d.child(panel(&t).px(px(6.)).py(px(11.)).gap(px(6.)).child(heading(&t, "Without a thread").px(px(10.))).children(alone.iter().map(|a| self.agent_row("alone", a, cx)))));
+            .when(!alone.is_empty(), |d| d.child(panel(&t).px(px(6.)).py(px(11.)).gap(px(6.)).child(heading(&t, "Without a thread").px(px(10.))).children(alone.iter().map(|(on, a)| self.agent_row("alone", on, a, cx)))));
         div().id("now-page").size_full().overflow_y_scroll().child(row().justify_center().px(px(28.)).py(px(24.)).child(page)).into_any_element()
     }
 
     /// The numbers and the button at the end of an agent's row: how long it works, what it
     /// has cost, and stop.
     /// The button is there under the mouse, or a long list would be full of them.
-    pub fn agent_end(&self, place: &'static str, x: &Session, cx: &Context<Self>) -> Div {
+    pub fn agent_end(&self, place: &'static str, on: &Entity<Swarm>, x: &Session, cx: &Context<Self>) -> Div {
         let t = self.theme;
+        let runs = x.runs() && on.read(cx).is_up();
         row()
             .flex_none()
             .gap(px(10.))
-            .when(x.runs(), |d| d.child(small(&t, long(x.since))))
+            .when(runs, |d| d.child(small(&t, long(x.since))))
             .when(x.cost_nanos > 0, |d| d.child(small(&t, dollars(x.cost_nanos))))
-            .when(x.runs(), |d| d.child(self.stop(place, &x.id, 1, cx).invisible().group_hover("line", |s| s.visible())))
+            .when(runs, |d| d.child(self.stop(place, Some(on), &x.id, 1, cx).invisible().group_hover("line", |s| s.visible())))
     }
 }

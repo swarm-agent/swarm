@@ -2,6 +2,7 @@
 //! agents on the right. Both sides can be folded away.
 
 mod automations;
+mod computers;
 mod now;
 mod parts;
 mod settings;
@@ -14,7 +15,9 @@ use serde::{Deserialize, Serialize};
 use crate::app::App;
 use crate::kit::*;
 use crate::world::dollars;
-use parts::{Tip, heading, sign};
+pub use computers::Menu;
+pub use now::Thread;
+use parts::{Tip, heading};
 
 /// What the middle shows.
 #[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
@@ -41,7 +44,7 @@ impl App {
         let cx = &*cx;
         let s = self.swarm.read(cx);
         // What was just said is shown at once, also where the thread takes a moment to begin.
-        let (look, new) = (s.look(), s.open.is_empty() && s.sending.is_none());
+        let (look, new) = (self.look(), s.open.is_empty() && s.sending.is_none());
         let middle = match self.page {
             Page::Settings => self.settings(cx),
             Page::Usage => self.usage(cx),
@@ -62,7 +65,7 @@ impl App {
     /// Above the middle: what is open, with a button for each side at its ends.
     fn head(&self, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        let look = self.swarm.read(cx).look();
+        let look = self.look();
         let about = |d: Div| match self.page {
             Page::Thread => self.thread_head(d, cx),
             p => d
@@ -105,9 +108,7 @@ impl App {
 
     fn left(&self, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
-        let w = self.swarm.read(cx).world();
-
-        let list = col().gap(px(1.)).children(w.threads().into_iter().enumerate().map(|(i, x)| self.thread_row(i, x, cx)));
+        let list = col().gap(px(1.)).children(self.all.threads(cx).into_iter().enumerate().map(|(i, (on, x))| self.thread_row(i, on, x, cx)));
         let go = |id: &'static str, name: &'static str, side: String, page: Page| {
             row()
                 .id(id)
@@ -136,9 +137,9 @@ impl App {
                     .flex_none()
                     .p(px(12.))
                     .gap(px(10.))
-                    .child(self.which(cx))
+                    .child(self.name())
                     .child(self.now_card(cx))
-                    .child(self.new_thread(cx)),
+                    .child(self.new_thread_row(cx)),
             )
             .child(div().id("side").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).pb(px(12.)).child(list))
             .children(self.notice(true, cx))
@@ -149,11 +150,16 @@ impl App {
     /// Before anything is said.
     fn start(&self, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
+        let s = self.swarm.read(cx);
+        let page = col().flex_1().min_h_0().items_center().justify_center().gap(px(12.)).px(px(28.)).child(mark(42.));
+        let page = if s.is_up() && !s.providers.is_empty() && !s.is_ready() && s.example.is_none() {
+            page.child(body(&t, format!("Swarm on {} needs an AI to think with. One is enough.", s.place.computer()))).child(div().w_full().max_w(px(640.)).child(self.connect(&self.swarm, false, cx)))
+        } else {
+            page.child(title(&t, "Ready").text_size(px(24.))).child(body(&t, self.now_line(cx))).child(div().pt(px(8.)).child(self.project_chips(cx).justify_center()))
+        };
         col()
             .size_full()
-            .child(
-                col().flex_1().min_h_0().items_center().justify_center().gap(px(12.)).px(px(28.)).child(mark(42.)).child(title(&t, "Ready").text_size(px(24.))).child(body(&t, self.now_line(cx))).child(div().pt(px(8.)).child(self.project_chips(cx).justify_center())),
-            )
+            .child(page)
             .child(self.foot(cx))
             .into_any_element()
     }
@@ -175,9 +181,12 @@ impl App {
         let w = s.world();
         // With a thread open its agents, also when one of them is open; if not, all.
         let of = w.session(&s.open).map(|x| if x.is_agent() { x.chat.clone() } else { x.id.clone() });
-        let agents = w.agents(|a| of.as_ref().is_none_or(|c| *c == a.chat));
+        let agents = match &of {
+            Some(chat) => w.agents(|a| a.chat == *chat).into_iter().map(|a| (&self.swarm, a)).collect(),
+            None => self.all.agents(cx),
+        };
         // Those that run come first, and all of them are shown.
-        let runs = agents.iter().filter(|a| a.runs()).count();
+        let runs = agents.iter().filter(|(on, a)| a.runs() && on.read(cx).is_up()).count();
         let most = runs + 40;
         let more = agents.len().saturating_sub(most);
         let chat = of.as_ref().and_then(|id| w.session(id));
@@ -195,23 +204,24 @@ impl App {
                 col()
                     .px(px(18.))
                     .gap(px(3.))
-                    .child(row().h(px(22.)).justify_between().child(heading(&t, if of.is_some() { "This thread" } else { "Agents" })).children(about.as_ref().filter(|(_, x)| x.runs() > 0).map(|(id, x)| self.stop("side", id, x.runs(), cx))))
+                    .child(row().h(px(22.)).justify_between().child(heading(&t, if of.is_some() { "This thread" } else { "Agents" })).children(about.as_ref().filter(|(_, x)| x.runs() > 0 && s.is_up()).map(|(id, x)| self.stop("side", Some(&self.swarm), id, x.runs(), cx))))
                     .children(about.as_ref().map(|(_, x)| row().justify_between().child(small(&t, x.agents())).child(small(&t, dollars(x.cost)).text_color(t.text))))
-                    .children(about.as_ref().map(|(_, x)| small(&t, x.lead()))),
+                    .children(about.as_ref().filter(|_| s.is_up()).map(|(_, x)| small(&t, x.lead()))),
             )
             .child(
                 div().id("agents").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).child(
                     col()
                         .when(agents.is_empty(), |d| d.child(small(&t, "Agents show up here when you ask for something.").px(px(10.))))
-                        .children(agents.into_iter().take(most).map(|a| {
-                            let mut tip = vec![a.name().into(), self.what(a, cx).into()];
+                        .children(agents.into_iter().take(most).map(|(on, a)| {
+                            let mut tip = vec![a.name().into(), self.what(on, a, cx).into()];
+                            tip.extend(self.all.label(on, cx).map(|c| format!("On {c}").into()));
                             tip.extend((!a.waits.is_empty()).then(|| a.waits.clone().into()));
-                            self.agent_card(a, cx).tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into())
+                            self.agent_card(on, a, of.is_none(), cx).tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into())
                         }))
                         .when(more > 0, |d| d.child(small(&t, format!("and {more} more")).px(px(34.)))),
                 ),
             )
-            .when(!w.machines.is_empty(), |d| d.child(col().px(px(18.)).pt(px(14.)).border_t_1().border_color(t.line).child(self.machines(cx))))
+            .child(col().flex_none().px(px(18.)).pt(px(12.)).border_t_1().border_color(t.line).child(self.computers(cx)))
             .into_any_element()
     }
 
@@ -222,6 +232,8 @@ impl App {
         let w = s.world();
         let Some(x) = w.session(&s.open) else { return head.child(div().flex_1()) };
         let name = cut(15., x.name()).font_weight(FontWeight::BOLD);
+        let on = self.swarm.clone();
+        let computer = self.tag(&on, cx);
         if !x.is_agent() {
             let (all, on) = (w.agents(|a| a.chat == x.id).len(), w.working(|a| a.chat == x.id));
             let about = match (all, on) {
@@ -231,15 +243,16 @@ impl App {
                 (n, on) => format!("{on} of {} working", count(n, "agent")),
             };
             // The right side says it too, when it is there.
-            return head.child(name).when(s.look().no_right, |d| d.child(small(&t, about).flex_none()));
+            return head.child(name).children(computer).when(self.look().no_right, |d| d.child(small(&t, about).flex_none()));
         }
         let back = w.session(&x.chat).map(|c| (c.id.clone(), c.name()));
         head.when_some(back, |d, (id, title)| {
-            d.child(link(&t, "back", format!("‹  {title}")).max_w(px(240.)).truncate().on_click(cx.listener(move |a, _, window, cx| a.open(&id, window, cx))))
+            d.child(link(&t, "back", format!("‹  {title}")).max_w(px(240.)).truncate().on_click(cx.listener(move |a, _, window, cx| a.open(&on, &id, window, cx))))
         })
-        .child(sign(&t, x.state()))
+        .child(self.agent_sign(&self.swarm, x, cx))
         .child(name)
         .children(w.project(&x.project).map(|p| small(&t, p.name.clone()).flex_none()))
+        .children(computer)
     }
 }
 

@@ -21,10 +21,21 @@ use crate::swarm::{Api, ends_with_app};
 #[derive(Clone, PartialEq)]
 pub enum Line {
     Connecting,
-    /// Swarm answers. With the person's home folder there.
-    Up(PathBuf),
+    /// Swarm answers.
+    Up(Home),
     /// Why there is none, in words for the person.
     Lost(String),
+    /// No Swarm runs on this PC, and none was asked for.
+    Off,
+}
+
+/// What the app has to know about a computer before it can show what is there.
+#[derive(Clone, Default, PartialEq)]
+pub struct Home {
+    /// The person's home folder there.
+    pub folder: PathBuf,
+    /// How far the time of day there is ahead of the one here, in milliseconds.
+    pub ahead: i64,
 }
 
 /// How long `ssh` may take until it is in. Somebody may have to touch a key.
@@ -36,9 +47,14 @@ const PAUSE: (Duration, Duration) = (Duration::from_secs(1), Duration::from_secs
 /// nothing else that the person's own settings may want for this server.
 const OPTIONS: &[&str] = &["BatchMode=yes", "ConnectTimeout=20", "ServerAliveInterval=5", "ServerAliveCountMax=3", "ControlPersist=no", "ClearAllForwardings=yes", "RemoteCommand=none", "PermitLocalCommand=no"];
 
-/// Says where the home folder is, and then waits. It ends when the app does, however that
-/// happens, because its input ends then.
-const THERE: &str = r#"printf 'swarm-home %s\n' "$HOME"; exec cat"#;
+/// Says which time zone it has and where the home folder is, and then waits. It ends when the
+/// app does, however that happens, because its input ends then.
+const THERE: &str = r#"date +'swarm-zone %z'; printf 'swarm-home %s\n' "$HOME"; exec cat"#;
+
+/// How far a time zone such as "+0530" is ahead of the one here, in milliseconds.
+fn ahead(zone: &str) -> i64 {
+    zone.trim().parse::<i64>().map_or(0, |z| (z / 100 * 60 + z % 100) * 60_000 - crate::world::zone())
+}
 
 /// A name for `ssh`, from what a person types.
 pub fn host(text: &str) -> Option<String> {
@@ -58,7 +74,7 @@ pub struct Remote {
 
 enum Order {
     /// `ssh` of this try is in.
-    In(u32, PathBuf),
+    In(u32, Home),
     /// `ssh` of this try has ended.
     Out(u32),
     /// The person wants it to try now.
@@ -217,7 +233,7 @@ impl Keeper {
                 return Err(self.refusal(&said));
             }
         };
-        let got = self.lead_to(&home).and_then(|_| if self.api.up() { Ok(()) } else { Err(self.silence()) });
+        let got = self.lead_to(&home.folder).and_then(|_| if self.api.up() { Ok(()) } else { Err(self.silence()) });
         if let Err(why) = got {
             self.end(&mut ssh);
             return Err(no(why));
@@ -245,9 +261,14 @@ impl Keeper {
         hold.ssh = Some(ssh.id() as i32);
         let (out, to, n) = (ssh.stdout.take(), self.orders.clone(), self.tries);
         std::thread::spawn(move || {
+            let mut there = Home::default();
             for line in out.into_iter().flat_map(|o| BufReader::new(o).lines()).map_while(Result::ok) {
+                if let Some(zone) = line.strip_prefix("swarm-zone ") {
+                    there.ahead = ahead(zone);
+                }
                 if let Some(home) = line.strip_prefix("swarm-home ") {
-                    let _ = to.send(Order::In(n, home.trim().into()));
+                    there.folder = home.trim().into();
+                    let _ = to.send(Order::In(n, there.clone()));
                 }
             }
             let _ = to.send(Order::Out(n));

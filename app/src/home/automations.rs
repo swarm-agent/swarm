@@ -2,12 +2,13 @@
 //! switches for it. New ones are made by asking for them in a thread.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, FontWeight, div, px};
+use gpui::{AnyElement, Context, Div, Entity, FontWeight, div, px};
 
 use super::parts::sign;
 use crate::app::App;
+use crate::computers::key;
 use crate::kit::*;
-use crate::state::now;
+use crate::state::{Swarm, now};
 use crate::swarm::Automation;
 use crate::world::{State, World, clock, dollars, until};
 
@@ -170,11 +171,11 @@ fn span(ms: i64) -> String {
 impl App {
     /// What stands beside the page's name at the left.
     pub fn automations_side(&self, cx: &Context<Self>) -> String {
-        let s = self.swarm.read(cx);
-        let list = &s.world().automations;
-        let on = list.iter().filter(|a| a.lives() && !a.paused).count();
-        match list.iter().filter(|a| a.calls()).count() {
-            0 if s.all_paused() && on > 0 => "paused".into(),
+        let list = self.all.automations(cx);
+        let on = list.iter().filter(|(_, a)| a.lives() && !a.paused).count();
+        let all_paused = self.all.with_automations(false, cx).is_empty() && !self.all.with_automations(true, cx).is_empty();
+        match list.iter().filter(|(_, a)| a.calls()).count() {
+            0 if all_paused && on > 0 => "paused".into(),
             0 if on > 0 => format!("{on} on"),
             0 => String::new(),
             1 => "1 needs you".into(),
@@ -182,34 +183,44 @@ impl App {
         }
     }
 
+    /// On every computer that answers.
+    pub fn pause_all(&mut self, paused: bool, cx: &mut Context<Self>) {
+        let change: Vec<_> = self.all.with_automations(!paused, cx).into_iter().cloned().collect();
+        for on in change {
+            on.update(cx, |s, cx| s.pause_all(paused, cx));
+        }
+    }
+
     pub fn automations(&self, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
-        let s = self.swarm.read(cx);
-        let w = s.world();
-        let (paused, real) = (s.all_paused(), s.example.is_none());
-        let about = match (w.automations.is_empty(), paused) {
+        let (all, here) = (self.all.automations(cx), self.all.here().read(cx));
+        let real = here.example.is_none();
+        let (some_paused, some_go) = (!self.all.with_automations(true, cx).is_empty(), !self.all.with_automations(false, cx).is_empty());
+        let about = match (all.is_empty(), some_paused && !some_go) {
             (true, _) => "Nothing runs by itself yet. Say it in any thread, such as \u{201c}every weekday at 7, run the tests of my shop and fix what broke\u{201d}.",
             (_, true) => "All are paused. Nothing starts by itself.",
             _ => "To add or change one, just tell the Orchestrator.",
         };
-        let top = row().gap(px(12.)).child(small(&t, about).flex_1().min_w_0()).when(real && !w.automations.is_empty(), |d| {
-            d.child(button(&t, "pause-all", if paused { "Go on" } else { "Pause all" }, paused, true).on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.pause_all(!paused, cx)))))
-        });
-        let list = w.automations.iter().enumerate().map(|(i, a)| self.automation(i, a, w, cx));
+        let top = row().gap(px(12.)).child(small(&t, about).flex_1().min_w_0()).when(real && some_paused, |d| d.child(button(&t, "go-on-all", "Go on", true, true).on_click(cx.listener(|a, _, _, cx| a.pause_all(false, cx)))))
+            .when(real && some_go, |d| d.child(button(&t, "pause-all", "Pause all", false, true).on_click(cx.listener(|a, _, _, cx| a.pause_all(true, cx)))));
+        let refused = self.all.iter().map(|on| on.read(cx).refused.clone()).filter(|r| !r.is_empty());
+        // With a server it only matters if something is on this PC.
+        let sleeps = here.starts == Some(false) && here.is_up() && (self.all.servers().is_empty() || here.world().automations.iter().any(|a| a.lives()));
+        let list = all.iter().enumerate().map(|(i, (on, a))| self.automation(i, on, a, cx));
         let page = col()
             .w_full()
             .min_w_0()
             .max_w(px(840.))
             .gap(px(16.))
             .child(top)
-            .when(!s.refused.is_empty(), |d| d.child(small(&t, s.refused.clone()).text_color(t.err)))
-            .when(!w.automations.is_empty(), |d| d.child(panel(&t).children(list)))
-            .when(real && !self.trial && s.starts == Some(false), |d| {
+            .children(refused.map(|r| small(&t, r).text_color(t.err)))
+            .when(!all.is_empty(), |d| d.child(panel(&t).children(list)))
+            .when(real && !self.trial && sleeps, |d| {
                 d.child(
                     panel(&t).p(px(16.)).child(
                         row()
                             .gap(px(12.))
-                            .child(small(&t, "Automations run only while Swarm does. It is not set to start with your computer.").flex_1().min_w_0())
+                            .child(small(&t, "Automations on this PC run only while Swarm does. It is not set to start with the computer.").flex_1().min_w_0())
                             .child(button(&t, "autostart", "Start with computer", false, true).on_click(cx.listener(|a, _, _, cx| a.start_with_computer(Some(true), cx)))),
                     ),
                 )
@@ -217,15 +228,17 @@ impl App {
         div().id("automations").size_full().overflow_y_scroll().child(row().justify_center().px(px(28.)).py(px(24.)).child(page)).into_any_element()
     }
 
-    fn automation(&self, i: usize, a: &Automation, w: &World, cx: &Context<Self>) -> Div {
+    fn automation(&self, i: usize, on: &Entity<Swarm>, a: &Automation, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        let s = self.swarm.read(cx);
-        let real = s.example.is_none();
+        let s = on.read(cx);
+        let w = s.world();
+        // On a computer that does not answer nothing can be changed.
+        let real = s.example.is_none() && s.is_up();
         let open = s.runs.0 == a.id;
         // What holds up the work that waits stands with it, anything else with the last run.
         let why = Some(a.reason(s.all_paused()).to_string()).filter(|w| !w.is_empty());
         let (held, why) = if a.after.is_empty() || a.paused { (None, why) } else { (why, None) };
-        let id = a.id.clone();
+        let (to, id) = (on.clone(), a.id.clone());
         let line = |text: String| div().flex().min_w_0().text_color(t.muted).child(cut(13., text));
         let head = row()
             .id(("automation", i))
@@ -238,28 +251,29 @@ impl App {
                 col()
                     .flex_1()
                     .min_w_0()
-                    .child(row().gap(px(10.)).child(cut(14.5, a.name.clone()).font_weight(FontWeight::BOLD)).child(small(&t, a.next(s.all_paused())).flex_none()))
+                    .child(row().gap(px(10.)).child(cut(14.5, a.name.clone()).font_weight(FontWeight::BOLD)).child(small(&t, a.next(s.all_paused())).flex_none()).children(self.tag(on, cx)))
                     .child(line(a.starts(w)))
                     .children(a.waiting(w).map(line))
                     .children(held.map(line))
                     .child(line(a.result()).when(a.calls(), |d| d.text_color(t.text)))
                     .children(why.map(line)),
             )
-            .on_click(cx.listener(move |x, _, _, cx| x.swarm.update(cx, |s, cx| s.show_runs(&id, cx))));
-        let (run, pause, ask, yes, off) = (a.id.clone(), a.id.clone(), a.id.clone(), a.id.clone(), a.paused);
-        let sure = self.removing.as_ref() == Some(&a.id);
+            .on_click(cx.listener(move |_, _, _, cx| to.update(cx, |s, cx| s.show_runs(&id, cx))));
+        let (run, pause, ask, yes, off) = (a.id.clone(), a.id.clone(), key(on, &a.id), a.id.clone(), a.paused);
+        let [to_run, to_pause, to_remove] = [on.clone(), on.clone(), on.clone()];
+        let sure = self.removing.as_ref() == Some(&ask);
         let buttons = row()
             .flex_none()
             .when(!sure && a.state != "running", |d| {
-                d.child(link(&t, ("run", i), "Run now").on_click(cx.listener(move |x, _, _, cx| {
+                d.child(link(&t, ("run", i), "Run now").on_click(cx.listener(move |_, _, _, cx| {
                     let id = run.clone();
-                    x.swarm.update(cx, |s, cx| s.automate(cx, move |api| api.run_automation(&id)))
+                    to_run.update(cx, |s, cx| s.automate(cx, move |api| api.run_automation(&id)))
                 })))
             })
             .when(!sure && a.lives() && !(off && a.lost(w)), |d| {
-                d.child(link(&t, ("pause", i), if off { "Turn on" } else { "Turn off" }).on_click(cx.listener(move |x, _, _, cx| {
+                d.child(link(&t, ("pause", i), if off { "Turn on" } else { "Turn off" }).on_click(cx.listener(move |_, _, _, cx| {
                     let id = pause.clone();
-                    x.swarm.update(cx, |s, cx| s.automate(cx, move |api| api.pause_automation(&id, !off)))
+                    to_pause.update(cx, |s, cx| s.automate(cx, move |api| api.pause_automation(&id, !off)))
                 })))
             })
             .when(!sure, |d| {
@@ -272,7 +286,7 @@ impl App {
                 d.child(link(&t, ("drop-sure", i), "Remove it").text_color(t.err).on_click(cx.listener(move |x, _, _, cx| {
                     x.removing = None;
                     let id = yes.clone();
-                    x.swarm.update(cx, |s, cx| s.automate(cx, move |api| api.remove_automation(&id)))
+                    to_remove.update(cx, |s, cx| s.automate(cx, move |api| api.remove_automation(&id)))
                 })))
                 .child(link(&t, ("drop-keep", i), "Keep").on_click(cx.listener(|x, _, _, cx| {
                     x.removing = None;
@@ -280,7 +294,7 @@ impl App {
                 })))
             });
         let runs = &s.runs.1;
-        col().when(i > 0, |d| d.border_t_1().border_color(t.line)).child(row().px(px(16.)).py(px(12.)).gap(px(12.)).child(head).when(real, |d| d.child(buttons))).when(open, |d| {
+        col().when(i > 0, |d| d.border_t_1().border_color(t.line)).child(row().px(px(16.)).py(px(12.)).gap(px(12.)).when(!s.is_up(), |d| d.opacity(0.55)).child(head).when(real, |d| d.child(buttons))).when(open, |d| {
             d.child(
                 col()
                     .pl(px(40.))
@@ -293,16 +307,16 @@ impl App {
                     .children(w.automated.iter().find(|u| u.group.get("automation") == Some(&a.id)).map(|u| small(&t, format!("{} at list price in the last 30 days", dollars(u.cost_nanos)))))
                     .child(match runs.is_empty() {
                         true => small(&t, if a.same { "It goes on in its thread, so its runs are there." } else { "No runs to show." }),
-                        false => col().children(runs.iter().take(20).map(|r| self.agent_row("run", r, cx))),
+                        false => col().children(runs.iter().take(20).map(|r| self.agent_row("run", on, r, cx))),
                     }),
             )
         })
     }
 
-    /// Reads whether Swarm starts with the computer, or changes it.
+    /// Reads whether Swarm starts with this PC, or changes it.
     pub fn start_with_computer(&mut self, to: Option<bool>, cx: &mut Context<Self>) {
-        if !self.trial && self.swarm.read(cx).place.server.is_none() {
-            self.swarm.update(cx, |s, cx| s.autostart(to, cx));
+        if !self.trial {
+            self.all.here().update(cx, |s, cx| s.autostart(to, cx));
         }
     }
 }

@@ -2,6 +2,7 @@
 
 mod app;
 mod chat;
+mod computers;
 mod example;
 mod home;
 mod kit;
@@ -12,7 +13,6 @@ mod reading;
 mod remote;
 mod state;
 mod swarm;
-mod switch;
 mod text_input;
 mod update;
 mod world;
@@ -23,10 +23,11 @@ use gpui::{AppContext, Application, Bounds, KeyBinding, TitlebarOptions, WindowB
 
 const USAGE: &str = "swarm-app opens Swarm in a window, and starts it if it is not running.
 
-  --dir FOLDER    where Swarm keeps everything; ~/.swarm if not given
+  --dir FOLDER    where Swarm keeps everything on this PC; ~/.swarm if not given. The servers
+                  that the app knows are left out then
   --home FOLDER   where to look for repositories; your home folder if not given
-  --server NAME   the Swarm on a server, by its SSH name; without it and without --dir the
-                  app opens the one that was chosen last
+  --server NAME   show the Swarm on this server, by its SSH name, in place of the servers that
+                  the app knows, and only this time; can be given more than once
   --try           a new, empty Swarm that is gone when the window closes, with a bar
                   to begin again or to fill it with a made-up busy day
   --version       say which version this is
@@ -34,16 +35,21 @@ const USAGE: &str = "swarm-app opens Swarm in a window, and starts it if it is n
 
 fn main() {
     let home = std::env::home_dir().unwrap_or_default();
-    let mut place = place::Place { dir: home.join(".swarm"), home: None, server: None, trial: false };
-    let mut chosen = false;
+    let mut place = place::Place { dir: home.join(".swarm"), home: None, server: None, trial: false, starts: true, once: false };
+    let (mut servers, mut once) = (vec![], false);
     let mut arrival = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().map(PathBuf::from);
         match a.as_str() {
-            "--dir" => (place.dir, chosen) = (value().unwrap_or(place.dir), true),
+            "--dir" => (place.dir, once) = (value().unwrap_or(place.dir), true),
             "--server" => match args.next().as_deref().and_then(remote::host) {
-                Some(name) => (place.server, chosen) = (Some(name), true),
+                Some(name) => {
+                    once = true;
+                    if !servers.contains(&name) {
+                        servers.push(name);
+                    }
+                }
                 None => {
                     print!("{USAGE}");
                     std::process::exit(2);
@@ -63,10 +69,19 @@ fn main() {
             }
         }
     }
+    if let Some(a) = &mut arrival {
+        let on = a.on(&servers).to_string();
+        once = a.spot.once;
+        if !once {
+            servers = Some(on).filter(|s| !s.is_empty()).into_iter().collect();
+        }
+    }
     if place.trial {
-        place.server = None;
-    } else if !chosen {
-        place.server = place::Known::read().server;
+        servers.clear();
+    } else if !once {
+        let known = place::Known::read().servers;
+        servers.retain(|s| !known.contains(s));
+        servers.splice(0..0, known);
     }
     Application::new().run(move |cx| {
         use text_input::*;
@@ -103,7 +118,7 @@ fn main() {
             ..Default::default()
         };
         let app = |window: &mut gpui::Window, cx: &mut gpui::Context<app::App>| {
-            let app = app::App::new(place, window, cx);
+            let app = app::App::new(place, servers, once, window, cx);
             app.watch_program(cx);
             if let Some(from) = arrival {
                 app.arrive(from, window, cx);

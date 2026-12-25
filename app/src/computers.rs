@@ -1,0 +1,197 @@
+//! All computers that Swarm is on: this PC and the servers, each with a connection of its own.
+//! What is asked about all of them is answered here, and always together with the computer it
+//! is on: an ID says nothing without it.
+
+use std::cmp::Reverse;
+
+use gpui::{App, Entity};
+
+use crate::home::Thread;
+use crate::remote::Line;
+use crate::state::Swarm;
+use crate::swarm::{Automation, Session, Usage};
+use crate::world::{Hour, State, World};
+
+pub struct Computers {
+    /// This PC is the first.
+    all: Vec<Entity<Swarm>>,
+}
+
+/// Something, and where it is.
+type There<'a, T> = Vec<(&'a Entity<Swarm>, T)>;
+
+impl Computers {
+    pub fn new(here: Entity<Swarm>) -> Computers {
+        Computers { all: vec![here] }
+    }
+
+    pub fn here(&self) -> &Entity<Swarm> {
+        &self.all[0]
+    }
+
+    pub fn servers(&self) -> &[Entity<Swarm>] {
+        &self.all[1..]
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Entity<Swarm>> {
+        self.all.iter()
+    }
+
+    pub fn has(&self, on: &Entity<Swarm>) -> bool {
+        self.all.contains(on)
+    }
+
+    pub fn add(&mut self, server: Entity<Swarm>) {
+        self.all.push(server);
+    }
+
+    /// This PC always stays.
+    pub fn remove(&mut self, server: &Entity<Swarm>) {
+        let mut first = true;
+        self.all.retain(|on| std::mem::take(&mut first) || on != server);
+    }
+
+    /// By the name that `ssh` knows it by; "" is this PC.
+    pub fn find(&self, name: &str, cx: &App) -> Option<&Entity<Swarm>> {
+        self.all.iter().find(|on| on.read(cx).place.server.as_deref().unwrap_or("") == name)
+    }
+
+    /// Its name, in short if no other one is called the same then.
+    pub fn name(&self, on: &Entity<Swarm>, cx: &App) -> String {
+        let place = &on.read(cx).place;
+        let same = self.all.iter().filter(|o| o.read(cx).place.short() == place.short()).count();
+        if same > 1 { place.name() } else { place.short() }.to_string()
+    }
+
+    /// Things from more than one computer are shown.
+    pub fn is_mixed(&self, cx: &App) -> bool {
+        self.all.iter().filter(|on| on.read(cx).loaded).count() > 1
+    }
+
+    /// What stands beside something that is not on this PC.
+    pub fn label(&self, on: &Entity<Swarm>, cx: &App) -> Option<String> {
+        (on != self.here() && self.is_mixed(cx)).then(|| self.name(on, cx))
+    }
+
+    /// Where a new thread goes: where the person wants it, if that one answers, then to a
+    /// server, then to this PC.
+    pub fn best(&self, wanted: Option<&str>, cx: &App) -> &Entity<Swarm> {
+        let wanted = wanted.and_then(|name| self.find(name, cx));
+        let all: Vec<_> = self.servers().iter().chain([self.here()]).collect();
+        let first = |good: fn(&Swarm) -> bool| all.iter().copied().find(|on| good(on.read(cx)));
+        wanted.filter(|on| on.read(cx).is_up()).or_else(|| first(|s| s.is_up() && s.is_ready())).or_else(|| first(Swarm::is_up)).or(wanted).unwrap_or(all[0])
+    }
+
+    fn worlds<'a>(&'a self, cx: &'a App) -> impl Iterator<Item = (&'a Entity<Swarm>, &'a World)> {
+        self.all.iter().map(|on| (on, on.read(cx).world()))
+    }
+
+    /// Only where Swarm answers: elsewhere nobody knows what goes on.
+    fn live<'a>(&'a self, cx: &'a App) -> impl Iterator<Item = (&'a Entity<Swarm>, &'a World)> {
+        self.worlds(cx).filter(|(on, _)| on.read(cx).is_up())
+    }
+
+    /// Last changed first.
+    pub fn threads<'a>(&'a self, cx: &'a App) -> There<'a, &'a Session> {
+        let mut list: Vec<_> = self.worlds(cx).flat_map(|(on, w)| w.threads().into_iter().map(move |x| (on, x))).collect();
+        list.sort_by_key(|(_, x)| -x.updated);
+        list
+    }
+
+    /// Those with a command that waits for the person, the longest wait first.
+    pub fn asking<'a>(&'a self, cx: &'a App) -> There<'a, &'a Session> {
+        let mut list: Vec<_> = self.live(cx).flat_map(|(on, w)| w.asking().into_iter().map(move |x| (on, x))).collect();
+        list.sort_by_key(|(_, x)| x.asks.as_ref().map(|a| a.at));
+        list
+    }
+
+    /// Those that wait for the person, those that work, the others.
+    pub fn agents<'a>(&'a self, cx: &'a App) -> There<'a, &'a Session> {
+        let mut list: Vec<_> = self.worlds(cx).flat_map(|(on, w)| w.agents(|_| true).into_iter().map(move |x| (on, x))).collect();
+        list.sort_by_cached_key(|(on, x)| {
+            let up = on.read(cx).is_up();
+            (!up || x.state() != State::Asks, !up || x.state() != State::Working, -x.updated)
+        });
+        list
+    }
+
+    /// Threads and runs of automations in which something works, the busiest first.
+    pub fn busy<'a>(&'a self, cx: &'a App) -> There<'a, (&'a Session, Thread)> {
+        let mut list: Vec<_> = self.live(cx).flat_map(|(on, w)| w.busy().into_iter().map(move |x| (on, x))).collect();
+        list.sort_by_key(|(_, (x, t))| (Reverse(t.asks), Reverse(t.runs()), -x.updated));
+        list
+    }
+
+    /// Agents that were started without a chat, such as with "swarm do", and work.
+    pub fn alone<'a>(&'a self, cx: &'a App) -> There<'a, &'a Session> {
+        self.live(cx).flat_map(|(on, w)| w.sessions.iter().filter(|s| s.kind != "chat" && s.chat.is_empty() && s.runs()).map(move |x| (on, x))).collect()
+    }
+
+    /// Those that run next come first.
+    pub fn automations<'a>(&'a self, cx: &'a App) -> There<'a, &'a Automation> {
+        let mut list: Vec<_> = self.worlds(cx).flat_map(|(on, w)| w.automations.iter().map(move |a| (on, a))).collect();
+        list.sort_by_key(|(_, a)| a.order());
+        list
+    }
+
+    /// Where automations could run and are paused, or are not.
+    pub fn with_automations<'a>(&'a self, paused: bool, cx: &'a App) -> Vec<&'a Entity<Swarm>> {
+        self.live(cx).filter(|(on, w)| on.read(cx).all_paused() == paused && w.automations.iter().any(|a| a.lives())).map(|(on, _)| on).collect()
+    }
+
+    /// How many work, wait for the person or lead others.
+    pub fn running(&self, cx: &App) -> usize {
+        self.live(cx).map(|(_, w)| w.sessions.iter().filter(|s| s.runs()).count()).sum()
+    }
+
+    pub fn working(&self, cx: &App) -> usize {
+        self.live(cx).map(|(_, w)| w.working(|_| true)).sum()
+    }
+
+    pub fn finished_today(&self, cx: &App) -> usize {
+        self.worlds(cx).map(|(_, w)| w.finished_today()).sum()
+    }
+
+    pub fn failed_today(&self, cx: &App) -> usize {
+        self.worlds(cx).map(|(_, w)| w.failed_today()).sum()
+    }
+
+    pub fn used_today(&self, cx: &App) -> Usage {
+        total(self.worlds(cx).map(|(_, w)| &w.today))
+    }
+
+    /// The last 24 hours, oldest first.
+    pub fn hours(&self, cx: &App) -> Vec<Hour> {
+        let mut all: Vec<Hour> = vec![];
+        for (_, w) in self.worlds(cx) {
+            if all.is_empty() {
+                all = w.hours.clone();
+                continue;
+            }
+            for h in &mut all {
+                if let Some(o) = w.hours.iter().find(|o| o.name == h.name) {
+                    h.used.add(&o.used);
+                }
+            }
+        }
+        all
+    }
+
+    /// Those that should answer and do not. That no Swarm runs on this PC can be meant so.
+    pub fn lost<'a>(&'a self, cx: &'a App) -> Vec<&'a Entity<Swarm>> {
+        let is_lost = |s: &Swarm| s.trouble().is_some() && (s.line != Line::Off || s.loaded);
+        self.all.iter().filter(|on| is_lost(on.read(cx))).collect()
+    }
+}
+
+pub fn total<'a>(all: impl Iterator<Item = &'a Usage>) -> Usage {
+    all.fold(Usage::default(), |mut sum, u| {
+        sum.add(u);
+        sum
+    })
+}
+
+/// Names something of one computer among all of them.
+pub fn key(on: &Entity<Swarm>, id: &str) -> String {
+    format!("{}-{id}", on.entity_id().as_u64())
+}

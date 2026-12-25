@@ -23,6 +23,7 @@ use crate::app::App;
 use crate::home::Page;
 use crate::kit::*;
 use crate::place::Place;
+use crate::state::Swarm;
 
 /// How often the program file is looked at.
 const LOOK: Duration = Duration::from_secs(2);
@@ -142,7 +143,11 @@ pub struct Spot {
     /// The first start is over.
     inside: bool,
     page: Value,
+    /// The server that it is on, or "" for this PC. Older builds do not say it.
+    on: Option<String>,
     open: String,
+    /// The servers that are shown are only for this time.
+    pub once: bool,
     /// Where the person reads in it, if not at the end.
     place: Value,
     draft: String,
@@ -191,7 +196,7 @@ struct Next {
 }
 
 impl Next {
-    fn start(program: &Path, place: &Place) -> Result<Next, String> {
+    fn start(program: &Path, place: &Place, servers: &[String]) -> Result<Next, String> {
         let (mine, its) = UnixStream::pair().map_err(|e| e.to_string())?;
         mine.set_read_timeout(Some(PATIENCE)).map_err(|e| e.to_string())?;
         mine.set_write_timeout(Some(PATIENCE)).map_err(|e| e.to_string())?;
@@ -200,7 +205,7 @@ impl Next {
         if let Some(home) = &place.home {
             c.arg("--home").arg(home);
         }
-        if let Some(server) = &place.server {
+        for server in servers {
             c.arg("--server").arg(server);
         }
         // A process group of its own: what ends this one does not end it.
@@ -238,6 +243,12 @@ impl Arrival {
         }
         let spot = link.hear().ok()??;
         Some(Arrival { link, spot })
+    }
+
+    /// The computer that the person is on. An older build shows only one, and names it if it
+    /// is a server.
+    pub fn on(&mut self, servers: &[String]) -> &str {
+        self.spot.on.get_or_insert_with(|| servers.first().cloned().unwrap_or_default())
     }
 }
 
@@ -285,7 +296,9 @@ impl App {
         Spot {
             inside: self.inside,
             page: json!(self.page),
+            on: Some(self.swarm.read(cx).place.server.clone().unwrap_or_default()),
             open: self.swarm.read(cx).open.clone(),
+            once: self.once,
             place: json!(self.reading.place()),
             draft: input.text(),
             cursor: input.cursor(),
@@ -297,11 +310,12 @@ impl App {
     fn go_over(&mut self, to: Newer, window: &mut Window, cx: &mut Context<Self>) {
         self.update = Update::Opening;
         cx.notify();
-        let (program, place) = (to.program.clone(), self.swarm.read(cx).place.clone());
+        let (program, place) = (to.program.clone(), self.all.here().read(cx).place.clone());
+        let servers: Vec<_> = self.all.servers().iter().filter(|_| self.once).filter_map(|on| on.read(cx).place.server.clone()).collect();
         let mut spot = self.spot(window, cx);
         cx.spawn_in(window, async move |this, cx| {
             let work = cx.background_executor().clone();
-            let mut next = work.spawn(async move { Next::start(&program, &place) }).await;
+            let mut next = work.spawn(async move { Next::start(&program, &place, &servers) }).await;
             let from = Instant::now();
             // What the person does here in the meantime goes along too.
             let problem = loop {
@@ -353,14 +367,24 @@ impl App {
         let Arrival { mut link, spot } = arrival;
         cx.spawn_in(window, async move |this, cx| {
             let work = cx.background_executor().clone();
+            let from = Instant::now();
             loop {
-                let Ok((loaded, problem)) = this.read_with(cx, |a, cx| (a.swarm.read(cx).loaded, a.swarm.read(cx).trouble().cloned())) else { return };
-                if loaded {
-                    break;
-                }
-                if let Some(problem) = problem {
-                    let _ = link.say(problem); // the old one ends this one then
+                let there = |s: &Swarm| (s.loaded, s.trouble());
+                let Ok((mine, all)) = this.read_with(cx, |a, cx| {
+                    let on = a.all.find(spot.on.as_deref().unwrap_or(""), cx).unwrap_or(a.all.here());
+                    (there(on.read(cx)), a.all.iter().all(|on| there(on.read(cx)) != (false, None)))
+                }) else {
                     return;
+                };
+                match mine {
+                    (false, None) => {}
+                    (false, Some(problem)) if !spot.open.is_empty() => {
+                        let _ = link.say(problem); // the old one ends this one then
+                        return;
+                    }
+                    // The others too, but a slow one does not hold it up for long.
+                    _ if all || from.elapsed() > Duration::from_secs(5) => break,
+                    _ => {}
                 }
                 work.timer(Duration::from_millis(20)).await;
             }
@@ -370,7 +394,7 @@ impl App {
                     return;
                 }
                 // Only now: what was opened goes to its end first.
-                if old.as_ref().is_none_or(|o| (&o.open, &o.place) != (&next.open, &next.place)) {
+                if old.as_ref().is_none_or(|o| (&o.on, &o.open, &o.place) != (&next.on, &next.open, &next.place)) {
                     let _ = this.update(cx, |a, cx| {
                         match serde_json::from_value(next.place.clone()) {
                             Ok(place) => a.reading.go(place),
@@ -410,11 +434,12 @@ impl App {
     /// there counts, because the person may do something here already.
     fn settle(&mut self, to: &Spot, old: Option<&Spot>, window: &mut Window, cx: &mut Context<Self>) {
         if to.inside && !self.inside {
-            self.inside = true;
-            self.swarm.update(cx, |s, _| s.first = false);
+            self.settled(cx);
         }
-        if old.is_none_or(|o| o.open != to.open) && self.swarm.read(cx).open != to.open {
-            self.swarm.update(cx, |s, cx| s.open(&to.open, cx));
+        let on = self.all.find(to.on.as_deref().unwrap_or(""), cx).unwrap_or(self.all.here()).clone();
+        let moved = old.is_none_or(|o| (&o.on, &o.open) != (&to.on, &to.open));
+        if moved && (on != self.swarm || on.read(cx).open != to.open) {
+            self.go_to(&on, &to.open, cx);
         }
         if old.is_none_or(|o| o.page != to.page) {
             self.show(serde_json::from_value(to.page.clone()).unwrap_or(Page::Thread), window, cx);
@@ -437,7 +462,7 @@ impl App {
     /// left side is not there.
     pub fn notice(&self, left: bool, cx: &Context<Self>) -> Option<AnyElement> {
         let t = self.theme;
-        if left != (self.inside && !self.swarm.read(cx).look().no_left) {
+        if left != (self.inside && !self.look().no_left) {
             return None;
         }
         let (text, to) = match &self.update {
