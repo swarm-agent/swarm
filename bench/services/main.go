@@ -6,13 +6,14 @@
 // for the real services: that is ./bench/provider, with a key and real calls.
 //
 //	go run ./bench/services          every part, about half a minute
-//	go run ./bench/services faults   one part: keys, work, faults or pages
+//	go run ./bench/services faults   one part: keys, work, moves, faults or pages
 package main
 
 import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,6 +33,8 @@ import (
 	"swarm/client"
 	"swarm/internal/prices"
 	"swarm/wire"
+
+	_ "modernc.org/sqlite"
 )
 
 var bg = context.Background()
@@ -40,10 +43,11 @@ var bg = context.Background()
 var services = map[string]string{
 	"openrouter": "deepseek/deepseek-v4.1-flash-1214",
 	"fireworks":  "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+	"google":     "gemini-helium",
 }
 
 func main() {
-	Main("services", Part{Name: "keys", Run: secrets}, Part{Name: "work", Run: work}, Part{Name: "faults", Run: faults}, Part{Name: "pages", Run: pages})
+	Main("services", Part{Name: "keys", Run: secrets}, Part{Name: "work", Run: work}, Part{Name: "moves", Run: moves}, Part{Name: "faults", Run: faults}, Part{Name: "pages", Run: pages})
 }
 
 type world struct {
@@ -337,6 +341,38 @@ func work() {
 	}
 }
 
+// moves is a conversation that goes from one service to the next, with Swarm started again
+// each time. The thinking of another provider must stay behind, and its own must come back.
+func moves() {
+	fmt.Println("moves: from one provider to another")
+	w := begin(true)
+	defer w.end()
+	s := Must(w.C.Create(bg, wire.NewSession{Title: "moves", Model: "openrouter/" + services["openrouter"], Effort: "high"}))
+	for i, name := range []string{"openrouter", "google", "fireworks", "google"} {
+		w.End(syscall.SIGKILL)
+		db := Must(sql.Open("sqlite", filepath.Join(w.Dir, "swarm.db"))) // the API has no way to do it yet
+		Must(db.Exec("update sessions set model=? where id=?", name+"/"+services[name], s.ID))
+		Must(0, db.Close())
+		w.Start()
+		done := fmt.Sprintf("Done with %d.", i)
+		Must(w.C.Send(bg, s.ID, "", Plan(Turn{Think: Think(i), Text: "Two at once.", Calls: []Call{bash("echo one"), bash("echo two")}}, Turn{Think: Think(9), Text: done})))
+		if s, last := w.ended(s.ID); s.Status != wire.Idle || last.Text != done || last.Think != Think(9) {
+			Wrong("over %s it ended as %s, %q, with %q", name, s.Status, s.Error, last.Text)
+		}
+	}
+	seen, _ := w.at.Seen()
+	last := seen[len(seen)-1]
+	thoughts := 0
+	for _, m := range last.Messages {
+		if m.Role == "assistant" && m.Thinking != "" {
+			thoughts++
+		}
+	}
+	if last.Service != "google" || thoughts != 3 { // two from before and one of now
+		Wrong("the last request went to %s and had %d thoughts of its own", last.Service, thoughts)
+	}
+}
+
 // faults says how each fault ends that a new try does not get over.
 func faults() {
 	fmt.Println("faults: how they end")
@@ -389,7 +425,11 @@ func faults() {
 			Wrong("%s: ended as %s with %q and the text %q", s.Title, how, s.Error, last.Text)
 		}
 		if r.fault == Limit {
-			if left := time.UnixMilli(s.Rests).Sub(r.began); left < LimitTime-time.Second || left > LimitTime+30*time.Second {
+			from := LimitTime - time.Second
+			if r.name == "google" { // it does not say when a limit ends, so Swarm looks again soon
+				from = 4 * time.Second
+			}
+			if left := time.UnixMilli(s.Rests).Sub(r.began); left < from || left > LimitTime+30*time.Second {
 				Wrong("%s: it waits for %v, not until the limit ends", s.Title, left)
 			}
 			for stop := time.Now().Add(30 * time.Second); s.Status == wire.Running && time.Now().Before(stop); time.Sleep(50 * time.Millisecond) {

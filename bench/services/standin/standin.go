@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -74,19 +75,22 @@ type Server struct {
 	mu    sync.Mutex
 	keys  map[string]string // the good key of each service
 	did   map[string]int    // how often a fault came
+	made  map[string]bool   // the turns that each service answered
 	asked []Request
 	wrong []string
+	gave  []string // the answers of Google, that have to come back as they were
 }
 
 // places are the services; a new protocol adds its own.
 var places = map[string]func(s *Server, service string, w http.ResponseWriter, r *http.Request){
 	"openrouter": completions,
 	"fireworks":  completions,
+	"google":     interactions,
 }
 
 // Start needs a key for each service that is to be there.
 func Start(keys map[string]string) *Server {
-	s := &Server{keys: keys, did: map[string]int{}}
+	s := &Server{keys: keys, did: map[string]int{}, made: map[string]bool{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		play := places[name]
@@ -131,11 +135,12 @@ func (s *Server) Seen() ([]Request, []string) {
 func Think(n int) string { return fmt.Sprintf("I think about turn %d. ", n) }
 
 // Next says what to answer: the turn of the last plan that is due. It checks what holds
-// in every protocol: each call has its answer, and the thinking came back as it was.
+// in every protocol: each call has its answer, and the thinking came back as it was, but not to another service.
 func (s *Server) Next(r Request) Turn {
 	r.At = time.Now()
 	s.mu.Lock()
 	s.asked = append(s.asked, r)
+	made := maps.Clone(s.made)
 	s.mu.Unlock()
 	var plan []Turn
 	text, n := "", 0
@@ -160,8 +165,14 @@ func (s *Server) Next(r Request) Turn {
 			continue
 		}
 		if m.Role == "assistant" {
-			if n < len(plan) && plan[n].Think != "" && len(m.Calls) > 0 && m.Thinking != plan[n].Think {
-				s.Wrong("%s: the thinking of turn %d came back as %q", r.Service, n, m.Thinking)
+			if n < len(plan) && plan[n].Think != "" && len(m.Calls) > 0 {
+				want := ""
+				if made[fmt.Sprint(r.Service, n, text)] {
+					want = plan[n].Think
+				}
+				if m.Thinking != want {
+					s.Wrong("%s: the thinking of turn %d came back as %q", r.Service, n, m.Thinking)
+				}
 			}
 			n++
 		}
@@ -173,8 +184,11 @@ func (s *Server) Next(r Request) Turn {
 		return Turn{Text: "There is nothing left to do."}
 	}
 	t := plan[n]
+	key := fmt.Sprint(r.Service, n, text)
+	s.mu.Lock()
+	s.made[key] = true
+	s.mu.Unlock()
 	if t.Fault != "" && t.Times > 0 {
-		key := fmt.Sprint(r.Service, n, text)
 		s.mu.Lock()
 		if s.did[key]++; s.did[key] > t.Times {
 			t.Fault = ""

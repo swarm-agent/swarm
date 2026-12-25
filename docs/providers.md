@@ -136,7 +136,7 @@ connection that is cut, an error in the middle, broken JSON of a call, a convers
 
 For a new protocol:
 
-1. Write its place like `completions.go`: read the request into a `Request`, let `Next` say which `Turn` comes, and write it as the service would.
+1. Write its place like `completions.go` or `interactions.go`: read the request into a `Request`, let `Next` say which `Turn` comes, and write it as the service would.
    Call `Wrong` for everything in a request that the service would not take.
 2. Add it to `places` in `standin.go`, and a model of it to `services` in `bench/services/main.go`. Then it goes through all parts.
 
@@ -153,6 +153,20 @@ A message with `Plan(...)` in it says what the model answers, turn by turn, and 
 - OpenRouter says itself which models can use tools and which efforts they know. Swarm shows those that are also in the price list. Fireworks does not
   document such a list, so all of the price list are shown, with the efforts from its documentation.
 - The cost is the list price. What OpenRouter really takes can be a little different, because it chooses who runs the model.
+
+## Google Gemini
+
+- Only tried against the stand-in so far. **That is no proof for the real service**: nobody has used it with a real key yet.
+- It speaks the Interactions API, `v1`. Google recommends it for everything new and calls the older `generateContent` legacy.
+- Swarm sends the whole conversation each time, with `store: false`. Otherwise Google would keep each one for up to 55 days.
+- `State` has the steps of an answer as they came, with the signed thoughts. They all go back, also to another model of Google. An answer
+  that another provider made goes without thoughts. The documentation does not say whether every model takes that.
+- Only models are shown that the account has and whose thinking levels are documented.
+- A key can be good for the list of models and still not be allowed to ask one, for example without billing. Then the first step says so.
+- Google does not document when a limit ends, so agents look again after a few seconds, then less often. It also does not document how
+  it says that a conversation is too long. Swarm knows the words "maximum number of tokens allowed"; with others the step ends as `Bad`.
+- The cost is the list price, also for a key of the free tier. From 2027-01-12 Google takes 1.25 times the input price for what Gemini 4 puts into its
+  cache. The API does not document a count for that, so the cost will then be too low.
 
 ## Claude Code
 

@@ -27,6 +27,7 @@ import (
 	"swarm/internal/provider"
 	"swarm/internal/provider/claudecode"
 	"swarm/internal/provider/fireworks"
+	"swarm/internal/provider/google"
 	"swarm/internal/provider/openrouter"
 )
 
@@ -289,6 +290,7 @@ func main() {
 	all = provider.Set{
 		"claude":     claudecode.New(filepath.Join(dir, "claude")),
 		"fireworks":  fireworks.New(safe.Of("fireworks"), ""),
+		"google":     google.New(safe.Of("google"), ""),
 		"openrouter": openrouter.New(safe.Of("openrouter"), ""),
 	}
 	if len(os.Args) == 3 {

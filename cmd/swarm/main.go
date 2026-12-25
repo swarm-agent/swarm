@@ -29,6 +29,7 @@ import (
 	"swarm/internal/provider"
 	"swarm/internal/provider/claudecode"
 	"swarm/internal/provider/fireworks"
+	"swarm/internal/provider/google"
 	"swarm/internal/provider/openrouter"
 	"swarm/internal/provider/script"
 	"swarm/internal/work"
@@ -187,6 +188,7 @@ func daemon(dir, home string, scripted, notify bool, standIn string) error {
 	providers := provider.Set{
 		"claude":     claudecode.New(filepath.Join(dir, "claude")),
 		"fireworks":  fireworks.New(safe.Of("fireworks"), at("fireworks")),
+		"google":     google.New(safe.Of("google"), at("google")),
 		"openrouter": openrouter.New(safe.Of("openrouter"), at("openrouter")),
 	}
 	if scripted {

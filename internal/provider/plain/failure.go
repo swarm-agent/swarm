@@ -46,9 +46,10 @@ func (s *Service) Failure(status int, h http.Header, body []byte) *provider.Erro
 	case is("context_length_exceeded", "token_limit_exceeded", "string_too_long", "payload_too_large") || status == 413 || h.Get("X-Should-Retry") == "false" && status == 429 ||
 		status/100 == 4 && status != 429 && about("context length", "context window", "prompt is too long", "maximum number of tokens allowed"):
 		e.Kind, e.Until, e.Text = provider.Full, time.Time{}, "The conversation no longer fits into the model. "+s.Name+" says"+cmp.Or(why, " so")
-	case is("content_policy_violation", "content_filter", "refusal"):
+	case is("content_policy_violation", "content_filter", "refusal") ||
+		is("safety", "recitation", "language", "prohibited_content", "spii", "blocklist", "content_blocked"): // Google
 		e.Kind, e.Until, e.Text = provider.Refused, time.Time{}, s.Name+" does not want to answer"+why
-	case status == 401 || is("authentication", "invalid_api_key", "unauthenticated"):
+	case status == 401 || is("authentication", "invalid_api_key", "unauthenticated", "api_key_invalid"):
 		// What it says can have a part of the key in it.
 		e.Kind, e.Until, e.Text = provider.SignIn, time.Time{}, s.Name+" does not accept the key or sign-in. Connect it again in the settings."
 	case is("insufficient_quota") || status == 412 || source == "openrouter_credits" || source == "openrouter_key_limit":
@@ -57,9 +58,9 @@ func (s *Service) Failure(status int, h http.Header, body []byte) *provider.Erro
 		paying()
 	case status == 429 || status == 402 || is("rate_limit", "resource_exhausted"):
 		e.Kind, e.Text = provider.Limit, "The limit of "+s.Name+" is used up for now"+why
-	case status == 403:
+	case status == 403 || status == 400 && is("failed_precondition"): // such as no billing at Google
 		e.Kind, e.Text = provider.SignIn, s.Name+" does not allow this with your account"+why
-	case status == 408 || status >= 500 || is("overloaded", "unavailable", "server", "timeout"):
+	case status == 408 || status >= 500 || is("overloaded", "unavailable", "server", "timeout", "aborted"):
 		e.Kind, e.Text = provider.Busy, s.Name+" has trouble now"+cmp.Or(why, fmt.Sprintf(" (%d)", status))
 	}
 	return e
@@ -89,6 +90,7 @@ func read(body []byte) (said, word, source string) {
 			Limit     string `json:"limit_source"`
 			Raw       any
 		}
+		Details json.RawMessage
 	}
 	if json.Unmarshal(out.Error, &in) != nil {
 		json.Unmarshal(out.Error, &in.Message)
@@ -101,11 +103,17 @@ func read(body []byte) (said, word, source string) {
 	if raw, ok := in.Metadata.Raw.(string); ok && raw != "" { // what the one behind OpenRouter said
 		in.Message += ": " + raw
 	}
+	var details []struct{ Reason string } // Google says only here that a key is wrong
+	json.Unmarshal(in.Details, &details)
+	reason := ""
+	for _, d := range details {
+		reason += " " + d.Reason
+	}
 	in.Message = strings.Join(strings.Fields(in.Message), " ")
 	if len(in.Message) > 500 {
 		in.Message = strings.ToValidUTF8(in.Message[:500], "") + "…"
 	}
-	return in.Message, strings.ToLower(fmt.Sprint(in.Metadata.ErrorType, " ", in.Code, " ", in.Type, " ", in.Status)), in.Metadata.Limit
+	return in.Message, strings.ToLower(fmt.Sprint(in.Metadata.ErrorType, " ", in.Code, " ", in.Type, " ", in.Status, reason)), in.Metadata.Limit
 }
 
 // until reads when a limit ends, if the service says so.
