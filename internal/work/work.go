@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	spareRoom = 2 << 30         // free space that agents leave on the disk
-	keepOpen  = 4               // full copies kept for each command that always can run
-	saveTime  = 5 * time.Minute // the most that putting work on a branch takes
+	spareRoom = 2 << 30          // free space that agents leave on the disk
+	keepOpen  = 4                // full copies kept for each command that always can run
+	saveTime  = 5 * time.Minute  // the most that putting work on a branch takes
+	goTime    = 30 * time.Second // the most that a command waits for files of others to go
 )
 
 // Workshop is where all agents on this computer work.
@@ -30,8 +31,11 @@ type Workshop struct {
 	runner *run.Runner
 	turns  *turns
 
-	mu   sync.Mutex
-	full []*bench // copies with every file on the disk, the last used at the end
+	mu    sync.Mutex
+	full  []*bench      // copies with every file on the disk, or soon, the last used at the end
+	waits int           // of these, those that are not filled yet because others have to go first
+	going int           // copies that are not in full any more, but whose files are still being deleted
+	gone  chan struct{} // closed when one of them is done, and then made new
 }
 
 // New makes the workshop. dir is a folder that only Swarm uses.
@@ -53,7 +57,7 @@ func New(dir string) (*Workshop, error) {
 			return nil, err
 		}
 	}
-	return &Workshop{dir: dir, runner: r, turns: newTurns()}, nil
+	return &Workshop{dir: dir, runner: r, turns: newTurns(), gone: make(chan struct{})}, nil
 }
 
 // Check finds the repository of a folder, the branch that work goes into and the
@@ -125,27 +129,80 @@ func (w *Workshop) room() error {
 	return nil
 }
 
-// opened notes that a copy is full, and shrinks those that were not used for the
-// longest time if there are too many.
-func (w *Workshop) opened(b *bench) {
+// place counts a copy that is about to be full, and shrinks those that were not used for
+// the longest time if there are too many. Until their files are gone they take room too, so
+// if many are on their way it waits for one of them. The lock of b is held. Nobody waits for
+// each other here: what shrinks a copy needs neither a turn nor another lock.
+func (w *Workshop) place(ctx context.Context, b *bench) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.forget(b)
+	had := w.forget(b)
 	w.full = append(w.full, b)
-	for len(w.full) > w.turns.open() {
-		old := w.full[0]
-		w.full = w.full[1:]
-		go old.shrink()
+	if had {
+		w.shrink(w.turns.open())
+		return nil
+	}
+	w.waits++
+	defer func() { w.waits-- }()
+	late := time.After(goTime)
+	for {
+		most := w.turns.open()
+		w.shrink(most)
+		if w.going == 0 || len(w.full)-w.waits+w.going < most+w.turns.always {
+			return nil
+		}
+		gone := w.gone
+		w.mu.Unlock()
+		select {
+		case <-gone:
+			w.mu.Lock()
+		case <-late: // room on the disk is not worth more
+			w.mu.Lock()
+			return nil
+		case <-ctx.Done():
+			w.mu.Lock()
+			return context.Cause(ctx)
+		}
 	}
 }
 
-func (w *Workshop) forget(b *bench) { // mu is held
+// shrink makes copies small until only so many are full. One that is in use stays: its
+// command can run for long.
+func (w *Workshop) shrink(most int) { // mu is held
+	for i := 0; i < len(w.full) && len(w.full) > most; {
+		old := w.full[i]
+		if !old.mu.TryLock() {
+			i++
+			continue
+		}
+		w.full = append(w.full[:i:i], w.full[i+1:]...)
+		w.going++
+		go func() {
+			old.shrink()
+			old.mu.Unlock()
+			w.went()
+		}()
+	}
+}
+
+// went notes that the files of a copy are gone, or that they could not be deleted.
+func (w *Workshop) went() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.going--
+	close(w.gone)
+	w.gone = make(chan struct{})
+}
+
+// forget says whether the copy was full.
+func (w *Workshop) forget(b *bench) bool { // mu is held
 	for i, f := range w.full {
 		if f == b {
 			w.full = append(w.full[:i:i], w.full[i+1:]...)
-			return
+			return true
 		}
 	}
+	return false
 }
 
 var errTime = errors.New("out of time")

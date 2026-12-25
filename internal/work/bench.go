@@ -32,7 +32,6 @@ type bench struct {
 	mu   sync.Mutex // the copy is also shrunk while the agent thinks
 	copy *repo.Copy
 	outs int // outputs that were kept in full
-	gone bool
 
 	unfinished bool // the agent says so
 }
@@ -90,21 +89,18 @@ func heading(title string) string {
 // Leave deletes the copy. Save it first.
 func (b *bench) Leave() error {
 	b.w.mu.Lock()
-	b.w.forget(b)
+	if b.w.forget(b) {
+		b.w.going++
+		defer b.w.went()
+	}
 	b.w.mu.Unlock()
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.gone = true
 	return b.copy.Remove()
 }
 
-func (b *bench) shrink() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.gone {
-		return
-	}
+func (b *bench) shrink() { // mu is held
 	if err := b.copy.Shrink(context.Background()); err != nil {
 		log.Printf("make the copy in %s small again: %v", b.copy.Dir, err)
 	}
@@ -196,22 +192,24 @@ func (b *bench) Search(ctx context.Context, pattern, p, files string) ([]string,
 	return list, err
 }
 
-// Command waits for its turn, opens the whole copy and runs a line of shell.
+// Command waits for its turn and for room, opens the whole copy and runs a line of shell.
 func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (string, error) {
 	done, err := b.w.turns.take(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer done()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := b.w.place(ctx, b); err != nil {
+		return "", err
+	}
 	if err := b.w.room(); err != nil {
 		return "", err
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	if err := b.copy.Fill(ctx); err != nil {
 		return "", err
 	}
-	b.w.opened(b)
 	problem, err := b.setUp(ctx)
 	if err != nil {
 		return "", err

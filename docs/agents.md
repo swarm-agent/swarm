@@ -14,7 +14,10 @@ person's branch: see [merging](merging.md).
 - At first only the top files are on the disk. Reading and searching cover the whole
   repository all the same: the rest comes from Git.
 - Before a command runs, every file is put there. The copies that were not used for
-  the longest time are made small again, so only a few are ever full.
+  the longest time are made small again, so only a few are ever full: four for each command that
+  always can run, or more if more commands run. A copy whose files are still being deleted counts
+  too. If too many are, which happens when the disk is busy, a command waits for one of them, but
+  not longer than 30 seconds, and never for the copy of a command that runs.
 - When the agent ends, fails or is stopped, everything is committed to its branch,
   except what Git ignores, and the copy is deleted. A new message makes it again.
 - If the work cannot be saved, the copy stays and the session says why. The next
@@ -84,6 +87,8 @@ whenever it looks at files that an agent can change.
   together.
 - Files are safe when Swarm or a program crashes. If the power fails, changes that
   commands made in the last seconds before it can be lost.
+- A copy that could not be made small keeps its files and does not count any more. Swarm's log says
+  so. The same goes for copies that were full when Swarm was killed, until their agent runs a command.
 - Nothing limits how much disk space one command fills. No new command starts with
   less than 2 GB free.
 - On a Mac some of this is missing; see below.
