@@ -9,6 +9,8 @@ pub const HOUR: i64 = 60 * 60 * 1000;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum State {
+    /// It wants to run a risky command and waits for the person.
+    Asks,
     Working,
     Failed,
     Stopped,
@@ -20,6 +22,7 @@ pub enum State {
 impl State {
     pub fn word(self) -> &'static str {
         match self {
+            State::Asks => "Waits for you",
             State::Working => "Working",
             State::Failed => "Failed",
             State::Stopped => "Stopped",
@@ -32,6 +35,7 @@ impl State {
 impl Session {
     pub fn state(&self) -> State {
         match self.status.as_str() {
+            "running" if self.asks.is_some() => State::Asks,
             "running" => State::Working,
             "stopped" => State::Stopped,
             "failed" => State::Failed,
@@ -39,6 +43,10 @@ impl Session {
             _ if self.unfinished || !self.waits.is_empty() => State::Waiting,
             _ => State::Done,
         }
+    }
+
+    pub fn runs(&self) -> bool {
+        self.status == "running"
     }
 
     /// What it waits for, if its plan is used up or the service has no room.
@@ -100,10 +108,17 @@ impl World {
         list
     }
 
-    /// Agents that `which` wants, those that work first.
+    /// Those with a command that waits for the person, the longest wait first.
+    pub fn asking(&self) -> Vec<&Session> {
+        let mut list: Vec<_> = self.sessions.iter().filter(|s| s.state() == State::Asks).collect();
+        list.sort_by_key(|s| s.asks.as_ref().map(|a| a.at));
+        list
+    }
+
+    /// Agents that `which` wants: those that wait for the person, those that work, the others.
     pub fn agents(&self, which: impl Fn(&Session) -> bool) -> Vec<&Session> {
         let mut list: Vec<_> = self.sessions.iter().filter(|s| s.is_agent() && which(s)).collect();
-        list.sort_by_key(|s| (s.state() != State::Working, -s.updated));
+        list.sort_by_key(|s| (s.state() != State::Asks, s.state() != State::Working, -s.updated));
         list
     }
 
@@ -121,7 +136,7 @@ impl World {
 
     /// Puts in what has changed.
     pub fn put(&mut self, s: Session) {
-        if s.state() != State::Working {
+        if !s.runs() {
             self.doing.remove(&s.id);
         }
         match self.sessions.iter_mut().find(|o| o.id == s.id) {

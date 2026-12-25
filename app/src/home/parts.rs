@@ -15,6 +15,7 @@ use crate::world::{State, World, clock, dollars, short};
 pub fn sign(t: &Theme, s: State) -> Div {
     let d = row().flex_none().size(px(14.)).justify_center().text_size(px(12.)).font_weight(FontWeight::BOLD);
     match s {
+        State::Asks => d.rounded_full().bg(t.accent).text_color(t.on_accent).text_size(px(10.)).child("?"),
         State::Working => d.child(div().size(px(8.)).rounded_full().bg(t.accent)),
         State::Done => d.text_color(t.ok).child("✓"),
         State::Failed => d.text_color(t.err).child("!"),
@@ -110,11 +111,14 @@ impl App {
     /// One thread, with how many agents work for it, or how long ago it changed.
     pub fn thread_row(&self, i: usize, x: &Session, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
-        let working = self.swarm.read(cx).world().working(|a| a.chat == x.id);
+        let w = self.swarm.read(cx).world();
+        let working = w.working(|a| a.chat == x.id);
         let busy = working > 0 || x.state() == State::Working;
+        let asks = w.asking().iter().any(|a| a.chat == x.id || a.id == x.id);
         self.line(("thread", i), x, cx)
             .child(cut(14.5, x.name()))
             .child(match (busy, working) {
+                _ if asks => sign(&t, State::Asks),
                 (true, 0) => sign(&t, State::Working),
                 (true, n) => row().flex_none().gap(px(5.)).child(small(&t, n.to_string()).text_color(t.muted)).child(sign(&t, State::Working)),
                 _ => small(&t, brief(x.updated)).flex_none(),
@@ -138,6 +142,7 @@ impl App {
             return rest;
         }
         match x.state() {
+            State::Asks => "Waits for your OK".into(),
             State::Working if x.merging => format!("Going into {}", x.into),
             State::Waiting if x.unfinished => format!("Not finished, {}", ago(x.updated)),
             State::Waiting => format!("Done, not in {} yet", x.into),
@@ -188,7 +193,7 @@ impl App {
 
     /// The box to write in, at the foot of the page.
     pub fn foot(&self, cx: &Context<Self>) -> Div {
-        row().flex_none().justify_center().px(px(28.)).pb(px(20.)).pt(px(4.)).child(div().w_full().min_w_0().max_w(px(720.)).child(self.write(cx)))
+        row().flex_none().justify_center().px(px(28.)).pb(px(20.)).pt(px(4.)).child(col().w_full().min_w_0().max_w(px(720.)).gap(px(10.)).child(self.asks(cx)).child(self.write(cx)))
     }
 
     pub fn write(&self, cx: &Context<Self>) -> Div {

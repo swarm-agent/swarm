@@ -106,7 +106,8 @@ func (r Repo) Land(ctx context.Context, w Work) (Landed, error) {
 		if old, err := git(ctx, r.Root, nil, "rev-parse", top+"^{tree}"); err != nil {
 			return Landed{}, err
 		} else if strings.TrimSpace(old) == tree {
-			return Landed{Commit: top}, nil // somebody else did the same
+			_, err := git(ctx, r.Root, nil, "update-ref", landed(work), top)
+			return Landed{Commit: top}, err // somebody else did the same
 		}
 		commit, err := r.record(ctx, tree, top, w.Title)
 		if err != nil {
@@ -135,14 +136,16 @@ func (r Repo) Forget(ctx context.Context, branch string) error {
 	if err != nil {
 		return nil // it is gone
 	}
+	if _, err := r.commit(ctx, landed(work)); err != nil {
+		return nil // the person has added to it since, so it is theirs
+	}
 	if dir, err := r.openIn(ctx, branch); err != nil {
 		return err
 	} else if dir != "" {
 		return fmt.Errorf("the branch %s is open in %s", branch, dir)
 	}
-	if _, err = git(ctx, r.Root, nil, "update-ref", "-d", "refs/heads/"+branch, work); err == nil {
-		_, err = git(ctx, r.Root, nil, "update-ref", "-d", landed(work))
-	}
+	// Both in one call, which goes on when Swarm is killed.
+	_, err = git(ctx, r.Root, []byte("delete refs/heads/"+branch+" "+work+"\ndelete "+landed(work)+"\n"), "update-ref", "--stdin")
 	return err
 }
 
@@ -235,7 +238,7 @@ func (r Repo) forward(ctx context.Context, lock *os.File, into, from, to string)
 	// Cut off halfway it would leave a mess in the person's folder.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
 	defer cancel()
-	_, err = run(ctx, dir, nil, lock, "-c", "submodule.recurse=false", "merge", "--ff-only", "--no-overwrite-ignore", "--no-autostash", "--no-verify-signatures", "--no-stat", "--quiet", to)
+	_, err = runGit(ctx, dir, nil, lock, "-c", "submodule.recurse=false", "merge", "--ff-only", "--no-overwrite-ignore", "--no-autostash", "--no-verify-signatures", "--no-stat", "--quiet", to)
 	if err != nil {
 		err = fmt.Errorf("%s in %s", plain(err.Error()), dir)
 	}

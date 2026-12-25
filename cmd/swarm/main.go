@@ -21,7 +21,6 @@ import (
 	"swarm/internal/api"
 	"swarm/internal/core"
 	"swarm/internal/desktop"
-	"swarm/internal/fence"
 	"swarm/internal/orchestrator"
 	"swarm/internal/provider"
 	"swarm/internal/provider/claudecode"
@@ -39,6 +38,8 @@ const usage = `swarm runs AI agents in parallel.
                  swarm do "fix the failing test"
                  It works in its own copy; the result is a new branch. With
                  --session ID it is a message to an agent that worked before
+  swarm allow    let an agent run the risky command that it waits with: swarm allow ID, or
+                 swarm allow all. Without an ID it shows what waits. swarm refuse says no
   swarm usage    tokens and cost at list price, by day: swarm usage --days 7 --by project,model
                  --by takes day, hour, project, chat, kind, session, provider, model,
                  served, place, result, paid and automation. With --session ID it is one agent, turn by turn
@@ -54,7 +55,6 @@ The Orchestrator looks for projects in your home folder; swarm daemon --home cha
 `
 
 func main() {
-	fence.Inside() // Swarm is also the first program behind its own fence
 	if len(os.Args) < 2 {
 		fmt.Print(usage)
 		os.Exit(2)
@@ -80,6 +80,8 @@ func main() {
 		err = chat(*dir, *model, *effort, *session, strings.Join(f.Args(), " "))
 	case "do":
 		err = do(*dir, *model, *effort, *session, strings.Join(f.Args(), " "))
+	case "allow", "refuse":
+		err = answer(*dir, f.Arg(0), os.Args[1] == "allow")
 	case "usage":
 		if *session != "" {
 			err = turns(*dir, *session)
@@ -143,7 +145,6 @@ func daemon(dir, home string, scripted, notify bool) error {
 	if err != nil {
 		return err
 	}
-	defer shop.Close()
 	desk, err := orchestrator.New(home)
 	if err != nil {
 		return err

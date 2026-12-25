@@ -56,7 +56,7 @@ var taskTools = []tools.Tool[*bench]{
 		`{"type":"object","properties":{
 			"every_chat":{"type":"boolean"},
 			"project":{"type":"string"},
-			"status":{"type":"string","enum":["running","merging","waiting","ended","unfinished","failed","stopped"]}},"additionalProperties":false}`,
+			"status":{"type":"string","enum":["running","waiting for permission","merging","waiting","ended","unfinished","failed","stopped"]}},"additionalProperties":false}`,
 		func(ctx context.Context, b *bench, in struct {
 			Every           bool `json:"every_chat"`
 			Project, Status string
@@ -204,6 +204,9 @@ func (b *bench) lines(ctx context.Context, tasks []wire.Session) (string, error)
 		rests := ""
 		if t.Rests > 0 {
 			rests = ", waits until " + time.UnixMilli(t.Rests).Format(clockForm) + " and then goes on by itself, because: " + t.Error
+		}
+		if t.Asks != nil {
+			rests = ", waits until the person allows a risky command in the app (" + t.Asks.Why + ")"
 		}
 		s = append(s, fmt.Sprintf("%s %s: %q in %s, %s%s%s", t.ID, said(t), t.Title, where, ago(t.Updated), chat, rests))
 	}

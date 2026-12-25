@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"swarm/internal/permit"
 	"swarm/internal/provider"
 	"swarm/wire"
 )
@@ -39,6 +40,7 @@ type Core struct {
 	providers provider.Set
 	workshop  Workshop
 	desk      Desk
+	judge     *permit.Judge
 	place     string
 	tell      func(title, text string) // shows the person something outside the app
 	hub       hub
@@ -52,6 +54,7 @@ type Core struct {
 	runs    map[string]*run
 	lanes   map[string]chan struct{} // for each repository: who lands work there now
 	free    chan struct{}            // see freed
+	asked   map[string]chan struct{} // agents that wait for the person's answer
 	closing bool
 }
 
@@ -68,7 +71,8 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	}
 	place, _ := os.Hostname()
 	c := &Core{w: w, wdb: wdb, r: r, providers: providers, workshop: workshop, desk: desk, tell: tell, place: place, ops: make(chan *op, 1024),
-		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), bell: make(chan struct{}, 1), runs: map[string]*run{}, lanes: map[string]chan struct{}{}, free: make(chan struct{})}
+		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), bell: make(chan struct{}, 1), runs: map[string]*run{}, lanes: map[string]chan struct{}{}, free: make(chan struct{}), asked: map[string]chan struct{}{}}
+	c.judge = c.newJudge()
 	c.hub = hub{c: c, subs: map[*Sub]struct{}{}, lives: map[string]*Live{}}
 	if c.hub.head, err = head(r); err != nil {
 		wdb.Close()
@@ -110,6 +114,7 @@ func (c *Core) Close() {
 		log.Printf("save half-written text: %v", err)
 	}
 	c.hub.closeAll()
+	c.judge.Close()
 	close(c.quit)
 	<-c.written
 	c.r.Close()
@@ -140,10 +145,18 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 	}
 	s.Updated, s.Merging = t.now, s.landing
 	if s.Status != wire.Running {
-		s.Rests = 0
+		s.Rests, s.asking = 0, nil
 	}
+	s.Asks = s.asking.waits()
 	t.freed = t.freed || held && !s.holds()
-	settles := ""
+	settles, asks := "", ""
+	if s.asking != nil {
+		b, err := json.Marshal(s.asking)
+		if err != nil {
+			return wire.Session{}, err
+		}
+		asks = string(b)
+	}
 	if len(s.settles) > 0 {
 		b, err := json.Marshal(s.settles)
 		if err != nil {
@@ -151,8 +164,8 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		}
 		settles = string(b)
 	}
-	if _, err := t.exec("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=? where id=?",
-		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, id); err != nil {
+	if _, err := t.exec("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,asks=? where id=?",
+		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, asks, id); err != nil {
 		return wire.Session{}, err
 	}
 	if err := t.event(wire.Event{Session: &s.Session}); err != nil {
@@ -359,7 +372,20 @@ func (c *Core) SetSetting(ctx context.Context, s wire.Setting) error {
 	if err := c.checkSetting(ctx, s); err != nil {
 		return err
 	}
-	return c.write(ctx, nil, func(t *Tx) error { return t.setting(s) })
+	var free []string
+	err := c.write(ctx, nil, func(t *Tx) (err error) {
+		if s.Key == wire.Permissions && bypasses(s.Value) {
+			if free, err = t.allowAll(); err != nil {
+				return err
+			}
+		}
+		return t.setting(s)
+	})
+	c.nudge(free...)
+	if s.Key == "checks" || s.Key == "tasks" {
+		c.judge.Forget()
+	}
+	return err
 }
 
 // checkSetting refuses a value that Swarm itself could not use later.
@@ -381,7 +407,15 @@ func (c *Core) checkSetting(ctx context.Context, s wire.Setting) error {
 			return err
 		}
 		return noSecret(list...)
-	case "orchestrator", "tasks":
+	case wire.Permissions:
+		var v string
+		if err := into(&v); err != nil {
+			return err
+		}
+		if v != wire.Auto && v != wire.Bypass {
+			return refuse("the setting %q is %q or %q", s.Key, wire.Auto, wire.Bypass)
+		}
+	case "orchestrator", "tasks", "checks":
 		var a wire.Agent
 		if err := into(&a); err != nil || a.Model == "" {
 			return err

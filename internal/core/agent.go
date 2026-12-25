@@ -66,11 +66,12 @@ func (c *Core) resume() error {
 			if _, err := t.exec("update sessions set try=? where id=?", l.next, id); err != nil {
 				return err
 			}
-			var pending int
-			if err := t.row("select pending from sessions where id=?", id).Scan(&pending); err != nil {
+			s, err := scanSession(t.row(sessionCols+" where id=?", id))
+			if err != nil {
 				return err
 			}
-			if pending > 0 {
+			// A command that is checked or waits for the person has not begun, so that goes on.
+			if s.pending > 0 && (s.asking == nil || s.asking.Answer == allowed) {
 				if err := t.interrupted(id); err != nil {
 					return err
 				}
@@ -81,7 +82,8 @@ func (c *Core) resume() error {
 	if err != nil {
 		return err
 	}
-	landing, err := c.ids("select id from sessions where status='running' and landing=1 order by updated")
+	// Work that goes in, or that is in while its branch is not removed yet.
+	landing, err := c.ids("select id from sessions where landing=1 or status<>'running' and merged<>'' and branch<>'' and base='' order by updated")
 	if err != nil {
 		return err
 	}
@@ -175,7 +177,11 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		if err != nil {
 			return err
 		}
-		bench, noBench = c.workshop.Open(ctx, job)
+		in := ctx
+		if s.pending > 0 { // the copy is there with work in it, which also a stop has to save
+			in = context.WithoutCancel(ctx)
+		}
+		bench, noBench = c.workshop.Open(in, job)
 	}
 	if noBench != nil {
 		bench = nil
@@ -189,6 +195,16 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		delete(c.hub.lives, id)
 		c.hub.mu.Unlock()
 	}()
+	if s.pending > 0 {
+		if more, err := c.goOn(ctx, &s, bench, hangUp); err != nil || !more {
+			return err
+		}
+	}
+	if s.Repo != "" && bench != nil {
+		if free, err := c.bypass(ctx); err == nil && !free {
+			go c.judge.Warm(1)
+		}
+	}
 	rests := 0 // times in a row that the service had no room for this step
 	for step := s.Steps + 1; ; {
 		failed := noBench
@@ -264,7 +280,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			return c.land(ctx, id)
 		}
 		if len(reply.Calls) > 0 {
-			if more, err = c.answer(ctx, id, step, reply.Calls, bench); err != nil || !more {
+			if more, err = c.answer(ctx, id, step, reply.Calls, bench, hangUp); err != nil || !more {
 				return err
 			}
 		}

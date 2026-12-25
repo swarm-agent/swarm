@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -196,26 +197,45 @@ func Same(a, b string) bool {
 	return a == b
 }
 
+// Model gives what a provider says about one of its models, without asking the others.
+func (s Set) Model(ctx context.Context, id string) (Model, bool) {
+	name, _, _ := strings.Cut(id, "/")
+	if s[name] == nil {
+		return Model{}, false
+	}
+	list := s.status(ctx, name).Models
+	i := slices.IndexFunc(list, func(m Model) bool { return m.ID == id })
+	if i < 0 {
+		return Model{}, false
+	}
+	return list[i], true
+}
+
+func (s Set) status(ctx context.Context, name string) Status {
+	st := s[name].Status(ctx)
+	models := make([]Model, len(st.Models)) // never nil, and the provider's own list stays as it is
+	for i, m := range st.Models {
+		m.ID = name + "/" + m.ID
+		models[i] = m
+	}
+	st.Models = models
+	best := map[string]wire.Agent{}
+	for what, a := range st.Recommended {
+		a.Model = name + "/" + a.Model
+		best[what] = a
+	}
+	st.Recommended = best
+	return st
+}
+
 // Status asks every provider at once.
 func (s Set) Status(ctx context.Context) map[string]Status {
 	all := map[string]Status{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	for name, p := range s {
+	for name := range s {
 		wg.Go(func() {
-			st := p.Status(ctx)
-			models := make([]Model, len(st.Models)) // never nil, and the provider's own list stays as it is
-			for i, m := range st.Models {
-				m.ID = name + "/" + m.ID
-				models[i] = m
-			}
-			st.Models = models
-			best := map[string]wire.Agent{}
-			for what, a := range st.Recommended {
-				a.Model = name + "/" + a.Model
-				best[what] = a
-			}
-			st.Recommended = best
+			st := s.status(ctx, name)
 			mu.Lock()
 			all[name] = st
 			mu.Unlock()

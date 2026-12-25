@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use crate::state::now;
-use crate::swarm::{Automation, Call, Machine, Message, Project, Session, Usage};
+use crate::swarm::{Ask, Automation, Call, Machine, Message, Project, Session, Usage};
 use crate::world::{HOUR, Hour, World, clock};
 
 const PROJECTS: [(&str, &str, &[&str]); 5] = [
@@ -33,6 +33,13 @@ const WHAT: [&str; 12] = ["Cart page", "Address form", "Payment step", "Order em
 const DO: [&str; 4] = ["rebuild", "test", "clean up", "write docs"];
 const NOW: [&str; 6] = ["Reading cart.ts", "Changing form.tsx", "Running the tests", "Searching for old calls", "Writing checkout.go", "Thinking"];
 
+/// Thread, agent, and the risky command that it waits with.
+const ASKS: [(usize, usize, &str, &str); 3] = [
+    (0, 2, "git push origin checkout-v2", "uploads the changes to the shared online project, where others see them"),
+    (1, 4, "rm -rf ~/code/atlas/tiles", "deletes the folder tiles in your own project, not in the agent's copy"),
+    (0, 5, "npm publish", "puts the package online for everyone"),
+];
+
 pub fn world() -> World {
     let at = now();
     let mut w = World::default();
@@ -59,6 +66,7 @@ pub fn world() -> World {
                 error: if failed { "The tests of this project do not start.".into() } else { String::new() },
                 into: "main".into(),
                 merged: if a < working || failed { String::new() } else { format!("example-{t}-{a}") },
+                asks: ASKS.iter().find(|x| (x.0, x.1) == (t, a)).map(|x| Ask { call: "example".into(), command: x.2.into(), why: x.3.into(), at: at - 60_000 }),
                 updated: at - (min + if a < working { 0 } else { a as i64 * 3 }) * 60_000,
                 ..Default::default()
             });

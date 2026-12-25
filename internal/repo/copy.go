@@ -8,46 +8,45 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 
-	"swarm/internal/fence"
+	"swarm/internal/run"
 )
 
 // Copy is one agent's copy of a repository. One goroutine uses it at a time.
 type Copy struct {
 	Repo   Repo
 	Dir    string // where the files are
-	Tmp    string // what the agent sees as /tmp
+	Tmp    string // for what the agent does not want to keep
 	Branch string // gets the work
 	Base   string // the commit the work started from
 
-	place string // holds all of the above
-	admin string // Git's own folder for this copy
-	tip   string // the commit that is checked out
-	full  bool   // every file is on the disk
-	fence *fence.Fence
-	files *os.Root // never leads out of the copy, whatever links an agent makes
+	place  string // holds all of the above
+	admin  string // Git's own folder for this copy
+	tip    string // the commit that is checked out
+	full   bool   // every file is on the disk
+	runner *run.Runner
+	files  *os.Root // never leads out of the copy, whatever links an agent makes
 }
 
 // Names of what is in a copy's place besides the files.
 const (
-	readyFile  = "ready" // exists while the copy is whole; Git knows it then
-	configFile = "config"
-	tmpDir     = "tmp"
+	readyFile = "ready" // exists while the copy is whole; Git knows it then. It holds the tip
+	tmpDir    = "tmp"
 )
 
 // Open gives the copy in a place. If there is none it makes one, with the work
 // that is on the branch, or from base if there is no branch.
-func (r Repo) Open(ctx context.Context, f *fence.Fence, place, branch, base string) (*Copy, error) {
-	c := &Copy{Repo: r, Branch: r.free(ctx, branch), Base: base, place: place, fence: f,
+func (r Repo) Open(ctx context.Context, f *run.Runner, place, branch, base string) (*Copy, error) {
+	c := &Copy{Repo: r, Branch: r.free(ctx, branch), Base: base, place: place, runner: f,
 		Dir: filepath.Join(place, filepath.Base(r.Root)), Tmp: filepath.Join(place, tmpDir)}
-	if filepath.Base(r.Root) == tmpDir || filepath.Base(r.Root) == readyFile || filepath.Base(r.Root) == configFile {
+	if filepath.Base(r.Root) == tmpDir || filepath.Base(r.Root) == readyFile {
 		c.Dir += "-copy"
 	}
 	c.admin = filepath.Join(r.common, "worktrees", c.name())
-	_, err := os.Stat(filepath.Join(place, readyFile))
+	// Git's own HEAD does not count: an agent can move it.
+	tip, err := os.ReadFile(filepath.Join(place, readyFile))
 	fresh := errors.Is(err, fs.ErrNotExist)
 	if fresh {
 		if err = c.make(ctx); err != nil {
@@ -57,11 +56,13 @@ func (r Repo) Open(ctx context.Context, f *fence.Fence, place, branch, base stri
 	} else if err != nil {
 		return nil, err
 	} else {
-		tip, err := os.ReadFile(filepath.Join(c.admin, "HEAD"))
+		head, err := os.ReadFile(filepath.Join(c.admin, "HEAD"))
 		if err != nil {
 			return nil, fmt.Errorf("the copy in %s has lost its repository: %w", c.Dir, err)
 		}
-		c.tip = strings.TrimSpace(string(tip))
+		if c.tip = strings.TrimSpace(string(tip)); c.tip == "" { // from an older Swarm
+			c.tip = strings.TrimSpace(string(head))
+		}
 	}
 	if c.files, err = os.OpenRoot(c.Dir); err != nil {
 		return nil, err
@@ -101,7 +102,7 @@ func (c *Copy) make(ctx context.Context) error {
 	if out, err := git(ctx, c.Repo.Root, nil, "rev-parse", "--verify", "--quiet", c.ref()+"^{commit}"); err == nil {
 		c.tip = strings.TrimSpace(out)
 	}
-	if err := c.config(ctx); err != nil {
+	if err := c.Repo.known(ctx); err != nil {
 		return err
 	}
 	if err := c.attach(); err != nil {
@@ -113,7 +114,7 @@ func (c *Copy) make(ctx context.Context) error {
 	if _, err := c.behind(ctx, true, "read-tree", "-mu", "HEAD"); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(c.place, readyFile), nil, 0o600)
+	return replace(filepath.Join(c.place, readyFile), c.tip)
 }
 
 // name is what this copy is called inside the repository.
@@ -160,74 +161,31 @@ func (c *Copy) detach() error {
 
 func (c *Copy) ref() string { return "refs/heads/" + c.Branch }
 
-// config writes the settings Git has inside the fence. The person's own can hold
-// passwords in addresses, and names of programs to run.
-func (c *Copy) config(ctx context.Context) error {
-	out, err := git(ctx, c.Repo.Root, nil, "config", "--file", filepath.Join(c.Repo.common, "config"), "--list", "-z")
-	if err != nil {
-		return err
-	}
-	file := filepath.Join(c.place, configFile)
-	if err := os.WriteFile(file, nil, 0o600); err != nil {
-		return err
-	}
-	keep := []string{"core.repositoryformatversion", "core.filemode", "core.symlinks", "core.ignorecase", "core.precomposeunicode",
-		"core.autocrlf", "core.eol", "core.bare", "user.name", "user.email"}
-	for _, kv := range strings.Split(out, "\x00") {
-		k, v, _ := strings.Cut(kv, "\n")
-		if k == "extensions.refstorage" && v != "files" {
-			return fmt.Errorf("%s keeps its branches in the %s format, which Swarm does not know yet", c.Repo.Root, v)
-		}
-		if slices.Contains(keep, k) || strings.HasPrefix(k, "extensions.") {
-			if _, err := git(ctx, c.Repo.Root, nil, "config", "--file", file, k, v); err != nil {
-				return err
-			}
-		}
+// known refuses a repository that Swarm would break.
+func (r Repo) known(ctx context.Context) error {
+	form, _ := git(ctx, r.Root, nil, "config", "--get", "extensions.refstorage")
+	if form = strings.TrimSpace(form); form != "" && form != "files" {
+		return fmt.Errorf("%s keeps its branches in the %s format, which Swarm does not know yet", r.Root, form)
 	}
 	return nil
 }
 
-// Mounts is what Git needs inside the fence. An agent can only look: Swarm saves
-// its work, so it has no way to change a branch, a hook or a setting.
-func (c *Copy) Mounts(write bool) []fence.Mount {
-	m := []fence.Mount{
-		{From: filepath.Join(c.place, configFile), To: filepath.Join(c.Repo.common, "config")},
-		{From: c.admin, To: c.admin, Write: write},
-		{From: filepath.Join(c.Repo.common, "objects"), To: filepath.Join(c.Repo.common, "objects"), Write: write},
-		{From: filepath.Join(c.Dir, ".git"), To: filepath.Join(c.Dir, ".git")},
-	}
-	for _, name := range []string{"HEAD", "refs", "packed-refs", "reftable", "logs", "info", "shallow"} {
-		p := filepath.Join(c.Repo.common, name)
-		m = append(m, fence.Mount{From: p, To: p})
-	}
-	others, _ := os.ReadFile(filepath.Join(c.Repo.common, "objects", "info", "alternates"))
-	for _, p := range strings.Fields(string(others)) {
-		if filepath.IsAbs(p) {
-			m = append(m, fence.Mount{From: p, To: p})
-		}
-	}
-	return m
-}
-
-// behind runs Git on the files of the copy, behind the fence. With write it can
-// change the copy and add to the repository, but not to its branches.
+// behind runs Git on the files of the copy. If Swarm is killed, it ends too: the next
+// Swarm works on the same copy. With write it can change something.
 func (c *Copy) behind(ctx context.Context, write bool, args ...string) (string, error) {
 	var out, said limited
-	job := fence.Job{
-		Args:   append(append([]string{"git", "-c", "core.sparseCheckout=true", "-c", "core.sparseCheckoutCone=true"}, safe...), args...),
-		Dir:    c.Dir,
-		Mounts: c.Mounts(write),
-		Env:    []string{"GIT_DIR=" + c.admin, "GIT_WORK_TREE=" + c.Dir, "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C"},
-		Out:    &out, Err: &said,
-	}
 	if write {
 		// Nobody else uses this copy, so a lock is left from a Git that was stopped.
 		os.Remove(filepath.Join(c.admin, "index.lock"))
-		job.Write = []string{c.Dir}
-	} else {
-		job.Read = []string{c.Dir}
 	}
-	code, err := c.fence.Run(ctx, job)
+	code, err := c.runner.Run(ctx, run.Job{
+		// Odd line ends must not keep work off its branch, and big files are not loaded
+		// again for every copy.
+		Args: append(append([]string{"git", "-c", "core.sparseCheckout=true", "-c", "core.sparseCheckoutCone=true", "-c", "core.safecrlf=false"}, safe...), args...),
+		Dir:  c.Dir,
+		Env:  []string{"GIT_DIR=" + c.admin, "GIT_WORK_TREE=" + c.Dir, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_LFS_SKIP_SMUDGE=1", "LC_ALL=C"},
+		Out:  &out, Err: &said,
+	})
 	if err == nil && out.over {
 		err = errors.New("this gives too much: narrow it down")
 	}
@@ -298,6 +256,17 @@ func (c *Copy) Save(ctx context.Context, title string) (bool, error) {
 		_, err := c.Repo.commit(ctx, c.ref()) // it is gone if the work has landed since
 		return err == nil, nil
 	}
+	// The agent may have switched its copy to this branch. That is no reason to stop.
+	head, err := os.ReadFile(filepath.Join(c.admin, "HEAD"))
+	if err != nil {
+		return false, err
+	}
+	its := strings.TrimSpace(string(head)) == "ref: "+c.ref()
+	if its {
+		if err := replace(filepath.Join(c.admin, "HEAD"), c.tip+"\n"); err != nil {
+			return false, err
+		}
+	}
 	if where, err := c.Repo.openIn(ctx, c.Branch); err != nil {
 		return false, err
 	} else if where != "" {
@@ -312,12 +281,14 @@ func (c *Copy) Save(ctx context.Context, title string) (bool, error) {
 		was = "" // there must be no branch yet
 	} else if now := strings.TrimSpace(out); now != c.tip && c.same(ctx, now, tree) {
 		commit, was = now, now // Swarm was killed right after it saved this
+	} else if its {
+		was = now
 	}
 	if _, err := git(ctx, c.Repo.Root, nil, "update-ref", "-m", "swarm: save", c.ref(), commit, was); err != nil {
 		return false, fmt.Errorf("somebody else changed the branch %s: give it another name with \"git branch -m\" and send a message to try again (%w)", c.Branch, err)
 	}
 	c.tip = commit
-	return true, replace(filepath.Join(c.admin, "HEAD"), commit+"\n")
+	return true, errors.Join(replace(filepath.Join(c.place, readyFile), commit), replace(filepath.Join(c.admin, "HEAD"), commit+"\n"))
 }
 
 // replace writes a file so that a crash leaves the old one or the new one.

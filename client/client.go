@@ -131,6 +131,12 @@ func (c *Client) Stop(ctx context.Context, session string) (s wire.Session, err 
 	return
 }
 
+// Answer allows the command that a session waits with, or refuses it.
+func (c *Client) Answer(ctx context.Context, session, call string, allow bool) (s wire.Session, err error) {
+	err = c.call(ctx, "POST", "/sessions/"+url.PathEscape(session)+"/answer", wire.Answer{Call: call, Allow: allow}, &s)
+	return
+}
+
 func (c *Client) Messages(ctx context.Context, session string, after, limit int) ([]wire.Message, error) {
 	var out struct{ Messages []wire.Message }
 	err := c.call(ctx, "GET", fmt.Sprintf("/sessions/%s/messages?after=%d&limit=%d", url.PathEscape(session), after, limit), nil, &out)

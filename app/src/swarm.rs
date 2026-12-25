@@ -91,7 +91,19 @@ pub struct Session {
     pub unfinished: bool,
     /// Until when a working one waits, because there is no room; error says why.
     pub rests: i64,
+    /// The risky command that it waits with, until the person says yes or no.
+    pub asks: Option<Ask>,
     pub updated: i64,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Ask {
+    pub call: String,
+    pub command: String,
+    pub why: String,
+    /// Since when it waits.
+    pub at: i64,
 }
 
 /// Work that starts by itself.
@@ -340,6 +352,10 @@ impl Api {
 
     pub fn stop(&self, session: &str) -> Result<(), String> {
         self.call::<Value>("POST", &format!("/sessions/{session}/stop"), Some(json!({}))).map(|_| ())
+    }
+
+    pub fn answer(&self, session: &str, call: &str, allow: bool) -> Result<(), String> {
+        self.call::<Value>("POST", &format!("/sessions/{session}/answer"), Some(json!({"call": call, "allow": allow}))).map(|_| ())
     }
 
     pub fn add_project(&self, name: &str, about: &str, folders: &[String], nicknames: &[String]) -> Result<Project, String> {

@@ -98,6 +98,13 @@ impl App {
     fn left(&self, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
         let w = self.swarm.read(cx).world();
+        // On the other pages nothing else says that something waits.
+        let waits = w.asking();
+        let first = waits.first().map(|x| x.id.clone()).filter(|_| self.page != Page::Thread);
+        let wait = first.map(|id| {
+            let text = if waits.len() == 1 { "1 command waits for you".to_string() } else { format!("{} commands wait for you", waits.len()) };
+            row().id("wait").px(px(10.)).py(px(7.)).gap(px(10.)).rounded(px(8.)).cursor_pointer().text_size(px(13.5)).bg(t.accent.opacity(0.14)).child(sign(&t, State::Asks)).child(text).on_click(cx.listener(move |a, _, window, cx| a.open(&id, window, cx)))
+        });
         let list = col().gap(px(1.)).children(w.threads().into_iter().enumerate().map(|(i, x)| self.thread_row(i, x, cx)));
         let go = |id: &'static str, name: &'static str, side: String, page: Page| {
             row()
@@ -128,7 +135,8 @@ impl App {
                     .p(px(12.))
                     .gap(px(10.))
                     .child(row().px(px(6.)).pt(px(4.)).gap(px(9.)).child(mark(20.)).child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).child("Swarm")))
-                    .child(self.new_thread(cx)),
+                    .child(self.new_thread(cx))
+                    .children(wait),
             )
             .child(div().id("side").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).pb(px(12.)).child(list))
             .child(col().flex_none().p(px(8.)).gap(px(1.)).border_t_1().border_color(t.line).child(go("automations", "Automations", self.automations_side(cx), Page::Automations)).child(go("usage", "Usage", format!("{} today", w.cost().0), Page::Usage)).child(go("settings", "Settings", String::new(), Page::Settings)))

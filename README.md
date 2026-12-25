@@ -7,13 +7,15 @@ You talk to the Orchestrator. It knows your projects, starts agents for what you
 and tells you when they are done.
 
 Agents use Claude through the Claude Code program you are signed in to. Each one
-works in its own copy of your repository, behind a fence, and its finished work
-goes into the branch you have open by itself. This needs Linux with bubblewrap.
+works in its own copy of your repository, and its finished work goes into the branch
+you have open by itself. Their commands run on your computer, as you: a risky one waits
+for your OK, unless you choose Bypass.
 
     go build -o swarm ./cmd/swarm
     ./swarm daemon      # everything is kept in ~/.swarm
     swarm chat          # talk to the Orchestrator
     swarm do "fix the failing test"   # or one agent, in this folder
+    swarm allow         # risky commands that wait for you; swarm allow ID lets one run
     swarm usage         # tokens and cost by day; --session ID shows one agent turn by turn
     swarm status
     swarm check         # looks for damage, with Swarm stopped
@@ -32,7 +34,8 @@ The app is in [`app`](app/README.md):
 | `internal/orchestrator` | the rules and tools of the chat that starts the others |
 | `internal/work` | gives each agent its place, and shares out turns and disk space |
 | `internal/repo` | an agent's own copy of a repository |
-| `internal/fence` | runs commands that reach only what they are given |
+| `internal/run` | runs commands, with a limit on memory, and ends all that they started |
+| `internal/permit` | which commands run at once, and which wait for the person |
 | `internal/tools` | what an agent can do; one file for each tool |
 | `internal/provider` | the one way to an AI; one folder for each provider |
 | `internal/prices` | what every model costs, and the command that takes it from swarm-models |
@@ -43,7 +46,8 @@ The app is in [`app`](app/README.md):
 | `wire` | the JSON clients see |
 | `client` | a Go client |
 | `bench/core` | checks storage and streaming; results in `bench/results` |
-| `bench/work` | checks copies, tools and the fence, with a script instead of an AI |
+| `bench/work` | checks copies, tools and commands, with a script instead of an AI |
+| `bench/permit` | how well risky commands are told from harmless ones; with a model it uses your plan |
 | `bench/chat` | checks projects, tasks, reports and automations, with a script instead of an AI |
 | `bench/merge` | checks how finished work gets into the person's branch, with a script instead of an AI |
 | `bench/usage` | checks cost, live totals and the speed of both, with made-up numbers |
@@ -55,7 +59,7 @@ The app is in [`app`](app/README.md):
 | `docs/merging.md` | how finished work gets into your branch, and when it does not |
 | `docs/orchestrator.md` | projects, environments, tasks, automations |
 | `docs/providers.md` | how to add a provider |
-| `docs/sandbox.md` | where agents work, what they can reach, how to add a tool |
+| `docs/agents.md` | where agents work, Auto and Bypass, how to add a tool |
 
 ## How the core works
 

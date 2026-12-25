@@ -6,6 +6,7 @@ mod example;
 mod home;
 mod kit;
 mod onboarding;
+mod permit;
 mod state;
 mod swarm;
 mod text_input;

@@ -88,6 +88,13 @@ func Handler(c *core.Core, pc Computer) http.Handler {
 		}
 		return c.Session(r.Context(), r.PathValue("id"))
 	})
+	on("POST /v1/sessions/{id}/answer", func(r *http.Request) (any, error) {
+		var in wire.Answer
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		return c.Decide(r.Context(), r.PathValue("id"), in.Call, in.Allow)
+	})
 	on("GET /v1/settings", func(r *http.Request) (any, error) {
 		list, err := c.Settings(r.Context())
 		return map[string]any{"settings": list}, err

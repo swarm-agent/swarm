@@ -1,0 +1,294 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"time"
+
+	"swarm/internal/permit"
+	"swarm/internal/provider"
+	"swarm/wire"
+)
+
+// Commands of agents run as the person. With the setting "permissions" on Auto, one that
+// is clearly harmless runs at once, a model looks at the others for a moment, and what it
+// finds risky waits until the person says yes or no. With Bypass nothing is looked at.
+
+const hangUpAfter = 5 * time.Minute // an agent that waits longer gives up its connection to the model
+
+// asking is a command that waits for the person, or has just been answered.
+type asking struct {
+	wire.Ask
+	Answer string `json:"answer,omitempty"` // one of these; empty while it waits
+}
+
+const (
+	allowed = "allowed"
+	refused = "refused"
+	checked = "checked" // it is being checked, so it has not begun
+)
+
+const notAllowed = "The person did not allow this command. Do not do the same in another way. Go on without it if you can. Otherwise end, and say what you need and why."
+
+// bill is what questions about commands have used and is not saved yet.
+type bill []func(*Tx) error
+
+func (b bill) save(t *Tx) error {
+	for _, one := range b {
+		if err := one(t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// newJudge makes the judge that asks the model for tasks, on its lowest effort. The
+// setting "checks" names another one.
+func (c *Core) newJudge() *permit.Judge {
+	return permit.NewJudge(func(system string) (provider.Chat, string, error) {
+		ctx := context.Background()
+		a, err := c.agent(ctx, "checks")
+		if err == nil && a.Model == "" {
+			a, err = c.agent(ctx, "tasks")
+		}
+		if err == nil && a.Model == "" {
+			a, err = c.recommended(ctx, "tasks")
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		a.Effort = ""
+		if m, ok := c.providers.Model(ctx, a.Model); ok && slices.Contains(m.Efforts, "low") {
+			a.Effort = "low"
+		}
+		chat, err := c.providers.Open(ctx, provider.Setup{Model: a.Model, Effort: a.Effort, System: system})
+		return chat, a.Model, err
+	})
+}
+
+func bypasses(value []byte) bool {
+	var v string
+	return json.Unmarshal(value, &v) == nil && v == wire.Bypass
+}
+
+func (c *Core) bypass(ctx context.Context) (bool, error) {
+	list, err := c.Settings(context.WithoutCancel(ctx))
+	if err != nil {
+		return false, err
+	}
+	i := slices.IndexFunc(list, func(s wire.Setting) bool { return s.Key == wire.Permissions })
+	return i >= 0 && bypasses(list[i].Value), nil
+}
+
+// permitted says whether a call can run. If it cannot, no says why, for the agent. idle is
+// called when the answer takes long. When ctx ends it says no with no reason.
+func (c *Core) permitted(ctx context.Context, id string, call provider.Call, bench Bench, idle func()) (yes bool, no string, owes bill, err error) {
+	cmd, ok := bench.Judged(call)
+	if !ok {
+		return true, "", nil, nil
+	}
+	s, err := c.session(ctx, id)
+	if err != nil {
+		return false, "", nil, err
+	}
+	if s.asking == nil || s.asking.Call != call.ID || s.asking.Answer == checked { // else it waited already when Swarm ended
+		if free, err := c.bypass(ctx); err != nil || free || permit.Harmless(cmd) {
+			return err == nil && ctx.Err() == nil, "", nil, err
+		}
+		// If Swarm ends now, it is known that the command did not begin.
+		if err := c.insist(nil, id, func(t *Tx) error {
+			_, err := t.change(id, func(s *sessionRow) error {
+				s.asking = &asking{Ask: wire.Ask{Call: call.ID}, Answer: checked}
+				return nil
+			})
+			return err
+		}); err != nil {
+			return false, "", nil, err
+		}
+		risk, owes, err := c.look(ctx, &s, cmd, idle)
+		if err != nil || ctx.Err() != nil {
+			return false, "", owes, err
+		}
+		if !risk.High {
+			err = c.insist(nil, id, func(t *Tx) error {
+				if err := owes.save(t); err != nil {
+					return err
+				}
+				_, err := t.change(id, func(s *sessionRow) error { s.asking = nil; return nil })
+				return err
+			})
+			return err == nil, "", nil, err
+		}
+		if waits, err := c.ask(id, wire.Ask{Call: call.ID, Command: cmd.Line, Why: risk.Why}, owes); err != nil || !waits {
+			return err == nil, "", nil, err
+		}
+	}
+	answer, err := c.answered(ctx, id, idle)
+	if answer == refused {
+		no = notAllowed
+	}
+	return answer == allowed, no, nil, err
+}
+
+// look judges a command. If the model has no room now, it waits like the agent itself.
+func (c *Core) look(ctx context.Context, s *sessionRow, cmd permit.Command, idle func()) (risk permit.Risk, owes bill, err error) {
+	for rests := 0; ; rests++ {
+		if free, err := c.bypass(ctx); err != nil || free {
+			return permit.Risk{}, owes, err
+		}
+		risk, asked, failed := c.judge.Look(ctx, cmd)
+		if asked.Reply.Usage != (provider.Usage{}) {
+			owes = append(owes, func(t *Tx) error { return t.countCheck(s.ID, c.place, asked) })
+		}
+		if failed == nil || ctx.Err() != nil {
+			return risk, owes, nil
+		}
+		var e *provider.Error
+		if until := patience(failed, rests); !until.IsZero() && errors.As(failed, &e) && (e.Kind == provider.Limit || rests < 2) {
+			idle()
+			if err := c.restUntil(nil, s, until, failed); err != nil {
+				return risk, owes, err
+			}
+			if err := c.rest(ctx, s); err != nil && ctx.Err() == nil {
+				return risk, owes, err
+			}
+			if ctx.Err() != nil {
+				return risk, owes, nil
+			}
+			continue
+		}
+		return permit.Risk{High: true, Why: "it could not be checked (" + failed.Error() + ")"}, owes, nil
+	}
+}
+
+// ask saves that a command waits, and tells the person. It does not wait if nothing is
+// checked any more.
+func (c *Core) ask(id string, a wire.Ask, owes bill) (waits bool, err error) {
+	err = c.insist(nil, id, func(t *Tx) error {
+		if err := owes.save(t); err != nil {
+			return err
+		}
+		var free, others bool
+		var value string
+		if err := t.row("select coalesce((select value from settings where key=?),''), exists(select 1 from sessions where asks<>'' and asks->>'answer' is null and id<>?)", wire.Permissions, id).Scan(&value, &others); err != nil {
+			return err
+		}
+		free = bypasses([]byte(value))
+		waits, a.At = !free, t.now
+		s, err := t.change(id, func(s *sessionRow) error {
+			if s.asking = nil; waits {
+				s.asking = &asking{Ask: a}
+			}
+			return nil
+		})
+		if waits && !others { // one notice until all are answered
+			t.tellings = append(t.tellings, telling{"Swarm: allow this command?", s.Title + ": " + a.Why})
+		}
+		return err
+	})
+	return waits, err
+}
+
+// answered waits for the person's answer. It is empty if ctx ended first.
+func (c *Core) answered(ctx context.Context, id string, idle func()) (string, error) {
+	news := make(chan struct{}, 1)
+	c.mu.Lock()
+	c.asked[id] = news
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.asked, id)
+		c.mu.Unlock()
+	}()
+	long := time.After(hangUpAfter)
+	for {
+		s, err := c.session(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		if s.asking != nil && s.asking.Answer != "" {
+			return s.asking.Answer, nil
+		}
+		select {
+		case <-news:
+		case <-long:
+			idle()
+		case <-ctx.Done():
+			return "", nil
+		}
+	}
+}
+
+// nudge makes agents look for their answer.
+func (c *Core) nudge(ids ...string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, id := range ids {
+		select {
+		case c.asked[id] <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// Decide is the person's answer to the command that a session waits with.
+func (c *Core) Decide(ctx context.Context, id, call string, allow bool) (s wire.Session, err error) {
+	err = c.write(ctx, nil, func(t *Tx) error {
+		s, err = t.change(id, func(s *sessionRow) error {
+			if s.asking == nil || s.asking.Answer != "" || s.asking.Call != call {
+				return refuse("this command does not wait for an answer any more")
+			}
+			if s.asking.Answer = refused; allow {
+				s.asking.Answer = allowed
+			}
+			return nil
+		})
+		return err
+	})
+	if err == nil {
+		c.nudge(id)
+	}
+	return s, err
+}
+
+// allowAll answers everything that waits: nothing is checked any more.
+func (t *Tx) allowAll() (ids []string, err error) {
+	rows, err := t.conn.QueryContext(context.Background(), "select id from sessions where asks<>''")
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if _, err := t.change(id, func(s *sessionRow) error {
+			if s.asking != nil && s.asking.Answer == "" {
+				s.asking.Answer = allowed
+			}
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return ids, nil
+}
+
+// countCheck saves what a question about a command used. It is no step of the agent, so
+// its number is below zero.
+func (t *Tx) countCheck(id, place string, a permit.Asked) error {
+	var n int
+	if err := t.row("select coalesce(min(n),0)-1 from steps where session=? and n<0", id).Scan(&n); err != nil {
+		return err
+	}
+	return t.count(wire.Step{Session: id, N: n, Try: 1, Model: a.Model, Served: a.Reply.Model, Place: place, Result: "check", Started: a.Started.UnixMilli()}, a.Reply)
+}

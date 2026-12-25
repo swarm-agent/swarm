@@ -22,6 +22,7 @@ Ctrl. How the window looks is kept in Swarm, as the setting `app`.
 | `src/kit.rs` | colors and small parts |
 | `src/chat.rs` | the conversation and the box to write in |
 | `src/onboarding.rs` | the first start: a conversation that ends with your projects |
+| `src/permit.rs` | Auto or Bypass, and the commands that wait for you |
 | `src/home` | the main screen: threads on the left, the open one in the middle, its agents on the right; automations, usage and settings |
 | `src/world.rs` | projects, threads, agents, computers and what was used |
 | `src/example.rs` | the made-up busy day, only for `--try` |

@@ -111,6 +111,9 @@ func (c *Core) land(ctx context.Context, id string) error {
 		}
 		waiting := s.Status == wire.Idle && s.Waits != ""
 		if err == nil && !s.landing && !waiting {
+			if s.Merged != "" && s.Branch != "" && s.base == "" { // Swarm ended before it could
+				return c.forget(ctx, s)
+			}
 			return nil
 		}
 		held := false
@@ -214,7 +217,7 @@ func (c *Core) tryLand(ctx context.Context, s sessionRow) (held bool, err error)
 }
 
 // forget removes the branch of work that is in. If it cannot, the next start of
-// the session tries again.
+// the session or of Swarm tries again.
 func (c *Core) forget(ctx context.Context, s sessionRow) error {
 	if err := c.workshop.Forget(context.WithoutCancel(ctx), s.Repo, s.Branch); err != nil {
 		log.Printf("session %s: %v", s.ID, err)

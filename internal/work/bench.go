@@ -13,9 +13,10 @@ import (
 	"sync"
 	"time"
 
-	"swarm/internal/fence"
+	"swarm/internal/permit"
 	"swarm/internal/provider"
 	"swarm/internal/repo"
+	"swarm/internal/run"
 	"swarm/internal/tools"
 	"swarm/wire"
 )
@@ -24,7 +25,6 @@ import (
 type bench struct {
 	w      *Workshop
 	title  string
-	home   string
 	system string
 	env    *wire.Environment // nil without one
 	tools  []tools.Tool[tools.Place]
@@ -40,6 +40,18 @@ type bench struct {
 func (b *bench) Branch() string         { return b.copy.Branch }
 func (b *bench) System() string         { return b.system }
 func (b *bench) Tools() []provider.Tool { return tools.Offer(b.tools) }
+
+// Judged gives the command of a call, with the setup if that runs before it.
+func (b *bench) Judged(call provider.Call) (permit.Command, bool) {
+	line, ok := tools.Line(call)
+	if !ok {
+		return permit.Command{}, false
+	}
+	if !b.isSetUp() {
+		line = b.env.Setup + "\n" + line
+	}
+	return permit.Command{Line: line, Title: b.title, Repo: b.copy.Repo.Root, Copy: b.copy.Dir, Tmp: b.copy.Tmp}, true
+}
 
 func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
 	return tools.Run[tools.Place](ctx, b.tools, b, call)
@@ -80,7 +92,7 @@ func (b *bench) Leave() error {
 	b.w.mu.Lock()
 	b.w.forget(b)
 	b.w.mu.Unlock()
-	b.w.useHome(b.home, -1)
+
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.gone = true
@@ -100,14 +112,10 @@ func (b *bench) shrink() {
 
 // What follows is what the tools ask for.
 
-// inTmp says whether a path is in the agent's /tmp, and which file it is. The copy
-// itself can be below the real /tmp.
+// inTmp says whether a path is in the agent's folder for scratch files, and which file
+// it is.
 func (b *bench) inTmp(p string) (string, bool) {
-	p = path.Clean(p)
-	if p == b.copy.Dir || strings.HasPrefix(p, b.copy.Dir+"/") {
-		return "", false
-	}
-	return strings.CutPrefix(p, "/tmp/")
+	return strings.CutPrefix(path.Clean(p), b.copy.Tmp+"/")
 }
 
 // inCopy turns a path that the agent gave into one inside the copy.
@@ -218,18 +226,14 @@ const setupTime = 20 * time.Minute
 // setUp runs the setup of the environment once in a new copy. If that fails, the
 // agent hears why, together with what its own command did: it may be able to help.
 func (b *bench) setUp(ctx context.Context) (problem string, err error) {
-	if b.env == nil || b.env.Setup == "" {
-		return "", nil
-	}
-	mark := b.copy.Tmp + ".setup" // beside what the agent can change, gone with the copy
-	if done, err := os.ReadFile(mark); err == nil && string(done) == b.env.Setup {
+	if b.isSetUp() {
 		return "", nil
 	}
 	text, failed := b.shell(ctx, b.env.Setup, setupTime)
 	if ctx.Err() != nil {
 		return "", context.Cause(ctx)
 	}
-	if err := os.WriteFile(mark, []byte(b.env.Setup), 0o600); err != nil {
+	if err := os.WriteFile(b.setupMark(), []byte(b.env.Setup), 0o600); err != nil {
 		return "", err
 	}
 	if failed != nil {
@@ -238,7 +242,18 @@ func (b *bench) setUp(ctx context.Context) (problem string, err error) {
 	return problem, nil
 }
 
-// shell runs lines behind the fence, in a copy that is open.
+// setupMark is a file beside what the agent works with, gone with the copy.
+func (b *bench) setupMark() string { return b.copy.Tmp + ".setup" }
+
+func (b *bench) isSetUp() bool {
+	if b.env == nil || b.env.Setup == "" {
+		return true
+	}
+	done, err := os.ReadFile(b.setupMark())
+	return err == nil && string(done) == b.env.Setup
+}
+
+// shell runs lines in a copy that is open.
 func (b *bench) shell(ctx context.Context, line string, limit time.Duration) (string, error) {
 	b.outs++
 	out, err := newOutput(b.copy.Tmp, fmt.Sprintf("output-%d.txt", b.outs))
@@ -247,29 +262,20 @@ func (b *bench) shell(ctx context.Context, line string, limit time.Duration) (st
 	}
 	in, cancel := context.WithTimeoutCause(ctx, limit, errTime)
 	defer cancel()
-	env := []string{"NO_COLOR=1", "PAGER=cat", "GIT_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "DEBIAN_FRONTEND=noninteractive", "SWARM_BASE=" + b.copy.Base}
+	env := []string{"TMPDIR=" + b.copy.Tmp, "NO_COLOR=1", "PAGER=cat", "GIT_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "DEBIAN_FRONTEND=noninteractive", "SWARM_BASE=" + b.copy.Base}
 	if b.env != nil {
 		for k, v := range b.env.Variables {
 			env = append(env, k+"="+v)
 		}
 	}
-	code, err := b.w.fence.Run(in, fence.Job{
-		Args:  []string{"bash", "-c", line},
-		Dir:   b.copy.Dir,
-		Write: []string{b.copy.Dir},
-		Mounts: append(b.copy.Mounts(false),
-			fence.Mount{From: b.home, To: b.w.fence.Home(), Write: true},
-			fence.Mount{From: b.copy.Tmp, To: "/tmp", Write: true}),
-		Env: env,
-		Out: out, Online: true, Heavy: true,
-	})
+	code, err := b.w.runner.Run(in, run.Job{Args: run.Shell(line), Dir: b.copy.Dir, Env: env, Out: out, Heavy: true})
 	text := out.done()
 	switch {
 	case errors.Is(err, errTime):
 		err = fmt.Errorf("(stopped after %v: give it more seconds if it needs them)", limit)
 	case err != nil:
-	case code == fence.Killed:
-		err = fmt.Errorf("(killed, most likely because it used more than %.1f GB of memory)", float64(b.w.fence.Memory)/(1<<30))
+	case code == run.Killed && b.w.runner.Memory > 0:
+		err = fmt.Errorf("(killed, most likely because it used more than %.1f GB of memory)", float64(b.w.runner.Memory)/(1<<30))
 	case code != 0:
 		err = fmt.Errorf("(exit code %d)", code)
 	}
@@ -333,7 +339,7 @@ func (o *output) done() string {
 		o.root.Remove(o.name)
 		return clean(string(o.head) + string(o.tail))
 	}
-	return fmt.Sprintf("%s\n(%d bytes left out here; all of it is in /tmp/%s)\n%s", clean(string(o.head)), left, o.name, clean(string(o.tail)))
+	return fmt.Sprintf("%s\n(%d bytes left out here; all of it is in %s)\n%s", clean(string(o.head)), left, filepath.Join(o.root.Name(), o.name), clean(string(o.tail)))
 }
 
 // clean leaves out what only a terminal can show: bars that redraw themselves.

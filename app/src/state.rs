@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::swarm::*;
-use crate::world::{HOUR, Hour, State, World, clock};
+use crate::world::{HOUR, Hour, World, clock};
 
 /// A project that is not added yet.
 #[derive(Clone, Default, Deserialize)]
@@ -269,7 +269,7 @@ impl Swarm {
     /// Opens a thread or an agent; nothing for a new thread.
     pub fn open(&mut self, id: &str, cx: &mut Context<Self>) {
         self.open = id.to_string();
-        self.running = self.world().session(id).is_some_and(|s| s.state() == State::Working);
+        self.running = self.world().session(id).is_some_and(|s| s.runs());
         self.problem = self.world().session(id).map(|s| s.problem()).unwrap_or_default();
         (self.messages, self.sending) = (vec![], None);
         (self.cards, self.cards_from) = (vec![], String::new());
@@ -368,7 +368,7 @@ impl Swarm {
     }
 
     fn session(&mut self, x: Session) {
-        let working = x.state() == State::Working;
+        let working = x.runs();
         if !working {
             self.lives.remove(&x.id);
         }
@@ -628,6 +628,39 @@ impl Swarm {
     pub fn choose_effort(&mut self, role: Role, effort: &str, cx: &mut Context<Self>) {
         let model = self.agent(role).0.model;
         self.set(role.key(), json!(Agent { model, effort: effort.into() }), cx);
+    }
+
+    /// Whether commands of agents run without being checked.
+    pub fn bypass(&self) -> bool {
+        self.setting::<String>("permissions") == "bypass"
+    }
+
+    pub fn set_bypass(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.set("permissions", json!(if on { "bypass" } else { "auto" }), cx);
+    }
+
+    /// The person's answer to the command that an agent waits with.
+    pub fn decide(&mut self, id: &str, call: &str, allow: bool, cx: &mut Context<Self>) {
+        let list = match &mut self.example {
+            Some(e) => &mut e.sessions,
+            None => &mut self.world.sessions,
+        };
+        let Some(asked) = list.iter_mut().find(|s| s.id == id).and_then(|s| s.asks.take()) else { return };
+        cx.notify();
+        if self.example.is_some() {
+            return;
+        }
+        let (id, call) = (id.to_string(), call.to_string());
+        let to = id.clone();
+        self.ask(cx, move |api| api.answer(&to, &call, allow), move |s, got, _| {
+            // It waits on, unless the stream already brought something newer.
+            if let Err(e) = got {
+                s.problem = e;
+                if let Some(x) = s.world.sessions.iter_mut().find(|x| x.id == id && x.runs() && x.asks.is_none()) {
+                    x.asks = Some(asked);
+                }
+            }
+        });
     }
 
     /// What the Orchestrator was told to remember.

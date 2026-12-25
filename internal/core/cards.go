@@ -425,8 +425,8 @@ func (c *Core) DeleteProject(ctx context.Context, ref string) (p wire.Project, h
 
 var variable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// reserved are variables that the fence sets itself.
-var reserved = []string{"PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "SWARM_FENCE", "LD_PRELOAD"}
+// reserved are variables that Swarm sets itself, or that could lead a command elsewhere.
+var reserved = []string{"PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "TMPDIR", "SWARM_BASE", "SWARM_COMMANDS", "SWARM_COMMAND", "LD_PRELOAD"}
 
 func (t *Tx) saveEnvironment(e wire.Environment) (wire.Environment, error) {
 	var err error

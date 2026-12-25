@@ -41,6 +41,7 @@ type Session struct {
 	Status      string `json:"status"`
 	Error       string `json:"error,omitempty"`
 	Rests       int64  `json:"rests,omitempty"` // until when a running agent waits, because the plan is used up or the service is too busy; error says why
+	Asks        *Ask   `json:"asks,omitempty"`  // a command that a running agent waits with until the person allows it
 	Messages    int    `json:"messages"`        // number of the newest message
 	Steps       int    `json:"steps"`           // finished steps
 	Created     int64  `json:"created"`         // milliseconds since 1970, like every time here
@@ -146,6 +147,27 @@ type Call struct {
 	Failed bool            `json:"failed,omitempty"` // the answer says what went wrong
 }
 
+// Ask is a command that is risky, so the person decides.
+type Ask struct {
+	Call    string `json:"call"` // its ID
+	Command string `json:"command"`
+	Why     string `json:"why"` // what could happen, in a few words
+	At      int64  `json:"at"`  // since when it waits
+}
+
+// Answer is what the person says to an Ask.
+type Answer struct {
+	Call  string `json:"call"`
+	Allow bool   `json:"allow"`
+}
+
+// The setting that says what happens before a command of an agent runs.
+const (
+	Permissions = "permissions"
+	Auto        = "auto"   // risky ones wait for the person; also when nothing is set
+	Bypass      = "bypass" // nothing is checked
+)
+
 type Setting struct {
 	Key   string          `json:"key"`
 	Value json.RawMessage `json:"value"`
@@ -204,15 +226,15 @@ type Tokens struct {
 }
 
 // Step is one finished step of an agent: one answer of a model. Every total is a sum
-// of these.
+// of these. A check of a command counts as one too, with the result "check".
 type Step struct {
 	Session string `json:"session"`
-	N       int    `json:"n"`
+	N       int    `json:"n"` // below zero for a check
 	Try     int    `json:"try"`
 	Model   string `json:"model"`            // what was asked for
 	Served  string `json:"served,omitempty"` // the one that answered, if the provider says so
 	Place   string `json:"place"`            // the computer it ran on
-	Result  string `json:"result"`           // ok, failed or stopped
+	Result  string `json:"result"`           // ok, failed, stopped or check
 	Paid    string `json:"paid,omitempty"`   // plan or money; empty if it is not known
 	Started int64  `json:"started"`
 	Ended   int64  `json:"ended"`

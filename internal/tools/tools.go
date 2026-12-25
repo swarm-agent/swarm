@@ -64,13 +64,17 @@ func New[In, P any](name, about, schema string, run func(ctx context.Context, at
 	return Tool[P]{provider.Tool{Name: name, Description: about, Schema: json.RawMessage(schema)},
 		func(ctx context.Context, at P, input []byte) (string, error) {
 			var in In
-			d := json.NewDecoder(bytes.NewReader(input))
-			d.DisallowUnknownFields() // a wrong name would be left out without a word
-			if err := d.Decode(&in); err != nil {
+			if err := decode(input, &in); err != nil {
 				return "", fmt.Errorf("this input does not fit the tool: %w", err)
 			}
 			return run(ctx, at, in)
 		}}
+}
+
+func decode(input []byte, into any) error {
+	d := json.NewDecoder(bytes.NewReader(input))
+	d.DisallowUnknownFields() // a wrong name would be left out without a word
+	return d.Decode(into)
 }
 
 // Offer gives the tools as a provider wants them.

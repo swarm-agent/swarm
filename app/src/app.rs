@@ -123,8 +123,8 @@ impl App {
     }
 
     /// Straight into the app, without projects.
-    pub fn skip(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        link(&self.theme, "skip", "Skip for now").on_click(cx.listener(|a, _, _, cx| {
+    pub fn skip(&self, id: &'static str, label: &'static str, cx: &Context<Self>) -> impl IntoElement + use<> {
+        link(&self.theme, id, label).on_click(cx.listener(|a, _, _, cx| {
             a.swarm.update(cx, |s, cx| s.set_look(|l| l.skipped = true, cx));
             a.enter(cx);
         }))

@@ -11,11 +11,12 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | `GET /v1/sessions?limit=100` | sessions, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
 | `GET /v1/computer` | the computer Swarm runs on: `name`, `system`, `cores`, how busy it is (`cpu`, from 0 to 1) and its `memory` and `memory_used` in bytes. What the system does not tell is `null` |
 | `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and the `fix` (a `label`, and a `command` to run or a `link` to open), what a person reads (`name`, `about`), the `recommended` model and effort for `orchestrator` and `tasks`, and its `models` with the `efforts` they know and their `price`, the seller and name in the price list |
-| `POST /v1/sessions` `{key, title, model, effort, repo}` | makes a session. With `repo`, a folder in a Git repository on this computer, the agent has tools and works in its own copy of it; see [sandbox.md](sandbox.md). `model` is an `id` from the list above, such as `claude/opus`; without `effort` the provider decides. A `chat` without a `title` is called after its first message |
+| `POST /v1/sessions` `{key, title, model, effort, repo}` | makes a session. With `repo`, a folder in a Git repository on this computer, the agent has tools and works in its own copy of it; see [agents.md](agents.md). `model` is an `id` from the list above, such as `claude/opus`; without `effort` the provider decides. A `chat` without a `title` is called after its first message |
 | `GET /v1/sessions/{id}` | one session |
 | `GET /v1/sessions/{id}/messages?after=0&limit=200` | messages with a number above `after` |
 | `POST /v1/sessions/{id}/messages` `{key, text}` | sends a message and starts the agent. A busy agent sees it at its next step. If it had ended, it gets its copy back with all its work |
 | `POST /v1/sessions/{id}/stop` | stops the agent and what it runs, and keeps its text and work so far |
+| `POST /v1/sessions/{id}/answer` `{call, allow}` | the person's answer to the risky command that the session waits with; `call` is from its `asks` |
 | `GET /v1/folders` | the Git repositories in the person's home folder, used last first: `path`, `name` (`~/…`) and when it was `used`. It only looks, and takes about a second |
 | `GET /v1/projects`, `POST /v1/projects` `{name, nicknames, about, folders, notes}` | the project cards; `folders` are Git repositories on this computer |
 | `GET`, `PATCH`, `DELETE /v1/projects/{ref}` | one card, by its ID, name or nickname. `PATCH` changes only what it has: `name`, `about`, and `add_` or `remove_` with `nicknames`, `folders` or `notes`. Removing a card touches no file |
@@ -26,7 +27,7 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | `POST /v1/chats/{id}/take` `{tasks}` | gives tasks to this chat |
 | `GET /v1/automations`, `POST /v1/automations` `{name, note, chat, same, project, folder, environment, at, every, days, until, most}`, `PATCH /v1/automations/{id}`, `DELETE /v1/automations/{id}` | work that starts by itself; `every` is in milliseconds, 0 means once, and `days` are such as `mon`. See `wire.Automation` |
 | `POST /v1/automations/{id}/run`, `GET /v1/automations/{id}/runs` | start a run now; the newest 50 runs, as sessions |
-| `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value. `orchestrator` and `tasks` are `{model, effort}` for new chats and new tasks, `{}` leaves the choice to Swarm; `remembered` is the list of what every chat knows. A client may keep its own under its name, as the app does |
+| `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value. `orchestrator` and `tasks` are `{model, effort}` for new chats and new tasks, `{}` leaves the choice to Swarm; `remembered` is the list of what every chat knows; `permissions` is `"auto"` or `"bypass"`, and `checks` is the model that looks at commands, see [agents.md](agents.md). A client may keep its own under its name, as the app does |
 | `GET /v1/sessions/{id}/steps?after=0&limit=200` | the finished steps of a session with a number above `after`: model, time, tokens, cost |
 | `GET /v1/usage?since=0&by=day,served` | totals of finished steps, and `seq`, the number to follow from; see [Usage and cost](#usage-and-cost). With `session`, `project` or `chat` only those; a chat comes with its tasks |
 | `GET /v1/prices` | the price list: for each seller its models with their prices in dollars for a million tokens, the page they are from and the day they were read |
@@ -61,6 +62,8 @@ Each `data` line is one update. Apply `text` first, then `events`.
   - `session`: the session as it is now. Live text of steps up to `steps` is over.
     `branch` is there once the agent has saved work. When its status is no longer
     `running`, all of its work is saved, unless `error` says otherwise. For a task see below.
+    With `asks`, a running agent waits until the person answers: `call`, `command`, `why` it
+    is risky and `at`, since when.
     With `rests`, a running agent waits until that time, because the plan is used up or the
     service is too busy; `error` says which. Then it goes on by itself. Nobody has to do
     anything, and a stop works meanwhile.
@@ -94,6 +97,9 @@ A turn is everything that follows one message: it begins at the `step` of a mess
 Totals can be split by `day`, `hour`, `project`, `chat`, `kind`, `session`, `provider`, `model`,
 `served`, `place`, `result`, `paid` and `automation`, also by several with commas. `plan_nanos` is the part
 of `cost_nanos` that a plan covers, and `unpriced` counts the steps that are missing in it.
+
+With Auto, a model's look at a command of an agent is counted too: as a step of that session with
+the `result` `check` and a number below zero.
 
 To show totals live, load them once, follow the stream from their `seq`, and add each `step`.
 Load them again after the connection ended.

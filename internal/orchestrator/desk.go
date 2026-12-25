@@ -10,6 +10,7 @@ import (
 	"context"
 
 	"swarm/internal/core"
+	"swarm/internal/permit"
 	"swarm/internal/provider"
 	"swarm/internal/tools"
 	"swarm/wire"
@@ -60,6 +61,9 @@ func (d *Desk) Open(ctx context.Context, c *core.Core, chat wire.Session) (core.
 func (b *bench) Branch() string         { return "" }
 func (b *bench) System() string         { return b.system }
 func (b *bench) Tools() []provider.Tool { return tools.Offer(all) }
+
+// Judged is never needed: these tools change only what Swarm itself keeps.
+func (b *bench) Judged(provider.Call) (permit.Command, bool) { return permit.Command{}, false }
 
 func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
 	return tools.Run(ctx, all, b, call)

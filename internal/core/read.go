@@ -19,20 +19,33 @@ type sessionRow struct {
 	given   string   // what the agent got to settle
 	settles []string // the files in question
 	knows   bool     // not saved: the chat of this task stopped it itself
+	asking  *asking  // the command that the person has to allow
+}
+
+// waits is what clients see of it.
+func (a *asking) waits() *wire.Ask {
+	if a == nil || a.Answer != "" {
+		return nil
+	}
+	return &a.Ask
 }
 
 const (
-	sessionCols = "select id,kind,chat,project,environment,title,model,effort,repo,branch,status,error,messages,steps,try,base,pending,created,updated,target,merged,landing,waits,unfinished,clashes,given,settles,rests,automation from sessions"
+	sessionCols = "select id,kind,chat,project,environment,title,model,effort,repo,branch,status,error,messages,steps,try,base,pending,created,updated,target,merged,landing,waits,unfinished,clashes,given,settles,rests,automation,asks from sessions"
 	messageCols = "select session,n,step,try,role,model,text,think,calls,cut,at from messages"
 )
 
 func scanSession(r scanner) (s sessionRow, err error) {
-	var settles string
+	var settles, asks string
 	err = r.Scan(&s.ID, &s.Kind, &s.Chat, &s.Project, &s.Environment, &s.Title, &s.Model, &s.Effort, &s.Repo, &s.Branch, &s.Status, &s.Error, &s.Messages, &s.Steps, &s.try, &s.base, &s.pending, &s.Created, &s.Updated,
-		&s.Into, &s.Merged, &s.landing, &s.Waits, &s.Unfinished, &s.clashes, &s.given, &settles, &s.Rests, &s.Automation)
+		&s.Into, &s.Merged, &s.landing, &s.Waits, &s.Unfinished, &s.clashes, &s.given, &settles, &s.Rests, &s.Automation, &asks)
 	s.Merging = s.landing
 	if err == nil && settles != "" {
 		err = json.Unmarshal([]byte(settles), &s.settles)
+	}
+	if err == nil && asks != "" {
+		err = json.Unmarshal([]byte(asks), &s.asking)
+		s.Asks = s.asking.waits()
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound

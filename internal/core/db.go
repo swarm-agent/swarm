@@ -174,6 +174,10 @@ insert into automations select id, at, json_object('id',id, 'name',trim(substr(r
 drop table wakeups;
 alter table sessions add column automation text not null default ''; -- whose run this is, or belongs to
 create index sessions_automation on sessions(automation, created desc) where automation <> '';
+`, `
+-- A command can wait until the person allows it.
+alter table sessions add column asks text not null default ''; -- it and the answer, as JSON
+create index sessions_asks on sessions(id) where asks <> '';
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
@@ -229,8 +233,8 @@ func Check(dir string) ([]string, error) {
 		select integrity_check from pragma_integrity_check where integrity_check <> 'ok'
 		union all select 'session '||id||' counts '||messages||' messages but has '||(select count(*) from messages where session=s.id)
 			from sessions s where messages <> (select count(*) from messages where session=s.id)
-		union all select 'session '||id||' counts '||steps||' steps but has '||(select count(*) from steps where session=s.id)
-			from sessions s where steps <> (select count(*) from steps where session=s.id)
+		union all select 'session '||id||' counts '||steps||' steps but has '||(select count(*) from steps where session=s.id and n>0)
+			from sessions s where steps <> (select count(*) from steps where session=s.id and n>0)
 		union all select distinct 'session '||p.session||' has leftover text of finished step '||p.step
 			from partial p join sessions s on s.id=p.session where p.step <= s.steps
 		union all select 'the totals of session '||session||' are not those of its steps' from (

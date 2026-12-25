@@ -28,6 +28,9 @@ impl App {
             col().gap(px(8.)).child(title(&t, "Hi, I'm your Orchestrator")).child(body(&t, "You tell me what you want done, in any of your projects. I give the work to agents, many at once, and come back when it is finished.")),
         );
         talk = talk.child(if ready { body(&t, "I think with this:") } else { body(&t, "First I need an AI to think with. One is enough.") }).child(self.connect(true, cx));
+        if ready {
+            talk = talk.child(body(&t, "Agents run commands on this computer, as you. When one could do harm:")).child(self.permissions(cx));
+        }
         if ready && fresh {
             let some = found.unwrap_or(0) > 0;
             let next = match found {
@@ -36,14 +39,16 @@ impl App {
                 Some(n) => format!("I found {} in your home folder. Shall I look at the ones you use and suggest how to set them up? Or tell me yourself, below.", if n == 1 { "one repository".into() } else { format!("{n} repositories") }),
             };
             talk = talk.child(body(&t, next).text_color(t.text)).when(some, |d| {
-                d.child(row().gap(px(10.)).child(button(&t, "look", "Yes, have a look", true, true).on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.send(LOOK.into(), cx))))).child(self.skip(cx)))
+                d.child(row().gap(px(10.)).child(button(&t, "look", "Yes, have a look", true, true).on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.send(LOOK.into(), cx))))).child(self.skip("skip", "Skip for now", cx)))
             });
         }
         talk = talk.child(self.transcript(cx));
+        let top = row().flex_none().h(px(40.)).px(px(14.)).justify_end().child(self.skip("leave", "Skip for now", cx));
         col()
             .size_full()
-            .child(div().id("talk").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll).child(row().justify_center().px(px(28.)).py(px(36.)).child(talk)))
-            .child(row().flex_none().justify_center().px(px(28.)).pb(px(20.)).child(div().w_full().min_w_0().max_w(px(720.)).child(self.composer(ready, cx))))
+            .child(top)
+            .child(div().id("talk").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll).child(row().justify_center().px(px(28.)).pb(px(36.)).child(talk)))
+            .child(row().flex_none().justify_center().px(px(28.)).pb(px(20.)).child(div().w_full().min_w_0().max_w(px(720.)).child(col().gap(px(10.)).child(self.asks(cx)).child(self.composer(ready, cx)))))
     }
 
     /// The providers; `who_too` says which models are recommended.
@@ -124,7 +129,9 @@ impl App {
             }
             all = all.child(chips.when(more > 0, |d| d.child(small(&t, format!("and {more} more")))));
         }
-        all.child(row().pt(px(4.)).child(self.accept(new, adding, cx)))
+        // What cannot be added keeps nobody here.
+        let failed = s.cards.iter().any(|c| !c.off && !c.added && !c.error.is_empty());
+        all.child(row().pt(px(4.)).gap(px(10.)).child(self.accept(new, adding, cx)).when(failed, |d| d.child(self.skip("without", "Go on without these", cx))))
     }
 
     fn accept(&self, n: usize, adding: bool, cx: &Context<Self>) -> impl IntoElement + use<> {

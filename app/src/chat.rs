@@ -110,6 +110,9 @@ impl Swarm {
         if !self.running {
             return None;
         }
+        if self.world().session(&self.open).is_some_and(|x| x.asks.is_some()) {
+            return Some("Waits for your OK, below".into());
+        }
         if let Some((x, rest)) = self.world().session(&self.open).and_then(|x| Some((x, x.rest()?))) {
             return Some(format!("{} · {rest}", x.error));
         }

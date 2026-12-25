@@ -8,8 +8,8 @@
 // No agent reaches the person's own folder, branches and Git settings. An agent's work
 // is on a branch of its own, and Land brings it from there into one of the person.
 //
-// An agent can change every file in its copy, and Git runs programs that files
-// name. So Git runs outside the fence only when it does not look at the copy.
+// Git can start programs that the files of a repository name, such as hooks. Swarm
+// itself never lets it.
 package repo
 
 import (
@@ -73,11 +73,11 @@ var safe = []string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=fals
 
 // git runs Git as the person. It must not look at the files of a copy.
 func git(ctx context.Context, dir string, in []byte, args ...string) (string, error) {
-	return run(ctx, dir, in, nil, args...)
+	return runGit(ctx, dir, in, nil, args...)
 }
 
-// run also gives Git a file to hold on to.
-func run(ctx context.Context, dir string, in []byte, hold *os.File, args ...string) (string, error) {
+// runGit also gives Git a file to hold on to.
+func runGit(ctx context.Context, dir string, in []byte, hold *os.File, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append(append([]string{"-C", dir}, safe...), args...)...)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "GIT_") {

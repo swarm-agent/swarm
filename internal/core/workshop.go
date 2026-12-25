@@ -7,12 +7,13 @@ import (
 	"sync"
 	"time"
 
+	"swarm/internal/permit"
 	"swarm/internal/provider"
 	"swarm/wire"
 )
 
 // Workshop gives agents a place to work and the tools for it. The core knows
-// nothing about Git, sandboxes or what a tool does.
+// nothing about Git or what a tool does.
 type Workshop interface {
 	// Check looks at a folder that an agent should work in. It gives the
 	// repository's top folder, the branch that work goes into, and the commit that
@@ -45,6 +46,9 @@ type Bench interface {
 	Branch() string // where the work goes
 	System() string // what the agent has to know about the place
 	Tools() []provider.Tool
+	// Judged gives the command that a call would run, if it is one that can do harm
+	// outside of the place.
+	Judged(call provider.Call) (permit.Command, bool)
 	// Run does what the model asks. A failure is an answer too.
 	Run(ctx context.Context, call provider.Call) provider.Result
 	// Unfinished says whether the agent said so since the last time it was asked.
@@ -101,16 +105,24 @@ func (w saved) leave(b Bench) {
 }
 
 // answer runs the calls of a step that was saved, one after another, and saves
-// each answer at once. It says whether the agent goes on.
-func (c *Core) answer(ctx context.Context, id string, step int, calls []provider.Call, bench Bench) (more bool, err error) {
+// each answer at once. It says whether the agent goes on. idle is called when one of
+// them has to wait for long.
+func (c *Core) answer(ctx context.Context, id string, step int, calls []provider.Call, bench Bench, idle func()) (more bool, err error) {
 	for i, call := range calls {
 		r := provider.Result{ID: call.ID, Name: call.Name, Failed: true}
+		var owes bill
 		switch {
 		case ctx.Err() != nil: // stopped before it began
 		case bench == nil:
 			r.Text = "there are no tools here"
 		default:
-			r = bench.Run(ctx, call)
+			var yes bool
+			if yes, r.Text, owes, err = c.permitted(ctx, id, call, bench, idle); err != nil {
+				return false, err
+			}
+			if yes {
+				r = bench.Run(ctx, call)
+			}
 		}
 		cause := context.Cause(ctx)
 		if errors.Is(cause, errClosing) {
@@ -133,7 +145,10 @@ func (c *Core) answer(ctx context.Context, id string, step int, calls []provider
 		}
 		if err := c.insist(nil, id, func(t *Tx) error {
 			_, err := t.change(id, func(s *sessionRow) error {
-				s.pending = left
+				s.pending, s.asking = left, nil
+				if err := owes.save(t); err != nil {
+					return err
+				}
 				if left == 0 && bench != nil {
 					s.Unfinished = unfinished
 				}
@@ -167,24 +182,52 @@ func (t *Tx) addAnswer(s *sessionRow, step int, r provider.Result) error {
 // run again: nobody knows how far they got.
 func (t *Tx) interrupted(id string) error {
 	_, err := t.change(id, func(s *sessionRow) error {
-		asked, err := t.calls("select calls from messages where session=? and step=? and role='assistant'", id, s.Steps)
+		open, err := t.open(s)
 		if err != nil {
 			return err
 		}
-		done, err := t.calls("select calls from messages where session=? and step=? and role='tools'", id, s.Steps+1)
-		if err != nil {
-			return err
-		}
-		for _, a := range asked[min(len(done), len(asked)):] { // they are answered in order
+		for _, a := range open {
 			if err := t.addAnswer(s, s.Steps+1, provider.Result{ID: a.ID, Name: a.Name, Failed: true,
 				Text: "Swarm was restarted while this ran, so it is not known how far it got. Look before you do it again."}); err != nil {
 				return err
 			}
 		}
-		s.pending = 0
+		s.pending, s.asking = 0, nil
 		return nil
 	})
 	return err
+}
+
+// open gives the calls of the last step that have no answer yet.
+func (t *Tx) open(s *sessionRow) ([]wire.Call, error) {
+	asked, err := t.calls("select calls from messages where session=? and step=? and role='assistant'", s.ID, s.Steps)
+	if err != nil {
+		return nil, err
+	}
+	done, err := t.calls("select calls from messages where session=? and step=? and role='tools'", s.ID, s.Steps+1)
+	if err != nil {
+		return nil, err
+	}
+	return asked[min(len(done), len(asked)):], nil // they are answered in order
+}
+
+// goOn does the calls that were left when Swarm ended while one waited for the person.
+func (c *Core) goOn(ctx context.Context, s *sessionRow, bench Bench, idle func()) (more bool, err error) {
+	var calls []provider.Call
+	if err := c.write(context.WithoutCancel(ctx), nil, func(t *Tx) error {
+		if bench == nil { // the place is gone; the next step says why
+			return t.interrupted(s.ID)
+		}
+		open, err := t.open(s)
+		calls = nil
+		for _, k := range open {
+			calls = append(calls, provider.Call{ID: k.ID, Name: k.Name, Input: k.Input})
+		}
+		return err
+	}); err != nil {
+		return false, err
+	}
+	return c.answer(ctx, s.ID, s.Steps, calls, bench, idle)
 }
 
 // sweep saves the work of agents that had ended when Swarm was killed before it

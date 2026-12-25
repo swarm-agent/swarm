@@ -73,6 +73,7 @@ func known(ctx context.Context, c *client.Client) string {
 func show(ctx context.Context, c *client.Client, id string, n int, seq int64) error {
 	done := errors.New("done")
 	var last wire.Session
+	asked := ""
 	for {
 		err := c.Follow(ctx, seq, "none", func(f wire.Frame, at int64) error {
 			ended := false
@@ -80,6 +81,10 @@ func show(ctx context.Context, c *client.Client, id string, n int, seq int64) er
 				switch {
 				case e.Session != nil && e.Session.ID == id:
 					last, ended = *e.Session, e.Session.Status != wire.Running
+					if a := last.Asks; a != nil && a.Call != asked {
+						asked = a.Call
+						fmt.Printf("\n  It waits for you, because this command is risky: %s\n    %s\n  swarm allow %s\n  swarm refuse %[3]s\n", a.Why, short(a.Command, 300), id)
+					}
 				case e.Message != nil && e.Message.Session == id && e.Message.N > n:
 					list, err := c.Messages(ctx, id, e.Message.N-1, 1)
 					if err != nil {
@@ -115,6 +120,35 @@ func show(ctx context.Context, c *client.Client, id string, n int, seq int64) er
 	}
 	if last.Error != "" {
 		return errors.New(last.Error)
+	}
+	return nil
+}
+
+// answer says yes or no to the command that an agent waits with. With "all" it says it
+// to every agent that waits. Without an ID it only shows what waits.
+func answer(dir, id string, allow bool) error {
+	ctx := context.Background()
+	c := client.New(dir)
+	list, _, err := c.Sessions(ctx, 1000)
+	if err != nil {
+		return err
+	}
+	n := 0
+	for _, s := range list {
+		if s.Asks == nil || id != "" && id != "all" && s.ID != id {
+			continue
+		}
+		n++
+		if id != "" {
+			if _, err := c.Answer(ctx, s.ID, s.Asks.Call, allow); err != nil {
+				return err
+			}
+			continue
+		}
+		fmt.Printf("%s  %s\n  %s:\n    %s\n", s.ID, s.Title, s.Asks.Why, short(s.Asks.Command, 300))
+	}
+	if n == 0 {
+		return errors.New("no such command waits")
 	}
 	return nil
 }

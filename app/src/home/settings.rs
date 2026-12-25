@@ -18,6 +18,7 @@ impl App {
             .gap(px(26.))
             .when(!refused.is_empty(), |d| d.child(small(&self.theme, refused).text_color(self.theme.err)))
             .child(self.part("Models", "For new threads and new agents. What runs now keeps its model.", col().gap(px(8.)).child(self.role(Role::Orchestrator, cx)).child(self.role(Role::Agents, cx))))
+            .child(self.part("Commands of agents", "They run on this computer, as you. A change counts at once, also for what waits now.", self.permissions(cx)))
             .child(self.part("Connected", "", self.connect(false, cx)))
             .child(self.part("Projects", "To add or change one, just tell the Orchestrator.", self.projects(cx)))
             .child(self.part("What Swarm knows about you", "Say \u{201c}remember that…\u{201d} in any thread, and every thread knows it.", self.memory(cx)))
