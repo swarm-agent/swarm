@@ -20,7 +20,7 @@ import (
 
 const (
 	spareRoom = 2 << 30         // free space that agents leave on the disk
-	keepOpen  = 4               // full copies kept for each command that can run at once
+	keepOpen  = 4               // full copies kept for each command that always can run
 	saveTime  = 5 * time.Minute // the most that putting work on a branch takes
 )
 
@@ -132,7 +132,7 @@ func (w *Workshop) opened(b *bench) {
 	defer w.mu.Unlock()
 	w.forget(b)
 	w.full = append(w.full, b)
-	for len(w.full) > keepOpen*w.turns.some() {
+	for len(w.full) > w.turns.open() {
 		old := w.full[0]
 		w.full = w.full[1:]
 		go old.shrink()

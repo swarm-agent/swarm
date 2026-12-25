@@ -119,9 +119,10 @@ func (t *turns) serve() {
 	}
 }
 
-// some is how many run now, or could at any time.
-func (t *turns) some() int {
+// open is how many full copies are worth their room on the disk: those in use, and some
+// that are likely to be used again soon.
+func (t *turns) open() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return max(t.runs, t.always)
+	return max(t.runs+t.always, keepOpen*t.always)
 }
