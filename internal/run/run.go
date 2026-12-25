@@ -89,7 +89,7 @@ func (r *Runner) Run(ctx context.Context, j Job) (int, error) {
 	if j.Err != nil {
 		outs = append(outs, j.Err)
 	}
-	var ends []*os.File
+	var ends, outputs []*os.File
 	defer func() {
 		for _, f := range ends {
 			f.Close()
@@ -102,8 +102,13 @@ func (r *Runner) Run(ctx context.Context, j Job) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		ends, theirs = append(ends, ours, its), append(theirs, its)
-		go func() { io.Copy(to, ours); copied <- struct{}{} }()
+		ends, outputs, theirs = append(ends, ours, its), append(outputs, ours), append(theirs, its)
+		go func() {
+			if _, err := io.Copy(to, ours); errors.Is(err, os.ErrDeadlineExceeded) {
+				rest(to, ours)
+			}
+			copied <- struct{}{}
+		}()
 	}
 	cmd.Stdout, cmd.Stderr = theirs[0], theirs[len(theirs)-1]
 	if err := cmd.Start(); err != nil {
@@ -126,9 +131,9 @@ func (r *Runner) Run(ctx context.Context, j Job) (int, error) {
 	for range outs {
 		select {
 		case <-copied:
-		case <-late: // something got away and still holds the output
-			for _, f := range ends {
-				f.Close()
+		case <-late: // something got away and still holds the output, or j.Out is slow
+			for _, f := range outputs {
+				f.SetReadDeadline(time.Now())
 			}
 			late = nil
 			<-copied
@@ -145,6 +150,30 @@ func (r *Runner) Run(ctx context.Context, j Job) (int, error) {
 		return exit.ExitCode(), nil
 	}
 	return 0, err
+}
+
+// rest takes what is in a pipe, without waiting for more. All that a command wrote before
+// it ended is there, so it is not lost if writing it down takes long on a busy disk.
+func rest(to io.Writer, from *os.File) {
+	from.SetReadDeadline(time.Time{})
+	pipe, err := from.SyscallConn()
+	if err != nil {
+		return
+	}
+	// A pipe holds no more than this. What got away can go on writing for ever.
+	for buf := make([]byte, 1<<20); len(buf) > 0; {
+		var n int
+		if err := pipe.Read(func(fd uintptr) bool {
+			for n, err = syscall.Read(int(fd), buf); err == syscall.EINTR; {
+				n, err = syscall.Read(int(fd), buf)
+			}
+			return true
+		}); err != nil || n <= 0 {
+			return
+		}
+		to.Write(buf[:n])
+		buf = buf[n:]
+	}
 }
 
 // end ends a command with everything it started.

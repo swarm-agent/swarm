@@ -62,8 +62,11 @@ func (r Repo) Land(ctx context.Context, w Work) (Landed, error) {
 		if err != nil {
 			return Landed{}, fmt.Errorf("the branch %s is not there any more", w.Into)
 		}
-		if done, err := r.commit(ctx, landed(work)); err == nil && r.holds(ctx, top, done) {
-			return Landed{Commit: done}, nil // Swarm was killed right after it did this
+		if done, err := r.commit(ctx, landed(work)); err == nil {
+			if r.holds(ctx, top, done) {
+				return Landed{Commit: done}, nil // Swarm was killed right after it did this
+			}
+			r.unnote(ctx, work) // that try did not get so far
 		}
 		base, err := git(ctx, r.Root, nil, "merge-base", work, top)
 		if err != nil {
@@ -124,9 +127,11 @@ func (r Repo) Land(ctx context.Context, w Work) (Landed, error) {
 		case now == commit || r.holds(ctx, now, commit):
 			return Landed{Commit: commit}, nil
 		case now == top && failed != nil:
+			r.unnote(ctx, work)
 			return Landed{Wait: failed.Error()}, nil
 		} // or the person committed something meanwhile
 	}
+	r.unnote(ctx, work)
 	return Landed{Wait: "the branch " + w.Into + " keeps changing"}, nil
 }
 
@@ -151,6 +156,13 @@ func (r Repo) Forget(ctx context.Context, branch string) error {
 
 // landed is where Swarm notes, before a branch moves, which commit stands for a work.
 func landed(work string) string { return "refs/swarm/landed/" + work }
+
+// unnote removes the note about a try that did not move the branch. The agent can still
+// change its work, and nobody would look for a note about the old one. If it stays, the
+// next try removes it.
+func (r Repo) unnote(ctx context.Context, work string) {
+	git(ctx, r.Root, nil, "update-ref", "-d", landed(work))
+}
 
 // Tip is the newest commit of a branch.
 func (r Repo) Tip(ctx context.Context, branch string) (string, error) {
