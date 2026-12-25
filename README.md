@@ -37,6 +37,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | Folder | What it does |
 | --- | --- |
 | `cmd/swarm` | the command: starts the daemon |
+| `cmd/check` | says whether one commit is good |
 | `internal/core` | storage, live text, running agents, telling clients |
 | `internal/orchestrator` | the rules and tools of the chat that starts the others |
 | `internal/work` | gives each agent its place, and shares out turns and disk space |
@@ -95,11 +96,38 @@ Agents that work on Swarm itself build it quickly with the environment in
 11. When a plan is used up, agents wait until it has room again and make the same step
     once more. While they wait they hold no program, and a restart does not wake them.
 
+## Is a commit good?
+
+    go run ./cmd/check                 # the last commit of this folder
+    go run ./cmd/check COMMIT          # or any other: a branch, or the start of its number
+    go run ./cmd/check -keep FOLDER    # also keeps all output, and the pictures if bench/app fails
+
+Builds the daemon and the app, and runs `go vet` and every benchmark that uses no plan. It ends with
+a few lines: the commit, **GOOD**, **BAD** and why, or **NOT CHECKED** and why. Only GOOD exits with 0.
+
+- It takes about seven minutes, and nine or more when a late benchmark runs again. The first time after a
+  change to the app's libraries it builds those too: eight to nine minutes more, with 6 processors. An
+  agent gives the command 1800 seconds; if that is not enough for the libraries, the next run goes on
+  where this one was cut off.
+- Only what is in the commit is tested, in a folder of its own. With changes that are in no commit it
+  does not start, unless you name the commit; then it says that they were not tested.
+- The building runs all at once. Then each benchmark runs alone, because other work makes it late. One
+  that fails only on time runs once more. Everything else that fails counts at once.
+- A second check on the same computer waits until the first has ended. Other work on the computer can
+  still make a benchmark late, so a late one is shown with how busy the computer was.
+- Nothing stays behind, also when it is interrupted, and `bench/results` of your folder does not change.
+- It needs what `bench/app` needs, and Claude Code, which can be signed out. Without them it says
+  NOT CHECKED: a commit that was only partly checked is not called good.
+- A new benchmark goes into one of the lists in `cmd/check/bench.go`; until then it says NOT CHECKED.
+
 ## Rules for changes
 
-- No unit tests. The benchmark says whether a part works and how fast. Run
-  `go run ./bench/core`, `go run ./bench/work`, `go run ./bench/chat`,
-  `go run ./bench/merge` and `go run ./bench/usage` before a commit, one after the other; each takes about a minute.
+- No unit tests. The benchmark says whether a part works and how fast. While you work, run the one
+  for your part: `go run ./bench/core`, `go run ./bench/work`, `go run ./bench/chat`,
+  `go run ./bench/merge` or `go run ./bench/usage`, one after the other; each takes one to two minutes.
+- Before a commit goes into dev, run `go run ./cmd/check` on it: see
+  [Is a commit good?](#is-a-commit-good) It runs all of these, `bench/app`, `bench/permit` and
+  `bench/claudecode`.
 - After a change to the app, or to what it gets from Swarm, run `go run ./bench/app`: see
   [Checking it](app/README.md#checking-it). Several can run at once.
 - After a change to the Orchestrator's rules or tools, run `go run ./bench/orchestrator`.
