@@ -1,38 +1,49 @@
 # The app
 
 Swarm in a window: Rust and [GPUI](https://gpui.rs). It is one client of the
-[API](../docs/api.md) and keeps nothing itself but where Swarm is; if it is not running on this PC, the app starts it.
+[API](../docs/api.md) and keeps nothing itself but which servers there are and how it looks. If you
+have no server and Swarm is not running on this PC, the app starts it.
 
     cargo build --release
     go build -C .. -o app/target/release/swarm ./cmd/swarm
     ./target/release/swarm-app
 
 `--try` opens a new, empty Swarm that is gone when the window closes, with a bar at the
-bottom to begin again, fill it with a made-up busy day, and switch between the themes. It looks in your real home folder, or the one
+bottom to begin again, fill it with a made-up busy day on two computers, and switch between the themes. It looks in your real home folder, or the one
 given with `--home`. Agents that are started there do real work, in copies.
 
 The panels beside the middle, threads and agents, each have a button in their head that folds
 them away (also Ctrl B and Ctrl Alt B). Pull the edge of one to make it wider, and pull its
 head to put it on the other side. The settings have five themes to choose from. Ctrl N
 begins a thread, Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd instead of
-Ctrl. How the window looks is kept in Swarm, as the setting `app`.
+Ctrl. How the window looks is the same for all computers.
 
-## A Swarm on a server
+## This PC and servers
 
-At the top left stands which Swarm this is. A click there goes over to **This PC**, to a server
-that answered before, or to a new one: **Add a server** asks for the name you give `ssh`. All of
-`~/.ssh/config` counts, and the app never sees a key or password. Because it cannot answer
-questions either, `ssh NAME` has to work in a terminal without any. Swarm has to run there, with its
-folder at `~/.swarm`. `--server NAME` opens one for this time only.
+All computers are shown together: one list of threads, one of agents, one of automations, and costs
+over all. What is on a server has its name beside it. A thread is talked to where it is. At the
+bottom right are the computers, with what keeps one from being reached.
 
-- One `ssh` holds the connection. It ends with the app, also when that is killed, or when you go over.
-- When the connection is lost, the app says so and connects again by itself, after 1 second and then
+- **Add a server** asks for the name you give `ssh`. All of `~/.ssh/config` counts, and the app never
+  sees a key or password. Because it cannot answer questions either, `ssh NAME` has to work in a
+  terminal without any. Swarm has to run there, with its folder at `~/.swarm`.
+- **Remove**, beside a server under the mouse, takes it out of this list. Nothing changes on the server.
+- A new thread goes to a server that answers, and if there is none to this PC. The box to write in says
+  where, and lets you choose; the app keeps to that while the computer can be reached. Once
+  something is written, only you change where it goes.
+- With a server the app does not start a Swarm on this PC by itself. **Start** beside **This PC** does.
+- Each computer has its own `ssh` and its own requests, so one that is slow or lost holds up no
+  other. The connections end with the app, also when that is killed.
+- When a connection is lost, the app says so and connects again by itself, after 1 second and then
   up to every 30. A network that is gone without a word is noticed after about 20 seconds. If the
-  server refuses you, it only tries again when you say so.
+  server refuses you, it only tries again when you say so. Until then what was there can be read, does
+  not count as running, and nothing can be sent there.
 - Nothing is sent twice by itself. A message that got no answer is in the box again, or in the thread
-  if it had arrived; sent again it arrives once. No Swarm is started on this PC instead.
+  if it had arrived; sent again it arrives once.
 - To sign in to Claude there, the app shows the command for it. Starting with the computer is only for this PC.
-- Which one was open, and the servers, are in `~/.config/swarm-app.json`. To forget a server, take it out there.
+- `--server NAME`, also more than once, shows these servers in place of those that the app knows, for
+  this time only. With `--dir` alone there is only this PC.
+- `~/.config/swarm-app.json` has the servers, where new threads go, and how the window looks.
 
 ## Automations
 
@@ -53,7 +64,7 @@ so in one line at the left, or below everything while the left side is folded aw
 start. A file that still changes, has the same in it, is older, or cannot say its `--version` does
 not count. Not with `--try`: that Swarm ends with its window.
 
-**Open** starts the new build with the same `--dir`, `--home` and `--server`, tells it over a socket where the
+**Open** starts the new build with the same folders and servers, tells it over a socket where the
 person is, and ends the old one only when the new one has loaded the same: the page, the thread or
 agent, how far it was scrolled, the text that was not sent, and the window. Who was at the end is
 at the end again and follows; so is who read something that is not there any more. What is typed
@@ -91,9 +102,9 @@ environment for agents that work on Swarm has
 | --- | --- |
 | `src/swarm.rs` | the connection: requests, the live stream, starting Swarm |
 | `src/remote.rs` | the connection to a server: `ssh`, its socket, and connecting again |
-| `src/place.rs` | where Swarm is, and the small file that keeps it |
-| `src/switch.rs` | going over to another Swarm, and what is said while there is no way to it |
-| `src/state.rs` | what the app knows and can do; no screen has knowledge of its own |
+| `src/place.rs` | where a Swarm is, and the small file with what the app keeps |
+| `src/state.rs` | what the app knows of one Swarm and can do there; no screen has knowledge of its own |
+| `src/computers.rs` | all of them together: what is asked over all computers is answered here |
 | `src/theme.rs` | the themes: colors, corners, lines and a font. A new one is one more line there |
 | `src/kit.rs` | small parts |
 | `src/chat.rs` | the conversation and the box to write in |
@@ -101,8 +112,9 @@ environment for agents that work on Swarm has
 | `src/onboarding.rs` | the first start: a conversation that ends with your projects |
 | `src/permit.rs` | Auto or Bypass, and the commands that wait for you |
 | `src/home` | the main screen: threads on the left, the open one in the middle, its agents on the right; automations, usage and settings |
+| `src/home/computers.rs` | the list of computers, adding and removing a server, and where a new thread goes |
 | `src/home/sides.rs` | the panels beside the middle: folding, moving, widening |
-| `src/world.rs` | projects, threads, agents, computers and what was used |
+| `src/world.rs` | projects, threads, agents and what was used, on one computer |
 | `src/example.rs` | the made-up busy day, only for `--try` |
 | `src/text_input.rs` | the text field |
 | `src/update.rs` | a newer build of the app: seeing it, and going over to it |

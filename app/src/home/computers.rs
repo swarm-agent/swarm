@@ -68,6 +68,7 @@ impl App {
             a.removing = Some(this.clone());
             cx.notify();
         }));
+        let may = server && !self.trial && !sure;
         let line = row()
             .id(("computer", i))
             .group("computer")
@@ -76,8 +77,8 @@ impl App {
             .gap(px(8.))
             .child(sign)
             .child(cut(13.5, self.all.name(on, cx)))
-            .child(small(&t, state).flex_none())
-            .when(server && !self.trial && !sure, |d| d.child(remove))
+            .child(small(&t, state).flex_none().when(may, |d| d.group_hover("computer", |s| s.invisible())))
+            .when(may, |d| d.child(remove))
             .tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into());
         let gone = on.clone();
         col()
@@ -196,7 +197,7 @@ impl App {
             }))
         });
         let list = || {
-            panel(&t).absolute().bottom(px(34.)).right_0().w(px(230.)).p(px(5.)).border_color(t.frame).occlude().on_mouse_down_out(cx.listener(|a, _, window, cx| a.close_menu(window, cx))).children(self.all.iter().enumerate().map(|(i, on)| {
+            panel(&t).absolute().bottom(px(34.)).right_0().w(px(230.)).p(px(5.)).border_color(t.strong).font_family(t.font()).text_color(t.text).occlude().on_mouse_down_out(cx.listener(|a, _, window, cx| a.close_menu(window, cx))).children(self.all.iter().enumerate().map(|(i, on)| {
                 let (up, to) = (on.read(cx).is_up(), on.clone());
                 row()
                     .id(("goes-to", i))

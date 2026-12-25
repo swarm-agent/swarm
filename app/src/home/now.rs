@@ -94,7 +94,10 @@ fn long(since: i64) -> String {
 impl App {
     /// Nothing else says what comes next, if nothing works.
     fn next(&self, cx: &Context<Self>) -> Option<String> {
-        let (_, a) = self.all.automations(cx).into_iter().find(|(on, a)| on.read(cx).is_up() && a.comes(on.read(cx).all_paused()))?;
+        let (_, a) = self.all.automations(cx).into_iter().find(|(on, a)| {
+            let s = on.read(cx);
+            s.is_up() && !s.all_paused() && a.comes(false)
+        })?;
         Some(format!("Next: {}, {}", until(a.at), a.name))
     }
 

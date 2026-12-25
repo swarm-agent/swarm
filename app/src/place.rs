@@ -42,7 +42,7 @@ impl Place {
 
     /// The same inside a sentence.
     pub fn computer(&self) -> &str {
-        self.server.as_deref().unwrap_or("this computer")
+        self.server.as_deref().unwrap_or("this PC")
     }
 }
 
