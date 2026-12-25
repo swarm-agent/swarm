@@ -58,11 +58,12 @@ runs. While a command waits, all other agents go on, and so does Swarm: it also 
 refused agent is told, and goes on without it or says what it needs. If the check
 does not work, the person decides. Choosing Bypass lets everything run that waits.
 
+- Commands leave a quarter of the processors to the person.
 - A command gets a quarter of the memory, at least 2 GB, and lower priority than the
   person's programs. This needs systemd; without it Swarm's log says so.
 - A quarter as many commands as the computer has threads, at least two, can always run at once.
   More begin one after another while a quarter of the memory is free, up to four for each thread:
-  at once if the processors are under 80 %, and after 3 seconds if they are busy. So neither one
+  at once if the processors are under 60 %, and after 3 seconds if they are busy. So neither one
   that only waits, such as for a server, nor a long build holds up the others.
   The others wait for their turn.
 - What a command starts ends with it, and all of it ends with Swarm.

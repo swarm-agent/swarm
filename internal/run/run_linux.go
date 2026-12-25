@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -23,15 +24,16 @@ func ownGroup() *syscall.SysProcAttr {
 
 // groups puts commands into groups that the system keeps, if systemd can do that for
 // this user. A program cannot leave its group. It gets a part of the memory, and the
-// person's own programs go first.
+// person's own programs go first: a part of the processors is left to them alone.
 type groups struct {
 	name   string // how all of them begin
 	dir    string // where the system shows them; empty if it cannot
 	memory int64
+	behind []string // put before a command, so that it comes after what the person does
 }
 
 func newGroups(name string) (g groups, memory int64) {
-	g = groups{name: name, memory: max(total()/4, 2<<30)}
+	g = groups{name: name, memory: max(total()/4, 2<<30), behind: behind()}
 	args := append(g.args("first"), "cat", "/proc/self/cgroup")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -54,9 +56,24 @@ func (g groups) args(id string) []string {
 // limited gives what to put before a command.
 func (g groups) limited(id string) []string {
 	if !g.work() {
-		return nil
+		return g.behind
 	}
-	return g.args(id)
+	return append(g.args(id), g.behind...)
+}
+
+// behind gives a command a low priority, and all processors but a quarter. Programs that
+// ask how many there are, such as compilers, then start fewer of their own.
+func behind() (args []string) {
+	if p, err := exec.LookPath("nice"); err == nil {
+		args = append(args, p, "-n", "10")
+	}
+	if n := runtime.NumCPU(); n > 1 {
+		some := []string{"taskset", "-c", fmt.Sprintf("0-%d", n-max(1, n/4)-1)}
+		if exec.Command(some[0], append(some[1:], "true")...).Run() == nil { // not if Swarm itself has only others
+			args = append(args, some...)
+		}
+	}
+	return args
 }
 
 // end ends all that is in a group, and says whether nothing is left.

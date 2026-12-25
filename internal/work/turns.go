@@ -35,7 +35,7 @@ type waiter struct {
 const (
 	between   = 200 * time.Millisecond // two commands that begin beyond those that always can
 	patience  = 3 * time.Second        // with processors that are busy
-	busyMost  = 0.8                    // of the processors
+	busyMost  = 0.6                    // of the processors: commands never get more than 0.75
 	freeLeast = 0.25                   // of the memory: what one command can take at most
 )
 
