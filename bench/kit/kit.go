@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,9 +50,14 @@ func Wrong(f string, a ...any) {
 // Number notes a result. With a limit, being over it fails the benchmark.
 func Number(name string, v, limit float64) {
 	v = float64(int(v*100+.5)) / 100
+	resMu.Lock()
 	res.Numbers[name] = v
+	resMu.Unlock()
 	mark := ""
 	if limit > 0 {
+		if !measured {
+			Wrong("%s has a limit, so its part has to call Quiet before it measures", name)
+		}
 		mark = fmt.Sprintf("  (limit %g)", limit)
 		if v > limit {
 			Wrong("%s is %g, over the limit of %g", name, v, limit)
@@ -180,24 +187,76 @@ type Part struct {
 	Run  func()
 }
 
+// cmd/check runs the parts of all benchmarks as programs of their own, many at the same
+// time. These tell each of them what to do; without them a benchmark does all by itself.
+const (
+	Lists   = "SWARM_BENCH_LIST"   // only print the names of the parts
+	Tests   = "SWARM_BENCH_SWARM"  // the program to test, which is already built
+	Results = "SWARM_BENCH_RESULT" // the file for the result
+	Gate    = "SWARM_BENCH_GATE"   // the socket that says when nothing else runs
+)
+
+var (
+	measured bool // Quiet was called in this part
+	gate     net.Conn
+)
+
+// Quiet waits until no other part does anything, and keeps it so until done is called. All
+// that has a limit is measured in between. What only prepares it or looks at it afterwards
+// belongs outside, where other parts can run at the same time.
+func Quiet() (done func()) {
+	measured = true
+	name := os.Getenv(Gate)
+	if name == "" {
+		return func() {}
+	}
+	if gate == nil {
+		gate = Must(net.Dial("unix", name))
+	}
+	ask := func(what byte) {
+		Must(gate.Write([]byte{what}))
+		Must(io.ReadFull(gate, make([]byte, 1)))
+	}
+	ask('q')
+	return func() { ask('d') }
+}
+
+// Alone is a part of which all is measured.
+func Alone(run func()) func() {
+	return func() {
+		defer Quiet()()
+		run()
+	}
+}
+
 // Build makes Bin from the code as it is, and says which code that is.
 func Build() (version string, clean func()) {
-	tmp := Must(os.MkdirTemp("", "swarm-bin"))
-	Bin = filepath.Join(tmp, "swarm")
-	if out, err := exec.Command("go", "build", "-trimpath", "-o", Bin, "./cmd/swarm").CombinedOutput(); err != nil {
-		Must(0, fmt.Errorf("build: %s", out))
+	clean = func() {}
+	if Bin = os.Getenv(Tests); Bin == "" {
+		tmp := Must(os.MkdirTemp("", "swarm-bin"))
+		clean = func() { os.RemoveAll(tmp) }
+		Bin = filepath.Join(tmp, "swarm")
+		if out, err := exec.Command("go", "build", "-trimpath", "-o", Bin, "./cmd/swarm").CombinedOutput(); err != nil {
+			Must(0, fmt.Errorf("build: %s", out))
+		}
 	}
 	rev, _ := exec.Command("git", "rev-parse", "--short", "HEAD").Output()
 	version = strings.TrimSpace(string(rev))
 	if out, _ := exec.Command("git", "status", "--porcelain", "--", ".", ":!bench/results").Output(); len(out) > 0 {
 		version += "+changes"
 	}
-	return version, func() { os.RemoveAll(tmp) }
+	return version, clean
 }
 
 // Main builds Swarm, runs the parts and says whether all is well. A full run is
 // kept in bench/results.
 func Main(name string, parts ...Part) {
+	if os.Getenv(Lists) != "" {
+		for _, p := range parts {
+			fmt.Println(p.Name)
+		}
+		return
+	}
 	only := ""
 	if len(os.Args) > 1 {
 		only = os.Args[1]
@@ -208,6 +267,7 @@ func Main(name string, parts ...Part) {
 	res.Time, res.CPUs = time.Now().Format(time.RFC3339), runtime.NumCPU()
 	for _, p := range parts {
 		if only == "" || only == p.Name {
+			measured = false
 			p.Run()
 		}
 	}
@@ -215,8 +275,12 @@ func Main(name string, parts ...Part) {
 	for _, w := range res.Wrong {
 		fmt.Println("WRONG:", w)
 	}
-	if only == "" {
-		f := Must(os.OpenFile("bench/results/"+name+".jsonl", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644))
+	to := os.Getenv(Results)
+	if to == "" && only == "" {
+		to = "bench/results/" + name + ".jsonl"
+	}
+	if to != "" {
+		f := Must(os.OpenFile(to, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644))
 		json.NewEncoder(f).Encode(res)
 		f.Close()
 	}

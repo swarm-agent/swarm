@@ -58,7 +58,7 @@ func errorLines(l []string) []string {
 
 // run does one step to its end. What it writes goes into a file, so that nothing that it
 // leaves running can hold up the check.
-func (c *check) run(ctx context.Context, name string, most time.Duration, env []string, dir string, args ...string) (r ran) {
+func (c *check) run(ctx context.Context, name string, over func() bool, env []string, dir string, args ...string) (r ran) {
 	if ctx.Err() != nil {
 		return ran{failed: "it was interrupted"}
 	}
@@ -86,6 +86,19 @@ func (c *check) run(ctx context.Context, name string, most time.Duration, env []
 			<-ended
 		}
 	}
+	late := make(chan struct{})
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for !over() {
+			select {
+			case <-done:
+				return
+			case <-time.After(time.Second):
+			}
+		}
+		close(late)
+	}()
 	select {
 	case err = <-ended:
 		var exit *exec.ExitError
@@ -95,8 +108,8 @@ func (c *check) run(ctx context.Context, name string, most time.Duration, env []
 			r.failed = err.Error()
 		}
 		r.code = cmd.ProcessState.ExitCode()
-	case <-time.After(most):
-		stop(fmt.Sprintf("it had not ended after %v", most))
+	case <-late:
+		stop(fmt.Sprintf("it had not ended after %v", time.Since(began).Round(time.Second)))
 	case <-ctx.Done():
 		stop("it was interrupted")
 	}
@@ -117,7 +130,7 @@ func (c *check) store(name, text string) {
 		return
 	}
 	err := os.WriteFile(filepath.Join(c.keep, strings.NewReplacer("/", "-", " ", "-", ",", "").Replace(name)+".txt"), []byte(text), 0o644)
-	pictures, _ := filepath.Glob(filepath.Join(c.dir, "swarm-app-failed*"))
+	pictures, _ := filepath.Glob(filepath.Join(c.dir, "b*", "swarm-app-failed*"))
 	for _, p := range pictures {
 		err = errors.Join(err, os.CopyFS(filepath.Join(c.keep, filepath.Base(p)), os.DirFS(p)), os.RemoveAll(p))
 	}

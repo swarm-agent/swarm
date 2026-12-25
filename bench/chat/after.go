@@ -603,7 +603,9 @@ func lost() {
 	for i := range kills {
 		for j := range each {
 			title := fmt.Sprint("piece ", i, " ", j)
-			w.task("One", title, plays(steps{write(title+".txt", "x")}))
+			// A call that a kill cuts off is not made again, so the script makes it more often.
+			do := write(title+".txt", "x")
+			w.task("One", title, plays(steps{do, do, do}))
 		}
 		time.Sleep(time.Duration(40+i*67%300) * time.Millisecond)
 		w.End(syscall.SIGKILL)

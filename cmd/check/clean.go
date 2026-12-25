@@ -64,7 +64,7 @@ func alone(ctx context.Context) (*os.File, error) {
 // place is where the folder of the check goes. Only one runs at a time, so the name can always
 // be the same, and what a killed one left is found again.
 func place(ctx context.Context) (string, error) {
-	const longest = "/swarm-app4294967295/swarm/swarm.sock" // the name of a socket has at most 107 letters
+	const longest = "/b99/swarm-app4294967295/swarm/swarm.sock" // the name of a socket has at most 107 letters
 	for _, in := range []string{os.TempDir(), "/tmp"} {
 		in, err := filepath.EvalSymlinks(in)
 		if err != nil {

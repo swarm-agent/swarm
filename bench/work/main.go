@@ -413,6 +413,7 @@ func auto() {
 	})
 	calls := make([]string, many)
 	Each(many, func(i int) { calls[i] = w.asks(ids[i]).Call })
+	done := Quiet()
 	start := time.Now()
 	w.do(w.agent("Works"), bash("cat README.md"), bash("./run.sh"))
 	Number("auto: another agent while 40 wait, ms", MS(start), 2000)
@@ -433,6 +434,7 @@ func auto() {
 		Wrong("stopped while it waited: %+v", s)
 	}
 	Number("auto: stop one that waits, ms", MS(start), 1000)
+	done()
 	Must(w.C.Answer(bg, ids[1], w.asks(ids[1]).Call, true))
 	if s, got := w.done(ids[1], 0); s.Status != wire.Idle || len(got) != 3 || got[1].Calls[0].Failed || got[2].Text != "last" || !there(mark("many1")) {
 		Wrong("allowed after two restarts: %s %+v", s.Status, got)
@@ -532,7 +534,7 @@ func place() {
 	_, a = w.do(id,
 		bash("mkdir -p ~/.cache && echo kept > ~/.cache/x && echo t > $TMPDIR/t && git log --oneline | wc -l && git diff --stat && echo $HOME && umask"),
 		bash("cat ~/.cache/x $TMPDIR/t; basename $(dirname $(mktemp))"),
-		bash("python3 -m http.server 8123 >/dev/null 2>&1 & sleep 0.5; curl -sf http://127.0.0.1:8123/README.md"),
+		bash("python3 -m http.server 8123 >/dev/null 2>&1 & curl -sf --retry 50 --retry-delay 1 --retry-connrefused http://127.0.0.1:8123/README.md"),
 		use("read", in{"path": w.tmp(id) + "/t"}),
 	)
 	umask := strings.TrimSpace(string(Must(exec.Command("sh", "-c", "umask").Output())))
@@ -606,6 +608,7 @@ func limits() {
 	mark := fmt.Sprint(9000 + os.Getpid()%900)
 	id := w.agent("Too much")
 	loud := w.tmp(id) + "/output-2.txt"
+	defer Quiet()()
 	start := time.Now()
 	_, a := w.do(id,
 		use("bash", in{"command": "echo begun; sleep " + mark, "seconds": 1}),
@@ -705,6 +708,7 @@ func waiting() {
 	fmt.Printf("waiting: %d commands that take no work, and a short one\n", n)
 	w := newWorld(2, 2, 100)
 	defer w.end()
+	defer Quiet()()
 	ids := make([]string, n)
 	Each(n, func(i int) {
 		ids[i] = w.agent(fmt.Sprint("Waits ", i))
@@ -722,7 +726,22 @@ func waiting() {
 		ids[i] = w.agent(fmt.Sprint("Busy ", i))
 		w.send(ids[i], bash("timeout 60 sh -c 'while :; do :; done'"))
 	})
-	time.Sleep(8 * time.Second)
+	// Beyond the first few, they begin one after the other, when they have waited long enough.
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		k := 0
+		for _, l := range w.left() {
+			if strings.HasPrefix(l, "timeout 60 ") {
+				k++
+			}
+		}
+		if k == n {
+			break
+		} else if time.Now().After(end) {
+			Wrong("waiting: only %d of %d long commands have begun", k, n)
+			break
+		}
+	}
+	time.Sleep(time.Second)
 	began = time.Now()
 	w.do(w.agent("Short too"), bash("echo done"))
 	Number("waiting: beside long builds, s", time.Since(began).Seconds(), 15)
@@ -789,6 +808,7 @@ func crash() {
 		Wrong("copies are left after all agents ended: %v", c)
 	}
 	w.Start()
+	done := Quiet()
 	id := w.agent("Long one")
 	w.send(id, use("write", in{"path": "kept.txt", "text": "kept\n"}), bash("sleep "+mark))
 	for len(Must(w.C.Messages(bg, id, 0, 10))) < 4 {
@@ -798,6 +818,7 @@ func crash() {
 	start := time.Now()
 	w.End(syscall.SIGTERM) // an ordinary restart, with a command running
 	Number("crash: stop Swarm in a command, ms", MS(start), 2000)
+	done()
 	time.Sleep(50 * time.Millisecond)
 	if out, _ := exec.Command("pgrep", "-f", "^sleep "+mark).Output(); len(out) > 0 {
 		Wrong("a command outlives Swarm: %s", out)
@@ -915,6 +936,7 @@ func many() {
 	defer w.end()
 	fmt.Printf("many: %d agents in a repository of 40 MB\n", n)
 	ids := make([]string, n)
+	done := Quiet()
 	var most int64
 	stop := make(chan struct{})
 	watched := make(chan struct{})
@@ -963,6 +985,7 @@ func many() {
 	w.WaitIdle(10 * time.Second)
 	close(stop)
 	<-watched
+	done()
 	limit := math.Round(27000/float64(forCommands())) / 100
 	Number("many: limit for 100 agents, s", limit, 0) // kept in the result, as it is not the same everywhere
 	Number("many: 100 agents, 6 calls each, s", took, limit)

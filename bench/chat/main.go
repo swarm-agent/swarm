@@ -36,6 +36,7 @@ func main() {
 		Part{Name: "tasks", Run: tasks},
 		Part{Name: "environment", Run: environment},
 		Part{Name: "automations", Run: automations},
+		Part{Name: "late", Run: late},
 		Part{Name: "after", Run: after},
 		Part{Name: "held", Run: held},
 		Part{Name: "loops", Run: loops},
@@ -545,6 +546,23 @@ func (w *world) ended(id string, runs int) (a wire.Automation) {
 	return a
 }
 
+// late measures how late a reminder comes.
+func late() {
+	fmt.Println("late: a reminder comes on time")
+	w := newWorld()
+	defer w.end()
+	c := w.chat("late")
+	defer Quiet()()
+	at := time.Now().UnixMilli() + 400
+	Must(w.C.CreateAutomation(bg, wire.Automation{Name: "look", Note: "look at it", Chat: c, Same: true, At: at}))
+	w.hears(c, 1)
+	for _, m := range Must(w.C.Messages(bg, c, 0, 10)) {
+		if m.Role == wire.Update {
+			Number("automations: late by, ms", float64(m.At-at), 200)
+		}
+	}
+}
+
 func automations() {
 	fmt.Println("automations: on time, once, also when Swarm was off; how runs end, and what stops them")
 	w := newWorld("one", "two")
@@ -563,11 +581,6 @@ func automations() {
 	once := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "look", Note: "look at it", Chat: c, Same: true, At: at}))
 	if got := w.hears(c, 1); !strings.Contains(got[0], "look at it") {
 		Wrong("the chat woke up with %q", got)
-	}
-	for _, m := range Must(w.C.Messages(bg, c, 0, 10)) {
-		if m.Role == wire.Update {
-			Number("automations: late by, ms", float64(m.At-at), 200)
-		}
 	}
 	if a := w.automation(once.ID); a.ID != "" {
 		Wrong("a reminder is still there after its time: %+v", a)
@@ -769,6 +782,7 @@ func many() {
 	w.project("One", "one")
 	c := w.chat("many")
 	Must(0, w.C.Set(bg, "tasks", wire.Agent{Model: "script/tokens=100&rate=20"}))
+	defer Quiet()()
 	began := time.Now()
 	Each(300, func(i int) {
 		Must(w.C.StartTask(bg, wire.NewTask{Chat: c, Project: "One", Title: fmt.Sprint("task ", i), Brief: "go"}))

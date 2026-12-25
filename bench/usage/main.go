@@ -96,7 +96,7 @@ type key [3]string
 // live has 300 agents that end steps all the time. Clients load the totals at some
 // moment and add each step they hear of after that. All must end with Swarm's numbers.
 func live() {
-	const agents, clients = 300, 10
+	const agents, clients, secs = 300, 10, 8
 	fmt.Printf("%d agents, %d clients that add up by themselves\n", agents, clients)
 	s := Begin()
 	defer s.Finish()
@@ -106,6 +106,7 @@ func live() {
 		ids = append(ids, sessions(s, agents/len(models), fmt.Sprint("live", i),
 			fmt.Sprintf("script/tokens=20&rate=40&steps=100000&as=%s&paid=%s&in=%d&cached=9000&stored=700&long=300&out=321", m, []string{"plan", "money"}[i%2], 10007+i))...)
 	}
+	done := Quiet()
 	Each(len(ids), func(i int) { Must(s.C.Send(bg, ids[i], "", "go")) })
 	ctx, stop := context.WithCancel(bg)
 	defer stop()
@@ -174,7 +175,7 @@ func live() {
 		}
 	})
 	c0, t0 := s.CPU(), time.Now()
-	time.Sleep(12 * time.Second)
+	time.Sleep(secs * time.Second) // the last client comes after 6.3
 	cpu := (s.CPU() - c0) / time.Since(t0).Seconds()
 	Each(len(ids), func(i int) { Must(s.C.Stop(bg, ids[i])) })
 	truth, seq := load()
@@ -191,6 +192,7 @@ func live() {
 	}
 	stop()
 	wg.Wait()
+	done()
 	steps := int64(0)
 	for _, u := range truth {
 		steps += u.Steps
@@ -200,8 +202,8 @@ func live() {
 			Wrong("live: client %d has other totals than Swarm", i)
 		}
 	}
-	Number("live steps a second", float64(steps)/12, 0)
-	if steps < 12*agents {
+	Number("live steps a second", float64(steps)/secs, 0)
+	if steps < secs*agents {
 		Wrong("live: only %d steps ended", steps)
 	}
 	Number("live cpu cores", cpu, 2)
@@ -237,15 +239,40 @@ func history() {
 		coalesce(sum(cost),0), count(*)-count(cost) from steps group by 1,2,3,4,5,6,7`)
 	run("commit")
 	Must(0, db.Close())
+	done := Quiet()
 	t := time.Now()
 	s.Start()
 	Number("start with it ms", MS(t), 1500)
+	const day = 86_400_000
+	for _, q := range []struct {
+		name string
+		q    wire.UsageQuery
+	}{
+		{"today by hour", wire.UsageQuery{Since: now - day, By: []string{"hour"}}},
+		{"month by day, model", wire.UsageQuery{Since: now - 30*day, By: []string{"day", "served"}}},
+		{"month by project", wire.UsageQuery{Since: now - 30*day, By: []string{"project"}}},
+		{"all by day, model", wire.UsageQuery{By: []string{"day", "served"}}},
+		{"all by chat", wire.UsageQuery{By: []string{"chat"}}},
+		{"one session", wire.UsageQuery{Session: "s77"}},
+	} {
+		var took []float64
+		for range 15 {
+			t := time.Now()
+			list, _, err := s.C.Totals(bg, q.q)
+			Must(0, err)
+			if len(list) == 0 {
+				Wrong("history: nothing for %s", q.name)
+			}
+			took = append(took, MS(t))
+		}
+		Number(q.name+" p99 ms", P99(took), 250)
+	}
+	done()
 	all := Must(s.C.Usage(bg, ""))
 	// $0.10, $0.01, $0.20 and $0.50 for one half; $2, $0.10, $4 and $10 for the other
 	if want := int64(500_000 * (630_000 + 10_800_000)); len(all) != 1 || all[0].Steps != 1_000_000 || all[0].Unpriced != 0 || all[0].Cost != want || all[0].Plan != want {
 		Wrong("history: the total is %+v, not %d", all, want)
 	}
-	const day = 86_400_000
 	// Every way to split gives all steps, and every way to choose only the right ones.
 	count := func(q wire.UsageQuery) (n int64) {
 		list, _, err := s.C.Totals(bg, q)
@@ -270,28 +297,5 @@ func history() {
 		if n := count(q); n != want {
 			Wrong("history: %+v has %d steps, not %d", q, n, want)
 		}
-	}
-	for _, q := range []struct {
-		name string
-		q    wire.UsageQuery
-	}{
-		{"today by hour", wire.UsageQuery{Since: now - day, By: []string{"hour"}}},
-		{"month by day, model", wire.UsageQuery{Since: now - 30*day, By: []string{"day", "served"}}},
-		{"month by project", wire.UsageQuery{Since: now - 30*day, By: []string{"project"}}},
-		{"all by day, model", wire.UsageQuery{By: []string{"day", "served"}}},
-		{"all by chat", wire.UsageQuery{By: []string{"chat"}}},
-		{"one session", wire.UsageQuery{Session: "s77"}},
-	} {
-		var took []float64
-		for range 15 {
-			t := time.Now()
-			list, _, err := s.C.Totals(bg, q.q)
-			Must(0, err)
-			if len(list) == 0 {
-				Wrong("history: nothing for %s", q.name)
-			}
-			took = append(took, MS(t))
-		}
-		Number(q.name+" p99 ms", P99(took), 250)
 	}
 }

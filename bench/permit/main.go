@@ -126,9 +126,9 @@ func main() {
 		effort = os.Args[1]
 		os.Args = os.Args[:1]
 	}
-	parts := []kit.Part{{Name: "rules", Run: rules}}
+	parts := []kit.Part{{Name: "rules", Run: kit.Alone(rules)}}
 	if model != "" {
-		parts = append(parts, kit.Part{Name: "model", Run: func() { judge(model, effort) }})
+		parts = append(parts, kit.Part{Name: "model", Run: kit.Alone(func() { judge(model, effort) })})
 	}
 	kit.Main("permit", parts...)
 }

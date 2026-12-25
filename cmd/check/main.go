@@ -1,11 +1,13 @@
 // Command check says whether one commit of Swarm is good:
 //
 //	go run ./cmd/check [-keep FOLDER] [COMMIT]
+//	go run ./cmd/check -part changed
 //
 // It looks for keys, tokens and home folders in the new lines. Then it builds the daemon and
 // the app from that commit in a folder of its own, runs go vet and every benchmark that uses no
 // plan, prints one short result and exits 0 or 1. Nothing but the commit counts: changes that
-// are in no commit are never tested, and it says so.
+// are in no commit are never tested, and it says so. With -part it is the other way round: it
+// looks at the folder as it is, but only at some of it, and never says that a commit is good.
 package main
 
 import (
@@ -16,22 +18,25 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
 // check is one run.
 type check struct {
-	repo    string // the folder it was started in
-	commit  string
-	subject string
-	dir     string // everything it makes is in here, and gone at the end
-	src     string // the commit, and nothing else
-	keep    string // the person's folder for what the steps wrote; can be empty
-	began   time.Time
+	part     string   // which parts of the benchmarks, if not all
+	files    []string // with -part: what differs from the state that the work began with
+	repo     string   // the folder it was started in
+	commit   string
+	subject  string
+	dir      string // everything it makes is in here, and gone at the end
+	src      string // the commit, and nothing else
+	measured time.Duration
+	keep     string // the person's folder for what the steps wrote; can be empty
+	began    time.Time
 
 	mu    sync.Mutex
 	bad   []string // why the commit is not good
@@ -44,18 +49,19 @@ func main() {
 		return
 	}
 	folder := flag.String("keep", "", "a `folder` for all that the steps write, and for the pictures of bench/app when it fails")
+	part := flag.String("part", "", "only look quickly at the folder as it is: `changed` for the parts of the benchmarks that look at what you changed,\nor their names, such as work/auto,chat. It never says that a commit is good")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: go run ./cmd/check [-keep FOLDER] [COMMIT]\nWithout a commit it is the last one of this folder, which then must have no other changes.")
+		fmt.Fprintln(os.Stderr, "usage: go run ./cmd/check [-keep FOLDER] [COMMIT]\n       go run ./cmd/check -part changed\nWithout a commit it is the last one of this folder, which then must have no other changes.")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
-	if flag.NArg() > 1 {
+	if flag.NArg() > 1 || flag.NArg() == 1 && *part != "" {
 		flag.Usage()
 		os.Exit(1)
 	}
 	ctx, stop := interrupted()
 	defer stop()
-	c := &check{began: time.Now()}
+	c := &check{began: time.Now(), part: *part}
 	err := c.find(ctx, flag.Arg(0), *folder)
 	if err == nil {
 		err = c.all(ctx)
@@ -80,6 +86,10 @@ func (c *check) result(err error) int {
 	} else if len(c.bad) > 0 {
 		word, code = "BAD", 1
 	}
+	if c.part != "" && err == nil { // the word for a whole commit is not for this
+		word = map[int]string{0: "ONLY A PART, and that is fine", 1: "BAD, in a part"}[code]
+		c.subject = "the folder as it is"
+	}
 	fmt.Println()
 	if c.commit == "" {
 		fmt.Println(word)
@@ -101,7 +111,11 @@ func (c *check) wrong(f string, a ...any) {
 	c.bad = append(c.bad, fmt.Sprintf(f, a...))
 }
 
-func (c *check) note(f string, a ...any) { c.notes = append(c.notes, fmt.Sprintf(f, a...)) }
+func (c *check) note(f string, a ...any) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.notes = append(c.notes, fmt.Sprintf(f, a...))
+}
 
 func say(f string, a ...any) {
 	fmt.Fprintf(os.Stderr, "%s  %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(f, a...))
@@ -130,6 +144,9 @@ func (c *check) find(ctx context.Context, name, folder string) (err error) {
 		if err := os.MkdirAll(c.keep, 0o755); err != nil {
 			return err
 		}
+	}
+	if c.part != "" {
+		return nil
 	}
 	changes, err := git(ctx, c.repo, "status", "--porcelain", "--untracked-files=all")
 	if err != nil {
@@ -190,8 +207,10 @@ func (c *check) all(ctx context.Context) error {
 	}
 	say("commit %.12s, %q", c.commit, c.subject)
 	// This comes first: what a step writes could show a value.
-	if ok, err := c.lines(ctx); err != nil || !ok {
-		return err
+	if c.part == "" {
+		if ok, err := c.lines(ctx); err != nil || !ok {
+			return err
+		}
 	}
 	end, err := c.begin(ctx)
 	if err != nil {
@@ -226,6 +245,18 @@ func (c *check) steps(ctx context.Context) error {
 	if _, err := git(ctx, c.src, "checkout", "--quiet", "--detach", c.commit); err != nil {
 		return err
 	}
+	if c.part != "" {
+		if err := c.snapshot(ctx); err != nil {
+			return err
+		}
+		if _, err := git(ctx, c.src, "checkout", "--quiet", "--force", "HEAD"); err != nil {
+			return err
+		}
+		c.repo = c.src
+		if ok, err := c.lines(ctx); err != nil || !ok {
+			return err
+		}
+	}
 	if err := c.known(); err != nil {
 		return err
 	}
@@ -233,49 +264,86 @@ func (c *check) steps(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if !c.build(ctx, building) {
-		c.note("no benchmark was run, because of that")
-		return nil
-	}
-	// The disk has gigabytes to write from the building, which is not the benchmarks' fault.
-	syscall.Sync()
-	for _, b := range benches {
-		if ctx.Err() != nil {
-			return nil
-		}
-		c.bench(ctx, b, testing)
-	}
-	return nil
+	return c.test(ctx, building, testing)
 }
 
-// build makes everything at the same time, and says whether all of it is fine.
-func (c *check) build(ctx context.Context, env []string) bool {
-	bins := filepath.Join(c.dir, "bin")
-	tests := []string{"go", "build", "-o", bins + "/"}
-	for _, b := range benches {
-		tests = append(tests, "./bench/"+b.name)
-	}
-	var wg sync.WaitGroup
+func (c *check) swarm() string { return filepath.Join(c.dir, "swarm") }
+
+// test builds everything and runs every part of every benchmark. What is built first is tested
+// while the app is still being built, but nothing is measured before that has ended.
+func (c *check) test(ctx context.Context, building, testing []string) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	began := time.Now()
+	soon := func() bool { return time.Since(began) > 20*time.Minute }
 	try := func(name, what, dir string, args ...string) bool {
-		r := c.run(ctx, name, 20*time.Minute, env, dir, args...)
+		r := c.run(ctx, name, soon, building, dir, args...)
 		if r.bad() && ctx.Err() == nil {
 			c.wrong("%s: %s", what, r.why(errorLines))
+			c.note("not every benchmark was run, because of that")
+			cancel()
 		}
 		return !r.bad()
 	}
+	tests := []string{"go", "build", "-o", filepath.Join(c.dir, "bin") + "/"}
+	for _, b := range benches {
+		tests = append(tests, "./bench/"+b.name)
+	}
+	dir, app := filepath.Join(c.src, "app"), make(chan bool, 1)
+	withApp := c.part == "" || strings.Contains(c.part, "app") || slices.ContainsFunc(c.files, func(f string) bool {
+		return strings.HasPrefix(f, "app/") || strings.HasPrefix(f, "wire/") || strings.HasPrefix(f, "internal/api/") || strings.HasPrefix(f, "bench/app/")
+	})
+	var wg sync.WaitGroup
+	wg.Go(func() { // for a moment it leaves a folder in the commit's, which the benchmarks would see
+		if !withApp {
+			return
+		}
+		try("libraries of the app", "the libraries of the app do not build (if they were cut off, the next check goes on from there)", dir, "bash", "libs.sh")
+	})
 	wg.Go(func() {
-		try("build of the daemon", "the daemon does not build", c.src, "go", "build", "-o", filepath.Join(c.dir, "swarm"), "./cmd/swarm")
+		try("build of the daemon", "the daemon does not build", c.src, "go", "build", "-o", c.swarm(), "./cmd/swarm")
 	})
 	wg.Go(func() { try("go vet", "go vet complains", c.src, "go", "vet", "./...") })
 	wg.Go(func() { try("build of the benchmarks", "the benchmarks do not build", c.src, tests...) })
-	wg.Go(func() {
-		app := filepath.Join(c.src, "app")
-		if try("libraries of the app", "the libraries of the app do not build (if they were cut off, the next check goes on from there)", app, "bash", "libs.sh") {
-			try("build of the app", "the app does not build", app, "cargo", "build", "--release", "--locked", "--quiet")
-		}
-	})
 	wg.Wait()
-	return len(c.bad) == 0
+	if ctx.Err() != nil {
+		return nil
+	}
+	go func() {
+		app <- withApp && try("build of the app", "the app does not build", dir, "cargo", "build", "--release", "--locked", "--quiet")
+	}()
+	jobs, err := c.jobs(ctx, testing)
+	if err == nil && c.part != "" {
+		jobs, err = c.choose(jobs)
+	}
+	if err != nil {
+		cancel()
+		<-app
+		return err
+	}
+	g := newGate(runtime.NumCPU(), len(jobs))
+	again := make([]*late, len(jobs))
+	for i, j := range jobs {
+		if j.name == "app" {
+			wg.Go(func() {
+				if there := <-app; there {
+					again[i] = c.bench(ctx, g.begin(), j, testing)
+				} else {
+					g.begin().end()
+				}
+			})
+			continue
+		}
+		t := g.begin() // here, so that they begin in this order
+		wg.Go(func() { again[i] = c.bench(ctx, t, j, testing) })
+	}
+	wg.Wait()
+	for _, l := range again {
+		if l != nil && ctx.Err() == nil {
+			c.repeat(ctx, *l, testing)
+		}
+	}
+	return nil
 }
 
 // environments gives what the building and the benchmarks find in their environment: only
@@ -314,7 +382,6 @@ func (c *check) environments(ctx context.Context) (building, testing []string, e
 	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
 		building = append(building, "XDG_CACHE_HOME="+v) // where the libraries of the app are kept
 	}
-	// The benchmarks get an empty home: no Git settings of the person, and no login.
-	empty := filepath.Join(c.dir, "home")
-	return building, append(both, "HOME="+empty), os.Mkdir(empty, 0o700)
+	// Each benchmark gets an empty home later: no Git settings of the person, and no login.
+	return building, both, nil
 }

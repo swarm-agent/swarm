@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"swarm/bench/kit"
 	"swarm/internal/provider"
 	"swarm/internal/provider/claudecode"
 )
@@ -218,8 +219,10 @@ func main() {
 	os.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	claude = claudecode.New(filepath.Join(dir, "work"))
 
-	var wg sync.WaitGroup
-	for _, f := range []func(){
+	var wg, others sync.WaitGroup
+	others.Add(8)
+	const closed = 5 // the one of these that measures
+	for i, f := range []func(){
 		func() { // the connection breaks right after a call
 			c := open("broken", "")
 			defer c.Close()
@@ -259,9 +262,12 @@ func main() {
 		func() { // closing while tools run, and going on later
 			c := open("closed", "")
 			r, _ := step("closed", c, person("go"))
+			others.Wait() // nothing else runs while this is measured
+			done := kit.Quiet()
 			began := time.Now()
 			c.Close()
 			took := time.Since(began)
+			done()
 			time.Sleep(time.Second)
 			say(took < time.Second && len(s.bodies("closed")) == 1, "closed", "ended in %d ms after %d request", took.Milliseconds(), len(s.bodies("closed")))
 			c = open("closed", "", person("go"), provider.Message{Role: provider.Assistant, Calls: r.Calls, State: r.State})
@@ -298,7 +304,12 @@ func main() {
 			say(errors.As(err, &e) && e.Kind == provider.Bad, "refused", "%v", err)
 		},
 	} {
-		wg.Go(f)
+		wg.Go(func() {
+			f()
+			if i != closed {
+				others.Done()
+			}
+		})
 	}
 	wg.Wait()
 	if failed {

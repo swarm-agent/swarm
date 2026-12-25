@@ -11,7 +11,8 @@
 // with 8 needs less for the same than one with 12. Every other limit is always the same.
 //
 //	go run ./bench/core          every part, about a minute
-//	go run ./bench/core crash    one part: speed, fast, one, rules, restarts or crash
+//	go run ./bench/core crash    one part: speed, fast, one, rules, restarts,
+//	                             stopping or crash
 package main
 
 import (
@@ -98,6 +99,7 @@ func load(name string, agents, rate, secs int, limits [6]float64, fits int) {
 	if agents > 1 {
 		s.sessions(500-agents, "old", "script/tokens=20")
 	}
+	done := Quiet()
 	var before float64
 	if fits != none {
 		before = sorting()
@@ -149,10 +151,13 @@ func load(name string, agents, rate, secs int, limits [6]float64, fits int) {
 	wg.Wait()
 	if fits != none {
 		work := max(before, sorting())
+		done()
 		limits[fits] = math.Round(limits[fits]*(1+min(max(work/quiet-1, 0), .5)/2)*100) / 100
 		// Both are kept in the result, as they are not the same everywhere.
 		Number(name+" fixed work, ms", work, 0)
 		Number(name+" limit for "+map[int]string{cores: "cpu cores", setting: "setting p99 ms"}[fits], limits[fits], 0)
+	} else {
+		done()
 	}
 	Number(name+" tokens/s seen", rate2, 0)
 	if rate2 < float64(agents*rate)*.95 {
@@ -340,6 +345,7 @@ func crash() {
 		sent[id] = append(sent[id], words)
 		sentMu.Unlock()
 	}
+	done := Quiet()
 	ctx, stop := context.WithCancel(bg)
 	ws := make([]*watcher, clients)
 	var following, sending sync.WaitGroup
@@ -421,6 +427,7 @@ func crash() {
 	caughtUp := MS(still)
 	stop()
 	following.Wait()
+	done()
 
 	truth := make([]map[int]text, agents)
 	Each(agents, func(i int) { truth[i] = verify(s, ids[i], script, sent[ids[i]]) })
@@ -562,14 +569,15 @@ func rules() {
 // restarts checks half-written text and shutdown, where a clean finish cannot
 // hide a mistake.
 func restarts() {
-	fmt.Println("restarts: half-written text through a crash, stop and shutdown while things go wrong")
+	fmt.Println("restarts: half-written text through a crash and a shutdown")
 	s := begin()
 	defer s.Finish()
 	// One long answer beside many agents whose steps end all the time.
-	const long, late = "script/tokens=100000&rate=200&wait=1000", "script/tokens=30&rate=100&wait=3000"
+	const long = "script/tokens=100000&rate=200&wait=1000"
 	churn := s.sessions(200, "churn", "script/tokens=5&rate=20&steps=100000")
 	slow := s.sessions(100, "slow", long)
 	ids := slices.Concat(churn, slow)
+	done := Quiet()
 	Each(len(ids), func(i int) { Must(s.C.Send(bg, ids[i], "", "x")) })
 	var seen atomic.Int64
 	ctx, stop := context.WithCancel(bg)
@@ -611,6 +619,15 @@ func restarts() {
 	}
 	stop()
 	Each(len(ids), func(i int) { Must(s.C.Stop(bg, ids[i])) })
+	done()
+}
+
+// stopping is the other half of restarts, with a Swarm of its own.
+func stopping() {
+	fmt.Println("stopping: a stop right after a restart, a message while a step fails, and shutdown with a full disk")
+	s := begin()
+	defer s.Finish()
+	const late = "script/tokens=30&rate=100&wait=3000"
 
 	// Stopping before the new try has a word keeps the old text.
 	id := s.sessions(1, "late", late)[0]
@@ -620,7 +637,7 @@ func restarts() {
 	s.Start()
 	Must(s.C.Stop(bg, id))
 	if m := Must(s.C.Messages(bg, id, 1, 10)); len(m) != 1 || !m[0].Cut || m[0].Text == "" || !strings.HasPrefix(scripted.Text("x", 1, 30, false), m[0].Text) {
-		Wrong("restarts: stopping right after a restart lost the text: %+v", m)
+		Wrong("stopping: stopping right after a restart lost the text: %+v", m)
 	}
 	// A message sent while a step fails is still answered.
 	id = s.sessions(1, "fails", "script/tokens=20&rate=100&fail=1")[0]
@@ -629,11 +646,12 @@ func restarts() {
 	Must(s.C.Send(bg, id, "", "y"))
 	time.Sleep(600 * time.Millisecond)
 	if ses := Must(s.C.Session(bg, id)); ses.Status != wire.Failed || ses.Steps != 2 {
-		Wrong("restarts: a message sent while a step failed was not tried: %+v", ses)
+		Wrong("stopping: a message sent while a step failed was not tried: %+v", ses)
 	}
 	// Swarm can be stopped while the disk refuses writes, and carries on after.
 	const script = "script/tokens=30&rate=60&steps=2"
 	disk := s.sessions(20, "disk", script)
+	done := Quiet()
 	Each(20, func(i int) { Must(s.C.Send(bg, disk[i], "", "d")) })
 	time.Sleep(200 * time.Millisecond)
 	exec.Command("prlimit", "--pid", fmt.Sprint(s.Cmd.Process.Pid), "--fsize=0:").Run()
@@ -643,6 +661,7 @@ func restarts() {
 	s.End(syscall.SIGTERM)
 	kill.Stop()
 	Number("stop with a full disk, ms", MS(t), 4000)
+	done()
 	s.Start()
 	for _, id := range disk {
 		for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && Must(s.C.Session(bg, id)).Status != wire.Idle; {
@@ -673,7 +692,8 @@ func full() {
 	const agents = 200
 	fmt.Printf("full: the plan is used up while %d agents work, and Swarm is killed meanwhile\n", agents)
 	s := begin()
-	end := time.Now().Add(4 * time.Second)
+	quiet := Quiet()
+	end := time.Now().Add(3 * time.Second)
 	script := fmt.Sprintf("script/tokens=20&rate=200&steps=2&full=%d", end.UnixMilli())
 	ids := s.sessions(agents, "full", script)
 	busy := s.sessions(1, "busy", fmt.Sprintf("script/tokens=20&rate=200&busy=%d", end.UnixMilli()))[0]
@@ -705,6 +725,7 @@ func full() {
 	}
 	s.WaitIdle(30 * time.Second)
 	Number("full: until all were done, s", time.Since(end).Seconds(), 10)
+	quiet()
 	for i, id := range append(ids, busy) {
 		x := Must(s.C.Session(bg, id))
 		if x.Status != wire.Idle || x.Rests != 0 || x.Error != "" {
@@ -729,5 +750,6 @@ func main() {
 		Part{Name: "one", Run: func() { load("one", 1, 5000, 5, [6]float64{0.3, 60, 5, 25, 50, 50}, none) }},
 		Part{Name: "rules", Run: rules},
 		Part{Name: "restarts", Run: restarts},
+		Part{Name: "stopping", Run: stopping},
 		Part{Name: "crash", Run: crash})
 }

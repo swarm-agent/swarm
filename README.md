@@ -104,12 +104,13 @@ Agents that work on Swarm itself build it quickly with the environment in
     go run ./cmd/check                 # the last commit of this folder
     go run ./cmd/check COMMIT          # or any other: a branch, or the start of its number
     go run ./cmd/check -keep FOLDER    # also keeps all output, and the pictures if bench/app fails
+    go run ./cmd/check -part changed   # a quick look at this folder as it is, also at what is in no commit
 
 Looks for keys, tokens and home folders in the new lines, builds the daemon and the app, and runs `go vet`
 and every benchmark that uses no plan. It ends with a few lines: the commit, **GOOD**, **BAD** and why, or
 **NOT CHECKED** and why. Only GOOD exits with 0.
 
-- It takes about seven minutes, and nine or more when a benchmark runs again. The first time after a
+- It takes about three and a half minutes with 8 processors, and up to a minute more for each benchmark that runs again. The first time after a
   change to the app's libraries it builds those too: eight to nine minutes more, with 6 processors. An
   agent gives the command 1800 seconds; if that is not enough for the libraries, the next run goes on
   where this one was cut off.
@@ -120,9 +121,12 @@ and every benchmark that uses no plan. It ends with a few lines: the commit, **G
   home folder of a user is BAD, also in a commit message, and also if a later commit removes it, because every
   commit is published. It names file, line and commit, never the value, and then builds nothing. Names in
   examples, such as `/home/me` and `/home/you`, are fine: the list is in `cmd/check/lines.go`.
-- The building runs all at once. Then each benchmark runs alone, because other work makes it late. One
-  that fails only on time or processor use runs once more, and the second result counts. Everything else
-  that fails counts at once.
+- What tests only correctness runs at the same time, also while the app is still being built. All that has a
+  limit is measured afterwards, each alone: a benchmark says with `kit.Quiet` when. One that fails only on
+  time or processor use runs once more, and the second result counts. Everything else that fails counts at once.
+- `-part changed` runs only the parts that look at what differs from `$SWARM_BASE` or `@{upstream}`: the list is
+  in `cmd/check/part.go`. It leaves out the longest ones and names all that it did not run. `-part work/auto,chat`
+  runs these. It never says GOOD, and says NOT CHECKED when a commit is to be delivered.
 - A second check on the same computer waits until the first has ended. Other work on the computer can
   still make a benchmark late, so a late one is shown with how busy the computer was.
 - Nothing stays behind, also when it is interrupted, and `bench/results` of your folder does not change.

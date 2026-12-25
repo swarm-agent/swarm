@@ -405,6 +405,7 @@ func many() {
 	fmt.Printf("many: %d tasks in files of their own, and %d that all change the same line\n", apart, together)
 	w := newWorld()
 	defer w.end()
+	done := Quiet()
 	began := time.Now()
 	Each(apart+together, func(i int) {
 		if i < apart {
@@ -415,6 +416,7 @@ func many() {
 	})
 	w.WaitIdle(3 * time.Minute)
 	Number("many: until all is merged, s", time.Since(began).Seconds(), 90)
+	done()
 	back := 0
 	var first, last int64
 	for _, t := range Must(w.C.Tasks(bg, w.chat)) {
@@ -459,6 +461,7 @@ func stop() {
 		}
 		Must(w.C.StartTask(bg, wire.NewTask{Chat: chat, Project: "App", Title: fmt.Sprint("t", i), Brief: "go", Model: script(steps, []calls{write(fmt.Sprintf("%s/%d.txt", chat, i), "again\n")}) + "&as=anthropic/claude-haiku-5-5&in=1000&out=100"}))
 	}
+	done := Quiet()
 	Each(2*n, func(i int) { task([]string{mine, other}[i%2], i/2) })
 	works := func(chat string) (k int) {
 		list, _, err := w.C.Sessions(bg, 1000)
@@ -493,6 +496,7 @@ func stop() {
 	began = time.Now()
 	Must(w.C.StopAll(bg, ""))
 	Number("stop: everything, s", time.Since(began).Seconds(), 5)
+	done()
 	if s := Must(w.C.Status(bg)); s.Running > 0 {
 		Wrong("%d still work after everything was stopped", s.Running)
 	}

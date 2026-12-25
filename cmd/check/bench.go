@@ -1,27 +1,31 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"swarm/bench/kit"
 )
 
 type benchmark struct {
-	name string
-	kit  bool // it leaves its result in bench/results
+	name  string
+	kit   bool // it leaves its result in a file
+	parts bool // it has parts that can run by themselves
 }
 
-// benches use no plan. Each runs alone: all but bench/app have limits on time, and the window
-// of that one comes up late on a busy computer.
-var benches = []benchmark{{"permit", true}, {"claudecode", false}, {"app", true}, {"usage", true}, {"chat", true}, {"merge", true}, {"core", true}, {"work", true}}
+// benches use no plan. Those with long parts come first, so that nothing has to wait for them.
+var benches = []benchmark{{"merge", true, true}, {"work", true, true}, {"core", true, true}, {"chat", true, true}, {"usage", true, true}, {"permit", true, true},
+	{"app", true, false}, {"claudecode", false, false}}
 
 // others in the folder bench: two are no benchmarks, and three use the plan of the person.
 var others = []string{"kit", "results", "orchestrator", "agents", "provider"}
@@ -47,56 +51,118 @@ func (c *check) known() error {
 	return nil
 }
 
-// bench runs a benchmark, and once more if it was only too slow or used too much of the processors.
-func (c *check) bench(ctx context.Context, b benchmark, env []string) {
-	busy := othersBusy()
-	wrong, late := c.once(ctx, b, b.name, env)
+// job is a part of a benchmark, or all of one that has no parts.
+type job struct {
+	benchmark
+	part string
+	n    int
+}
+
+func (j job) String() string { return strings.TrimSpace("bench/" + j.name + " " + j.part) }
+
+// jobs asks the benchmarks which parts they have, so that no part can be left out.
+func (c *check) jobs(ctx context.Context, env []string) (list []job, err error) {
+	for _, b := range benches {
+		parts := []string{""}
+		if b.parts {
+			cmd := exec.CommandContext(ctx, c.bin(b))
+			cmd.Dir, cmd.Env = c.src, append(slices.Clone(env), kit.Lists+"=1", "TMPDIR="+c.dir)
+			out, err := cmd.Output()
+			if parts = strings.Fields(string(out)); err != nil || len(parts) == 0 {
+				return nil, fmt.Errorf("bench/%s does not say which parts it has: %v", b.name, err)
+			}
+		}
+		for _, p := range parts {
+			list = append(list, job{b, p, len(list)})
+		}
+	}
+	return list, nil
+}
+
+func (c *check) bin(b benchmark) string { return filepath.Join(c.dir, "bin", b.name) }
+
+// late is a job that failed only on time or processor use.
+type late struct {
+	job
+	why string
+}
+
+// bench runs a job, and gives it back if it was only too slow or used too much of the processors.
+func (c *check) bench(ctx context.Context, t *turn, j job, env []string) *late {
+	wrong, slow := c.once(ctx, t, j, j.String(), env)
 	if ctx.Err() != nil || len(wrong) == 0 {
-		return
+		return nil
 	}
-	first := fmt.Sprintf("%s (other programs kept %d%% of the processors busy just before)", short(wrong), busy)
-	if !late {
-		c.wrong("bench/%s: %s", b.name, short(wrong))
-		return
+	if !slow {
+		c.wrong("%s: %s", j, short(wrong))
+		return nil
 	}
-	say("bench/%s failed only on time or processor use, so it runs once more", b.name)
-	busy = othersBusy()
-	wrong, late = c.once(ctx, b, b.name+", again", env)
+	return &late{j, short(wrong)}
+}
+
+// repeat runs one that was late once more, when all the others have ended.
+func (c *check) repeat(ctx context.Context, l late, env []string) {
+	busy := othersBusy()
+	say("%s failed only on time or processor use, so it runs once more; other programs keep %d%% of the processors busy", l.job, busy)
+	wrong, slow := c.once(ctx, newGate(1, 1).begin(), l.job, l.String()+", again", env)
 	switch {
 	case ctx.Err() != nil:
 	case len(wrong) == 0:
-		c.note("bench/%s failed once only on time or processor use, and was good when it was repeated: %s", b.name, first)
-	case late:
-		c.wrong("bench/%s fails only on time or processor use, twice: %s; and again: %s (%d%% busy)", b.name, first, short(wrong), busy)
+		c.note("%s failed once only on time or processor use, and was good when it was repeated: %s", l.job, l.why)
+	case slow:
+		c.wrong("%s fails only on time or processor use, twice: %s; and again: %s (other programs kept %d%% of the processors busy just before)", l.job, l.why, short(wrong), busy)
 	default:
-		c.wrong("bench/%s: %s; before that it failed only on time or processor use: %s", b.name, short(wrong), first)
+		c.wrong("%s: %s; before that it failed only on time or processor use: %s", l.job, short(wrong), l.why)
 	}
 }
 
-// once runs a benchmark, and gives what was wrong and whether that was only time or processor use.
-func (c *check) once(ctx context.Context, b benchmark, title string, env []string) (wrong []string, late bool) {
-	file := filepath.Join(c.src, "bench", "results", b.name+".jsonl")
-	before, _ := os.ReadFile(file)
-	r := c.run(ctx, "bench/"+title, 8*time.Minute, env, c.src, filepath.Join(c.dir, "bin", b.name))
-	defer sweep(c.dir)
+// once runs a job, and gives what was wrong and whether that was only time or processor use.
+func (c *check) once(ctx context.Context, t *turn, j job, title string, env []string) (wrong []string, late bool) {
+	defer t.end()
 	if ctx.Err() != nil {
 		return nil, false
 	}
+	// Its own folder and home, so that what it leaves running can be told from the others.
+	dir := filepath.Join(c.dir, fmt.Sprint("b", j.n))
+	defer os.RemoveAll(dir)
+	defer sweep(dir)
+	if err := errors.Join(os.Mkdir(dir, 0o700), os.Mkdir(filepath.Join(dir, "home"), 0o700)); err != nil {
+		return []string{err.Error()}, false
+	}
+	file, socket := filepath.Join(dir, "result"), filepath.Join(dir, "gate")
+	env = append(slices.Clone(env), "TMPDIR="+dir, "HOME="+filepath.Join(dir, "home"), kit.Tests+"="+c.swarm(), kit.Results+"="+file, kit.Gate+"="+socket)
+	args := []string{c.bin(j.benchmark)}
+	if j.part != "" && j.name != "permit" { // which has only one that is free, and takes the name of a model
+		args = append(args, j.part)
+	}
+	stop, err := t.listen(socket)
+	if err != nil {
+		return []string{err.Error()}, false
+	}
+	defer stop()
+	r := c.run(ctx, title, t.over(8*time.Minute), env, c.src, args...)
+	if ctx.Err() != nil {
+		return nil, false
+	}
+	t.end()
+	if t.alone > 0 {
+		c.measured += t.alone
+		say("%-26s %6.1f s  of its time it was alone", title, t.alone.Seconds())
+	}
 	for l := range strings.Lines(r.text) {
 		if strings.Contains(l, "(not checked: ") {
-			c.note("bench/%s: %s", b.name, strings.TrimSpace(l))
+			c.note("%s: %s", j, strings.TrimSpace(l))
 		}
 	}
 	if r.failed != "" || r.code > 1 {
 		return []string{r.why(lastLines)}, false
 	}
-	if !b.kit {
+	if !j.kit {
 		return spoken(r)
 	}
-	after, _ := os.ReadFile(file)
-	line, ok := bytes.CutPrefix(after, before)
+	line, _ := os.ReadFile(file)
 	var res result
-	if !ok || json.Unmarshal(line, &res) != nil {
+	if json.Unmarshal(line, &res) != nil {
 		return []string{"it left no result: " + r.why(lastLines)}, false
 	}
 	if res.Version == "" || !strings.HasPrefix(c.commit, res.Version) {
