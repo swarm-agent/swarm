@@ -45,7 +45,7 @@ impl Render for Tip {
     fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
         let t = self.0;
         let lines = self.1.iter().enumerate().map(|(i, l)| div().text_color(if i == 0 { t.text } else { t.muted }).child(l.clone()));
-        col().max_w(px(320.)).px(px(12.)).py(px(8.)).rounded(px(8.)).bg(t.card).border_1().border_color(t.strong).font_family(FONT).text_size(px(13.)).line_height(px(19.)).children(lines)
+        col().max_w(px(320.)).px(px(12.)).py(px(8.)).rounded(t.round(8.)).bg(t.card).border_1().border_color(t.strong).font_family(t.font()).text_size(px(13.)).line_height(px(19.)).children(lines)
     }
 }
 
@@ -80,13 +80,13 @@ impl App {
             .px(px(10.))
             .py(px(8.))
             .gap(px(10.))
-            .rounded(px(8.))
+            .rounded(t.round(8.))
             .cursor_pointer()
             .text_size(px(14.5))
             .hover(move |s| s.bg(t.hover))
             .child(div().w(px(14.)).text_center().text_color(t.accent).font_weight(FontWeight::BOLD).child("+"))
             .child(div().flex_1().child("New thread"))
-            .when(self.page == Page::Thread && self.swarm.read(cx).open.is_empty(), |d| d.bg(t.accent.opacity(0.14)))
+            .when(self.page == Page::Thread && self.swarm.read(cx).open.is_empty(), |d| d.bg(t.pick))
             .child(small(&t, if cfg!(target_os = "macos") { "⌘N" } else { "Ctrl N" }))
             .on_click(cx.listener(|a, _, window, cx| a.open("", window, cx)))
     }
@@ -102,10 +102,10 @@ impl App {
             .px(px(10.))
             .py(px(7.))
             .gap(px(10.))
-            .rounded(px(8.))
+            .rounded(t.round(8.))
             .cursor_pointer()
             .hover(move |s| s.bg(t.hover))
-            .when(on, |d| d.bg(t.accent.opacity(0.14)))
+            .when(on, |d| d.bg(t.pick))
             .on_click(cx.listener(move |a, _, window, cx| a.open(&to, window, cx)))
     }
 
@@ -120,8 +120,8 @@ impl App {
             _ if runs > 0 => sign(&t, State::Working),
             _ => small(&t, brief(x.updated)).flex_none(),
         };
-        let line = |left: String, right: AnyElement| row().h(px(21.)).justify_between().child(small(&t, left)).child(right);
-        let cost = small(&t, cost).into_any_element();
+        let line = |left: String, right: AnyElement| row().h(px(21.)).gap(px(8.)).child(cut(13., left).text_color(t.faint)).child(right);
+        let cost = small(&t, cost).flex_none().into_any_element();
         self.line(("thread", i), x, cx).child(
             col().flex_1().min_w_0().child(row().gap(px(10.)).child(cut(14.5, x.name())).child(end)).map(|d| match (runs, about.agents) {
                 (0, 0) => d,
@@ -172,7 +172,7 @@ impl App {
     pub fn machine(&self, m: &Machine, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let bar = |name: &'static str, part: f32, text: String| {
-            row().gap(px(10.)).child(small(&t, name).flex_none().w(px(52.))).child(meter(&t, part).flex_1()).child(small(&t, text).flex_none().w(px(62.)).text_right())
+            row().gap(px(10.)).child(small(&t, name).flex_none().w(px(52.))).child(meter(&t, part).flex_1()).child(small(&t, text).flex_none().w(px(76.)).whitespace_nowrap().text_right())
         };
         col()
             .gap(px(5.))
@@ -204,7 +204,7 @@ impl App {
     pub fn project_chips(&self, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let list = &self.swarm.read(cx).world().projects;
-        let chips = list.iter().enumerate().take(8).map(|(i, p)| self.about(link(&t, ("chip", i), format!("In {}…", p.name)).px(px(12.)).py(px(6.)).border_1().border_color(t.line), i, cx));
+        let chips = list.iter().enumerate().take(8).map(|(i, p)| self.about(chip(&t, ("chip", i), format!("In {}…", p.name)).px(px(12.)).py(px(6.)), i, cx));
         div().flex().flex_wrap().gap(px(8.)).children(chips)
     }
 

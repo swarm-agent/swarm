@@ -14,6 +14,7 @@ mod state;
 mod swarm;
 mod switch;
 mod text_input;
+mod theme;
 mod update;
 mod world;
 

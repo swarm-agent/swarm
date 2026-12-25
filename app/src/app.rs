@@ -4,12 +4,14 @@ use gpui::prelude::*;
 use gpui::{Context, Entity, FocusHandle, Focusable, Window, actions, div, px};
 
 use crate::home::Page;
+use crate::home::sides::{Pull, Side};
 use crate::kit::*;
 use crate::reading::Reading;
 use crate::place::Place;
 use crate::state::{Role, Swarm, Told};
 use crate::switch::Switch;
 use crate::text_input::TextInput;
+use crate::theme::themes;
 use crate::update::Update;
 
 actions!(app, [Send, New, FoldLeft, FoldRight, Settings, Back]);
@@ -17,12 +19,13 @@ actions!(app, [Send, New, FoldLeft, FoldRight, Settings, Back]);
 pub struct App {
     pub swarm: Entity<Swarm>,
     pub theme: Theme,
-    light: bool,
     pub input: Entity<TextInput>,
     pub reading: Reading,
     /// Has the keys while there is no box to write in.
     pub focus: FocusHandle,
     pub page: Page,
+    /// A panel that is pulled wider or to another side now.
+    pub pull: Pull,
     /// Whose models are shown to choose from.
     pub picking: Option<Role>,
     /// The project that is about to be removed, if the person is sure.
@@ -43,15 +46,16 @@ pub struct App {
 
 impl App {
     pub fn new(place: Place, window: &mut Window, cx: &mut Context<Self>) -> App {
-        let theme = Theme::dark();
+        let theme = Theme::of("");
         let trial = place.trial;
         let swarm = cx.new(|cx| Swarm::new(place, cx));
         let input = cx.new(|cx| TextInput::new("", theme.input(), cx));
         cx.observe(&swarm, |a, s, cx| {
             // Who has projects and no open suggestion is not new here, or not any more:
             // projects can also be added by just saying so.
-            if s.read(cx).look().light != a.light {
-                a.turn(cx);
+            let theme = Theme::of(&s.read(cx).look().theme);
+            if theme.id != a.theme.id {
+                a.wear(theme, cx);
             }
             a.arrived(cx);
             let s = s.read(cx);
@@ -89,7 +93,7 @@ impl App {
         .detach();
         window.focus(&input.focus_handle(cx));
         let switch = Switch::new(theme.input(), cx);
-        App { switch, copied: false, swarm, theme, light: false, input, reading: Reading::default(), focus: cx.focus_handle(), page: Page::Thread, picking: None, removing: None, stopping: None, inside: false, update: Update::None, trial }
+        App { switch, copied: false, swarm, theme, input, reading: Reading::default(), focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, removing: None, stopping: None, inside: false, update: Update::None, trial }
     }
 
     pub fn send(&mut self, _: &mut Window, cx: &mut Context<Self>) {
@@ -127,10 +131,13 @@ impl App {
         cx.notify();
     }
 
-    pub fn fold_side(&mut self, left: bool, cx: &mut Context<Self>) {
+    pub fn fold_side(&mut self, side: Side, cx: &mut Context<Self>) {
         if self.inside {
-            let side = move |l: &mut crate::state::Look| if left { l.no_left = !l.no_left } else { l.no_right = !l.no_right };
-            self.swarm.update(cx, |s, cx| s.set_look(side, cx));
+            let fold = move |l: &mut crate::state::Look| match side {
+                Side::Threads => l.no_left = !l.no_left,
+                Side::Agents => l.no_right = !l.no_right,
+            };
+            self.swarm.update(cx, |s, cx| s.set_look(fold, cx));
         }
     }
 
@@ -164,9 +171,8 @@ impl App {
         cx.notify();
     }
 
-    fn turn(&mut self, cx: &mut Context<Self>) {
-        self.light = !self.light;
-        self.theme = if self.light { Theme::light() } else { Theme::dark() };
+    fn wear(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        self.theme = theme;
         self.input.update(cx, |i, _| i.set_colors(self.theme.input()));
         self.switch.set_colors(self.theme.input(), cx);
         cx.notify();
@@ -177,8 +183,8 @@ impl App {
         let t = self.theme;
         let s = self.swarm.read(cx);
         let (out, example) = (s.signed_out, s.example.is_some());
-        let on = move |d: gpui::Stateful<gpui::Div>| d.bg(t.accent.opacity(0.16)).text_color(t.text);
-        let mut bar = row().flex_none().h(px(44.)).px(px(12.)).gap(px(2.)).bg(t.panel).border_t_1().border_color(t.line);
+        let on = move |d: gpui::Stateful<gpui::Div>| d.bg(t.pick).text_color(t.text);
+        let mut bar = row().flex_none().h(px(44.)).px(px(12.)).gap(px(2.)).bg(t.panel).border_t_1().border_color(t.edge);
         bar = bar.child(link(&t, "again", "First start").when(!self.inside, on).on_click(cx.listener(|a, _, _, cx| a.again(cx))));
         bar.child(div().flex_1())
             .when(self.inside, |d| {
@@ -193,7 +199,7 @@ impl App {
                     a.again(cx);
                 })))
             })
-            .child(link(&t, "light", if self.light { "Dark" } else { "Light" }).on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.set_look(|l| l.light = !l.light, cx)))))
+            .children(themes().map(|x| link(&t, x.id, x.name).when(x.id == t.id, on).on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.set_look(|l| l.theme = x.id.into(), cx))))))
     }
 }
 
@@ -215,8 +221,8 @@ impl Render for App {
                     a.open("", window, cx);
                 }
             }))
-            .on_action(cx.listener(|a, _: &FoldLeft, _, cx| a.fold_side(true, cx)))
-            .on_action(cx.listener(|a, _: &FoldRight, _, cx| a.fold_side(false, cx)))
+            .on_action(cx.listener(|a, _: &FoldLeft, _, cx| a.fold_side(Side::Threads, cx)))
+            .on_action(cx.listener(|a, _: &FoldRight, _, cx| a.fold_side(Side::Agents, cx)))
             .on_action(cx.listener(|a, _: &Settings, window, cx| {
                 if a.inside {
                     a.show(Page::Settings, window, cx);
@@ -230,7 +236,7 @@ impl Render for App {
                 }
             }))
             .bg(t.bg)
-            .font_family(FONT)
+            .font_family(t.font())
             .text_color(t.text)
             .child(div().flex_1().min_h_0().child(screen))
             .children(self.lost(cx))

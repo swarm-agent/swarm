@@ -8,10 +8,12 @@ Swarm in a window: Rust and [GPUI](https://gpui.rs). It is one client of the
     ./target/release/swarm-app
 
 `--try` opens a new, empty Swarm that is gone when the window closes, with a bar at the
-bottom to begin again, fill it with a made-up busy day, and switch between light and dark. It looks in your real home folder, or the one
+bottom to begin again, fill it with a made-up busy day, and switch between the themes. It looks in your real home folder, or the one
 given with `--home`. Agents that are started there do real work, in copies.
 
-Both sides of the main screen fold away: Ctrl B the threads, Ctrl Alt B the agents. Ctrl N
+The panels beside the middle, threads and agents, each have a button in their head that folds
+them away (also Ctrl B and Ctrl Alt B). Pull the edge of one to make it wider, and pull its
+head to put it on the other side. The settings have five themes to choose from. Ctrl N
 begins a thread, Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd instead of
 Ctrl. How the window looks is kept in Swarm, as the setting `app`.
 
@@ -92,12 +94,14 @@ environment for agents that work on Swarm has
 | `src/place.rs` | where Swarm is, and the small file that keeps it |
 | `src/switch.rs` | going over to another Swarm, and what is said while there is no way to it |
 | `src/state.rs` | what the app knows and can do; no screen has knowledge of its own |
-| `src/kit.rs` | colors and small parts |
+| `src/theme.rs` | the themes: colors, corners, lines and a font. A new one is one more line there |
+| `src/kit.rs` | small parts |
 | `src/chat.rs` | the conversation and the box to write in |
 | `src/reading.rs` | where you are in the conversation: at the end it follows, further up the text stays in place |
 | `src/onboarding.rs` | the first start: a conversation that ends with your projects |
 | `src/permit.rs` | Auto or Bypass, and the commands that wait for you |
 | `src/home` | the main screen: threads on the left, the open one in the middle, its agents on the right; automations, usage and settings |
+| `src/home/sides.rs` | the panels beside the middle: folding, moving, widening |
 | `src/world.rs` | projects, threads, agents, computers and what was used |
 | `src/example.rs` | the made-up busy day, only for `--try` |
 | `src/text_input.rs` | the text field |

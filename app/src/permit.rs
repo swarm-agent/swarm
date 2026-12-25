@@ -39,7 +39,7 @@ impl App {
                 .gap(px(6.))
                 .cursor_pointer()
                 .hover(move |s| s.border_color(t.strong))
-                .when(on, |d| d.border_color(t.accent).bg(t.accent.opacity(0.1)))
+                .when(on, |d| d.border_color(t.accent))
                 .child(row().gap(px(10.)).child(tick(&t, on)).child(div().text_size(px(15.)).font_weight(FontWeight::BOLD).child(name)).child(small(&t, tag)))
                 .child(body(&t, about).text_size(px(14.)).line_height(px(20.)))
                 .on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.set_bypass(to, cx))))
@@ -78,7 +78,7 @@ impl App {
                                 .child(link(&t, ("asks", i), x.name()).px(px(0.)).text_size(px(14.)).text_color(t.text).font_weight(FontWeight::BOLD).max_w(px(330.)).truncate().on_click(cx.listener(move |a, _, window, cx| a.open(&to, window, cx))))
                                 .child(small(&t, format!("{place} wants to run").trim().to_string())),
                         )
-                        .child(div().w_full().min_w_0().px(px(10.)).py(px(7.)).rounded(px(7.)).bg(t.bg).font_family(MONO).text_size(px(13.)).line_height(px(19.)).child(part(&a.command)))
+                        .child(div().w_full().min_w_0().px(px(10.)).py(px(7.)).rounded(t.round(7.)).bg(t.bg).font_family(MONO).text_size(px(13.)).line_height(px(19.)).child(part(&a.command)))
                         .child(row().gap(px(8.)).child(body(&t, sentence(&a.why)).flex_1().min_w_0().text_size(px(14.)).line_height(px(20.))).child(answer("refuse", "Don't allow", false, false)).child(answer("allow", "Allow", true, true))),
                 )
             }))

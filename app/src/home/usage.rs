@@ -53,7 +53,7 @@ fn projects(t: &Theme, w: &World) -> Div {
         row()
             .gap(px(14.))
             .child(div().flex().flex_none().w(px(160.)).child(cut(14., name)))
-            .child(div().flex().flex_1().h(px(10.)).child(div().h_full().rounded_r(px(4.)).bg(t.accent).w(relative((u.cost_nanos as f32 / most).max(0.004)))))
+            .child(div().flex().flex_1().h(px(10.)).child(div().h_full().rounded_r(t.round(4.)).bg(t.accent).w(relative((u.cost_nanos as f32 / most).max(0.004)))))
             .child(small(t, format!("{} tokens", short(u.input + u.output))).flex_none().w(px(100.)).text_right())
             .child(div().flex_none().w(px(84.)).text_right().text_size(px(14.)).child(dollars(u.cost_nanos)))
     }))
@@ -78,7 +78,7 @@ fn chart(t: &Theme, w: &World) -> Div {
             .hover(move |s| s.bg(t.hover))
             .tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into())
             .when(Some(i) == top, |d| d.child(small(&t, dollars(most)).whitespace_nowrap()))
-            .child(div().w_full().min_w_0().max_w(px(22.)).h(relative(0.8 * h.used.cost_nanos as f32 / most as f32)).when(h.used.cost_nanos > 0, |d| d.min_h(px(2.))).rounded_t(px(4.)).bg(t.accent))
+            .child(div().w_full().min_w_0().max_w(px(22.)).h(relative(0.8 * h.used.cost_nanos as f32 / most as f32)).when(h.used.cost_nanos > 0, |d| d.min_h(px(2.))).rounded_t(t.round(4.)).bg(t.accent))
     });
     let names = w.hours.iter().enumerate().map(|(i, h)| div().flex_1().min_w_0().child(if i % 6 == 0 { small(&t, h.name.clone()).whitespace_nowrap() } else { div() }));
     col().gap(px(5.)).child(row().h(px(120.)).items_end().gap(px(2.)).border_b_1().border_color(t.line).children(bars)).child(row().gap(px(2.)).children(names))

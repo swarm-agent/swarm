@@ -86,7 +86,7 @@ impl App {
     /// At the top left: which Swarm this is. A click shows the others.
     pub fn which(&self, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
-        let bar = row().id("which").min_w_0().h(px(30.)).px(px(6.)).gap(px(9.)).rounded(px(8.)).child(mark(20.)).child(div().flex_none().text_size(px(16.)).font_weight(FontWeight::BOLD).child("Swarm"));
+        let bar = row().id("which").min_w_0().h(px(30.)).px(px(6.)).gap(px(9.)).rounded(t.round(8.)).child(mark(20.)).child(div().flex_none().text_size(px(16.)).font_weight(FontWeight::BOLD).child("Swarm"));
         if self.trial {
             return bar;
         }
@@ -105,7 +105,7 @@ impl App {
         let t = self.theme;
         let now = &self.swarm.read(cx).place.server;
         let line = |id: usize, name: String, on: bool| {
-            row().id(("swarm", id)).px(px(10.)).py(px(7.)).gap(px(10.)).rounded(px(8.)).cursor_pointer().text_size(px(14.)).hover(move |s| s.bg(t.hover)).child(div().flex_1().min_w_0().truncate().child(name)).when(on, |d| d.child(div().text_color(t.accent).child("✓")))
+            row().id(("swarm", id)).px(px(10.)).py(px(7.)).gap(px(10.)).rounded(t.round(8.)).cursor_pointer().text_size(px(14.)).hover(move |s| s.bg(t.hover)).child(div().flex_1().min_w_0().truncate().child(name)).when(on, |d| d.child(div().text_color(t.accent).child("✓")))
         };
         let inside = match self.switch.menu {
             Menu::Closed => return None,
@@ -136,7 +136,7 @@ impl App {
                     .child(
                         row()
                             .gap(px(8.))
-                            .child(div().flex_1().min_w_0().px(px(10.)).py(px(8.)).rounded(px(8.)).bg(t.bg).border_1().border_color(t.strong).text_size(px(14.)).child(self.switch.name.clone()))
+                            .child(div().flex_1().min_w_0().px(px(10.)).py(px(8.)).rounded(t.round(8.)).bg(t.bg).border_1().border_color(t.strong).text_size(px(14.)).child(self.switch.name.clone()))
                             .child(button(&t, "connect", "Connect", true, good).on_click(cx.listener(|a, _, window, cx| a.add_server(window, cx)))),
                     )
             }

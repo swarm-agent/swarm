@@ -1,4 +1,4 @@
-//! Colors and the small parts that all screens are made of.
+//! The small parts that all screens are made of.
 
 use std::ops::Range;
 use std::time::Duration;
@@ -6,71 +6,7 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{Animation, AnimationExt, AnyElement, canvas, Div, ElementId, FontWeight, HighlightStyle, Hsla, SharedString, Stateful, StyledText, div, pulsating_between, px, rgb};
 
-#[derive(Clone, Copy)]
-pub struct Theme {
-    pub bg: Hsla,
-    pub panel: Hsla,
-    pub card: Hsla,
-    pub hover: Hsla,
-    pub line: Hsla,
-    pub strong: Hsla,
-    pub text: Hsla,
-    pub muted: Hsla,
-    pub faint: Hsla,
-    pub accent: Hsla,
-    pub on_accent: Hsla,
-    pub ok: Hsla,
-    pub err: Hsla,
-}
-
-pub const FONT: &str = "Lato";
-pub const MONO: &str = "JetBrains Mono";
-
-fn c(hex: u32) -> Hsla {
-    rgb(hex).into()
-}
-
-impl Theme {
-    pub fn dark() -> Theme {
-        Theme {
-            bg: c(0x0e1013),
-            panel: c(0x13161a),
-            card: c(0x181b20),
-            hover: c(0x1e2228),
-            line: c(0x262a31),
-            strong: c(0x3a404a),
-            text: c(0xe9ebee),
-            muted: c(0xa3a9b3),
-            faint: c(0x6d7480),
-            accent: c(0x87ceeb),
-            on_accent: c(0x0b1a21),
-            ok: c(0x6fd39a),
-            err: c(0xf08a7c),
-        }
-    }
-
-    pub fn light() -> Theme {
-        Theme {
-            bg: c(0xf6f7f9),
-            panel: c(0xeef0f3),
-            card: c(0xffffff),
-            hover: c(0xe9edf1),
-            line: c(0xdde1e7),
-            strong: c(0xb9c0ca),
-            text: c(0x191c21),
-            muted: c(0x545b66),
-            faint: c(0x808894),
-            accent: c(0x14708f),
-            on_accent: c(0xffffff),
-            ok: c(0x1c8650),
-            err: c(0xb43d2c),
-        }
-    }
-
-    pub fn input(&self) -> crate::text_input::InputColors {
-        crate::text_input::InputColors { placeholder: self.faint, cursor: self.accent, selection: self.accent.opacity(0.3) }
-    }
-}
+pub use crate::theme::{MONO, Theme};
 
 pub fn row() -> Div {
     div().flex().flex_row().items_center()
@@ -100,11 +36,11 @@ pub fn button(t: &Theme, id: impl Into<ElementId>, label: impl Into<SharedString
         .h(px(38.))
         .px(px(18.))
         .justify_center()
-        .rounded(px(8.))
+        .rounded(t.round(8.))
         .text_size(px(14.5))
         .font_weight(FontWeight::BOLD)
         .border_1()
-        .map(|d| if main { d.bg(t.accent).border_color(t.accent).text_color(t.on_accent) } else { d.border_color(t.strong).text_color(t.text) })
+        .map(|d| if main { d.bg(t.accent).border_color(t.accent).text_color(t.on_accent) } else { d.bg(t.fill).border_color(t.frame).text_color(t.text) })
         .map(|d| match (on, main) {
             (true, true) => d.cursor_pointer().hover(move |s| s.bg(t.accent.opacity(0.85))),
             (true, false) => d.cursor_pointer().hover(move |s| s.bg(t.hover)),
@@ -116,7 +52,7 @@ pub fn button(t: &Theme, id: impl Into<ElementId>, label: impl Into<SharedString
 /// A quiet button in a line of text.
 pub fn link(t: &Theme, id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     let t = *t;
-    div().id(id).flex_none().px(px(8.)).py(px(4.)).rounded(px(6.)).text_size(px(13.)).text_color(t.muted).cursor_pointer().hover(move |s| s.bg(t.hover).text_color(t.text)).child(label.into())
+    div().id(id).flex_none().px(px(8.)).py(px(4.)).rounded(t.round(6.)).text_size(px(13.)).text_color(t.muted).cursor_pointer().hover(move |s| s.bg(t.hover).text_color(t.text)).child(label.into())
 }
 
 pub fn tick(t: &Theme, on: bool) -> Div {
@@ -124,7 +60,7 @@ pub fn tick(t: &Theme, on: bool) -> Div {
         .flex_none()
         .size(px(20.))
         .justify_center()
-        .rounded(px(6.))
+        .rounded(t.round(6.))
         .border_1()
         .text_size(px(13.))
         .font_weight(FontWeight::BOLD)
@@ -132,7 +68,12 @@ pub fn tick(t: &Theme, on: bool) -> Div {
 }
 
 pub fn panel(t: &Theme) -> Div {
-    col().bg(t.card).border_1().border_color(t.line).rounded(px(12.))
+    col().bg(t.card).border_1().border_color(t.frame).rounded(t.round(12.))
+}
+
+/// A quiet button that is always in sight: it has an area, or a line around it.
+pub fn chip(t: &Theme, id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    link(t, id, label).bg(t.fill).border_1().border_color(t.frame)
 }
 
 /// A dot that breathes while something goes on.
@@ -150,7 +91,7 @@ pub fn busy(t: &Theme, id: impl Into<ElementId>) -> AnyElement {
 pub fn prose(t: &Theme, text: &str) -> Div {
     let mut all = col().gap(px(8.)).text_size(px(15.)).line_height(px(23.)).text_color(t.text);
     let mut code: Option<Vec<String>> = None;
-    let block = |lines: Vec<String>| div().p(px(12.)).rounded(px(8.)).bg(t.card).border_1().border_color(t.line).font_family(MONO).text_size(px(13.)).line_height(px(20.)).child(lines.join("\n"));
+    let block = |lines: Vec<String>| div().p(px(12.)).rounded(t.round(8.)).bg(t.card).border_1().border_color(t.frame).font_family(MONO).text_size(px(13.)).line_height(px(20.)).child(lines.join("\n"));
     for l in text.lines().map(str::trim_end) {
         let inner = l.trim_start();
         if inner.starts_with("```") {
@@ -233,7 +174,7 @@ pub fn ago(at: i64) -> String {
 
 /// Swarm's mark. It is drawn here because GPUI 0.2.2 swaps red and blue in SVG pictures.
 pub fn mark(size: f32) -> Div {
-    let sky = |o: f32| c(0x87ceeb).opacity(o);
+    let sky = |o: f32| Hsla::from(rgb(0x87ceeb)).opacity(o);
     let ring = |d: Div, part: f32, o: f32| div().flex_none().flex().items_center().justify_center().size(px(size * part)).rounded(px(size * part / 4.)).bg(sky(o)).child(d);
     ring(ring(ring(div().size(px(size * 0.33)).rounded(px(size * 0.075)).bg(sky(0.85)), 0.55, 0.6), 0.78, 0.35), 1., 0.15)
 }
