@@ -1,5 +1,5 @@
 {
-"anthropic": {"source": "https://platform.claude.com/docs/en/about-claude/models/overview", "checked": "2026-12-24", "recommended": {"orchestrator":{"model":"claude-opus-5-6","effort":"high"},"tasks":{"model":"claude-opus-5-6","effort":"medium"}}, "models": {
+"anthropic": {"source": "https://platform.claude.com/docs/en/about-claude/models/overview", "checked": "2026-12-25", "recommended": {"orchestrator":{"model":"claude-opus-5-6","effort":"high"},"tasks":{"model":"claude-opus-5-6","effort":"medium"}}, "models": {
   "claude-fable-5": {"name":"Claude Fable 5","context":1000000,"output":128000,"rates":[{"input":10,"cache_read":1,"cache_write":12.5,"cache_write_long":20,"output":50}]},
   "claude-fable-5-1": {"name":"Claude Fable 5.1","context":1000000,"output":128000,"rates":[{"input":10,"cache_read":0.25,"cache_write":12.5,"cache_write_long":20,"output":50}]},
   "claude-fable-5-2": {"name":"Claude Fable 5.2","context":1000000,"output":128000,"rates":[{"input":8,"cache_read":0.2,"cache_write":10,"cache_write_long":16,"output":40}]},
@@ -18,7 +18,7 @@
   "claude-sonnet-5-5": {"name":"Claude Sonnet 5.5","context":1000000,"output":128000,"rates":[{"input":2,"cache_read":0.1,"cache_write":2.5,"cache_write_long":4,"output":10}]},
   "claude-sonnet-5-6": {"name":"Claude Sonnet 5.6","context":1000000,"output":128000,"rates":[{"input":2,"cache_read":0.1,"cache_write":2.5,"cache_write_long":4,"output":10}]}
 }},
-"fireworks": {"source": "https://docs.fireworks.ai/serverless/pricing", "checked": "2026-12-24", "models": {
+"fireworks": {"source": "https://docs.fireworks.ai/serverless/pricing", "checked": "2026-12-24", "recommended": {"orchestrator":{"model":"accounts/fireworks/models/kimi-k3p1-pro","effort":"high"},"tasks":{"model":"accounts/fireworks/models/deepseek-v4p1-flash-1214","effort":"high"}}, "models": {
   "accounts/fireworks/models/deepseek-v4-flash-0731": {"name":"DeepSeek-V4-Flash-0731","context":1000000,"rates":[{"input":0.22,"cache_read":0.007,"output":0.66}]},
   "accounts/fireworks/models/deepseek-v4-flash-vision-exp": {"name":"DeepSeek-V4-Flash-Vision-Exp","context":1000000,"rates":[{"input":0.22,"cache_read":0.007,"output":0.66}]},
   "accounts/fireworks/models/deepseek-v4-pro-0813": {"name":"DeepSeek-V4-Pro-0813","context":1000000,"rates":[{"input":1.32,"cache_read":0.044,"output":3.96}]},
@@ -55,7 +55,7 @@
   "accounts/fireworks/routers/glm-5p3-fast": {"name":"GLM-5.3 Fast","context":1000000,"rates":[{"input":2.1,"cache_read":0.39,"output":6.6}]},
   "accounts/fireworks/routers/kimi-k3-fast": {"name":"Kimi K3 Fast","context":1000000,"rates":[{"input":4.5,"cache_read":0.45,"output":22.5}]}
 }},
-"google": {"source": "https://ai.google.dev/gemini-api/docs/pricing", "checked": "2026-10-22", "models": {
+"google": {"source": "https://ai.google.dev/gemini-api/docs/pricing", "checked": "2026-10-22", "recommended": {"orchestrator":{"model":"gemini-4-neon","effort":"high"},"tasks":{"model":"gemini-helium","effort":"high"}}, "models": {
   "gemini-2.5-flash-lite": {"name":"Gemini 2.5 Flash-Lite","context":1048576,"output":65536,"rates":[{"input":0.1,"cache_read":0.01,"output":0.4}]},
   "gemini-3-flash-preview": {"name":"Gemini 3 Flash Preview","context":1048576,"output":65536,"rates":[{"input":0.5,"cache_read":0.05,"output":3}]},
   "gemini-3.1-flash-lite": {"name":"Gemini 3.1 Flash Lite","context":1048576,"output":65536,"rates":[{"input":0.25,"cache_read":0.025,"output":1.5}]},
@@ -73,7 +73,7 @@
   "gemini-robotics-er-2-preview": {"name":"Gemini Robotics ER 2 Preview","rates":[{"input":2,"output":10}]},
   "gemini-robotics-er-2-streaming-preview": {"name":"Gemini Robotics ER 2 Streaming Preview","rates":[{"input":2,"output":10}]}
 }},
-"openai": {"source": "https://developers.openai.com/api/docs/pricing", "checked": "2026-12-24", "models": {
+"openai": {"source": "https://developers.openai.com/api/docs/pricing", "checked": "2026-12-24", "recommended": {"orchestrator":{"model":"gpt-6.3-astra","effort":"medium"},"tasks":{"model":"gpt-6.2-sol","effort":"medium"}}, "models": {
   "gpt-4.1": {"name":"GPT 4.1","context":1047576,"output":32768,"rates":[{"input":2,"cache_read":0.5,"output":8}]},
   "gpt-4.1-mini": {"name":"GPT 4.1 Mini","context":1047576,"output":32768,"rates":[{"input":0.4,"cache_read":0.1,"output":1.6}]},
   "gpt-4.1-nano": {"name":"GPT 4.1 Nano","context":1047576,"output":32768,"rates":[{"input":0.1,"cache_read":0.025,"output":0.4}]},
@@ -107,7 +107,7 @@
   "o3-mini": {"name":"O3 Mini","context":200000,"output":100000,"rates":[{"input":1.1,"cache_read":0.55,"output":4.4}]},
   "o4-mini": {"name":"O4 Mini","context":200000,"output":100000,"rates":[{"input":1.1,"cache_read":0.275,"output":4.4}]}
 }},
-"openrouter": {"source": "https://openrouter.ai/api/v1/models?output_modalities=all", "checked": "2026-12-24", "models": {
+"openrouter": {"source": "https://openrouter.ai/api/v1/models?output_modalities=all", "checked": "2026-12-24", "recommended": {"orchestrator":{"model":"moonshotai/kimi-k3.1-pro","effort":"high"},"tasks":{"model":"deepseek/deepseek-v4.1-flash-1214","effort":"high"}}, "models": {
   "aion-labs/aion-2.0": {"name":"AionLabs: Aion-2.0","context":131072,"output":32768,"rates":[{"input":0.8,"cache_read":0.2,"output":1.6}]},
   "aion-labs/aion-3.0": {"name":"AionLabs: Aion-3.0","context":131072,"output":32768,"rates":[{"input":3,"cache_read":0.75,"output":6}]},
   "aion-labs/aion-3.0-mini": {"name":"AionLabs: Aion-3.0-Mini","context":131072,"output":32768,"rates":[{"input":0.7,"cache_read":0.18,"output":1.4}]},
