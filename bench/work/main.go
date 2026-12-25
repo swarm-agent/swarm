@@ -571,6 +571,10 @@ func limits() {
 	says("a wrong input", a[5], true, "...does not fit the tool...")
 	says("a tool that is not there", a[6], true, "...no tool called...")
 	says("a bar that redraws itself", a[7], false, "c")
+	if n := runtime.NumCPU(); n > 1 {
+		_, a := w.do(id, bash("nproc; nice"))
+		says("room for the person", a[0], false, fmt.Sprintf("%d\n10", n-max(1, n/4)))
+	}
 	Number("limits: eight calls, s", time.Since(start).Seconds(), 5)
 	if out, _ := exec.Command("pgrep", "-f", "^sleep "+mark).Output(); len(out) > 0 {
 		Wrong("programs outlive their command: %s", out)
