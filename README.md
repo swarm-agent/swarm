@@ -57,7 +57,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `bench/chat` | checks projects, tasks, reports and automations, with a script instead of an AI |
 | `bench/merge` | checks how finished work gets into the person's branch, with a script instead of an AI |
 | `bench/usage` | checks cost, live totals and the speed of both, with made-up numbers |
-| `bench/app` | goes through the real app like a person, on a screen that nobody sees, with a script instead of an AI |
+| `bench/app` | goes through the real app like a person, from the first start to themes and panels, on a screen that nobody sees, with a script instead of an AI |
 | `bench/orchestrator` | how well a real model does what a person asks |
 | `bench/agents` | many real agents at the same time on one project; it uses your plan |
 | `bench/provider` | checks a provider with real calls; the same checks for every one |

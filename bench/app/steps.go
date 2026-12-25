@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"net/url"
@@ -23,6 +24,7 @@ var steps = []struct {
 }{
 	{"first start", (*person).firstStart},
 	{"new thread", (*person).newThread},
+	{"copy text", (*person).copies},
 	{"task goes in", (*person).task},
 	{"command waits for an OK", (*person).asks},
 	{"stop an agent", (*person).stops},
@@ -30,11 +32,13 @@ var steps = []struct {
 	{"usage", (*person).usage},
 	{"settings", (*person).settings},
 	{"fold both sides", (*person).folds},
+	{"pull an edge", (*person).widens},
+	{"move a panel", (*person).moves},
 	{"close the window", (*person).closes},
 }
 
-// Where things are in the window, from app/src/home/mod.rs. Main buttons are not here:
-// they are found by their color.
+// Where things are in the window, from app/src/home: mod.rs, sides.rs and settings.rs. Main
+// buttons are not here: they are found by their color.
 var (
 	window = image.Rect(0, 0, width, height)
 	left   = image.Rect(0, 0, 250, height)
@@ -51,12 +55,16 @@ var (
 	toUsage       = image.Pt(60, height-62)
 	toSettings    = image.Pt(60, height-26)
 	closePage     = image.Pt(width-38, 26)
-	foldLeft      = image.Pt(left.Max.X+29, 26)
-	foldRight     = image.Pt(right.Min.X-29, 26)
+	foldLeft      = image.Pt(left.Max.X-28, 26) // in the heads of the panels, at the edge to the middle
+	foldRight     = image.Pt(right.Min.X+28, 26)
+	backLeft      = image.Pt(strip/2, 26) // in what is left of them
+	backRight     = image.Pt(width-strip/2, 26)
 	pauseAll      = image.Pt(width-93, 95)
-	dark          = image.Pt(380, height-39) // at the end of the settings
-	light         = image.Pt(435, height-39)
+	graphite      = image.Pt(420, 149) // the first and the last theme, at the top of the settings
+	sand          = image.Pt(996, 149)
 )
+
+const strip = 46 // the width of a folded panel
 
 type in = map[string]any
 
@@ -95,15 +103,38 @@ func (p *person) setting(key string, into any) {
 	}
 }
 
-type look struct {
-	Light   bool
-	NoLeft  bool `json:"no_left"`
-	NoRight bool `json:"no_right"`
+type panel struct {
+	Over bool // on the other side
+	Wide float64
 }
 
-func (p *person) looks() (l look) {
-	p.setting("app", &l)
-	return
+type look struct {
+	Theme   string
+	NoLeft  bool `json:"no_left"`
+	NoRight bool `json:"no_right"`
+	Threads panel
+	Agents  panel
+}
+
+// looks reads how the window looks from the file in which the app keeps it: app/src/place.rs.
+// Swarm does not know it.
+func (p *person) looks() look {
+	var known struct{ Look look }
+	b, err := os.ReadFile(filepath.Join(p.home, ".config", "swarm-app.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return known.Look // nothing was chosen yet
+	}
+	need(0, err)
+	need(0, json.Unmarshal(b, &known))
+	return known.Look
+}
+
+// sides waits until the panels reach this far into the window.
+func (p *person) sides(what string, l, r int) {
+	p.until(fmt.Sprintf("the window does not show %s: its panels do not reach %d and %d into it", what, l, r), func() bool {
+		nowL, nowR := p.look().sides()
+		return nowL == l && nowR == r
+	})
 }
 
 // shows waits until a part of the window has something in it and is no longer as it was.
@@ -174,6 +205,7 @@ func (p *person) say(text string) (chat wire.Session) {
 	if got := p.messages(chat.ID, "user"); len(got) != 1 || got[0] != text {
 		fail("%q was written, and Swarm got %q", text, got)
 	}
+	p.thread = chat.ID
 	return
 }
 
@@ -262,8 +294,9 @@ func (p *person) drawn() {
 	}
 }
 
+const answer = "Your shop sells tea. It has one file, and nothing in it is broken."
+
 func (p *person) newThread() {
-	const answer = "Your shop sells tea. It has one file, and nothing in it is broken."
 	model := plays(answer)
 	model.Model += "&as=anthropic/claude-haiku-5-5&in=2000&out=500" // so the page usage has something to show
 	p.set("orchestrator", model)
@@ -274,6 +307,35 @@ func (p *person) newThread() {
 	p.still() // the text that is written live gives way to the message
 	p.shows("the answer", reply, p.before)
 	p.shows("the new thread at the left", left, p.before)
+}
+
+// copies selects the beginning of the answer, copies it into the box, and sends it: so Swarm
+// can say what was in the box.
+func (p *person) copies() {
+	line := image.Rect(reply.Min.X, 140, reply.Min.X+140, 158)
+	rest := image.Rect(line.Max.X+15, line.Min.Y, right.Min.X, line.Max.Y)
+	p.pull(image.Pt(line.Min.X, 149), image.Pt(line.Max.X, 149))
+	p.until("the window does not show which text is selected", func() bool {
+		s := p.look()
+		return s.changed(p.before, line) > line.Dx()*line.Dy()/2 && s.changed(p.before, rest) < least(rest)
+	})
+	p.key("ctrl+c")
+	p.click(box)
+	p.still()
+	was := p.look()
+	p.key("ctrl+v")
+	p.shows("the copied text in the box", image.Rect(reply.Min.X, box.Y-100, stopIt.X-50, box.Y+20), was) // it grows with long text
+	was = p.look()
+	p.key("Return")
+	var got []string
+	p.until("the copied text did not arrive, or got no answer", func() bool {
+		got = p.messages(p.thread, "user")
+		return len(got) == 2 && len(p.messages(p.thread, "assistant")) == 2 && need(p.C.Status(bg)).Running == 0
+	})
+	if n := len(got[1]); n < 10 || n > 40 || !strings.HasPrefix(answer, got[1]) {
+		fail("the beginning of %q was selected and copied, and Swarm got %q", answer, got[1])
+	}
+	p.shows("the copied text in the thread", image.Rect(middle.Min.X, reply.Max.Y, middle.Max.X, middle.Max.Y), was)
 }
 
 // starts lets the Orchestrator start one agent, which plays this.
@@ -338,13 +400,14 @@ func (p *person) stops() {
 	})
 }
 
-// goTo opens a page with the mouse. Its line at the left is lit while it is there.
+// goTo opens a page with the mouse. Its line at the left is lit while it is there, more than
+// the one under the mouse is.
 func (p *person) goTo(name string, line image.Point) {
 	was := p.look()
 	p.click(line)
 	p.until("the line at the left does not say that the page "+name+" is open", func() bool {
 		s := p.look()
-		return far(s.at(left.Min.X+12, line.Y), s.at(left.Min.X+3, line.Y))
+		return apart(s.at(left.Min.X+12, line.Y), s.at(left.Min.X+3, line.Y)) > 15
 	})
 	p.shows("the page "+name, page, was)
 	if p.all != "" {
@@ -401,44 +464,102 @@ func (p *person) settings() {
 	p.shows("the thread after Escape", middle, shown)
 	p.goTo("settings", toSettings)
 
-	was = p.look()
-	p.xdo("mousemove", fmt.Sprint(page.Min.X+400), "500", "click", "--repeat", "40", "--delay", "10", "5")
-	p.changes("the end of the page after the wheel", page, was)
 	p.still()
-	p.click(light)
-	p.until("light was not chosen", func() bool { return p.looks().Light })
-	p.until("the window did not become light", func() bool { return p.look().back(page)&0xff > 0x80 })
-	p.click(dark)
-	p.until("dark was not chosen", func() bool { return !p.looks().Light })
-	p.until("the window did not become dark again", func() bool {
-		s := p.look()
-		return s.back(page)&0xff < 0x40 && s.ink(page) >= least(page)
-	})
+	top := p.look()
+	turn := func(way string) {
+		p.xdo("mousemove", fmt.Sprint(page.Min.X+400), "500", "click", "--repeat", "40", "--delay", "10", way, "mousemove", fmt.Sprint(width/2), "2")
+	}
+	turn("5")
+	p.changes("the end of the page after the wheel", page, top)
+	turn("4")
+	p.as("the wheel did not bring back the top of the page", page, top)
+
+	// Their colors behind the page and in the panels, from app/src/theme.rs.
+	themes := []struct {
+		id          string
+		at          image.Point
+		page, panel uint32
+	}{{"sand", sand, 0xfbf8f2, 0xf3ede2}, {"graphite", graphite, 0x18191b, 0x1f2023}}
+	for _, t := range themes {
+		p.click(t.at)
+		p.until("the theme "+t.id+" was not chosen", func() bool { return p.looks().Theme == t.id })
+		p.until("the window does not have the colors of the theme "+t.id, func() bool {
+			s := p.look()
+			return s.back(page) == t.page && s.back(left) == t.panel && s.ink(page) >= least(page) && s.ink(left) >= least(left)
+		})
+	}
+	p.as("the page is not back as it was before the other theme", window, top)
 }
 
+// folds folds both panels away and brings them back: with the buttons, and with the keys.
 func (p *person) folds() {
 	p.key("Escape")
 	p.shows("the thread", middle, p.before)
 	p.shows("the agents", right, p.before)
 	p.still()
 	open := p.look()
-	folded := func(l, r bool) func() bool {
-		return func() bool { k := p.looks(); return k.NoLeft == l && k.NoRight == r }
+	key := func(k string) func() { return func() { p.key(k) } }
+	click := func(at image.Point) func() { return func() { p.click(at) } }
+	for _, way := range []struct {
+		name                      string
+		left, right, backL, backR func()
+	}{
+		{"the button", click(foldLeft), click(foldRight), click(backLeft), click(backRight)},
+		{"the key", key("ctrl+b"), key("ctrl+alt+b"), key("ctrl+b"), key("ctrl+alt+b")},
+	} {
+		for _, s := range []struct {
+			do       func()
+			what     string
+			noL, noR bool
+		}{
+			{way.left, "fold the threads", true, false},
+			{way.right, "fold the agents", true, true},
+			{way.backL, "bring the threads back", false, true},
+			{way.backR, "bring the agents back", false, false},
+		} {
+			s.do()
+			p.until(way.name+" did not "+s.what, func() bool { k := p.looks(); return k.NoLeft == s.noL && k.NoRight == s.noR })
+			l, r := left.Dx(), right.Dx()
+			if s.noL {
+				l = strip
+			}
+			if s.noR {
+				r = strip
+			}
+			p.sides("that "+way.name+" did "+s.what, l, r)
+			if s.noL && s.noR {
+				p.shows("the thread between folded sides", window, open)
+			}
+		}
+		p.as("the window is not as it was before folding with "+way.name, window, open)
 	}
-	p.key("ctrl+b")
-	p.until("Ctrl B did not fold the left side", folded(true, false))
-	p.changes("that the left side is folded", left, open)
-	p.key("ctrl+alt+b")
-	p.until("Ctrl Alt B did not fold the right side", folded(true, true))
-	p.changes("that the right side is folded", right, open)
-	p.shows("the thread between folded sides", window, open)
-	p.click(foldLeft.Sub(image.Pt(left.Dx(), 0)))
-	p.until("a click did not bring the left side back", folded(false, true))
-	p.click(foldRight.Add(image.Pt(right.Dx(), 0)))
-	p.until("a click did not bring the right side back", folded(false, false))
-	p.as("the left side is not back as it was", left, open)
-	p.as("the thread is not back as it was", middle, open)
-	p.as("the right side is not back as it was", right, open)
+}
+
+// widens pulls the edge of the threads into the middle, and back.
+func (p *person) widens() {
+	const more = 80
+	for _, wide := range []int{left.Dx() + more, left.Dx()} {
+		now, _ := p.look().sides()
+		p.pull(image.Pt(now, 400), image.Pt(wide, 400))
+		p.until(fmt.Sprintf("pulling the edge of the threads did not make them %d wide", wide), func() bool { return p.looks().Threads.Wide == float64(wide) })
+		p.still() // while it is pulled it has that width too
+		p.sides("the threads as wide as they were pulled", wide, right.Dx())
+	}
+	p.as("the window is not as it was before the edge was pulled", window, p.before)
+}
+
+// moves pulls the agents by their head to the side of the threads, and back.
+func (p *person) moves() {
+	const y = 26
+	p.pull(image.Pt(right.Min.X+150, y), image.Pt(300, y))
+	p.until("pulling the head of the agents did not put them at the left", func() bool { return p.looks().Agents.Over })
+	p.sides("both panels at the left", left.Dx()+right.Dx(), 0)
+	p.shows("the agents beside the threads", image.Rect(left.Max.X, 52, left.Max.X+right.Dx(), height), p.before)
+	p.as("the threads did not stay where they were", left, p.before)
+	p.pull(image.Pt(left.Max.X+120, y), image.Pt(width-200, y))
+	p.until("pulling the head of the agents did not put them back at the right", func() bool { return !p.looks().Agents.Over })
+	p.sides("the agents at the right again", left.Dx(), right.Dx())
+	p.as("the window is not as it was before the agents were moved", window, p.before)
 }
 
 func (p *person) closes() {

@@ -62,16 +62,18 @@ func (p *picture) each(in image.Rectangle, f func(i int)) {
 	}
 }
 
-// far says that two colors differ so much that a person sees it.
-func far(a, b uint32) bool {
+// apart is how much two colors differ, from 0 to 255.
+func apart(a, b uint32) (most int) {
 	for range 3 {
-		if d := int(a&255) - int(b&255); d > 24 || d < -24 {
-			return true
-		}
+		d := int(a&255) - int(b&255)
+		most = max(most, d, -d)
 		a, b = a>>8, b>>8
 	}
-	return false
+	return
 }
+
+// far says that two colors differ so much that nobody can miss it.
+func far(a, b uint32) bool { return apart(a, b) > 24 }
 
 // back is the color that a part of the picture has most.
 func (p *picture) back(in image.Rectangle) (most uint32) {
@@ -106,8 +108,9 @@ func (p *picture) changed(old *picture, in image.Rectangle) (n int) {
 	return
 }
 
-// accent is the color of the one button that matters most: Theme::dark in app/src/kit.rs.
-const accent = 0x87ceeb
+// accent is the color of the one button that matters most, in the usual theme: graphite in
+// app/src/theme.rs.
+const accent = 0x8fbbe0
 
 // button finds the lowest main button in a part of the picture, by its color.
 func (p *picture) button(in image.Rectangle) (at image.Point, ok bool) {
@@ -136,6 +139,20 @@ func (p *picture) button(in image.Rectangle) (at image.Point, ok bool) {
 }
 
 func (p *picture) at(x, y int) uint32 { return p.dots[y*p.w+x] }
+
+// sides is how far the panels reach into the window, from the left and from the right. In the
+// usual theme they have no line at their edge, but another color than the middle. The place
+// where this looks is below their lists.
+func (p *picture) sides() (l, r int) {
+	const y, panel = height - 180, 0x1f2023
+	for l < p.w && p.at(l, y) == panel {
+		l++
+	}
+	for r < p.w && p.at(p.w-1-r, y) == panel {
+		r++
+	}
+	return
+}
 
 // accents is how many dots have the color of main buttons, which charts have too.
 func (p *picture) accents(in image.Rectangle) (n int) {

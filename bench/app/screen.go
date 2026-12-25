@@ -29,6 +29,7 @@ type person struct {
 	ended  chan struct{} // closed when the app has ended
 	appEnd error
 	before *picture // the screen when the step began
+	thread string   // the last one that was begun
 	all    string   // a folder for pictures of every step, if they are wanted
 }
 
@@ -154,6 +155,14 @@ func (p *person) key(k string) { p.xdo("key", k) }
 // click leaves the mouse at the top, where nothing lights up under it.
 func (p *person) click(at image.Point) {
 	p.xdo("mousemove", fmt.Sprint(at.X), fmt.Sprint(at.Y), "sleep", "0.05", "click", "1", "sleep", "0.05", "mousemove", fmt.Sprint(width/2), "2")
+}
+
+// pull holds the button down on the way, and then leaves the mouse at the top too.
+func (p *person) pull(from, to image.Point) {
+	half := from.Add(to).Div(2)
+	p.xdo("mousemove", fmt.Sprint(from.X), fmt.Sprint(from.Y), "sleep", "0.05", "mousedown", "1", "sleep", "0.05",
+		"mousemove", fmt.Sprint(half.X), fmt.Sprint(half.Y), "sleep", "0.05", "mousemove", fmt.Sprint(to.X), fmt.Sprint(to.Y), "sleep", "0.05",
+		"mouseup", "1", "sleep", "0.05", "mousemove", fmt.Sprint(width/2), "2")
 }
 
 func (p *person) write(text string) { p.xdo("type", "--delay", "8", text) }
