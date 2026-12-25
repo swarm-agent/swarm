@@ -3,6 +3,7 @@ package plain
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -94,7 +95,12 @@ func (k *Keyed) note(key string, models []provider.Model, err error) {
 
 func (k *Keyed) about(s provider.Status) provider.Status {
 	s.Name, s.About, s.KeyPage, s.Connect = k.Name, k.About, k.KeyPage, wire.Key
-	s.Recommended = prices.List()[k.Seller].Recommended
+	s.Recommended = maps.Clone(prices.List()[k.Seller].Recommended)
+	if s.Ready { // an account can have fewer models
+		maps.DeleteFunc(s.Recommended, func(_ string, a wire.Agent) bool {
+			return !slices.ContainsFunc(s.Models, func(m provider.Model) bool { return m.ID == a.Model })
+		})
+	}
 	if !s.Ready {
 		s.Fix = &wire.Fix{Do: wire.Key, Label: "Paste a key", Link: k.KeyPage}
 	}

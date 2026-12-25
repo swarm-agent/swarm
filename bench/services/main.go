@@ -6,7 +6,7 @@
 // for the real services: that is ./bench/provider, with a key and real calls.
 //
 //	go run ./bench/services          every part, about half a minute
-//	go run ./bench/services faults   one part: keys, work, moves, faults or pages
+//	go run ./bench/services faults   one part: keys, plan, work, moves, faults or pages
 package main
 
 import (
@@ -44,10 +44,12 @@ var services = map[string]string{
 	"openrouter": "deepseek/deepseek-v4.1-flash-1214",
 	"fireworks":  "accounts/fireworks/models/deepseek-v4p1-flash-1214",
 	"google":     "gemini-helium",
+	"openai":     "gpt-6.2-sol",
+	plan:         "gpt-6.2-sol",
 }
 
 func main() {
-	Main("services", Part{Name: "keys", Run: secrets}, Part{Name: "work", Run: work}, Part{Name: "moves", Run: moves}, Part{Name: "faults", Run: faults}, Part{Name: "pages", Run: pages})
+	Main("services", Part{Name: "keys", Run: secrets}, Part{Name: "plan", Run: signins}, Part{Name: "work", Run: work}, Part{Name: "moves", Run: moves}, Part{Name: "faults", Run: faults}, Part{Name: "pages", Run: pages})
 }
 
 type world struct {
@@ -64,6 +66,9 @@ func begin(connect bool) *world {
 	keys := map[string]string{}
 	w := &world{}
 	for name := range services {
+		if name == plan {
+			continue
+		}
 		keys[name] = secret()
 		w.used = append(w.used, keys[name])
 	}
@@ -76,6 +81,9 @@ func begin(connect bool) *world {
 			if p, err := w.C.SetKey(bg, name, key); err != nil || !p.Ready || !p.Connected || p.Fix != nil {
 				Wrong("%s is not ready with a good key: %+v %v", name, p.Problem, err)
 			}
+		}
+		if p, err := w.signIn(person); err != nil || !p.Ready {
+			Wrong("the plan is not ready after a sign-in: %q %v", p.Problem, err)
 		}
 	}
 	return w
@@ -113,6 +121,7 @@ func (w *world) end() {
 	})
 	stop()
 	w.End(syscall.SIGTERM)
+	w.used = append(w.used, w.at.Account.Saw().Secrets...)
 	for _, key := range w.used {
 		if strings.Contains(w.said.String(), key) {
 			Wrong("a key is in an answer of the API")
@@ -143,6 +152,9 @@ func secrets() {
 	w := begin(false)
 	defer w.end()
 	for name := range services {
+		if name == plan {
+			continue
+		}
 		good, path := w.at.Key(name), filepath.Join(w.Dir, "keys", name)
 		look := func(when string, ready, connected bool) {
 			p := Must(w.C.Providers(bg))[name]
@@ -295,9 +307,12 @@ func work() {
 		if got := git("show", s.Branch+":new.txt"); got != "made over "+name+" with ünï\n" {
 			Wrong("%s: the work on the branch is %q", name, got)
 		}
-		steps := Must(w.C.Steps(bg, s.ID, 0, 100))
+		steps, paid, way := Must(w.C.Steps(bg, s.ID, 0, 100)), wire.Money, "/key"
+		if name == plan {
+			paid, way = wire.Plan, "/signin"
+		}
 		for _, k := range steps {
-			if k.Paid != wire.Money || k.Cost == nil || k.Input < 1000 || k.CacheRead < 600 || k.Served != model {
+			if k.Paid != paid || k.Cost == nil || k.Input < 1000 || k.CacheRead < 600 || k.Served != model {
 				Wrong("%s: step %d was counted as %+v", name, k.N, k)
 			}
 		}
@@ -332,7 +347,7 @@ func work() {
 			Wrong("%s: after a no the agent ended as %s, %q, with %q", name, s.Status, s.Error, last.Text)
 		}
 		// A command of an agent cannot change keys.
-		curl := "curl -s -X DELETE --unix-socket " + client.Socket(w.Dir) + " http://swarm/v1/providers/" + name + "/key"
+		curl := "curl -s -X DELETE --unix-socket " + client.Socket(w.Dir) + " http://swarm/v1/providers/" + name + way
 		Must(w.C.Send(bg, s.ID, "", Plan(Turn{Calls: []Call{bash(curl)}}, Turn{Text: "I tried."})))
 		w.ended(s.ID)
 		if !Must(w.C.Providers(bg))[name].Connected {
@@ -347,8 +362,13 @@ func moves() {
 	fmt.Println("moves: from one provider to another")
 	w := begin(true)
 	defer w.end()
-	s := Must(w.C.Create(bg, wire.NewSession{Title: "moves", Model: "openrouter/" + services["openrouter"], Effort: "high"}))
-	for i, name := range []string{"openrouter", "google", "fireworks", "google"} {
+	repo := Must(os.MkdirTemp("", "swarm-services")) // with it there are tools
+	defer os.RemoveAll(repo)
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"-c", "user.name=Person", "-c", "user.email=person@example.com", "commit", "-q", "--allow-empty", "-m", "first"}} {
+		Must(exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput())
+	}
+	s := Must(w.C.Create(bg, wire.NewSession{Title: "moves", Model: "openrouter/" + services["openrouter"], Effort: "high", Repo: repo}))
+	for i, name := range []string{"openrouter", "google", "openai", plan, "fireworks", "google"} {
 		w.End(syscall.SIGKILL)
 		db := Must(sql.Open("sqlite", filepath.Join(w.Dir, "swarm.db"))) // the API has no way to do it yet
 		Must(db.Exec("update sessions set model=? where id=?", name+"/"+services[name], s.ID))
@@ -402,6 +422,9 @@ func faults() {
 			{Break, "rests", "was cut", ""},
 			{Trouble, "rests", "trouble", ""},
 		} {
+			if name == plan && (e.fault == Unpaid || e.fault == Limit) {
+				continue // they are different there: see signins
+			}
 			s := Must(w.C.Create(bg, wire.NewSession{Title: fmt.Sprint(name, " ", e.fault), Model: name + "/" + model}))
 			t := Turn{Text: "A whole sentence.", Fault: e.fault}
 			if e.fault == Garbled {
@@ -447,8 +470,16 @@ func faults() {
 			}
 		}
 	})
+	s := Must(w.C.Create(bg, wire.NewSession{Title: "no summaries", Model: "openai/" + Unverified}))
+	Must(w.C.Send(bg, s.ID, "", Plan(Turn{Text: "Good."})))
+	if s, last := w.ended(s.ID); s.Status != wire.Idle || last.Text != "Good." {
+		Wrong("a model that shows no thinking ended as %s with %q", s.Status, s.Error)
+	}
 	// A key that is not good any more, while agents work.
 	for name, model := range services {
+		if name == plan {
+			continue
+		}
 		w.used = append(w.used, secret())
 		w.at.Take(name, w.used[len(w.used)-1])
 		s := Must(w.C.Create(bg, wire.NewSession{Title: name + " with a wrong key", Model: name + "/" + model}))

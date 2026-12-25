@@ -30,6 +30,7 @@ import (
 	"swarm/internal/provider/claudecode"
 	"swarm/internal/provider/fireworks"
 	"swarm/internal/provider/google"
+	"swarm/internal/provider/openai"
 	"swarm/internal/provider/openrouter"
 	"swarm/internal/provider/script"
 	"swarm/internal/work"
@@ -186,9 +187,11 @@ func daemon(dir, home string, scripted, notify bool, standIn string) error {
 	safe := keys.In(dir)
 	// One line for each provider.
 	providers := provider.Set{
+		"chatgpt":    openai.NewPlan(safe, at("chatgpt")),
 		"claude":     claudecode.New(filepath.Join(dir, "claude")),
 		"fireworks":  fireworks.New(safe.Of("fireworks"), at("fireworks")),
 		"google":     google.New(safe.Of("google"), at("google")),
+		"openai":     openai.New(safe.Of("openai"), at("openai")),
 		"openrouter": openrouter.New(safe.Of("openrouter"), at("openrouter")),
 	}
 	if scripted {

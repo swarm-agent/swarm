@@ -42,6 +42,8 @@ const (
 	Full    Fault = "full"    // the conversation is too long
 	Cut     Fault = "cut"     // the answer reaches the length limit
 	Refused Fault = "refused" // a filter does not let it through
+
+	LateLimit Fault = "late limit" // a plan is used up in the middle of the answer
 )
 
 // LimitTime is when Limit ends.
@@ -71,6 +73,7 @@ type Request struct {
 
 type Server struct {
 	*httptest.Server
+	Account *Account // who can sign in at chatgpt
 
 	mu    sync.Mutex
 	keys  map[string]string // the good key of each service
@@ -86,11 +89,13 @@ var places = map[string]func(s *Server, service string, w http.ResponseWriter, r
 	"openrouter": completions,
 	"fireworks":  completions,
 	"google":     interactions,
+	"openai":     responses,
+	"chatgpt":    responses,
 }
 
 // Start needs a key for each service that is to be there.
 func Start(keys map[string]string) *Server {
-	s := &Server{keys: keys, did: map[string]int{}, made: map[string]bool{}}
+	s := &Server{Account: newAccount(), keys: keys, did: map[string]int{}, made: map[string]bool{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		play := places[name]

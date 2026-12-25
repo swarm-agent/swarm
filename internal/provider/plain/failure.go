@@ -43,28 +43,41 @@ func (s *Service) Failure(status int, h http.Header, body []byte) *provider.Erro
 		e.Kind, e.Until, e.Text = provider.SignIn, time.Time{}, s.Name+" wants to be paid first"+why
 	}
 	switch {
-	case is("context_length_exceeded", "token_limit_exceeded", "string_too_long", "payload_too_large") || status == 413 || h.Get("X-Should-Retry") == "false" && status == 429 ||
+	// These come first: with X-Should-Retry they would look like a conversation that is too long.
+	case is("subscription_sharing_usage_limit"):
+		e.Kind, e.Text = provider.Limit, "The limit of your ChatGPT plan, or the one you gave this app, is used up for now. See "+UsagePage
+	case is("insufficient_quota", "credit_balance", "spend_limit", "organization_usage_limit", "billing_not_active"):
+		paying()
+	case is("context_length_exceeded", "token_limit_exceeded", "string_too_long", "payload_too_large") || status == 413 || h.Get("X-Should-Retry") == "false" && status == 429 && !is("slow_down") ||
 		status/100 == 4 && status != 429 && about("context length", "context window", "prompt is too long", "maximum number of tokens allowed"):
 		e.Kind, e.Until, e.Text = provider.Full, time.Time{}, "The conversation no longer fits into the model. "+s.Name+" says"+cmp.Or(why, " so")
-	case is("content_policy_violation", "content_filter", "refusal") ||
+	case is("policy_violation", "bio_policy", "cyber_policy", "content_filter", "refusal") ||
 		is("safety", "recitation", "language", "prohibited_content", "spii", "blocklist", "content_blocked"): // Google
 		e.Kind, e.Until, e.Text = provider.Refused, time.Time{}, s.Name+" does not want to answer"+why
 	case status == 401 || is("authentication", "invalid_api_key", "unauthenticated", "api_key_invalid"):
 		// What it says can have a part of the key in it.
 		e.Kind, e.Until, e.Text = provider.SignIn, time.Time{}, s.Name+" does not accept the key or sign-in. Connect it again in the settings."
-	case is("insufficient_quota") || status == 412 || source == "openrouter_credits" || source == "openrouter_key_limit":
+	case status == 412 || source == "openrouter_credits" || source == "openrouter_key_limit":
 		paying()
 	case status == 402 && e.Until.IsZero():
 		paying()
-	case status == 429 || status == 402 || is("rate_limit", "resource_exhausted"):
+	case status == 429 || status == 402 || is("rate_limit", "slow_down", "resource_exhausted"):
 		e.Kind, e.Text = provider.Limit, "The limit of "+s.Name+" is used up for now"+why
 	case status == 403 || status == 400 && is("failed_precondition"): // such as no billing at Google
-		e.Kind, e.Text = provider.SignIn, s.Name+" does not allow this with your account"+why
+		e.Kind, e.Text = provider.SignIn, s.Name+notAllowed+why
 	case status == 408 || status >= 500 || is("overloaded", "unavailable", "server", "timeout", "aborted"):
 		e.Kind, e.Text = provider.Busy, s.Name+" has trouble now"+cmp.Or(why, fmt.Sprintf(" (%d)", status))
 	}
 	return e
 }
+
+// UsagePage is where a person sees what is left of a ChatGPT plan, and what apps may use of it.
+const UsagePage = "https://chatgpt.com/settings/usage"
+
+const notAllowed = " does not allow this with your account"
+
+// NotAllowed says whether a failure is about what the account may do. Signing in again does not help then.
+func NotAllowed(text string) bool { return strings.Contains(text, notAllowed) }
 
 // read finds the text of an error, the words that name its kind, and who set a limit.
 func read(body []byte) (said, word, source string) {
@@ -118,6 +131,9 @@ func read(body []byte) (said, word, source string) {
 
 // until reads when a limit ends, if the service says so.
 func until(h http.Header) time.Time {
+	if n, err := strconv.ParseFloat(h.Get("Retry-After-Ms"), 64); err == nil && n >= 0 && n < 1e11 {
+		return time.Now().Add(time.Duration(n * float64(time.Millisecond)))
+	}
 	if s := h.Get("Retry-After"); s != "" {
 		if n, err := strconv.ParseFloat(s, 64); err == nil && n >= 0 && n < 1e8 {
 			return time.Now().Add(time.Duration(n * float64(time.Second)))

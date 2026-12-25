@@ -89,10 +89,13 @@ For one that was opened again, the last step in the database has `input` and `ou
 - `plain.Step` around it makes a step again when that can help soon: up to three times in all, with `Out.Restart`. The core does
   the longer waiting. Return `Service.Broken()` if the stream ended before the answer did, and `plain.Garbled` for a
   call whose input is no JSON. Count the tokens of each time in `Reply.Requests`.
+- With `Service.Renew`, a request whose token was refused (401) is made once more with a new one.
 - `Service.Failure` sorts an error of the service by its status and what it says. Give it those in a stream too. If a service
   has words of its own, add them there.
 - `plain.Keyed` is a whole `Status` and `SetKey`: it only needs a `Check` that costs nothing. Without a key it asks nobody.
 - `plain.Models` makes the list of models from the price list. A provider can also take the list from the account.
+
+`internal/provider/responses` is the Responses API of OpenAI, and `openai` its two providers: see [OpenAI](#openai-with-a-key-and-with-a-chatgpt-plan).
 
 `internal/provider/completions` is the protocol "chat completions" on top of that. `openrouter` and `fireworks` are the example: each is
 an address, a check, the efforts, and the few fields that only it knows. The thinking that a service wants back is in `State`, with
@@ -167,6 +170,47 @@ A message with `Plan(...)` in it says what the model answers, turn by turn, and 
   it says that a conversation is too long. Swarm knows the words "maximum number of tokens allowed"; with others the step ends as `Bad`.
 - The cost is the list price, also for a key of the free tier. From 2027-01-12 Google takes 1.25 times the input price for what Gemini 4 puts into its
   cache. The API does not document a count for that, so the cost will then be too low.
+
+## OpenAI, with a key and with a ChatGPT plan
+
+`openai` takes a key and is paid for each use. `chatgpt` uses the plan of the person, through OpenAI's
+[Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source). Both ask `POST https://api.openai.com/v1/responses`. Only
+tried against the stand-in so far.
+
+- Nothing is stored at OpenAI (`store: false`), so each request has the whole conversation. `State` has all items of a step as they came,
+  with the encrypted thinking. If it cannot be read, such as after a change of the account, the step is made without it.
+- The system prompt is a `developer` message: the newest models do not keep `instructions` in the cache, and a plan refuses `system`.
+- Models: with a key, those that the account and the price list both have. With a plan, those that OpenAI wants to be shown, in its order. The efforts
+  are from the page of each model, in `efforts` in `openai.go`; a new model has low, medium and high until it is added there.
+- Some organizations have to be verified before OpenAI shows summaries of the thinking. Without that the agent works, and shows none. What OpenAI answers
+  then is not documented, so this is a guess from the words "reasoning" and "summary".
+- A key has to be allowed to list the models, which costs nothing. The cost with a plan is the list price, as with Claude.
+
+**The sign-in.** The first one uses `dynamic_agent_client` and gives Swarm a client ID for this account and workspace. Three files are in `~/.swarm/keys`:
+
+| File | What | When it goes |
+| --- | --- | --- |
+| `chatgpt` | the tokens | signing out, or when OpenAI says that they are no longer good |
+| `chatgpt-account` | client ID, account and email address, used again at the next sign-in | signing out when nobody is signed in, or if OpenAI no longer knows the ID |
+| `chatgpt-host` | the ID of this computer | never. If you copy `~/.swarm` to another computer, delete it there |
+
+- A token lasts an hour and is renewed five minutes before. Each token to renew works once, so only one Swarm may use the file: do not
+  run `bench/provider` with `chatgpt` while Swarm works, and do not use a copy of the file on two computers.
+- One account at a time. The first sign-in with another one is refused and says so, and the next one changes to it.
+- The ID token is checked and then thrown away. OpenAI would take it as a hint at the next sign-in, but it would be in an address. So the person may have to choose the account.
+- Somebody can be signed in without allowing the use of the plan: then `fix` asks again. If the plan may not be used at all, OpenAI says so only when a
+  model is asked. The status then shows it for five minutes, with a link to the settings.
+- A used-up plan is a `Limit` without an end, because OpenAI does not say when: the agent tries again by itself, each time later.
+  It can also be the limit that the person set for Swarm. Both are in https://chatgpt.com/settings/usage.
+
+**What the preview does not allow** ([the list](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations), read on 2026-12-25):
+
+- Only open-source and personal apps that run locally, and Plus and Pro. A paid or hosted Swarm would need OpenAI's agreement.
+- No limit for the length of an answer, no temperature, no `previous_response_id`, `background`, `metadata`, `truncation` or `prompt_cache_retention`.
+- Tools only in a namespace. No tool search, code interpreter, file search, image generation, computer use or MCP servers of OpenAI. Swarm uses none of them.
+- Texts, images and files can go in, but no audio, no video and no upload of files.
+- OpenAI does not tell Swarm when the person disconnects it: the next request or renewal shows it.
+- For a server without a browser, OpenAI describes only signing in elsewhere and copying the tokens. Swarm does not need that: the app waits for the browser.
 
 ## Claude Code
 

@@ -6,6 +6,7 @@ package plain
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,8 @@ type Service struct {
 	Secret func(ctx context.Context) (string, error)
 	// Sign puts it into the head of a request. Without it that is "Authorization: Bearer".
 	Sign func(h http.Header, secret string)
+	// Renew gives another secret for one that the service did not take, if it can run out.
+	Renew func(ctx context.Context, refused string) (string, error)
 }
 
 // A redirect could take a key to somebody else.
@@ -41,6 +44,9 @@ var web = &http.Client{Transport: func() http.RoundTripper {
 	t.MaxIdleConnsPerHost = 64
 	return t
 }(), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+// Ask sends a request that is not about a model, such as one of a sign-in, just as safely.
+func Ask(req *http.Request) (*http.Response, error) { return web.Do(req) }
 
 // send gives an answer only if it is a good one. hide takes the secret out of a text.
 func (s *Service) send(ctx context.Context, method, path string, head http.Header, body any) (res *http.Response, hide func(string) string, err error) {
@@ -52,6 +58,29 @@ func (s *Service) send(ctx context.Context, method, path string, head http.Heade
 	if secret == "" {
 		return nil, hide, &provider.Error{Kind: provider.SignIn, Text: s.Name + " is not connected. Connect it in the settings."}
 	}
+	res, hide, err = s.sendWith(ctx, secret, method, path, head, body)
+	if refused := new(unaccepted); errors.As(err, refused) {
+		err = refused.why
+		if s.Renew == nil {
+			return nil, hide, err
+		}
+		again, e := s.Renew(ctx, secret)
+		if e != nil || again == "" || again == secret {
+			return nil, hide, cmp.Or(e, err)
+		}
+		if res, hide, err = s.sendWith(ctx, again, method, path, head, body); errors.As(err, refused) {
+			err = refused.why
+		}
+	}
+	return res, hide, err
+}
+
+// unaccepted is a secret that the service does not take.
+type unaccepted struct{ why error }
+
+func (u unaccepted) Error() string { return u.why.Error() }
+
+func (s *Service) sendWith(ctx context.Context, secret, method, path string, head http.Header, body any) (res *http.Response, hide func(string) string, err error) {
 	hide = func(t string) string { return strings.ReplaceAll(t, secret, "[key]") }
 	var in io.Reader
 	if body != nil {
@@ -87,7 +116,11 @@ func (s *Service) send(ctx context.Context, method, path string, head http.Heade
 	if res.StatusCode/100 != 2 {
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 		res.Body.Close()
-		return nil, hide, s.Failure(res.StatusCode, res.Header, []byte(hide(string(b))))
+		err = s.Failure(res.StatusCode, res.Header, []byte(hide(string(b))))
+		if res.StatusCode == http.StatusUnauthorized {
+			err = unaccepted{err}
+		}
+		return nil, hide, err
 	}
 	return res, hide, nil
 }

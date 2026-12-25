@@ -28,6 +28,7 @@ import (
 	"swarm/internal/provider/claudecode"
 	"swarm/internal/provider/fireworks"
 	"swarm/internal/provider/google"
+	"swarm/internal/provider/openai"
 	"swarm/internal/provider/openrouter"
 )
 
@@ -288,9 +289,11 @@ func main() {
 	home, _ := os.UserHomeDir()
 	safe := keys.In(filepath.Join(home, ".swarm")) // those that the person has given to Swarm
 	all = provider.Set{
+		"chatgpt":    openai.NewPlan(safe, ""),
 		"claude":     claudecode.New(filepath.Join(dir, "claude")),
 		"fireworks":  fireworks.New(safe.Of("fireworks"), ""),
 		"google":     google.New(safe.Of("google"), ""),
+		"openai":     openai.New(safe.Of("openai"), ""),
 		"openrouter": openrouter.New(safe.Of("openrouter"), ""),
 	}
 	if len(os.Args) == 3 {
