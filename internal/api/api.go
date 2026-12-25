@@ -24,7 +24,14 @@ type Computer interface {
 	Folders(ctx context.Context) (wire.Folders, error)
 }
 
-func Handler(c *core.Core, pc Computer) http.Handler {
+// Dev is dev mode, see package dev.
+type Dev interface {
+	Status() wire.Dev
+	Look()
+}
+
+// Handler also gets what this Swarm was built from, for whoever asks.
+func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev) http.Handler {
 	m := http.NewServeMux()
 	on := func(pattern string, f func(r *http.Request) (any, error)) {
 		m.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -33,7 +40,11 @@ func Handler(c *core.Core, pc Computer) http.Handler {
 			reply(w, v, err)
 		})
 	}
-	on("GET /v1/status", func(r *http.Request) (any, error) { return c.Status(Version), nil })
+	on("GET /v1/status", func(r *http.Request) (any, error) {
+		s := c.Status(Version)
+		s.Commit, s.Changed, s.Dev = commit, changed, dev.Status()
+		return s, nil
+	})
 	meter := computer.NewMeter()
 	on("GET /v1/computer", func(r *http.Request) (any, error) { return meter.Look(), nil })
 	on("GET /v1/providers", func(r *http.Request) (any, error) {
@@ -112,7 +123,11 @@ func Handler(c *core.Core, pc Computer) http.Handler {
 		if err := body(r, &s.Value); err != nil {
 			return nil, err
 		}
-		return s, c.SetSetting(r.Context(), s)
+		err := c.SetSetting(r.Context(), s)
+		if err == nil && s.Key == wire.DevMode {
+			dev.Look()
+		}
+		return s, err
 	})
 	on("GET /v1/usage", func(r *http.Request) (any, error) {
 		since, err := num(r, "since", 0, 1<<62)

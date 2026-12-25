@@ -13,6 +13,7 @@ func ownGroup() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgid: true
 type groups struct{}
 
 func newGroups(string) (groups, int64) { return groups{}, 0 }
+func (groups) allow(int64)             {}
 func (groups) work() bool              { return false }
 func (groups) limited(string) []string { return nil }
 func (groups) end(string) bool         { return true }

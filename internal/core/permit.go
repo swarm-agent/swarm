@@ -209,13 +209,17 @@ func (c *Core) answered(ctx context.Context, id string, idle func()) (string, er
 			return "", err
 		}
 		if s.asking != nil && s.asking.Answer != "" {
+			c.uncall(id)
 			return s.asking.Answer, nil
 		}
+		c.hush(id)
 		select {
 		case <-news:
 		case <-long:
 			idle()
 		case <-ctx.Done():
+		}
+		if c.stir(ctx, id) != nil {
 			return "", nil
 		}
 	}
@@ -235,6 +239,9 @@ func (c *Core) nudge(ids ...string) {
 
 // Decide is the person's answer to the command that a session waits with.
 func (c *Core) Decide(ctx context.Context, id, call string, allow bool) (s wire.Session, err error) {
+	if err := c.call(ctx, id); err != nil {
+		return s, err
+	}
 	err = c.write(ctx, nil, func(t *Tx) error {
 		s, err = t.change(id, func(s *sessionRow) error {
 			if s.asking == nil || s.asking.Answer != "" || s.asking.Call != call {
@@ -247,10 +254,12 @@ func (c *Core) Decide(ctx context.Context, id, call string, allow bool) (s wire.
 		})
 		return err
 	})
-	if err == nil {
-		c.nudge(id)
+	if err != nil {
+		c.uncall(id)
+		return s, err
 	}
-	return s, err
+	c.nudge(id)
+	return s, nil
 }
 
 // allowAll answers everything that waits: nothing is checked any more.

@@ -107,6 +107,12 @@ func (c *Core) start(id string, l *Live) {
 	if c.closing {
 		return // it is saved as running, so the next start does it
 	}
+	if c.held != nil {
+		if l != nil || c.later[id] == nil {
+			c.later[id] = l
+		}
+		return
+	}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	r, before := &run{cancel, make(chan struct{})}, c.runs[id]
 	c.runs[id] = r
@@ -132,6 +138,8 @@ func (c *Core) start(id string, l *Live) {
 		c.mu.Lock()
 		if c.runs[id] == r {
 			delete(c.runs, id)
+			delete(c.quiet, id)
+			delete(c.called, id)
 		}
 		c.mu.Unlock()
 		close(r.done)

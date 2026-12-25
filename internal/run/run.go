@@ -56,6 +56,12 @@ func New(dir string) (*Runner, error) {
 	return r, r.endOrphans()
 }
 
+// AtLeast lets Heavy commands use this much memory, also if a quarter of the computer's is less.
+func (r *Runner) AtLeast(bytes int64) {
+	r.Memory = max(r.Memory, bytes)
+	r.groups.allow(r.Memory)
+}
+
 // umask is the person's. Swarm's own files are for nobody else, but what a command
 // makes is like what the person makes.
 var umask = func() int {
@@ -63,6 +69,9 @@ var umask = func() int {
 	syscall.Umask(m)
 	return m
 }()
+
+// Umask is what a program gets that takes the place of this one.
+func Umask() int { return umask }
 
 // Shell gives the arguments that run a line of shell.
 func Shell(line string) []string {

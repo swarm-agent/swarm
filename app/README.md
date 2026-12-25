@@ -75,6 +75,12 @@ Swarm itself runs on through all of this, and so do the agents. That also means 
 beside the app is not used yet: the one that runs goes on until it is ended, and the app starts the
 new one the next time it finds none running. The app does not say so.
 
+With [dev mode](../docs/dev.md) on, Swarm builds both by itself and goes over to its own new
+program. It puts the new app here too, and the line above appears. Dev mode belongs to one Swarm, so its
+line is in the part of the settings for each computer: it turns dev mode on for the Swarm there, and
+says which commit runs there, whether a newer one waits and why, and why one was not taken. On a server
+this app is not touched. The line is not there with `--try`.
+
 ## Checking it
 
     go run ./bench/app             # from the top folder; builds the app and Swarm first

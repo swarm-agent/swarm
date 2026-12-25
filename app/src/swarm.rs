@@ -157,6 +157,36 @@ pub struct Machine {
     pub memory_used: Option<f64>,
 }
 
+/// Which Swarm runs, and how dev mode is.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Status {
+    /// Empty until it was asked.
+    pub version: String,
+    pub commit: String,
+    pub changed: bool,
+    /// None from a Swarm that is older than dev mode.
+    pub dev: Option<Dev>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Dev {
+    pub on: bool,
+    pub state: String,
+    /// The commit that is to run.
+    pub newer: String,
+    pub why: String,
+    pub failed: Option<NotTaken>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct NotTaken {
+    pub commit: String,
+    pub why: String,
+}
+
 /// A total of finished steps.
 #[derive(Clone, Default, Deserialize)]
 #[serde(default)]
@@ -360,6 +390,10 @@ impl Api {
 
     pub fn machine(&self) -> Result<Machine, String> {
         self.call("GET", "/computer", None)
+    }
+
+    pub fn status(&self) -> Result<Status, String> {
+        self.call("GET", "/status", None)
     }
 
     /// What was used since then; `by` splits it.

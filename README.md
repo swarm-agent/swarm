@@ -21,6 +21,7 @@ for your OK, unless you choose Bypass.
     swarm allow         # risky commands that wait for you; swarm allow ID lets one run
     swarm usage         # tokens and cost by day; --session ID shows one agent turn by turn
     swarm status
+    swarm dev on        # stay at the newest commit of the branch dev; see docs/dev.md
     swarm check         # looks for damage, with Swarm stopped
 
 The app is in [`app`](app/README.md):
@@ -46,6 +47,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `internal/provider` | the one way to an AI; one folder for each provider |
 | `internal/prices` | what every model costs, and the command that takes it from swarm-models |
 | `internal/computer` | how busy this computer is |
+| `internal/dev` | dev mode: builds the newest commit of dev, goes over to it, and back if it does not work |
 | `internal/desktop` | notifications, and starting Swarm with the computer |
 | `internal/api` | the HTTP API |
 | `app` | the desktop app: a client like any other |
@@ -65,6 +67,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `docs/api.md` | the API for client authors |
 | `docs/merging.md` | how finished work gets into your branch, and when it does not |
 | `docs/orchestrator.md` | projects, environments, tasks, automations |
+| `docs/dev.md` | dev mode: how Swarm keeps itself at the newest commit |
 | `docs/providers.md` | how to add a provider |
 | `docs/agents.md` | where agents work, Auto and Bypass, how to add a tool |
 

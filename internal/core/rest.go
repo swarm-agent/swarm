@@ -58,10 +58,13 @@ func (c *Core) rest(ctx context.Context, s *sessionRow) error {
 	if s.Rests == 0 {
 		return nil
 	}
+	c.hush(s.ID)
 	select {
 	case <-time.After(time.Until(time.UnixMilli(s.Rests))):
 	case <-ctx.Done():
-		return context.Cause(ctx)
+	}
+	if err := c.stir(ctx, s.ID); err != nil {
+		return err
 	}
 	s.Rests = 0
 	return c.write(ctx, nil, func(t *Tx) error {

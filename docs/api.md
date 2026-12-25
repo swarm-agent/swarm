@@ -7,7 +7,7 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 
 | Request | What it does |
 | --- | --- |
-| `GET /v1/status` | version, agents working, clients connected |
+| `GET /v1/status` | version, agents working, clients connected; the `commit` that Swarm was built from, if it knows, and whether there was more in it (`changed`); and `dev`, see [Dev mode](#dev-mode) |
 | `GET /v1/sessions?limit=100` | sessions, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
 | `GET /v1/computer` | the computer Swarm runs on: `name`, `system`, `cores`, how busy it is (`cpu`, from 0 to 1) and its `memory` and `memory_used` in bytes. What the system does not tell is `null` |
 | `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and the `fix` (a `label`, and a `command` to run or a `link` to open), what a person reads (`name`, `about`), the `recommended` model and effort for `orchestrator` and `tasks`, and its `models` with the `efforts` they know and their `price`, the seller and name in the price list |
@@ -28,7 +28,7 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | `POST /v1/chats/{id}/take` `{tasks}` | gives tasks to this chat |
 | `GET /v1/automations`, `POST /v1/automations` `{name, note, chat, same, project, folder, environment, after, wait, at, every, days, until, most}`, `PATCH /v1/automations/{id}`, `DELETE /v1/automations/{id}` | work that starts by itself; `every` is in milliseconds, 0 means once, and `days` are such as `mon`. With `after` it starts after work went into a project; see [Automations](#automations) and `wire.Automation` |
 | `POST /v1/automations/{id}/run`, `GET /v1/automations/{id}/runs` | start a run now; the newest 50 runs, as sessions |
-| `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value. `orchestrator` and `tasks` are `{model, effort}` for new chats and new tasks, `{}` leaves the choice to Swarm; `remembered` is the list of what every chat knows; `permissions` is `"auto"` or `"bypass"`, and `checks` is the model that looks at commands, see [agents.md](agents.md). A client may keep its own under its name |
+| `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value. `orchestrator` and `tasks` are `{model, effort}` for new chats and new tasks, `{}` leaves the choice to Swarm; `remembered` is the list of what every chat knows; `permissions` is `"auto"` or `"bypass"`, and `checks` is the model that looks at commands, see [agents.md](agents.md); `dev` is [dev mode](#dev-mode). A client may keep its own under its name |
 | `GET /v1/sessions/{id}/steps?after=0&limit=200` | the finished steps of a session with a number above `after`: model, time, tokens, cost |
 | `GET /v1/usage?since=0&by=day,served` | totals of finished steps, and `seq`, the number to follow from; see [Usage and cost](#usage-and-cost). With `session`, `project` or `chat` only those; a chat comes with its tasks |
 | `GET /v1/prices` | the price list: for each seller its models with their prices in dollars for a million tokens, the page they are from and the day they were read |
@@ -146,6 +146,24 @@ of these: a request with both is refused. Then these are different:
 `PATCH` with `after` ends the times, and with `at` ends `after`. Work that waits is forgotten when `after`
 becomes another project or the clock. [orchestrator.md](orchestrator.md#after-work-went-in) says what counts
 as work and what happens to it while something holds a run back.
+
+## Dev mode
+
+The setting `dev` is `{"on": true}` for a Swarm that keeps itself at the newest commit of its branch dev;
+[dev.md](dev.md) says how. It can also have a `folder`, the repository on this computer, and a `remote`, the
+address to use in place of GitHub. Setting it again, also without a change, makes Swarm look at once.
+
+In the status, `dev` has `on`, and while that is true:
+
+- `state`: `looks` before the first look has ended; `newest`; `waits`, `builds` or `restarts` while there
+  is a newer commit; `failed` if the newest one is not taken; `stuck` if something is in the way of every commit.
+- `newer`: the commit that is to run.
+- `why`: what it waits for or what is in the way, or in the state `newest` which place could not be read.
+- `looked`: when it last looked.
+- `failed`: the last commit that was not taken, with `commit`, `why` (several lines) and `at`, until another one is.
+
+When Swarm goes over to a newer commit, the live stream ends and is there again after about a second.
+For three more seconds it answers, but no agent begins; a message is taken, and its agent begins after that.
 
 ## Tools
 

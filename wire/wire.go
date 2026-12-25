@@ -264,11 +264,52 @@ type Usage struct {
 
 type Status struct {
 	Version string `json:"version"`
+	Commit  string `json:"commit,omitempty"`  // it was built from; empty if it does not know
+	Changed bool   `json:"changed,omitempty"` // with changes that were in no commit
+	Dev     Dev    `json:"dev"`
 	PID     int    `json:"pid"`
 	Seq     int64  `json:"seq"`
 	Running int    `json:"running"`
 	Clients int    `json:"clients"`
 	Dropped int64  `json:"dropped"` // clients cut off for being too slow
+}
+
+// DevMode is the setting that keeps Swarm at the newest commit of the branch dev.
+const DevMode = "dev"
+
+// DevSetting is its value.
+type DevSetting struct {
+	On     bool   `json:"on"`
+	Folder string `json:"folder,omitempty"` // the repository on this computer; empty for the one that the program is in
+	Remote string `json:"remote,omitempty"` // empty for the one on GitHub
+}
+
+// What dev mode does. It is empty while that is off.
+const (
+	DevLooks    = "looks"    // for the first time
+	DevNewest   = "newest"   // the newest commit runs
+	DevWaits    = "waits"    // a newer one is there, and why says what it waits for
+	DevBuilds   = "builds"   // it is built and tried
+	DevRestarts = "restarts" // the new one takes over, and is not trusted yet
+	DevFailed   = "failed"   // the newest commit is in Failed, so the one from before runs on
+	DevStuck    = "stuck"    // it cannot tell or do anything, and why says what is in the way
+)
+
+// Dev says how dev mode is.
+type Dev struct {
+	On     bool      `json:"on"`
+	State  string    `json:"state,omitempty"`
+	Newer  string    `json:"newer,omitempty"` // the commit that is to run
+	Why    string    `json:"why,omitempty"`
+	Looked int64     `json:"looked,omitempty"` // the last look for a newer commit
+	Failed *NotTaken `json:"failed,omitempty"` // the last commit that was not taken, until a newer one is
+}
+
+// NotTaken is a commit that dev mode does not try again.
+type NotTaken struct {
+	Commit string `json:"commit"`
+	Why    string `json:"why"`
+	At     int64  `json:"at"`
 }
 
 // Computer is the one that Swarm runs on. What its system does not tell is null.

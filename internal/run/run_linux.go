@@ -46,6 +46,8 @@ func newGroups(name string) (g groups, memory int64) {
 	return g, g.memory
 }
 
+func (g *groups) allow(bytes int64) { g.memory = bytes }
+
 func (g groups) work() bool { return g.dir != "" }
 
 func (g groups) args(id string) []string {

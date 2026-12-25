@@ -21,6 +21,7 @@ import (
 	"swarm/internal/api"
 	"swarm/internal/core"
 	"swarm/internal/desktop"
+	"swarm/internal/dev"
 	"swarm/internal/orchestrator"
 	"swarm/internal/provider"
 	"swarm/internal/provider/claudecode"
@@ -46,6 +47,8 @@ const usage = `swarm runs AI agents in parallel.
                  served, place, result, paid and automation. With --session ID it is one agent, turn by turn
   swarm autostart on
                  start when you sign in to the computer; off ends that
+  swarm dev on   keep Swarm at the newest commit of the branch dev of its repository; off
+                 ends that, and without either it says how it is
   swarm status   what runs now, for how long and at what cost
   swarm stop     stop everything that works, and pause the automations. With --session ID
                  it is one agent, or a chat with all of its agents. Their work so far stays
@@ -93,6 +96,10 @@ func main() {
 		}
 	case "autostart":
 		err = autostart(*dir, f.Arg(0))
+	case "dev":
+		err = devMode(*dir, f.Arg(0))
+	case "dev-watch":
+		err = dev.Watch(os.Args[2:])
 	case "status":
 		err = status(*dir)
 	case "stop":
@@ -136,7 +143,16 @@ var spare = make([]byte, 32<<20)
 
 func daemon(dir, home string, scripted, notify bool) error {
 	syscall.Umask(0o077) // everything Swarm makes is for this user only
-	l, err := lock(dir)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	try := dev.Arrive(dir) // dev mode is just trying whether this Swarm works
+	var l *os.File
+	var err error
+	if try != nil {
+		l = try.Lock
+	} else if l, err = lock(dir); err == nil {
+		err = dev.Recover(dir, l)
+	}
 	if err != nil {
 		return err
 	}
@@ -158,7 +174,7 @@ func daemon(dir, home string, scripted, notify bool) error {
 	if notify {
 		tell = desktop.Tell
 	}
-	c, err := core.Open(dir, providers, shop, desk, tell)
+	c, err := core.Open(dir, providers, shop, desk, tell, try != nil)
 	if err != nil {
 		return err
 	}
@@ -169,15 +185,20 @@ func daemon(dir, home string, scripted, notify bool) error {
 		c.Close()
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	srv := &http.Server{Handler: api.Handler(c, desk), ReadHeaderTimeout: 10 * time.Second}
+	updates := dev.New(dir, c, tell)
+	commit, changed := dev.Commit()
+	srv := &http.Server{Handler: api.Handler(c, desk, commit, changed, updates), ReadHeaderTimeout: 10 * time.Second}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
 	log.Printf("Swarm %s is running in %s", api.Version, dir)
+	go updates.Run(ctx, try)
+	over := false
 	select {
 	case <-ctx.Done():
+		dev.End(dir)
 	case err = <-failed:
+	case <-updates.Ready:
+		over = true
 	}
 	runtime.KeepAlive(spare)
 	c.Close()
@@ -185,6 +206,12 @@ func daemon(dir, home string, scripted, notify bool) error {
 	defer cancel()
 	if srv.Shutdown(end) != nil {
 		srv.Close()
+	}
+	if over {
+		if ctx.Err() == nil {
+			return updates.HandOver(l)
+		}
+		dev.End(dir)
 	}
 	if errors.Is(err, http.ErrServerClosed) {
 		err = nil
@@ -217,6 +244,10 @@ func status(dir string) error {
 		return fmt.Errorf("Swarm is not running in %s", dir)
 	}
 	fmt.Printf("Swarm %s is running: %d working, %d clients connected\n", s.Version, s.Running, s.Clients)
+	fmt.Println(commit(s))
+	if s.Dev.On {
+		fmt.Println(devState(s))
+	}
 	list, _, err := client.New(dir).Sessions(context.Background(), 1000)
 	if err != nil {
 		return err

@@ -131,6 +131,7 @@ pub struct Swarm {
     pub runs: (String, Vec<Session>),
     /// Whether Swarm starts with the computer, once that is known.
     pub starts: Option<bool>,
+    pub status: Status,
     /// Something was used since the totals were read.
     used: bool,
     /// The first start is not over: a new thread is about setting up.
@@ -207,6 +208,7 @@ impl Swarm {
             used: true,
             runs: Default::default(),
             starts: None,
+            status: Default::default(),
             first: false,
             open: String::new(),
             before: String::new(),
@@ -485,7 +487,10 @@ impl Swarm {
         cx.spawn(async move |this, cx| {
             while !stop.load(Ordering::Relaxed) {
                 let asked = this.update(cx, |s, cx| {
-                    let mut asked = vec![s.asked(cx, |api| api.machine(), |s, got, _| s.world.machine = got.ok())];
+                    let mut asked = vec![
+                        s.asked(cx, |api| api.machine(), |s, got, _| s.world.machine = got.ok()),
+                        s.asked(cx, |api| api.status(), |s, got, _| s.status = got.unwrap_or(std::mem::take(&mut s.status))),
+                    ];
                     if !std::mem::take(&mut s.used) {
                         return asked;
                     }
@@ -866,6 +871,18 @@ impl Swarm {
     pub fn choose_effort(&mut self, role: Role, effort: &str, cx: &mut Context<Self>) {
         let model = self.agent(role).0.model;
         self.set(role.key(), json!(Agent { model, effort: effort.into() }), cx);
+    }
+
+    /// Whether Swarm keeps itself at the newest commit of its branch dev.
+    pub fn dev_mode(&self) -> bool {
+        self.setting::<Dev>("dev").on
+    }
+
+    /// The setting can also name a folder and an address, which stay.
+    pub fn set_dev_mode(&mut self, on: bool, cx: &mut Context<Self>) {
+        let mut v = self.settings.get("dev").filter(|v| v.is_object()).cloned().unwrap_or(json!({}));
+        v["on"] = json!(on);
+        self.set("dev", v, cx);
     }
 
     /// Whether commands of agents run without being checked.

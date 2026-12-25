@@ -9,7 +9,35 @@ use crate::app::App;
 use crate::computers::key;
 use crate::kit::*;
 use crate::state::{Role, Swarm};
+use crate::swarm::Status;
 use crate::theme::themes;
+
+/// Which commit runs, and what dev mode does about a newer one.
+fn version(s: &Status, on: bool) -> String {
+    let short = |c: &str| c.chars().take(9).collect::<String>();
+    let mut text = match s.commit.as_str() {
+        "" => "This Swarm does not know its commit.".to_string(),
+        c => format!("Commit {} runs{}.", short(c), if s.changed { ", with changes that were in no commit" } else { "" }),
+    };
+    let Some(dev) = s.dev.as_ref().filter(|d| on && d.on) else { return text };
+    let (newer, why) = (short(&dev.newer), dev.why.trim_end_matches('.'));
+    text += &match dev.state.as_str() {
+        "newest" if why.is_empty() => " Nothing newer is in dev.".to_string(),
+        "newest" => format!(" Nothing newer is known. {why}."),
+        "waits" => format!(" The newer {newer} waits, because {why}."),
+        "builds" => format!(" The newer {newer} is being built and tried."),
+        "restarts" => format!(" {newer} takes over now."),
+        "failed" => String::new(),
+        "stuck" => format!(" Dev mode cannot go on: {why}."),
+        _ => " Looks for a newer one.".to_string(),
+    };
+    if let Some(f) = &dev.failed {
+        // The rest is in `swarm status`.
+        let (all, some) = (f.why.trim(), f.why.trim().lines().take(5).collect::<Vec<_>>().join("\n").chars().take(400).collect::<String>());
+        text += &format!(" {} was not taken and is not tried again: {some}{}", short(&f.commit), if some.len() < all.len() { " …" } else { "" });
+    }
+    text
+}
 
 impl App {
     pub fn settings(&self, cx: &Context<Self>) -> AnyElement {
@@ -25,7 +53,8 @@ impl App {
                 .child(self.part("Connected", "", self.connect(on, false, cx)))
                 .child(self.part("Projects", "To add or change one, just tell the Orchestrator.", self.projects(on, cx)))
                 .child(self.part("What Swarm knows about you", "Say \u{201c}remember that…\u{201d} in any thread, and every thread knows it.", self.memory(on, cx)))
-                .when(!self.trial && on == self.all.here(), |d| d.child(self.part("Start with the computer", "So automations and unfinished work go on without opening this window.", self.starts(cx)))),
+                .when(!self.trial && on == self.all.here(), |d| d.child(self.part("Start with the computer", "So automations and unfinished work go on without opening this window.", self.starts(cx))))
+                .when(!self.trial, |d| d.child(self.part("Dev mode", format!("Swarm on {} goes over to every new commit of its branch dev by itself, while no agent works.", s.place.computer()), self.dev_mode(on, cx)))),
         };
         div().id("settings").size_full().overflow_y_scroll().child(row().justify_center().px(px(28.)).py(px(26.)).child(page)).into_any_element()
     }
@@ -157,6 +186,20 @@ impl App {
     fn starts(&self, cx: &Context<Self>) -> Div {
         let now = self.all.here().read(cx).starts;
         row().gap(px(6.)).children([("On", true), ("Off", false)].map(|(name, to)| self.choice(name, name, now == Some(to)).on_click(cx.listener(move |a, _, _, cx| a.start_with_computer(Some(to), cx)))))
+    }
+
+    fn dev_mode(&self, on: &Entity<Swarm>, cx: &Context<Self>) -> Div {
+        let s = on.read(cx);
+        if s.status.version.is_empty() || s.status.dev.is_none() {
+            let text = if s.status.version.is_empty() { "" } else { "This Swarm is older than dev mode. It has to be built newer once by hand." };
+            return col().child(small(&self.theme, text));
+        }
+        let now = s.dev_mode();
+        let choices = [("On", true), ("Off", false)].map(|(name, to)| {
+            let on = on.clone();
+            self.choice(("dev", to as usize), name, now == to).on_click(cx.listener(move |_, _, _, cx| on.update(cx, |s, cx| s.set_dev_mode(to, cx))))
+        });
+        row().items_start().gap(px(6.)).children(choices).child(small(&self.theme, version(&s.status, now)).flex_1().min_w_0().pl(px(8.)).pt(px(5.)))
     }
 
     /// The themes as small pictures of the window, and where the panels are.
