@@ -26,7 +26,7 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | `GET /v1/tasks?chat=ID&limit=100` | tasks, of one chat or of all |
 | `POST /v1/tasks` `{key, chat, project, folder, environment, title, brief, model, effort}` | starts a task. `folder` is needed if the project has several. With `chat`, that chat hears when it ends |
 | `POST /v1/chats/{id}/take` `{tasks}` | gives tasks to this chat |
-| `GET /v1/automations`, `POST /v1/automations` `{name, note, chat, same, project, folder, environment, at, every, days, until, most}`, `PATCH /v1/automations/{id}`, `DELETE /v1/automations/{id}` | work that starts by itself; `every` is in milliseconds, 0 means once, and `days` are such as `mon`. See `wire.Automation` |
+| `GET /v1/automations`, `POST /v1/automations` `{name, note, chat, same, project, folder, environment, after, wait, at, every, days, until, most}`, `PATCH /v1/automations/{id}`, `DELETE /v1/automations/{id}` | work that starts by itself; `every` is in milliseconds, 0 means once, and `days` are such as `mon`. With `after` it starts after work went into a project; see [Automations](#automations) and `wire.Automation` |
 | `POST /v1/automations/{id}/run`, `GET /v1/automations/{id}/runs` | start a run now; the newest 50 runs, as sessions |
 | `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value. `orchestrator` and `tasks` are `{model, effort}` for new chats and new tasks, `{}` leaves the choice to Swarm; `remembered` is the list of what every chat knows; `permissions` is `"auto"` or `"bypass"`, and `checks` is the model that looks at commands, see [agents.md](agents.md). A client may keep its own under its name, as the app does |
 | `GET /v1/sessions/{id}/steps?after=0&limit=200` | the finished steps of a session with a number above `after`: model, time, tokens, cost |
@@ -128,6 +128,23 @@ The work of a task goes into `into`, a branch of the person, when the agent is d
 
 A message with the role `update` is from Swarm, not from the person: a task that
 ended or was stopped by the person, or an automation.
+
+## Automations
+
+By the clock, an automation has `at`, its next time, and `every`, `days` and `until`. With `after`, the ID of
+a project (a name or nickname is taken too), it starts after work went into the branch of that project and has none
+of these: a request with both is refused. Then these are different:
+
+- `wait`: a run begins when nothing more went in for so many milliseconds, at most an hour. Left out
+  it is 120,000. Five times that after the first, a run begins although more goes in.
+- `new`: how many pieces of work are in that no run was told of yet.
+- `at`: when the next run begins. It is 0 while there is nothing new, which does not mean that the automation has
+  ended. When it is over and the run has not begun, the work waits, and `why` says for what. After a run that
+  could not begin it is 0 with `new` above 0.
+
+`PATCH` with `after` ends the times, and with `at` ends `after`. Work that waits is forgotten when `after`
+becomes another project or the clock. [orchestrator.md](orchestrator.md#after-work-went-in) says what counts
+as work and what happens to it while something holds a run back.
 
 ## Tools
 

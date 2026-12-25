@@ -91,9 +91,9 @@ type Agent struct {
 	Effort string `json:"effort,omitempty"`
 }
 
-// Automation starts work by itself when it is time. With a project, each run is a task
-// there. With Same, its chat goes on. Otherwise each run is a new chat, which can start
-// tasks.
+// Automation starts work by itself when it is time, or with After when work went into a
+// project's branch. With a project, each run is a task there. With Same, its chat goes on.
+// Otherwise each run is a new chat, which can start tasks.
 type Automation struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
@@ -103,13 +103,16 @@ type Automation struct {
 	Project     string   `json:"project,omitempty"`
 	Folder      string   `json:"folder,omitempty"` // needed if the project has several
 	Environment string   `json:"environment,omitempty"`
-	At          int64    `json:"at"`              // the next time; 0 if there is none
+	After       string   `json:"after,omitempty"` // the project whose work starts it, in place of the clock; then Every, Days and Until are empty
+	Wait        int64    `json:"wait,omitempty"`  // with After: a run begins when no more work went in for so many milliseconds
+	New         int      `json:"new,omitempty"`   // with After: pieces of work that went in and that no run was told of yet
+	At          int64    `json:"at"`              // the next time; 0 if there is none. With After one that is over means: as soon as what Why says is gone
 	Every       int64    `json:"every,omitempty"` // milliseconds; 0 is only once
 	Days        []string `json:"days,omitempty"`  // only on these: sun, mon, tue, wed, thu, fri, sat
 	Until       int64    `json:"until,omitempty"` // it ends then
 	Most        int      `json:"most"`            // runs in a day
 	Paused      bool     `json:"paused,omitempty"`
-	Why         string   `json:"why,omitempty"` // why it paused itself or left out its last turn
+	Why         string   `json:"why,omitempty"` // why it paused itself, left out its last turn, or with After why work waits for its run
 	Runs        int      `json:"runs"`          // so far
 	Today       int      `json:"today"`         // runs on Day
 	Day         string   `json:"day,omitempty"`
@@ -136,6 +139,8 @@ type AutomationChange struct {
 	Project     *string   `json:"project,omitempty"`
 	Folder      *string   `json:"folder,omitempty"`
 	Environment *string   `json:"environment,omitempty"`
+	After       *string   `json:"after,omitempty"` // it no longer goes by the clock; an At does the opposite
+	Wait        *int64    `json:"wait,omitempty"`
 	At          *int64    `json:"at,omitempty"`
 	Every       *int64    `json:"every,omitempty"`
 	Days        *[]string `json:"days,omitempty"`

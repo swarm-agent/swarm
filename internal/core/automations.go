@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -15,9 +16,10 @@ import (
 	"swarm/wire"
 )
 
-// An automation starts work by itself when it is time: a task of its project, a new chat
-// that decides what to do, or a chat that goes on. How a run went is told where it was
-// made, and to the person only if there is something to know.
+// An automation starts work by itself when it is time, or after work went into a
+// project's branch (see arrivals.go): a task of its project, a new chat that decides what
+// to do, or a chat that goes on. How a run went is told where it was made, and to the
+// person only if there is something to know.
 
 const (
 	mostAutomations = 100
@@ -75,6 +77,9 @@ func (t *Tx) put(a wire.Automation) error {
 
 func (t *Tx) dropAutomation(id string) error {
 	if _, err := t.exec("delete from automations where id=?", id); err != nil {
+		return err
+	}
+	if _, err := t.exec("delete from arrivals where automation=?", id); err != nil {
 		return err
 	}
 	return t.event(wire.Event{Gone: &wire.Gone{Kind: "automation", ID: id}})
@@ -136,6 +141,12 @@ func (t *Tx) check(a *wire.Automation) (err error) {
 		return refuse("an automation needs a note of what to do")
 	case len(a.Note) > 8000:
 		return refuse("the note is too long")
+	case a.After != "" && (a.Every != 0 || len(a.Days) > 0 || a.Until != 0):
+		return refuse("it starts either after work went in or by the clock, not both")
+	case a.After == "" && a.Wait != 0:
+		return refuse("only one that starts after work went in waits for more of it")
+	case a.Wait < 0 || a.Wait > mostWait.Milliseconds():
+		return refuse("it can wait for more work for an hour at most")
 	case a.Every < 0 || a.Every > 0 && a.Every < time.Minute.Milliseconds():
 		return refuse("it can repeat once a minute at most")
 	case len(a.Days) > 0 && a.Every != 0 && a.Every != day:
@@ -166,8 +177,22 @@ func (t *Tx) check(a *wire.Automation) (err error) {
 	if a.Most == 0 {
 		a.Most = mostRuns
 	}
+	if a.After != "" && a.Wait == 0 {
+		a.Wait = quiet.Milliseconds()
+	}
 	if err := noSecret(a.Name, a.Note); err != nil {
 		return err
+	}
+	if a.After != "" {
+		all, err := t.projects()
+		if err != nil {
+			return err
+		}
+		p, err := FindProject(all, a.After)
+		if err != nil {
+			return err
+		}
+		a.After = p.ID
 	}
 	if a.Project != "" {
 		all, err := t.projects()
@@ -208,16 +233,23 @@ func (t *Tx) check(a *wire.Automation) (err error) {
 	return nil
 }
 
+// lives says whether an automation can run again by itself, once it is not paused.
+func lives(a wire.Automation) bool { return a.At != 0 || a.After != "" }
+
 func on(list []string, at int64) bool {
 	return slices.Contains(list, days[time.UnixMilli(at).Weekday()])
 }
 
-// CreateAutomation saves a new one. It runs at At, also after a restart.
+// CreateAutomation saves a new one. It runs at At, also after a restart, or after work
+// that goes in from now on.
 func (c *Core) CreateAutomation(ctx context.Context, in wire.Automation) (a wire.Automation, err error) {
 	err = c.write(ctx, nil, func(t *Tx) error {
 		a = wire.Automation{ID: newID("a"), Name: in.Name, Note: in.Note, Chat: in.Chat, Same: in.Same, Project: in.Project, Folder: in.Folder, Environment: in.Environment,
-			At: in.At, Every: in.Every, Days: slices.Clone(in.Days), Until: in.Until, Most: in.Most, Created: t.now}
-		if a.At <= t.now {
+			After: in.After, Wait: in.Wait, At: in.At, Every: in.Every, Days: slices.Clone(in.Days), Until: in.Until, Most: in.Most, Created: t.now}
+		switch {
+		case a.After != "" && a.At != 0:
+			return refuse("it starts either after work went in or by the clock, not both")
+		case a.After == "" && a.At <= t.now:
 			return refuse("that time is already over")
 		}
 		if err := t.check(&a); err != nil {
@@ -230,7 +262,7 @@ func (c *Core) CreateAutomation(ctx context.Context, in wire.Automation) (a wire
 		live := 0
 		for _, o := range all {
 			switch {
-			case o.At != 0:
+			case lives(o):
 				live++
 			case o.LastAt < t.now-keepEnded.Milliseconds():
 				if err := t.dropAutomation(o.ID); err != nil {
@@ -247,12 +279,30 @@ func (c *Core) CreateAutomation(ctx context.Context, in wire.Automation) (a wire
 	return a, err
 }
 
-// ChangeAutomation changes what the change names and leaves the rest.
+// ChangeAutomation changes what the change names and leaves the rest. After and the
+// clock take the place of each other.
 func (c *Core) ChangeAutomation(ctx context.Context, id string, ch wire.AutomationChange) (a wire.Automation, err error) {
 	err = c.write(ctx, nil, func(t *Tx) error {
 		if a, err = t.automation(id); err != nil {
 			return err
 		}
+		was := a.After
+		clock := ch.At != nil || ch.Every != nil && *ch.Every != 0 || ch.Days != nil && len(*ch.Days) > 0 || ch.Until != nil && *ch.Until != 0
+		switch after := ch.After != nil && *ch.After != ""; {
+		case after && clock:
+			return refuse("it starts either after work went in or by the clock, not both")
+		case after && was == "":
+			a.At, a.Every, a.Days, a.Until = 0, 0, nil, 0
+		case !after && was != "" && (clock || ch.After != nil):
+			if ch.At == nil {
+				return refuse("say when it runs first")
+			}
+			a.After, a.Wait = "", 0
+		}
+		if ch.After != nil {
+			a.After = *ch.After
+		}
+		set(&a.Wait, ch.Wait)
 		set(&a.Name, ch.Name)
 		set(&a.Note, ch.Note)
 		set(&a.Same, ch.Same)
@@ -274,10 +324,14 @@ func (c *Core) ChangeAutomation(ctx context.Context, id string, ch wire.Automati
 			if a.At = *ch.At; a.At <= t.now {
 				return refuse("that time is already over")
 			}
+		case a.After != "":
+			if ch.Paused != nil && !a.Paused && a.New > 0 && a.At == 0 { // its run could not start
+				a.At = t.now
+			}
 		case !a.Paused && a.At > 0 && a.At <= t.now: // it was paused when its time came
 			a.At = next(a, t.now)
 		}
-		if a.At == 0 && !a.Paused && (ch.Paused != nil || ch.Every != nil || ch.Days != nil) {
+		if !lives(a) && !a.Paused && (ch.Paused != nil || ch.Every != nil || ch.Days != nil) {
 			return refuse("it has ended: say when it runs again")
 		}
 		if ch.Paused != nil {
@@ -285,6 +339,11 @@ func (c *Core) ChangeAutomation(ctx context.Context, id string, ch wire.Automati
 		}
 		if err := t.check(&a); err != nil {
 			return err
+		}
+		if was != "" && a.After != was {
+			if err := t.tellsOf(&a, math.MaxInt64); err != nil {
+				return err
+			}
 		}
 		return t.put(a)
 	})
@@ -305,7 +364,7 @@ func (c *Core) DeleteAutomation(ctx context.Context, id string) (a wire.Automati
 
 // RunAutomation starts a run now, also of one that is paused. Its next time stays.
 func (c *Core) RunAutomation(ctx context.Context, id string) (a wire.Automation, err error) {
-	if err := c.fire(ctx, id, 0, nil); err != nil {
+	if _, err := c.fire(ctx, id, 0, nil); err != nil {
 		return a, err
 	}
 	a, err = scanAutomation(c.r.QueryRowContext(ctx, "select body from automations where id=?", id))
@@ -325,17 +384,25 @@ func (c *Core) rouse() {
 // ring starts what is due, until Swarm ends.
 func (c *Core) ring() {
 	woke := map[string]bool{} // the chats that others due at this moment have started
+	held := []string{}        // those whose work has to wait, so it looks past them
 	for {
 		wait := lookAgain
 		var id string
 		var due int64
-		err := c.r.QueryRow("select id,at from automations where at>0 order by at limit 1").Scan(&id, &due)
+		but, err := json.Marshal(held)
+		if err == nil {
+			err = c.r.QueryRow("select id,at from automations where at>0 and id not in (select value from json_each(?)) order by at limit 1", string(but)).Scan(&id, &due)
+		}
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			err = nil
 		case err == nil:
 			if wait = min(wait, time.Until(time.UnixMilli(due))); wait <= 0 {
-				if err = c.fire(context.Background(), id, due, woke); err == nil {
+				var waits bool
+				if waits, err = c.fire(context.Background(), id, due, woke); waits {
+					held = append(held, id)
+				}
+				if err == nil {
 					continue
 				}
 				wait = time.Second
@@ -345,6 +412,7 @@ func (c *Core) ring() {
 			log.Printf("automations: %v", err)
 		}
 		clear(woke)
+		held = held[:0]
 		select {
 		case <-time.After(wait):
 		case <-c.bell:
@@ -359,12 +427,14 @@ var errOver = errors.New("this turn is over")
 
 // fire starts the run that was due then, or one that the person wants now if due is 0.
 // The run and the next time are saved in one go, so each time counts once, whatever
-// happens. Starting a task looks at Git, which must not hold up other writes.
-func (c *Core) fire(ctx context.Context, id string, due int64, woke map[string]bool) error {
+// happens. Starting a task looks at Git, which must not hold up other writes. If work
+// went in but its run has to wait, it says so, and the turn stays.
+func (c *Core) fire(ctx context.Context, id string, due int64, woke map[string]bool) (waits bool, err error) {
 	var a wire.Automation
+	var in arrived
 	ready := false
-	err := c.write(ctx, nil, func(t *Tx) (err error) {
-		ready = false
+	err = c.write(ctx, nil, func(t *Tx) (err error) {
+		ready, waits = false, false
 		if a, err = t.automation(id); err != nil {
 			return err
 		}
@@ -377,29 +447,45 @@ func (c *Core) fire(ctx context.Context, id string, due int64, woke map[string]b
 			return err
 		case why != "" && due == 0:
 			return refuse("%s", why)
+		case why != "" && a.After != "":
+			waits = true
+			if why = "The next run waits: " + why; a.Why == why {
+				return nil
+			}
+			a.Why = why
+			return t.put(a)
 		case why != "":
 			a.Why, a.At = "It left out "+time.UnixMilli(due).Format("Monday 15:04")+": "+why, next(a, t.now)
 			return t.put(a)
-		case !a.Same:
+		}
+		if in, err = t.arrived(a); err != nil {
+			return err
+		}
+		if !a.Same {
 			ready = true
 			return nil
 		}
-		text := "The automation " + a.Name + " is due. Its note:\n" + Quote(a.Note) + "\n(ID " + a.ID + ")"
+		text := "The automation " + a.Name + " is due. Its note:\n" + Quote(a.Note) + in.text + "\n(ID " + a.ID + ")"
 		if _, err := t.hear(a.Chat, update, "", text, true); err != nil {
+			return err
+		}
+		if err := t.leads(append(in.led, a.ID), a.Chat); err != nil {
 			return err
 		}
 		if woke != nil {
 			woke[a.Chat] = true
 		}
-		if a.Every == 0 && due > 0 { // a reminder has done its work
+		if a.After == "" && a.Every == 0 && due > 0 { // a reminder has done its work
 			return t.dropAutomation(a.ID)
 		}
-		t.begins(&a, due)
+		if err := t.begins(&a, due, &in); err != nil {
+			return err
+		}
 		a.State, a.Said = "", ""
 		return t.put(a)
 	})
 	if err != nil || !ready {
-		return err
+		return waits, err
 	}
 	began := func(t *Tx, run string) error {
 		now, err := t.automation(id)
@@ -414,49 +500,58 @@ func (c *Core) fire(ctx context.Context, id string, due int64, woke map[string]b
 		} else if why != "" {
 			return errOver
 		}
-		t.begins(&now, due)
+		if err := t.begins(&now, due, &in); err != nil {
+			return err
+		}
 		now.Last, now.State = run, wire.Running
-		return t.put(now)
+		if err := t.put(now); err != nil {
+			return err
+		}
+		return t.leads(append(in.led, id), run)
 	}
 	if a.Project != "" {
-		_, err = c.startTask(ctx, wire.NewTask{Project: a.Project, Folder: a.Folder, Environment: a.Environment, Title: a.Name, Brief: brief(a)}, a.ID, began)
+		_, err = c.startTask(ctx, wire.NewTask{Project: a.Project, Folder: a.Folder, Environment: a.Environment, Title: a.Name, Brief: brief(a, in)}, a.ID, began)
 	} else {
 		_, err = c.create(ctx, wire.NewSession{Kind: wire.Chat, Title: a.Name}, a.ID, func(t *Tx, run string) error {
 			if err := began(t, run); err != nil {
 				return err
 			}
-			_, err := t.hear(run, update, "", brief(a), true)
+			_, err := t.hear(run, update, "", brief(a, in), true)
 			return err
 		})
 	}
 	var no Refused
 	if errors.Is(err, errOver) {
-		return nil
-	} else if due == 0 || !errors.As(err, &no) {
-		return err
+		return false, nil
+	} else if due == 0 || !errors.As(err, &no) && !errors.Is(err, ErrNotFound) {
+		return false, err
 	}
-	return c.write(ctx, nil, func(t *Tx) error { // it cannot start, for example without its folder
+	why := err.Error()
+	return false, c.write(ctx, nil, func(t *Tx) error { // it cannot start, for example without its folder
 		now, err := t.automation(id)
 		if err != nil || now.At != due {
 			return nil
 		}
-		t.begins(&now, due)
+		if err := t.begins(&now, due, nil); err != nil {
+			return err
+		}
 		now.Last = ""
-		return t.ended(now, wire.Failed, no.Error())
+		return t.ended(now, wire.Failed, why)
 	})
 }
 
 // brief is what a run is told.
-func brief(a wire.Automation) string {
-	s := "This is a run of the automation \"" + a.Name + "\". It started by itself, and the person is not here. What to do:\n" + Quote(a.Note)
+func brief(a wire.Automation, in arrived) string {
+	s := "This is a run of the automation \"" + a.Name + "\". It started by itself, and the person is not here. What to do:\n" + Quote(a.Note) + in.text
 	if a.Said != "" {
 		s += "\n\nThe last run, " + time.UnixMilli(a.LastAt).Format("Monday 2 January 15:04") + ", ended with this. Do not repeat what is already done or known:\n" + Quote(a.Said)
 	}
 	return s + "\n\nEnd with what the person has to know, in three short sentences at most. If there is nothing, answer with exactly: " + Nothing
 }
 
-// begins notes that a run begins, and when the next one does.
-func (t *Tx) begins(a *wire.Automation, due int64) {
+// begins notes that a run begins, and when the next one does. The run was told what had
+// arrived, unless it could not start.
+func (t *Tx) begins(a *wire.Automation, due int64, in *arrived) error {
 	if day := time.UnixMilli(t.now).Format(time.DateOnly); a.Day != day {
 		a.Day, a.Today = day, 0
 	}
@@ -464,6 +559,10 @@ func (t *Tx) begins(a *wire.Automation, due int64) {
 	if due > 0 {
 		a.At = next(*a, t.now)
 	}
+	if a.After == "" || in == nil {
+		return nil
+	}
+	return t.tellsOf(a, in.last)
 }
 
 // hinders says why a run cannot begin now. The run itself may be there
@@ -474,8 +573,13 @@ func (t *Tx) hinders(a wire.Automation, wanted bool, run string, woke bool) (str
 		if err != nil {
 			return "", err
 		}
-		if chat.Status == wire.Running && a.Every > 0 && !woke {
+		if chat.Status == wire.Running && (a.Every > 0 || a.After != "") && !woke {
 			return "its chat was busy", nil
+		}
+		if a.After != "" {
+			if busy, err := t.still(a); err != nil || busy {
+				return "the run before was not finished", err
+			}
 		}
 	} else if busy, err := t.works(a.ID, true, run); err != nil || busy {
 		return "the run before was not finished", err
@@ -586,9 +690,12 @@ func (t *Tx) ended(a wire.Automation, state, said string) error {
 		said = strings.ToValidUTF8(said[:1500], "") + "…"
 	}
 	a.State, a.Said = state, said
+	if a.After != "" {
+		a.Why = "" // why the next run waited for this one
+	}
 	switch state {
 	case wire.Failed:
-		if a.Failed++; a.Failed >= mostFailed && a.At > 0 {
+		if a.Failed++; a.Failed >= mostFailed && lives(a) {
 			a.Paused, a.Why = true, fmt.Sprintf("It failed %d times in a row.", a.Failed)
 		}
 	case wire.Stopped:

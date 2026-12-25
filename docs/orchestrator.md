@@ -67,14 +67,14 @@ The tasks of a chat on any other model use the model of the chat.
 
 ## Automations
 
-An automation starts work by itself when it is time. It has a name, a note of what to do,
-and one of three ways to run:
+An automation starts work by itself: when it is time, or after finished work went into a
+project's branch. It has a name, a note of what to do, and one of three ways to run:
 
 - with a project, each run is a task there;
 - with `same`, its chat goes on, for a reminder or to keep an eye on something;
 - otherwise each run is a new chat, which can start several tasks.
 
-It runs once, at a fixed interval, or on chosen days at one time. What was missed while
+By the clock it runs once, at a fixed interval, or on chosen days at one time. What was missed while
 Swarm was off is done once and not made up for. Each run and the next time are saved
 together, so a crash never doubles or loses one.
 
@@ -85,13 +85,47 @@ together, so a crash never doubles or loses one.
 - **Limits.** Runs of one automation never overlap; a run counts until its work is in. There
   are at most 24 runs a day unless it says otherwise. After three failures in a row it pauses.
   Nothing starts for five hours after a step that cost money although there is a plan. A turn
-  that is left out says why. The setting `automations` `{"paused":true}` stops all.
+  by the clock that is left out says why. The setting `automations` `{"paused":true}` stops all.
 - **Who may make them.** The Orchestrator, in answer to the person, also without being asked
   for one if it serves what they want. A run of an automation can never make, change or start
   one.
 
+### After work went in
+
+With `after`, a project, an automation starts after work of a task went into that project's branch,
+for example to deploy it. It has no times then. The project that it watches and the one that its
+runs work in can be different.
+
+- **What counts.** Work of any task in the project, once it is in the branch: also work that waited
+  first, or that somebody brought in later from its own branch. Before that it does not count. If
+  the project names a branch (`into`), only that one counts; if not, whichever the work went into.
+  What you commit yourself does not start anything, nor does work from before the automation was made.
+- **One run for several.** A run begins when nothing more went in for two minutes, or for as long as
+  `wait` says, and at the latest after five times that. It is told which work went in since the run
+  before: title, task, commit, branch and folder.
+- **Nothing is lost.** What goes in while a run works leads to one more run afterwards. The same
+  holds for every other limit. Work that goes in while the automation or all of them are paused, after its
+  three failures, after the last run of the day or while the plan is used up is kept, and one run
+  gets all of it as soon as that is over; for the day that is midnight. `why` says what it waits for.
+  Only a run that has begun uses work up, also if it fails. If it cannot even begin, for example because the
+  folder is gone, that counts as a failure, and the work is told to the next run: after more work
+  went in, or when you start one or let a paused automation go on.
+- **Run now** takes along everything that waits.
+- **It never starts itself.** Swarm keeps for every task which automations led to it, and its
+  work starts none of these. Led to it means: it is a run; a run's chat started it, sent it a message or
+  brought it in; or it is such a task of a run that began because of this work. So two automations that
+  watch each other's work both run once for yours and then stop. If work of yours and of such a run
+  begin a run together, its work counts as led by both.
+- **With `same`** the runs are turns of a chat that you also use. What counts is what began the turn:
+  the automation, the end of a task that it led to, or you. A message of yours into a turn that is still working does
+  not change whose turn it is. The next run waits until the chat is idle and the tasks of the last one are in.
+- **What it does not see.** The line with news of a run does not wake its chat. If the chat reads it
+  in a turn that something else began and then starts a task because of it, that work counts as new.
+  So does what a run does past Swarm, such as a task that it starts with a command. The limit of runs a
+  day is there for this.
+
 `swarm autostart on` lets Swarm start when the person signs in. The app has it in Settings.
-Not there yet: starting after a commit or when a task ends, and times by the month.
+Not there yet: starting after a commit that you make yourself or when a task ends without work, and times by the month.
 
 ## Does it do what it is told?
 

@@ -21,6 +21,7 @@ type Tx struct {
 	evs      []wire.Event
 	wake     []string  // sessions whose agents start once this is saved
 	freed    bool      // somebody no longer settles files
+	rouse    bool      // an automation can be due now, or no longer has to wait
 	tellings []telling // what the person hears once this is saved
 	now      int64
 }
@@ -177,6 +178,9 @@ func (c *Core) writer() {
 			}
 			if tx.freed {
 				c.nowFree()
+			}
+			if tx.rouse {
+				c.rouse()
 			}
 			for _, l := range tx.tellings {
 				go c.tell(l.title, l.text)

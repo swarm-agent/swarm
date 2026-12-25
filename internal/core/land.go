@@ -356,7 +356,10 @@ func (c *Core) MergeTask(ctx context.Context, chat, task string) (s wire.Session
 			t.wake = append(t.wake, task)
 			return nil
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		return t.leadOn(chat, task)
 	})
 	return s, err
 }

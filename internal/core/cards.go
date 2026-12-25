@@ -411,7 +411,7 @@ func (c *Core) DeleteProject(ctx context.Context, ref string) (p wire.Project, h
 			return err
 		}
 		for _, a := range autos {
-			if a.Project == p.ID && a.At > 0 {
+			if (a.Project == p.ID || a.After == p.ID) && lives(a) {
 				a.Paused, a.Why = true, "Its project was removed."
 				if err := t.put(a); err != nil {
 					return err

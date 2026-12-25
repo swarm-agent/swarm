@@ -115,6 +115,9 @@ func (c *Core) startTask(ctx context.Context, in wire.NewTask, automation string
 		if _, err := t.hear(id, string(provider.User), "", in.Brief, true); err != nil {
 			return err
 		}
+		if err := t.leadOn(in.Chat, id); err != nil {
+			return err
+		}
 		if also != nil {
 			if err := also(t, id); err != nil {
 				return err
@@ -283,8 +286,10 @@ func (t *Tx) tell(s wire.Session) error {
 	_, err := t.hear(s.Chat, update, "", news, s.Status != wire.Stopped)
 	if err == ErrNotFound {
 		return nil
+	} else if err != nil || s.Status == wire.Stopped {
+		return err
 	}
-	return err
+	return t.leadOn(s.ID, s.Chat)
 }
 
 // Where says where the work of a task is.
@@ -410,8 +415,10 @@ func (c *Core) MessageTask(ctx context.Context, chat, task, text string) (before
 		if before = s.Session; own(chat, before) != nil {
 			return own(chat, before)
 		}
-		_, err = t.hear(task, string(provider.User), "", text, true)
-		return err
+		if _, err = t.hear(task, string(provider.User), "", text, true); err != nil {
+			return err
+		}
+		return t.leadOn(chat, task)
 	})
 	return before, err
 }

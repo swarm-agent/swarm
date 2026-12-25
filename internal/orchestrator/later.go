@@ -13,7 +13,7 @@ import (
 
 // What a chat leaves for later: automations, and what to remember in every chat.
 var laterTools = []tools.Tool[*bench]{
-	tools.New("set_automation", "Make work start by itself at set times, or change an automation by its ID. With a project, each run is a task there. Without one, each run is a new chat like this, which can start several tasks. With here, this chat goes on: for a reminder or to keep an eye on something. Not for hearing about tasks: that happens by itself.",
+	tools.New("set_automation", "Make work start by itself, at set times or with after_work_in each time finished work went into a project's branch, or change an automation by its ID. With a project, each run is a task there. Without one, each run is a new chat like this, which can start several tasks. With here, this chat goes on: for a reminder or to keep an eye on something. Not for hearing about tasks: that happens by itself.",
 		`{"type":"object","properties":{
 			"automation":{"type":"string","description":"its ID, to change it; then give only what changes"},
 			"name":{"type":"string","description":"a few words"},
@@ -22,6 +22,8 @@ var laterTools = []tools.Tool[*bench]{
 			"folder":{"type":"string","description":"needed if the project has several"},
 			"environment":{"type":"string"},
 			"here":{"type":"boolean"},
+			"after_work_in":{"type":"string","description":"a project, instead of any time: a run starts after tasks brought work into its branch, and is told which. What goes in shortly after each other is one run, and its own work never starts it again"},
+			"wait_minutes":{"type":"integer","description":"with after_work_in: it starts when nothing more went in for so long; 2 if left out"},
 			"at":{"type":"string","description":"the first time, as 2026-01-31 09:00; left out, it is one interval from now"},
 			"every_minutes":{"type":"integer","description":"repeat; 1440 is daily at the same time"},
 			"days":{"type":"array","items":{"type":"string","enum":["mon","tue","wed","thu","fri","sat","sun"]},"description":"once on each of these, at the time of at"},
@@ -30,7 +32,7 @@ var laterTools = []tools.Tool[*bench]{
 			"paused":{"type":"boolean"}},
 		"additionalProperties":false}`,
 		setAutomation),
-	tools.New("automations", "List all automations, with when they run next and how the last run went.", `{"type":"object","properties":{},"additionalProperties":false}`,
+	tools.New("automations", "List all automations, with what starts them and how the last run went.", `{"type":"object","properties":{},"additionalProperties":false}`,
 		func(ctx context.Context, b *bench, _ struct{}) (string, error) {
 			all, err := b.core.Automations(ctx)
 			if err != nil {
@@ -97,6 +99,8 @@ func (b *bench) mayAutomate(ctx context.Context) error {
 func setAutomation(ctx context.Context, b *bench, in struct {
 	Automation, Name, Note, Project, Folder, Environment, At, Until string
 
+	After  string `json:"after_work_in"`
+	Wait   *int64 `json:"wait_minutes"`
 	Here   *bool
 	Every  *int64 `json:"every_minutes"`
 	Days   *[]string
@@ -118,23 +122,27 @@ func setAutomation(ctx context.Context, b *bench, in struct {
 	if in.Every != nil {
 		every = *in.Every * time.Minute.Milliseconds()
 	}
+	wait := int64(0)
+	if in.Wait != nil {
+		wait = *in.Wait * time.Minute.Milliseconds()
+	}
 	var a wire.Automation
 	if in.Automation != "" {
 		ch := wire.AutomationChange{Name: given(in.Name), Note: given(in.Note), Same: in.Here, Project: given(in.Project), Folder: given(in.Folder), Environment: given(in.Environment),
-			At: given(at), Days: in.Days, Until: given(until), Most: in.Most, Paused: in.Paused}
+			After: given(in.After), Wait: given(wait), At: given(at), Days: in.Days, Until: given(until), Most: in.Most, Paused: in.Paused}
 		if in.Every != nil {
 			ch.Every = &every
 		}
 		a, err = b.core.ChangeAutomation(ctx, in.Automation, ch)
 	} else {
-		if at == 0 {
+		if at == 0 && in.After == "" {
 			if every <= 0 {
-				return "", errors.New("say when: at, every_minutes or both; days need at")
+				return "", errors.New("say when: at, every_minutes or both, or after_work_in; days need at")
 			}
 			at = time.Now().UnixMilli() + every
 		}
 		a = wire.Automation{Name: in.Name, Note: in.Note, Chat: b.chat.ID, Same: in.Here != nil && *in.Here, Project: in.Project, Folder: in.Folder, Environment: in.Environment,
-			At: at, Every: every, Until: until}
+			After: in.After, Wait: wait, At: at, Every: every, Until: until}
 		if a.Name == "" && a.Same {
 			a.Name, _, _ = strings.Cut(strings.TrimSpace(in.Note), "\n")
 			a.Name = strings.ToValidUTF8(a.Name[:min(60, len(a.Name))], "")
@@ -177,29 +185,42 @@ func clock(s string) (int64, error) {
 
 // automation is one line for the model.
 func (b *bench) automation(ctx context.Context, a wire.Automation) (string, error) {
+	all, err := b.core.Projects(ctx)
+	if err != nil {
+		return "", err
+	}
+	name := func(id string) string {
+		for _, p := range all {
+			if p.ID == id {
+				return p.Name
+			}
+		}
+		return "a project that was removed"
+	}
 	kind := "a new chat each time"
 	if a.Same && a.Chat == b.chat.ID {
 		kind = "goes on in this chat"
 	} else if a.Same {
 		kind = "goes on in another chat"
 	} else if a.Project != "" {
-		kind = "a task in a project that was removed"
-		all, err := b.core.Projects(ctx)
-		if err != nil {
-			return "", err
-		}
-		for _, p := range all {
-			if p.ID == a.Project {
-				kind = "a task in " + p.Name
-			}
-		}
+		kind = "a task in " + name(a.Project)
 	}
 	s := fmt.Sprintf("%s %q, %s, ", a.ID, a.Name, kind)
+	if a.After != "" {
+		s += "starts when work went into " + name(a.After) + fmt.Sprintf(" and no more for %s, ", time.Duration(a.Wait)*time.Millisecond)
+		if a.New > 0 {
+			s += fmt.Sprintf("new work in it: %d, ", a.New)
+		}
+	}
 	switch {
-	case a.At == 0:
+	case a.After != "" && a.At == 0 && !a.Paused:
+		s += "nothing to start for now"
+	case a.At == 0 && a.After == "":
 		s += "has ended"
 	case a.Paused:
 		s += "paused"
+	case a.At <= time.Now().UnixMilli():
+		s += "next as soon as it can"
 	default:
 		s += "next " + time.UnixMilli(a.At).Format("Monday "+clockForm)
 	}

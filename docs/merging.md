@@ -12,7 +12,8 @@ on your computer.
 - Work is brought in one after the other in each repository, so the branch only moves ahead.
 - If your folder has the branch open, its files change too. If it does not, only the branch
   moves.
-- Hooks of the repository do not run.
+- Hooks of the repository do not run. To do something with work that is in, such as deploying it,
+  let an [automation](orchestrator.md#after-work-went-in) start after it.
 
 ## What is yours is safe
 

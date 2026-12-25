@@ -186,6 +186,20 @@ alter table sessions add column unpriced integer not null default 0; -- steps wh
 alter table sessions add column since integer not null default 0;
 update sessions set since=updated, cost=coalesce((select sum(cost) from steps where session=sessions.id),0),
 	unpriced=(select count(*)-count(cost) from steps where session=sessions.id);
+`, `
+-- An automation can start after work went into a project's branch. This is the work
+-- that no run was told of yet.
+create table arrivals(
+	n integer primary key autoincrement,
+	automation text not null,
+	at integer not null,
+	what text not null, -- one line for the run
+	led text not null   -- as below
+);
+create index arrivals_automation on arrivals(automation, n);
+-- The automations whose runs led to what a session does, with spaces. Its work does not start them.
+alter table sessions add column led text not null default '';
+update sessions set led=automation;
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
@@ -252,6 +266,8 @@ func Check(dir string) ([]string, error) {
 				from steps group by 1,2,3,4,5,6,7 except select * from usage)
 			union select * from (select * from usage except select ended/900000*900000, session, model, served, place, result, paid, count(*), sum(input), sum(cache_read), sum(cache_write), sum(output), coalesce(sum(cost),0), count(*)-count(cost)
 				from steps group by 1,2,3,4,5,6,7))
+		union all select 'automation '||id||' counts '||coalesce(json_extract(body,'$.new'),0)||' new pieces of work but has '||(select count(*) from arrivals where automation=a.id)
+			from automations a where coalesce(json_extract(body,'$.new'),0) <> (select count(*) from arrivals where automation=a.id)
 		union all select 'session '||session||' has '||asked||' calls in step '||step||' but '||answered||' answers' from (
 			select m.session, m.step, json_array_length(m.calls) asked, case when s.steps=m.step then s.pending else 0 end pending,
 				(select count(*) from messages r where r.session=m.session and r.step=m.step+1 and r.role='tools') answered

@@ -139,7 +139,7 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 	if err != nil {
 		return wire.Session{}, err
 	}
-	was, waits, held := s.Status, s.Waits, s.holds()
+	was, waits, merged, held := s.Status, s.Waits, s.Merged, s.holds()
 	if err := f(&s); err != nil {
 		return wire.Session{}, err
 	}
@@ -181,8 +181,14 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		}
 	}
 	if s.Automation != "" && (was == wire.Running && s.Status != wire.Running || waits != s.Waits) {
-		err = t.ran(s.Session)
+		if err = t.ran(s.Session); err != nil {
+			return s.Session, err
+		}
 	}
+	if s.Merged != "" && s.Merged != merged {
+		err = t.arrives(s.Session)
+	}
+	t.rouse = t.rouse || was == wire.Running && s.Status != wire.Running || waits != s.Waits
 	return s.Session, err
 }
 
@@ -217,6 +223,11 @@ func (t *Tx) hear(id, role, key, text string, wake bool) (m wire.Message, err er
 		if wake && (s.Status != wire.Running || s.landing) {
 			s.Status, s.Error, s.landing, s.Waits = wire.Running, "", false, ""
 			t.wake = append(t.wake, id)
+			if s.Kind == wire.Chat && s.Automation == "" { // a new turn: only what begins it counts
+				if _, err := t.exec("update sessions set led='' where id=? and led<>''", id); err != nil {
+					return err
+				}
+			}
 		}
 		return t.addMessage(&m, key, nil)
 	})
@@ -362,7 +373,7 @@ func (c *Core) StopAll(ctx context.Context, chat string) (stopped int, err error
 		which, args = " and (id=? or chat=?)", append(args, chat, chat)
 	} else {
 		var some bool
-		if err := c.r.QueryRowContext(ctx, "select exists(select 1 from automations where at>0)").Scan(&some); err != nil {
+		if err := c.r.QueryRowContext(ctx, "select exists(select 1 from automations where at>0 or json_extract(body,'$.after')<>'' and json_extract(body,'$.paused') is null)").Scan(&some); err != nil {
 			return 0, err
 		}
 		if some {
@@ -501,6 +512,7 @@ func (t *Tx) setting(s wire.Setting) error {
 	if _, err := t.exec("insert into settings values(?,?) on conflict(key) do update set value=excluded.value", s.Key, string(s.Value)); err != nil {
 		return err
 	}
+	t.rouse = t.rouse || s.Key == Pause
 	return t.event(wire.Event{Setting: &s})
 }
 
