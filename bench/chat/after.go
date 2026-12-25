@@ -217,9 +217,17 @@ func after() {
 	Must(w.C.UpdateProject(bg, "One", wire.ProjectChange{Into: &main}))
 
 	// All of it is one run, and nothing else is in what it is told.
-	moment := int64(1)
-	w.changes(id, wire.AutomationChange{Wait: &moment})
-	w.ran(id, 1, append(in, w.work("One", "last"))...)
+	in = append(in, w.work("One", "last"))
+	was := w.automation(id)
+	name, half, moment := "Deploy", was.Wait/2, int64(1)
+	if a := w.changes(id, wire.AutomationChange{Name: &name}); a.At != was.At {
+		Wrong("a new name moved the next run from %d to %d", was.At, a.At)
+	}
+	if a := w.changes(id, wire.AutomationChange{Wait: &half}); a.At != was.At-half {
+		Wrong("half the waiting time moved the next run from %d to %d, not to %d", was.At, a.At, was.At-half)
+	}
+	w.changes(id, wire.AutomationChange{Wait: &moment}) // that time is over
+	w.ran(id, 1, in...)
 	if r := Must(w.C.Runs(bg, id)); len(r) != 1 || r[0].Project != two.ID || r[0].Kind != wire.Task {
 		Wrong("its run is %+v", r)
 	}

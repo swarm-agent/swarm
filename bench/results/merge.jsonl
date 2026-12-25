@@ -5,3 +5,4 @@
 {"time":"2026-12-25T07:58:06+02:00","version":"652160d+changes","cpus":12,"pass":true,"numbers":{"many: until all is merged, s":19.3,"many: work given back":39}}
 {"time":"2026-12-25T08:16:31+02:00","version":"9096d6c+changes","cpus":12,"pass":false,"numbers":{"many: until all is merged, s":19.2,"many: work given back":39,"stop: a chat with 100 tasks, s":0.19,"stop: everything, s":0.19},"wrong":["1 copies are left"]}
 {"time":"2026-12-25T08:20:25+02:00","version":"9096d6c+changes","cpus":12,"pass":true,"numbers":{"many: until all is merged, s":19.79,"many: work given back":39,"stop: a chat with 100 tasks, s":0.17,"stop: everything, s":0.18}}
+{"time":"2026-12-25T11:19:31+02:00","version":"4773180","cpus":12,"pass":true,"numbers":{"many: until all is merged, s":18.91,"many: work given back":39,"stop: a chat with 100 tasks, s":0.32,"stop: everything, s":0.26}}
