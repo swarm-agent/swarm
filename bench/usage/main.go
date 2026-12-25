@@ -232,6 +232,7 @@ func history() {
 			?1-(i/500)*3888000-(499-i%500)*20000,20000,18000,1000,300,case i/500%2 when 0 then 'claude-haiku-5-5' else 'claude-sonnet-5-6' end,1000,'anthropic',
 			case when i%500=7 then null when i/500%2=0 then 630000 else 10800000 end,'plan' from n`, now)
 	run(`delete from usage`)
+	run(`update sessions set (cost,unpriced)=(select coalesce(sum(cost),0), count(*)-count(cost) from steps where session=sessions.id)`)
 	run(`insert into usage select ended/900000*900000, session, model, served, place, result, paid, count(*), sum(input), sum(cache_read), sum(cache_write), sum(output),
 		coalesce(sum(cost),0), count(*)-count(cost) from steps group by 1,2,3,4,5,6,7`)
 	run("commit")

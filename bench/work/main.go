@@ -6,8 +6,8 @@
 // every answer is known beforehand. It costs nothing.
 //
 //	go run ./bench/work          every part, about a minute
-//	go run ./bench/work auto     one part: files, place, auto, service, limits, crash,
-//	                             torn, odd or many
+//	go run ./bench/work auto     one part: files, place, auto, service, limits, waiting,
+//	                             crash, torn, odd or many
 package main
 
 import (
@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -36,6 +37,7 @@ func main() {
 		Part{Name: "auto", Run: auto},
 		Part{Name: "service", Run: service},
 		Part{Name: "limits", Run: limits},
+		Part{Name: "waiting", Run: waiting},
 		Part{Name: "crash", Run: crash},
 		Part{Name: "torn", Run: torn},
 		Part{Name: "odd", Run: odd},
@@ -606,6 +608,27 @@ func limits() {
 	}
 	_, a = w.do(id, use("read", in{"path": "half.txt"}))
 	says("carry on after a stop", a[0], false, "half\n")
+}
+
+// waiting has far more commands that only wait than the computer has processors, and a
+// short one of another agent that must not wait for them.
+func waiting() {
+	n := runtime.NumCPU()
+	fmt.Printf("waiting: %d commands that take no work, and a short one\n", n)
+	w := newWorld(2, 2, 100)
+	defer w.end()
+	ids := make([]string, n)
+	Each(n, func(i int) {
+		ids[i] = w.agent(fmt.Sprint("Waits ", i))
+		w.send(ids[i], bash("sleep 25"))
+	})
+	time.Sleep(time.Second)
+	began := time.Now()
+	w.do(w.agent("Short"), bash("echo done"))
+	Number("waiting: until a short command has run, s", time.Since(began).Seconds(), 15)
+	for _, id := range ids {
+		Must(w.C.Stop(bg, id))
+	}
 }
 
 // crash kills Swarm while agents work.

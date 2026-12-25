@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -30,6 +31,7 @@ func main() {
 		Part{Name: "choices", Run: choices},
 		Part{Name: "clash", Run: clash},
 		Part{Name: "many", Run: many},
+		Part{Name: "stop", Run: stop},
 		Part{Name: "crash", Run: crash})
 }
 
@@ -67,6 +69,7 @@ func (w *world) end() {
 	if _, err := os.Stat(filepath.Join(w.repo, "made-by-hook")); err == nil {
 		Wrong("a hook of the repository was run")
 	}
+	w.WaitIdle(10 * time.Second) // an agent has ended a moment before its copy is gone
 	if left, _ := os.ReadDir(filepath.Join(w.Dir, "work", "copies")); len(left) > 0 {
 		Wrong("%d copies are left", len(left))
 	}
@@ -419,6 +422,88 @@ func many() {
 		if i < apart && w.has(fmt.Sprintf("d%d/f.txt", i)) != fmt.Sprintln("work", i) || i >= apart && strings.Count(list, fmt.Sprintf("item %d\n", i)) != 1 {
 			Wrong("the work of task %d is not there", i)
 		}
+	}
+}
+
+// stop stops one of two chats while its agents work, finish and wake it, and then
+// everything. Nothing may go on, and nothing may be lost.
+func stop() {
+	const n = 100
+	fmt.Printf("stop: two chats with %d tasks each, of which some end at that moment\n", n)
+	w := newWorld()
+	defer w.end()
+	mine := w.chat
+	other := Must(w.C.Create(bg, wire.NewSession{Kind: wire.Chat, Title: "other", Model: "script/tokens=2&rate=1000"})).ID
+	task := func(chat string, i int) {
+		steps := []calls{write(fmt.Sprintf("%s/%d.txt", chat, i), "x\n"), bash("sleep 60")}
+		if i%4 == 0 { // it ends by itself around the time of the stop
+			steps[1] = bash(fmt.Sprintf("sleep %.2f", 1.5+float64(i)/50))
+		}
+		Must(w.C.StartTask(bg, wire.NewTask{Chat: chat, Project: "App", Title: fmt.Sprint("t", i), Brief: "go", Model: script(steps, []calls{write(fmt.Sprintf("%s/%d.txt", chat, i), "again\n")}) + "&as=anthropic/claude-haiku-5-5&in=1000&out=100"}))
+	}
+	Each(2*n, func(i int) { task([]string{mine, other}[i%2], i/2) })
+	works := func(chat string) (k int) {
+		list, _, err := w.C.Sessions(bg, 1000)
+		for _, s := range Must(list, err) {
+			if s.Status == wire.Running && (s.Chat == chat || s.ID == chat) {
+				k++
+			}
+		}
+		return
+	}
+	time.Sleep(2500 * time.Millisecond)
+	before, began := works(other), time.Now()
+	stopped := Must(w.C.StopAll(bg, mine))
+	Number("stop: a chat with 100 tasks, s", time.Since(began).Seconds(), 5)
+	if stopped < n/2 {
+		Wrong("only %d were stopped", stopped)
+	}
+	if k := works(mine); k > 0 {
+		Wrong("%d still work after their chat was stopped", k)
+	}
+	if k := works(other); k < n*3/4 || before < n*3/4 {
+		Wrong("the other chat has %d that work, before %d", k, before)
+	}
+	time.Sleep(time.Second)
+	if k := works(mine); k > 0 {
+		Wrong("%d began again by themselves", k)
+	}
+	if _, err := w.C.StopAll(bg, Must(w.C.Tasks(bg, mine))[0].ID); err == nil {
+		Wrong("a task was taken for a chat")
+	}
+	Must(w.C.CreateAutomation(bg, wire.Automation{Name: "later", Note: "go", Project: "App", At: time.Now().Add(time.Hour).UnixMilli()}))
+	began = time.Now()
+	Must(w.C.StopAll(bg, ""))
+	Number("stop: everything, s", time.Since(began).Seconds(), 5)
+	if s := Must(w.C.Status(bg)); s.Running > 0 {
+		Wrong("%d still work after everything was stopped", s.Running)
+	}
+	var set []wire.Setting
+	Must(0, w.C.Settings(bg, &set))
+	if !slices.ContainsFunc(set, func(s wire.Setting) bool { return s.Key == "automations" && string(s.Value) == `{"paused":true}` }) {
+		Wrong("the automations go on: %s", set)
+	}
+	// The cost of each is the same as in the totals.
+	spent := map[string]int64{}
+	for _, u := range Must(w.C.Usage(bg, "session")) {
+		spent[u.Group["session"]] = u.Cost
+	}
+	one := ""
+	for _, t := range Must(w.C.Tasks(bg, mine)) {
+		if t.Cost != spent[t.ID] || t.Cost == 0 || t.Unpriced > 0 {
+			Wrong("%q cost %d, and %d in the totals", t.Title, t.Cost, spent[t.ID])
+		}
+		if t.Status == wire.Stopped && t.Branch != "" {
+			one = t.ID
+			if u := w.told(t.ID); len(u) != 1 || len(u[0]) > 300 {
+				Wrong("the chat was not told in one short line that %q was stopped: %q", t.Title, u)
+			}
+		}
+	}
+	// What it did before is still there, and it goes on.
+	Must(w.C.Send(bg, one, "", "go on"))
+	if s := w.lands(one, "main"); s.Cost <= spent[one] {
+		Wrong("it went on and cost nothing")
 	}
 }
 
