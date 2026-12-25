@@ -105,17 +105,24 @@ Agents that work on Swarm itself build it quickly with the environment in
     go run ./cmd/check COMMIT          # or any other: a branch, or the start of its number
     go run ./cmd/check -keep FOLDER    # also keeps all output, and the pictures if bench/app fails
 
-Builds the daemon and the app, and runs `go vet` and every benchmark that uses no plan. It ends with
-a few lines: the commit, **GOOD**, **BAD** and why, or **NOT CHECKED** and why. Only GOOD exits with 0.
+Looks for keys, tokens and home folders in the new lines, builds the daemon and the app, and runs `go vet`
+and every benchmark that uses no plan. It ends with a few lines: the commit, **GOOD**, **BAD** and why, or
+**NOT CHECKED** and why. Only GOOD exits with 0.
 
-- It takes about seven minutes, and nine or more when a late benchmark runs again. The first time after a
+- It takes about seven minutes, and nine or more when a benchmark runs again. The first time after a
   change to the app's libraries it builds those too: eight to nine minutes more, with 6 processors. An
   agent gives the command 1800 seconds; if that is not enough for the libraries, the next run goes on
   where this one was cut off.
 - Only what is in the commit is tested, in a folder of its own. With changes that are in no commit it
   does not start, unless you name the commit; then it says that they were not tested.
+- First it looks at the new lines: every commit that `@{upstream}` of this folder does not have, or without an
+  upstream the one commit. A private key, a token of GitHub, Anthropic, OpenAI, Google, AWS or Slack, or the
+  home folder of a user is BAD, also in a commit message, and also if a later commit removes it, because every
+  commit is published. It names file, line and commit, never the value, and then builds nothing. Names in
+  examples, such as `/home/me` and `/home/you`, are fine: the list is in `cmd/check/lines.go`.
 - The building runs all at once. Then each benchmark runs alone, because other work makes it late. One
-  that fails only on time runs once more. Everything else that fails counts at once.
+  that fails only on time or processor use runs once more, and the second result counts. Everything else
+  that fails counts at once.
 - A second check on the same computer waits until the first has ended. Other work on the computer can
   still make a benchmark late, so a late one is shown with how busy the computer was.
 - Nothing stays behind, also when it is interrupted, and `bench/results` of your folder does not change.

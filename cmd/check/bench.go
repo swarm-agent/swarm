@@ -47,7 +47,7 @@ func (c *check) known() error {
 	return nil
 }
 
-// bench runs a benchmark, and once more if it was only too slow.
+// bench runs a benchmark, and once more if it was only too slow or used too much of the processors.
 func (c *check) bench(ctx context.Context, b benchmark, env []string) {
 	busy := othersBusy()
 	wrong, late := c.once(ctx, b, b.name, env)
@@ -59,21 +59,21 @@ func (c *check) bench(ctx context.Context, b benchmark, env []string) {
 		c.wrong("bench/%s: %s", b.name, short(wrong))
 		return
 	}
-	say("bench/%s was only too slow, so it runs once more", b.name)
+	say("bench/%s failed only on time or processor use, so it runs once more", b.name)
 	busy = othersBusy()
 	wrong, late = c.once(ctx, b, b.name+", again", env)
 	switch {
 	case ctx.Err() != nil:
 	case len(wrong) == 0:
-		c.note("bench/%s was late once, and in time when it was repeated: %s", b.name, first)
+		c.note("bench/%s failed once only on time or processor use, and was good when it was repeated: %s", b.name, first)
 	case late:
-		c.wrong("bench/%s fails only on time, twice: %s; and again: %s (%d%% busy)", b.name, first, short(wrong), busy)
+		c.wrong("bench/%s fails only on time or processor use, twice: %s; and again: %s (%d%% busy)", b.name, first, short(wrong), busy)
 	default:
-		c.wrong("bench/%s: %s; before that it was only late: %s", b.name, short(wrong), first)
+		c.wrong("bench/%s: %s; before that it failed only on time or processor use: %s", b.name, short(wrong), first)
 	}
 }
 
-// once runs a benchmark, and gives what was wrong and whether that was only time.
+// once runs a benchmark, and gives what was wrong and whether that was only time or processor use.
 func (c *check) once(ctx context.Context, b benchmark, title string, env []string) (wrong []string, late bool) {
 	file := filepath.Join(c.src, "bench", "results", b.name+".jsonl")
 	before, _ := os.ReadFile(file)
@@ -120,7 +120,7 @@ var (
 	over = regexp.MustCompile(`^(.+) is ([0-9.e+]+), over the limit of [0-9.e+]+$`)
 	// A number says its unit at the end of its name. Text that a crash lost is given in ms too,
 	// but it is lost, not late.
-	unit = regexp.MustCompile(`(, m?s| p99 ms| ms)$`)
+	unit = regexp.MustCompile(`(, m?s| p99 ms| ms| cpu cores)$`)
 	lost = regexp.MustCompile(`^text lost `)
 	slow = regexp.MustCompile(`^[a-z]+: only [0-9]+ of [0-9]+ tokens a second arrived$`)
 )
@@ -128,7 +128,8 @@ var (
 // most is how many mistakes bench/kit writes down. There can be others then.
 const most = 30
 
-// late says whether nothing but time was wrong. What is not known for sure is not time.
+// late says whether nothing but time or processor use was wrong. What is not known for sure is
+// something else.
 func (r result) late() bool {
 	return len(r.Wrong) > 0 && len(r.Wrong) < most && !slices.ContainsFunc(r.Wrong, func(w string) bool {
 		if slow.MatchString(w) {

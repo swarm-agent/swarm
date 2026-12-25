@@ -2,9 +2,10 @@
 //
 //	go run ./cmd/check [-keep FOLDER] [COMMIT]
 //
-// It builds the daemon and the app from that commit in a folder of its own, runs go vet and
-// every benchmark that uses no plan, prints one short result and exits 0 or 1. Nothing but
-// the commit counts: changes that are in no commit are never tested, and it says so.
+// It looks for keys, tokens and home folders in the new lines. Then it builds the daemon and
+// the app from that commit in a folder of its own, runs go vet and every benchmark that uses no
+// plan, prints one short result and exits 0 or 1. Nothing but the commit counts: changes that
+// are in no commit are never tested, and it says so.
 package main
 
 import (
@@ -121,6 +122,7 @@ func (c *check) find(ctx context.Context, name, folder string) (err error) {
 	if c.subject, err = git(ctx, c.repo, "log", "-1", "--format=%s", c.commit); err != nil {
 		return err
 	}
+	_, c.subject = hide(c.subject)
 	if folder != "" {
 		if c.keep, err = filepath.Abs(folder); err != nil {
 			return err
@@ -187,6 +189,10 @@ func (c *check) all(ctx context.Context) error {
 		return err
 	}
 	say("commit %.12s, %q", c.commit, c.subject)
+	// This comes first: what a step writes could show a value.
+	if ok, err := c.lines(ctx); err != nil || !ok {
+		return err
+	}
 	end, err := c.begin(ctx)
 	if err != nil {
 		return err
