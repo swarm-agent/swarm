@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"image"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	. "swarm/bench/kit"
+	"swarm/bench/services/standin"
 	"swarm/client"
 )
 
@@ -30,7 +32,9 @@ type person struct {
 	appEnd error
 	before *picture // the screen when the step began
 	thread string   // the last one that was begun
-	all    string   // a folder for pictures of every step, if they are wanted
+	shop   *standin.Server
+	good   string // the key that it takes
+	all    string // a folder for pictures of every step, if they are wanted
 }
 
 func (p *person) path(name ...string) string {
@@ -48,12 +52,17 @@ func (r *run) sit() *person {
 	// A copy, so an app that is built meanwhile neither changes this run nor is offered in it.
 	Must(0, os.WriteFile(p.path("bin", "swarm-app"), Must(os.ReadFile("app/target/release/swarm-app")), 0o700))
 	// The app starts Swarm by itself, as always, but gets one that also has the script.
-	program(p.path("bin", "swarm"), `[ "$1" = daemon ] && exec "`+Bin+`" "$@" --script-model
+	// The services that take a key are played on this computer, so no real one is asked.
+	p.good = "made-up-" + strings.ToLower(rand.Text())
+	p.shop = standin.Start(map[string]string{service: p.good})
+	program(p.path("bin", "swarm"), `[ "$1" = daemon ] && exec "`+Bin+`" "$@" --script-model --stand-in "`+p.shop.URL+`"
 exec "`+Bin+`" "$@"`)
 	// Swarm finds this Claude Code before any other. It is signed out, and notes who asks.
 	program(p.path("bin", "claude"), `echo "$*" >> "`+p.path("claude")+`"
 [ "$*" = "auth status" ] && echo '{"loggedIn": false}'
 exit 1`)
+	// The browser: it only notes which page it is to open.
+	program(p.path("bin", "xdg-open"), `echo "$1" >> "`+p.path("opened")+`"`)
 
 	for _, k := range []string{"USER", "LOGNAME", "LANG", "LC_ALL", "TZ"} {
 		if v, ok := os.LookupEnv(k); ok {

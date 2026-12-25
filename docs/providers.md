@@ -148,6 +148,8 @@ of the provider, and it has to check it.
 In `Status`, `Connected` without `Ready` is for somebody who is signed in but may not use the plan. Say in `Problem` and `Fix` what
 the person can do. `Fix.Do` is `wire.Page` if signing in again helps, otherwise give a `Link`.
 
+If a service wants people to be told that its plan is used, `Status` has the words and the link in `Use`.
+
 The provider `script` has a page with nothing behind it, to try the way of the answer.
 
 ## The stand-in

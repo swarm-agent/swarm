@@ -5,11 +5,11 @@ use gpui::{Context, Entity, FocusHandle, Focusable, Window, actions, div, px};
 
 use crate::computers::Computers;
 use crate::home::sides::{Pull, Side};
-use crate::home::{Form, Menu, Page};
+use crate::home::{Form, KeyForm, Menu, Page, Picker};
 use crate::kit::*;
 use crate::reading::Reading;
 use crate::place::{Known, Place};
-use crate::state::{Look, Role, Swarm, Told};
+use crate::state::{Look, Swarm, Told};
 use crate::swarm::Held;
 use crate::text_input::TextInput;
 use crate::theme::themes;
@@ -38,7 +38,12 @@ pub struct App {
     /// A panel that is pulled wider or to another side now.
     pub pull: Pull,
     /// Whose models are shown to choose from.
-    pub picking: Option<Role>,
+    pub picking: Option<Picker>,
+    /// The provider that a key is being pasted for.
+    pub keying: Option<KeyForm>,
+    /// On the first start: all providers are shown although one is ready, and the models to choose.
+    pub more: bool,
+    pub choosing: bool,
     /// The project that is about to be removed, if the person is sure.
     pub removing: Option<String>,
     /// The project whose delivering is being set up.
@@ -74,7 +79,7 @@ impl App {
         })
         .detach();
         window.focus(&input.focus_handle(cx));
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, removing: None, delivering: None, stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, choosing: false, removing: None, delivering: None, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         for name in servers {
             app.join(|cx| Swarm::new(Place::server(name, once), false, cx), cx);
@@ -227,10 +232,13 @@ impl App {
     }
 
     pub fn show(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        self.delivering = None;
+        (self.delivering, self.keying) = (None, None);
         (self.page, self.picking, self.removing, self.stopping, self.tab, self.copied, self.menu) = (page, None, None, None, None, false, Menu::Closed);
         if matches!(page, Page::Automations | Page::Settings) {
             self.start_with_computer(None, cx);
+        }
+        if page == Page::Settings {
+            self.swarm.update(cx, |s, cx| s.look_at_providers(cx)).detach();
         }
         if page == Page::Thread {
             window.focus(&self.input.focus_handle(cx));
@@ -252,6 +260,7 @@ impl App {
     /// From the first start into the app. If agents work already it stays with them; if
     /// not, everything is ready for the first thing to do.
     fn enter(&mut self, cx: &mut Context<Self>) {
+        (self.keying, self.picking) = (None, None);
         self.settled(cx);
         self.swarm.update(cx, |s, cx| {
             if s.world().agents(|a| a.chat == s.open).is_empty() {
@@ -277,6 +286,7 @@ impl App {
     fn again(&mut self, cx: &mut Context<Self>) {
         self.show_example(false, cx);
         self.inside = false;
+        (self.keying, self.picking, self.more, self.choosing) = (None, None, false, false);
         self.reading = Reading::default();
         self.input.update(cx, |i, cx| i.set_text("", cx));
         self.set_look(|l| l.skipped = false, cx);
@@ -350,6 +360,10 @@ impl Render for App {
             .on_action(cx.listener(|a, _: &Back, window, cx| {
                 if a.menu != Menu::Closed {
                     a.close_menu(window, cx);
+                } else if a.keying.is_some() {
+                    a.close_key(window, cx);
+                } else if a.picking.is_some() {
+                    a.close_models(window, cx);
                 } else if a.page != Page::Thread {
                     a.show(Page::Thread, window, cx);
                 }

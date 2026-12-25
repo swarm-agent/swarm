@@ -121,6 +121,9 @@ func (p *Plan) Status(ctx context.Context) provider.Status {
 	}
 	switch {
 	case s.Ready:
+		// The words are from https://developers.openai.com/siwc/ui-ux-guidelines.
+		s.Use = &wire.Use{Text: "Using ChatGPT plan", Label: "Manage usage", Link: plain.UsagePage, Title: "You're using your ChatGPT plan",
+			About: "Eligible requests of your agents in Swarm use your ChatGPT plan. You can manage usage in your ChatGPT settings."}
 	case s.Connected && plain.NotAllowed(s.Problem):
 		s.Fix = &wire.Fix{Label: "Open the ChatGPT settings", Link: plain.UsagePage}
 	case s.Connected && !read[tokens](p.tokens).may():

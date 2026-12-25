@@ -57,6 +57,10 @@ somebody can be signed in without being allowed to use the plan. Then `problem` 
 person, and `fix` what to do: `do` is `key` (ask for one) or `page` (sign in, maybe again), and without `do` there
 is a `link` to open or a `command`. `label` is for the button. `account` is who is signed in, if that is known.
 
+`use` is there while a provider is ready and has something that the person has to know while agents use it, such as that a plan pays: show
+`text` with the link (`label`, `link`) near the model or the box to write in when the model is from it, and also where usage is shown. Show `title` with
+`about` once, after the first sign-in.
+
 **A key.** `PUT .../key` `{"key": "..."}` asks the service first. If it does not take the key, the answer is 400 with
 the reason and the old key stays. If it cannot be reached now, the key is kept and `problem` says so. The answer is the provider as
 in `GET /v1/providers`. A key counts from the next request of every agent on. `DELETE .../key` removes it. No answer ever has a key in it.

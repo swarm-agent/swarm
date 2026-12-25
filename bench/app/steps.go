@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	. "swarm/bench/kit"
+	"swarm/bench/services/standin"
 	"swarm/internal/provider"
 	"swarm/wire"
 )
@@ -31,6 +33,9 @@ var steps = []struct {
 	{"automations", (*person).automations},
 	{"usage", (*person).usage},
 	{"settings", (*person).settings},
+	{"sign in on a page", (*person).signsIn},
+	{"connect with a key", (*person).connects},
+	{"choose a model", (*person).chooses},
 	{"fold both sides", (*person).folds},
 	{"pull an edge", (*person).widens},
 	{"move a panel", (*person).moves},
@@ -62,6 +67,11 @@ var (
 	pauseAll      = image.Pt(width-93, 95)
 	graphite      = image.Pt(420, 149) // the first and the last theme, at the top of the settings
 	sand          = image.Pt(996, 149)
+	signIn        = image.Pt(960, 435) // of the first provider in the settings
+	allow         = image.Pt(960, 475) // the same button once somebody is signed in
+	pasteKey      = image.Pt(984, 445) // of the service, after five turns of the wheel
+	modelOf       = image.Pt(900, 708) // of the Orchestrator below it, once that has its key
+	lowest        = image.Pt(440, 762) // the first effort of that
 )
 
 const strip = 46 // the width of a folded panel
@@ -489,6 +499,134 @@ func (p *person) settings() {
 		})
 	}
 	p.as("the page is not back as it was before the other theme", window, top)
+}
+
+// service is one that is connected with a key, and paged one with a page to sign in on.
+const service, paged = "openrouter", "chatgpt"
+
+// signsIn goes the way of the browser: out to a page, and back to the app, which brings the answer
+// to Swarm. At first the person does not allow the use of the plan, which is a state of its own.
+func (p *person) signsIn() {
+	is := func() wire.Provider { return need(p.C.Providers(bg))[paged] }
+	visit := func(n int) {
+		var link string
+		p.until("no page was opened in the browser", func() bool {
+			all := strings.Fields(p.log("opened"))
+			if len(all) == n {
+				link = all[n-1]
+			}
+			return link != ""
+		})
+		back := need(url.Parse(need(url.Parse(link)).Query().Get("redirect_uri")))
+		if back.Hostname() != "127.0.0.1" {
+			fail("the page does not lead back to this computer: %s", back.Host)
+		}
+		door := "http://" + back.Host
+		get := func(link string) int {
+			r := need(http.Get(link))
+			r.Body.Close()
+			return r.StatusCode
+		}
+		if code := get(door + "/favicon.ico"); code != http.StatusNotFound {
+			fail("another path than that of the answer gave %d", code)
+		}
+		if code := get(link); code != http.StatusOK { // it leads back by itself
+			fail("the browser came back and got %d", code)
+		}
+		p.until("the app still waits for the browser after it came back", func() bool {
+			r, err := http.Get(door)
+			if err == nil {
+				r.Body.Close()
+			}
+			return err != nil
+		})
+	}
+	p.shop.Account.Be(standin.Person{Name: "ada", Lasts: 3600, NoPlan: true})
+	p.click(signIn)
+	p.shows("that it waits for the browser", page, p.before)
+	visit(1)
+	if now := is(); !now.Connected || now.Ready {
+		fail("signed in without the use of the plan, but it is %+v", now)
+	}
+	red := func() bool { return p.look().reds(page) > 100 }
+	p.until("the window does not say that the plan cannot be used", red)
+	if p.all != "" {
+		p.keep(p.all, "signed in without the plan")
+	}
+	p.shop.Account.Be(standin.Person{Name: "ada", Lasts: 3600})
+	p.click(allow)
+	visit(2)
+	if now := is(); !now.Ready || now.Use == nil {
+		fail("signed in, but it is %+v", now)
+	}
+	p.until("the window still says that the plan cannot be used", func() bool { return !red() })
+	p.press("after the first sign-in", image.Rect(page.Min.X+400, signIn.Y, page.Max.X, height))
+	p.until("the message after the first sign-in is still there", func() bool {
+		_, there := p.look().button(image.Rect(page.Min.X+400, signIn.Y, page.Max.X, height))
+		return !there
+	})
+}
+
+// connects pastes a key that is wrong and one that is right, and looks for them everywhere.
+func (p *person) connects() {
+	is := func() wire.Provider { return need(p.C.Providers(bg))[service] }
+	p.xdo("mousemove", fmt.Sprint(page.Min.X+400), "500", "click", "--repeat", "5", "--delay", "20", "5", "mousemove", fmt.Sprint(width/2), "2")
+	p.still()
+	was := p.look()
+	p.click(pasteKey)
+	p.shows("the field for a key", page, was)
+	form := p.look()
+	wrong := "made-up-wrong-" + p.good[len(p.good)-9:]
+	p.write(wrong)
+	p.key("Return")
+	red := func() bool { return p.look().reds(page) > 100 }
+	p.until("the window does not say that the key is wrong", red)
+	p.as("the field is not empty after the wrong key", image.Rect(page.Min.X, pasteKey.Y+20, page.Max.X, pasteKey.Y+70), form)
+	if is().Connected {
+		fail("a wrong key was kept")
+	}
+	p.write(p.good)
+	p.press("to connect", page)
+	p.until("the provider is not ready with a good key", func() bool { return is().Ready })
+	p.until("the window still says that the key is wrong", func() bool { return !red() })
+	p.until("the form is still open", func() bool {
+		_, there := p.look().button(image.Rect(page.Min.X, pasteKey.Y, page.Max.X, height))
+		return !there
+	})
+	secrets := append(p.shop.Account.Saw().Secrets, p.good, wrong)
+	filepath.WalkDir(p.dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() || filepath.Dir(path) == filepath.Join(p.swarm, "keys") {
+			return nil
+		}
+		b, _ := os.ReadFile(path)
+		for _, key := range secrets {
+			if strings.Contains(string(b), key) {
+				fail("a key, or a part of a sign-in, is in the file %s", strings.TrimPrefix(path, p.dir))
+			}
+		}
+		return nil
+	})
+}
+
+// chooses searches in the models of all providers, takes one with Enter, and then another effort.
+func (p *person) chooses() {
+	const words, model = "flash 1214 v4.1", service + "/deepseek/deepseek-v4.1-flash-1214"
+	p.still()
+	now := func() (a wire.Agent) { p.setting("orchestrator", &a); return }
+	was := p.look()
+	p.click(modelOf)
+	p.shows("the models", page, was)
+	p.write(words)
+	p.still()
+	if p.all != "" {
+		p.keep(p.all, "models")
+	}
+	p.key("Return")
+	p.until("the model was not chosen", func() bool { return now().Model == model })
+	p.still()
+	effort := now().Effort
+	p.click(lowest)
+	p.until("the effort was not chosen", func() bool { a := now(); return a.Model == model && a.Effort != effort && a.Effort != "" })
 }
 
 // folds folds both panels away and brings them back: with the buttons, and with the keys.

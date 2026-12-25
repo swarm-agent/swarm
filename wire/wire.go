@@ -98,10 +98,22 @@ type Provider struct {
 	Connected bool   `json:"connected"`
 	KeyPage   string `json:"key_page,omitempty"` // where to get a key
 	Account   string `json:"account,omitempty"`  // who is signed in, if the service says so
+	Use       *Use   `json:"use,omitempty"`      // only while it is ready
 	// Recommended says which model to use for what: "orchestrator" and "tasks",
 	// like the settings.
 	Recommended map[string]Agent `json:"recommended,omitempty"`
 	Models      []Model          `json:"models"`
+}
+
+// Use is what a person has to be told while their agents use a provider, such as whose plan that
+// is. An app shows Text with the link beside the model, and Title with About once, after the
+// first sign-in.
+type Use struct {
+	Text  string `json:"text"`
+	Label string `json:"label"` // of the link
+	Link  string `json:"link"`
+	Title string `json:"title"`
+	About string `json:"about"`
 }
 
 // How a person connects a provider.

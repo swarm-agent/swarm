@@ -1,7 +1,7 @@
 //! Swarm's API: HTTP and JSON over a socket that only this user can open. Nothing
 //! here knows about windows.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -23,6 +23,15 @@ pub struct Provider {
     pub ready: bool,
     pub problem: String,
     pub fix: Option<Fix>,
+    /// How a person connects it: "program", "key" or "page". Empty from an older Swarm.
+    pub connect: String,
+    /// There is a key or a sign-in, which does not mean that it can be used.
+    pub connected: bool,
+    pub key_page: String,
+    /// Who is signed in, if that is known.
+    pub account: String,
+    #[serde(rename = "use")]
+    pub in_use: Option<Use>,
     pub recommended: BTreeMap<String, Agent>,
     pub models: Vec<Model>,
 }
@@ -33,14 +42,42 @@ pub struct Model {
     pub id: String,
     pub name: String,
     pub efforts: Vec<String>,
+    /// How many tokens it holds, or 0.
+    pub context: i64,
+    /// Its place in the price list, or empty.
+    pub price: String,
 }
 
 #[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Fix {
+    /// "key" or "page", or empty for a command or a link.
+    #[serde(rename = "do")]
+    pub what: String,
     pub label: String,
     pub command: Vec<String>,
     pub link: String,
+}
+
+/// What a person is told while agents use a provider, such as whose plan that is.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Use {
+    pub text: String,
+    /// Of the link.
+    pub label: String,
+    pub link: String,
+    /// Said once, after the first sign-in.
+    pub title: String,
+    pub about: String,
+}
+
+/// A page to sign in on, and where on this computer it leads back to.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct SignIn {
+    pub link: String,
+    pub back: String,
 }
 
 #[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
@@ -72,6 +109,7 @@ pub struct Project {
 #[serde(default)]
 pub struct Session {
     pub id: String,
+    pub model: String,
     pub kind: String,
     pub chat: String,
     pub project: String,
@@ -363,6 +401,33 @@ impl Api {
 
     pub fn providers(&self) -> Result<BTreeMap<String, Provider>, String> {
         self.field("/providers", "providers")
+    }
+
+    /// The normal price of each model: dollars for a million tokens, read and written.
+    pub fn prices(&self) -> Result<HashMap<String, (f64, f64)>, String> {
+        let all: Value = self.call("GET", "/prices", None)?;
+        let list = all["sellers"].as_object().into_iter().flatten();
+        let models = list.flat_map(|(seller, s)| s["models"].as_object().into_iter().flatten().map(move |(id, m)| (format!("{seller}/{id}"), &m["rates"][0])));
+        Ok(models.filter_map(|(id, rate)| Some((id, (rate["input"].as_f64()?, rate["output"].as_f64()?)))).collect())
+    }
+
+    /// Swarm asks the service first. If that does not take the key, the one before stays.
+    pub fn set_key(&self, provider: &str, key: &str) -> Result<Provider, String> {
+        self.call("PUT", &format!("/providers/{provider}/key"), Some(json!({"key": key})))
+    }
+
+    /// Forgets the key or the sign-in.
+    pub fn disconnect(&self, provider: &str, key: bool) -> Result<Provider, String> {
+        self.call("DELETE", &format!("/providers/{provider}/{}", if key { "key" } else { "signin" }), None)
+    }
+
+    /// See signin.rs. The browser comes back to this port.
+    pub fn begin_sign_in(&self, provider: &str, port: u16) -> Result<SignIn, String> {
+        self.call("POST", &format!("/providers/{provider}/signin"), Some(json!({"port": port})))
+    }
+
+    pub fn end_sign_in(&self, provider: &str, address: &str) -> Result<Provider, String> {
+        self.call("PUT", &format!("/providers/{provider}/signin"), Some(json!({"address": address})))
     }
 
     pub fn folders(&self) -> Result<Vec<Folder>, String> {

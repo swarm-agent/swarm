@@ -1,6 +1,6 @@
 //! A single-line text field, adapted from GPUI's `examples/input.rs` (Zed's gpui
 //! 0.2.2, Apache-2.0). Changes: public API, theme colors, no example scaffolding.
-//! What the app does not use yet (one line, secret, read only) is for API keys.
+//! A field that is only read is not used yet.
 #![allow(dead_code)]
 
 use std::ops::Range;

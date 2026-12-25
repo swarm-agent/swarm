@@ -41,10 +41,30 @@ bottom right are the computers, with what keeps one from being reached.
   not count as running, and nothing can be sent there.
 - Nothing is sent twice by itself. A message that got no answer is in the box again, or in the thread
   if it had arrived; sent again it arrives once.
-- To sign in to Claude there, the app shows the command for it. Starting with the computer is only for this PC.
+- If a provider needs a program there to sign in, the app shows the command for it. Starting with the computer is only for this PC.
 - `--server NAME`, also more than once, shows these servers in place of those that the app knows, for
   this time only. With `--dir` alone there is only this PC.
-- `~/.config/swarm-app.json` has the servers, where new threads go, and how the window looks.
+- `~/.config/swarm-app.json` has the servers, where new threads go, how the window looks, and which first messages were read.
+
+## Providers and models
+
+The first start and the settings show every provider that Swarm knows on that computer, and each computer has its own. All names, texts
+and links come from the [API](../docs/api.md#connecting-a-provider): a provider that is new in Swarm needs nothing in the app, and no
+name of one belongs into its code.
+
+- **A key** is pasted into a field that shows only stars. Swarm asks the service first; if it says no, the reason is there, the field is
+  empty, and an older key stays. The app keeps no key and never shows one again. **Change key** and **Remove** are beside it.
+- **A page**: the browser opens, and the app waits on a free port of 127.0.0.1 for at most 15 minutes. It brings the answer to Swarm,
+  also on a server, and neither shows nor keeps it. **Open the page again** and **Cancel** are there meanwhile.
+- **Signed in, but it cannot be used yet** is a state of its own, with the reason, the button for what helps, and **Check again**.
+- What a provider wants to be told while it is used, such as whose plan that is, stands below the box to write in when the model there is
+  from it, and on the page Usage, with its link. After the first sign-in there is a message, once for each computer and provider:
+  `swarm-app.json` keeps that it was read.
+- The app asks again how the providers are when the settings open, every two seconds while none is ready, and for ten minutes after it sent
+  somebody to a page or a program.
+- **Models**: the Orchestrator and the agents each have a model and how hard it thinks, from all providers that are ready. The list can be
+  searched, also by maker or provider; Enter takes the first one. Of each provider six are shown until you ask for all. Prices
+  are only there for providers with a key. If the provider of a chosen model is not ready any more, the settings say so.
 
 ## Automations
 
@@ -96,15 +116,17 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
 
 Starts the app on a screen that nobody sees and does with mouse and keyboard what a person does:
 the first start, a thread, copying text from it into the box, a task whose work goes in, a command that
-waits for an OK, stopping an agent, the pages, another theme and back, folding both panels with their
+waits for an OK, stopping an agent, the pages, another theme and back, signing in on a page without
+and then with the use of the plan, connecting with a wrong and a right key, searching for a model and choosing it and its effort, folding both panels with their
 buttons and with the keys, pulling the edge of the threads, putting the agents on the other side and
 back, closing the window. After each step it checks whether the right thing happened, and looks
 whether the window shows it. What happened it asks Swarm; how the window looks only the app knows,
-so that it reads in `swarm-app.json`. It takes about 15 seconds after the building, and ends with PASS
+so that it reads in `swarm-app.json`. It takes about 25 seconds after the building, and ends with PASS
 or FAIL and the reason.
 
 - The app starts its Swarm by itself, in a new folder with a home and a repository of its own. A script
-  plays every model, and the `claude` that Swarm finds is one that is signed out. So no plan is used, and
+  plays every model, and the `claude` that Swarm finds is one that is signed out. The services to connect are the stand-in of
+  `bench/services`, and the browser is only a script. Afterwards no file but Swarm's own has the keys or a part of the sign-in. So no plan is used, and
   nothing of yours is seen or changed.
 - After a FAIL the screen before the step and at its end are kept, with the logs, and it says where.
 - Nothing goes on running afterwards, also when it is interrupted or killed. Several can run at once.
@@ -113,7 +135,7 @@ or FAIL and the reason.
   `bench/app/steps.go`: when something moves in the window, they move too, in a commit of their own.
 - It does not read what the window says: a wrong word, or a color that is hard to see, passes.
 - Not tried: the other three themes, the buttons for the place of the panels in the settings, the small
-  **Copy** at a message, the edge of the agents, and servers.
+  **Copy** at a message, the edge of the agents, removing a key, signing out, and servers.
 - A window that stays black at the start until the mouse moves is a FAIL too, also with many at once. GPUI
   did that on X11 until it was changed in `patches`.
 - This needs Linux with Xvfb, i3, xdotool and Mesa's software driver for Vulkan. If that is not the
@@ -155,9 +177,13 @@ environment for agents that work on Swarm has
 | `src/reading.rs` | where you are in the conversation: at the end it follows, further up the text stays in place |
 | `src/select.rs` | text that wraps, and in a thread can be selected with the mouse and copied |
 | `src/onboarding.rs` | the first start: a conversation that ends with your projects |
+| `src/providers.rs` | connecting, changing and removing a provider on one computer |
+| `src/signin.rs` | waiting for the browser after a sign-in on a page |
 | `src/permit.rs` | Auto or Bypass, and the commands that wait for you |
 | `src/home` | the main screen: threads on the left, the open one in the middle, its agents on the right; automations, usage and settings |
 | `src/home/computers.rs` | the list of computers, adding and removing a server, and where a new thread goes |
+| `src/home/providers.rs` | the list of providers, and the field for a key |
+| `src/home/models.rs` | choosing a model and its effort, with a search |
 | `src/home/sides.rs` | the panels beside the middle: folding, moving, widening |
 | `src/world.rs` | projects, threads, agents and what was used, on one computer |
 | `src/example.rs` | the made-up busy day, only for `--try` |

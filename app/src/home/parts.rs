@@ -205,7 +205,7 @@ impl App {
 
     /// The box to write in, at the foot of the page.
     pub fn foot(&self, cx: &Context<Self>) -> Div {
-        row().flex_none().justify_center().px(px(28.)).pb(px(20.)).pt(px(4.)).child(col().w_full().min_w_0().max_w(px(720.)).gap(px(10.)).child(self.asks(cx)).children(self.no_way(&self.swarm, cx)).child(self.write(cx)))
+        row().flex_none().justify_center().px(px(28.)).pb(px(20.)).pt(px(4.)).child(col().w_full().min_w_0().max_w(px(720.)).gap(px(10.)).child(self.asks(cx)).children(self.no_way(&self.swarm, cx)).child(self.write(cx)).children(self.using(cx)))
     }
 
     pub fn write(&self, cx: &Context<Self>) -> Div {

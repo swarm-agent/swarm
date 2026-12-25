@@ -163,3 +163,13 @@ func (p *picture) accents(in image.Rectangle) (n int) {
 	})
 	return
 }
+
+// reds is how many dots have the color of what went wrong, in the usual theme.
+func (p *picture) reds(in image.Rectangle) (n int) {
+	p.each(in, func(i int) {
+		if !far(p.dots[i], 0xec9184) {
+			n++
+		}
+	})
+	return
+}

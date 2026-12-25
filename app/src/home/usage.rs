@@ -30,6 +30,7 @@ impl App {
             .max_w(px(840.))
             .gap(px(18.))
             .child(tiles)
+            .children(self.all_in_use(cx))
             .child(panel(&t).p(px(16.)).gap(px(12.)).child(heading(&t, "Cost by hour, last 24 hours")).child(chart(&t, &self.all.hours(cx))))
             .when(self.all.is_mixed(cx), |d| d.child(panel(&t).p(px(16.)).gap(px(12.)).child(heading(&t, "Cost by computer, last 30 days")).child(lines(&t, computers))))
             .child(panel(&t).p(px(16.)).gap(px(12.)).child(heading(&t, "Cost by project, last 30 days")).child(lines(&t, self.by_project(cx))))

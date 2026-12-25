@@ -20,7 +20,7 @@ fn part(command: &str) -> String {
     if s.len() < command.trim().len() { s + " …" } else { s }
 }
 
-fn sentence(text: &str) -> String {
+pub fn sentence(text: &str) -> String {
     let mut c = text.trim().trim_end_matches('.').chars();
     c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).chain(['.']).collect())
 }

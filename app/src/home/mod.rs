@@ -4,8 +4,10 @@
 mod automations;
 mod computers;
 mod deliver;
+mod models;
 mod now;
 mod parts;
+mod providers;
 mod settings;
 pub mod sides;
 mod usage;
@@ -19,7 +21,9 @@ use crate::kit::*;
 use crate::world::dollars;
 pub use computers::Menu;
 pub use deliver::Form;
+pub use models::Picker;
 pub use now::Thread;
+pub use providers::KeyForm;
 use parts::{Tip, heading};
 use sides::Side;
 
@@ -111,15 +115,15 @@ impl App {
     fn start(&self, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
         let s = self.swarm.read(cx);
-        let page = col().flex_1().min_h_0().items_center().justify_center().gap(px(12.)).px(px(28.)).child(mark(42.));
+        let page = col().w_full().items_center().gap(px(12.)).px(px(28.)).py(px(20.)).child(mark(42.));
         let page = if s.is_up() && !s.providers.is_empty() && !s.is_ready() && s.example.is_none() {
-            page.child(body(&t, format!("Swarm on {} needs an AI to think with. One is enough.", s.place.computer()))).child(div().w_full().max_w(px(640.)).child(self.connect(&self.swarm, false, cx)))
+            page.child(body(&t, format!("Swarm on {} needs an AI to think with. One is enough.", s.place.computer()))).child(div().w_full().max_w(px(640.)).child(self.providers(&self.swarm, false, cx)))
         } else {
             page.child(title(&t, "Ready").text_size(px(24.))).child(body(&t, self.now_line(cx))).child(div().pt(px(8.)).child(self.project_chips(cx).justify_center()))
         };
         col()
             .size_full()
-            .child(page)
+            .child(div().id("start").flex_1().min_h_0().overflow_y_scroll().child(col().min_h_full().justify_center().child(page)))
             .child(self.foot(cx))
             .into_any_element()
     }

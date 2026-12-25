@@ -2,7 +2,6 @@
 //! these for each computer, and none knows of the others; `computers.rs` has all of them.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -15,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::home::sides::{Panel, Side};
 use crate::place::Place;
+use crate::providers::Connecting;
 use crate::remote::{Home, Line, Remote};
 use crate::swarm::*;
 use crate::world::{HOUR, Hour, World, clock};
@@ -113,14 +113,16 @@ pub struct Swarm {
     watched: bool,
     unsent: Vec<Unsent>,
     /// Ends what still runs for an earlier start.
-    stop: Arc<AtomicBool>,
+    pub stop: Arc<AtomicBool>,
     pub problem: String,
     /// Why something in the settings could not be changed.
     pub refused: String,
     pub providers: BTreeMap<String, Provider>,
     /// Only while trying things out: show the providers as if nobody had signed in.
     pub signed_out: bool,
-    pub signing_in: bool,
+    pub connecting: Connecting,
+    /// For models that are paid for each use: dollars for a million tokens, read and written.
+    pub prices: HashMap<String, (f64, f64)>,
     pub folders: Option<Vec<Folder>>,
     /// Whether it is known if there are projects.
     pub loaded: bool,
@@ -206,7 +208,8 @@ impl Swarm {
             refused: String::new(),
             providers: Default::default(),
             signed_out: false,
-            signing_in: false,
+            connecting: Connecting::default(),
+            prices: Default::default(),
             folders: None,
             loaded: false,
             world: World::default(),
@@ -242,6 +245,7 @@ impl Swarm {
     /// which can take a moment, and a Swarm to try things out ends with it.
     pub fn end(&mut self) -> impl Send + use<> {
         self.stop.store(true, Ordering::Relaxed);
+        self.connecting.signing = None;
         (self.seek, self.line) = (Task::ready(()), Line::Connecting);
         (self.way.take(), take(&self.found))
     }
@@ -290,6 +294,7 @@ impl Swarm {
         }
         if !std::mem::replace(&mut self.watched, true) {
             self.watch_providers(cx);
+            self.ask(cx, |api| api.prices(), |s, got, _| s.prices = got.unwrap_or_default());
             self.watch_use(cx);
         }
     }
@@ -393,7 +398,7 @@ impl Swarm {
     }
 
     /// The same, for who waits until it is done.
-    fn asked<T: Send + 'static>(&mut self, cx: &mut Context<Self>, ask: impl FnOnce(Api) -> Result<T, String> + Send + 'static, then: impl FnOnce(&mut Self, Result<T, String>, &mut Context<Self>) + 'static) -> Task<()> {
+    pub fn asked<T: Send + 'static>(&mut self, cx: &mut Context<Self>, ask: impl FnOnce(Api) -> Result<T, String> + Send + 'static, then: impl FnOnce(&mut Self, Result<T, String>, &mut Context<Self>) + 'static) -> Task<()> {
         let Some(api) = self.api() else { return Task::ready(()) };
         let stop = self.stop.clone();
         // On a thread of its own: computers that do not answer must not keep the others waiting.
@@ -839,7 +844,7 @@ impl Swarm {
         self.settings.get(LOOK).and_then(|v| serde_json::from_value(v.clone()).ok())
     }
 
-    fn recommended(&self, role: Role) -> Agent {
+    pub fn recommended(&self, role: Role) -> Agent {
         self.providers.values().filter(|p| p.ready).find_map(|p| p.recommended.get(role.key()).cloned()).unwrap_or_default()
     }
 
@@ -862,6 +867,11 @@ impl Swarm {
 
     pub fn model(&self, id: &str) -> Option<&Model> {
         self.providers.values().flat_map(|p| &p.models).find(|m| m.id == id)
+    }
+
+    /// The provider of a model, which is the beginning of its ID.
+    pub fn provider_of(&self, model: &str) -> Option<&Provider> {
+        self.providers.get(model.split('/').next()?)
     }
 
     pub fn model_name(&self, id: &str) -> String {
@@ -964,80 +974,6 @@ impl Swarm {
     /// A folder as people write it: "~/code/shop".
     pub fn tidy(&self, path: &str) -> String {
         std::path::Path::new(path).strip_prefix(&self.home.folder).map_or(path.to_string(), |p| format!("~/{}", p.display()))
-    }
-
-    pub fn is_ready(&self) -> bool {
-        !self.signed_out && self.providers.values().any(|p| p.ready)
-    }
-
-    fn watch_providers(&mut self, cx: &mut Context<Self>) {
-        let stop = self.stop.clone();
-        cx.spawn(async move |this, cx| {
-            while !stop.load(Ordering::Relaxed) {
-                let asked = this.update(cx, |s, cx| {
-                    s.asked(cx, |api| api.providers(), |s, got, _| {
-                        if let Ok(p) = got {
-                            s.providers = p;
-                        }
-                        if s.providers.values().any(|p| p.ready) && !s.signed_out {
-                            s.signing_in = false;
-                        }
-                    })
-                });
-                match asked {
-                    Ok(asked) => asked.await,
-                    Err(_) => return,
-                }
-                if this.read_with(cx, |s, _| s.providers.values().any(|p| p.ready)).unwrap_or(true) {
-                    return;
-                }
-                cx.background_executor().timer(Duration::from_secs(2)).await;
-            }
-        })
-        .detach();
-    }
-
-    /// Does what makes a provider ready. The provider's own program signs the person
-    /// in; Swarm never sees a password or key.
-    pub fn fix(&mut self, name: &str, cx: &mut Context<Self>) {
-        self.signing_in = self.place.server.is_none();
-        cx.notify();
-        if self.signed_out {
-            // Only to see it: nobody is signed in or out.
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(Duration::from_millis(1500)).await;
-                let _ = this.update(cx, |s, cx| {
-                    (s.signed_out, s.signing_in) = (false, false);
-                    cx.notify();
-                });
-            })
-            .detach();
-            return;
-        }
-        let Some(fix) = self.providers.get(name).and_then(|p| p.fix.clone()) else { return };
-        if !fix.link.is_empty() {
-            cx.open_url(&fix.link);
-        }
-        // Here it would sign in this PC.
-        if let Some((program, args)) = fix.command.split_first().filter(|_| self.place.server.is_none()) {
-            let run = Command::new(program).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
-            match run {
-                Ok(mut child) => {
-                    let ended = cx.background_executor().spawn(async move { child.wait().is_ok_and(|s| s.success()) });
-                    cx.spawn(async move |this, cx| {
-                        let ok = ended.await;
-                        let _ = this.update(cx, |s, cx| {
-                            if !ok {
-                                (s.signing_in, s.problem) = (false, "The sign-in was not finished. You can try it again.".into());
-                                cx.notify();
-                            }
-                        });
-                    })
-                    .detach();
-                }
-                Err(e) => (self.signing_in, self.problem) = (false, format!("{program} could not be started: {e}")),
-            }
-        }
     }
 
     /// Repositories that are on no card and in no project.

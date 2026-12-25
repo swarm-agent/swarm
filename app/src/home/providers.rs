@@ -1,0 +1,301 @@
+//! The providers of one computer: how each one is, and connecting, changing and removing it. All
+//! names and texts of a provider come from Swarm. See providers.rs for what happens.
+
+use gpui::prelude::*;
+use gpui::{ClickEvent, ClipboardItem, Context, Div, Entity, Focusable, FontWeight, Window, div, px};
+
+use super::Page;
+use crate::app::App;
+use crate::chat::working;
+use crate::computers::key;
+use crate::kit::*;
+use crate::permit::sentence;
+use crate::providers::{Way, open_page};
+use crate::state::{Role, Swarm};
+use crate::swarm::{Provider, Use};
+use crate::text_input::TextInput;
+
+/// The open form for a key.
+pub struct KeyForm {
+    /// The computer and the provider.
+    of: String,
+    field: Entity<TextInput>,
+}
+
+impl App {
+    /// All of them, or on the first start only those that still matter once one is ready.
+    pub fn providers(&self, on: &Entity<Swarm>, first: bool, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let s = on.read(cx);
+        if s.example.is_some() {
+            return col().child(small(&t, "This is an example, so nothing is connected."));
+        }
+        if s.providers.is_empty() {
+            return col().when(s.problem.is_empty(), |d| d.child(working(&t, "starting", format!("Looking at what is connected on {}", s.place.computer()))));
+        }
+        let all = s.shown_providers();
+        let short = first && s.is_ready() && !self.more;
+        let n = all.len();
+        let list: Vec<_> = all.into_iter().filter(|(_, p)| !short || p.ready || p.connected).collect();
+        let more = (short && list.len() < n).then(|| {
+            row().ml(px(-8.)).child(link(&t, "more", "Connect another").on_click(cx.listener(|a, _, _, cx| {
+                a.more = true;
+                cx.notify();
+            })))
+        });
+        col().gap(px(8.)).child(panel(&t).children(list.into_iter().enumerate().map(|(i, (name, p))| self.provider(on, i, name, p, cx).when(i > 0, |d| d.border_t_1().border_color(t.line))))).children(more)
+    }
+
+    fn provider(&self, on: &Entity<Swarm>, i: usize, name: String, p: Provider, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let s = on.read(cx);
+        let c = &s.connecting;
+        let of = key(on, &format!("provider/{name}"));
+        let form = self.keying.as_ref().filter(|f| f.of == of);
+        let signing = c.signing.as_ref().filter(|x| x.provider == name);
+        let asking = c.asking.as_ref() == Some(&name);
+        let sure = self.removing.as_ref() == Some(&of);
+        let way = p.way();
+        let by_key = p.connect == "key";
+
+        // How it is, in words that say what to do.
+        let who = if p.account.is_empty() { String::new() } else { format!(" as {}", p.account) };
+        let state = match (p.ready, p.connected) {
+            (true, _) => Some(small(&t, format!("✓ {}{who}", if by_key { "Connected" } else { "Signed in" })).text_color(t.ok)),
+            (_, true) => Some(small(&t, if by_key { "There is a key, but it cannot be used now".to_string() } else { format!("Signed in{who}, but it cannot be used yet") }).text_color(t.err).font_weight(FontWeight::BOLD)),
+            _ => None,
+        };
+        let problem = (!p.ready && !p.problem.is_empty() && (p.connected || !matches!(way, Way::Key | Way::Page))).then(|| small(&t, sentence(&p.problem)).text_color(t.muted));
+        let said = c.said.as_ref().filter(|(n, _)| *n == name).map(|(_, why)| small(&t, sentence(why)).text_color(t.err));
+
+        // Only somebody on the server can run a program there.
+        let there = s.place.server.as_ref().and_then(|host| match &way {
+            Way::Command(line) if !p.ready => {
+                // Its folder for programs of one user is often not known to a command over ssh.
+                let command = format!("ssh -t {host} \x27PATH=~/.local/bin:$PATH {}\x27", line.join(" "));
+                Some(self.in_terminal(format!("Sign in on {host}, in a terminal:"), command, cx))
+            }
+            _ => None,
+        });
+
+        let main = match &way {
+            _ if p.ready || asking || signing.is_some() || form.is_some() || there.is_some() => None,
+            Way::None => None,
+            way => {
+                let label = match (&p.fix, way) {
+                    (Some(f), _) if !f.label.is_empty() => f.label.clone(),
+                    (_, Way::Key) => "Paste a key".into(),
+                    _ => format!("Sign in to {}", p.name),
+                };
+                let (on, name, is_key) = (on.clone(), name.clone(), matches!(way, Way::Key));
+                Some(button(&t, ("connect", i), label, false, true).on_click(cx.listener(move |a, _, window, cx| match is_key {
+                    true => a.ask_key(&on, &name, window, cx),
+                    false => on.update(cx, |s, cx| s.sign_in(&name, cx)),
+                })))
+            }
+        };
+
+        // What can be done with one that is connected.
+        let calm = !asking && signing.is_none() && form.is_none() && !sure;
+        let quiet = calm.then(|| {
+            let mut d = row().gap(px(2.));
+            if (p.connected && !p.ready) || there.is_some() {
+                let on = on.clone();
+                d = d.child(link(&t, ("check", i), "Check again").on_click(cx.listener(move |_, _, _, cx| on.update(cx, |s, cx| s.check_providers(cx)))));
+            }
+            if p.connected && by_key && main.is_none() {
+                let (on, name) = (on.clone(), name.clone());
+                d = d.child(link(&t, ("change", i), "Change key").on_click(cx.listener(move |a, _, window, cx| a.ask_key(&on, &name, window, cx))));
+            }
+            if let Some(u) = p.in_use.as_ref().filter(|u| p.ready && !u.link.is_empty()) {
+                let to = u.link.clone();
+                d = d.child(link(&t, ("usage", i), u.label.clone()).on_click(move |_, _, cx| open_page(&to, cx)));
+            }
+            if p.ready && p.connect == "page" {
+                let (on, name) = (on.clone(), name.clone());
+                d = d.child(link(&t, ("sign-in", i), "Sign in again").on_click(cx.listener(move |_, _, _, cx| on.update(cx, |s, cx| s.sign_in(&name, cx)))));
+            }
+            if p.connected && (by_key || p.connect == "page") {
+                let of = of.clone();
+                d = d.child(link(&t, ("remove-provider", i), if by_key { "Remove" } else { "Sign out" }).on_click(cx.listener(move |a, _, _, cx| {
+                    (a.removing, a.keying) = (Some(of.clone()), None);
+                    cx.notify();
+                })));
+            }
+            d
+        });
+
+        let waits = signing.map(|x| {
+            let (again, stop) = (x.link.clone(), on.clone());
+            row()
+                .flex_wrap()
+                .gap(px(6.))
+                .child(working(&t, "signing", "Finish in your browser. It opens by itself."))
+                .when(!again.is_empty(), |d| d.child(link(&t, "again", "Open the page again").on_click(cx.listener(move |_, _, _, cx| open_page(&again, cx)))))
+                .child(link(&t, "cancel", "Cancel").on_click(cx.listener(move |_, _, _, cx| stop.update(cx, |s, cx| s.cancel_sign_in(cx)))))
+        });
+        let told = format!("{}/{name}", s.place.server.as_deref().unwrap_or_default());
+        let new = (c.new.as_ref() == Some(&name) && p.ready && !self.known.told.contains(&told)).then(|| {
+            let on = on.clone();
+            let (title, about) = match &p.in_use {
+                Some(u) if !u.title.is_empty() => (u.title.clone(), u.about.clone()),
+                _ => (format!("You are signed in to {}", p.name), "What your agents do with it counts on your own account there.".into()),
+            };
+            row()
+                .gap(px(12.))
+                .child(col().flex_1().min_w_0().gap(px(2.)).child(div().text_size(px(15.)).font_weight(FontWeight::BOLD).child(title)).child(small(&t, about).text_color(t.muted)))
+                .child(button(&t, "got-it", "Got it", true, true).on_click(cx.listener(move |a, _, _, cx| {
+                    a.known.change(|k| {
+                        if !k.told.contains(&told) {
+                            k.told.push(told.clone());
+                        }
+                    });
+                    on.update(cx, |s, cx| {
+                        s.connecting.new = None;
+                        cx.notify();
+                    })
+                })))
+        });
+        let ask = sure.then(|| {
+            let (on, name) = (on.clone(), name.clone());
+            row()
+                .gap(px(2.))
+                .child(small(&t, format!("Agents on {} cannot use {} then.", s.place.computer(), p.name)).pr(px(6.)))
+                .child(link(&t, "provider-sure", if by_key { "Remove the key" } else { "Sign out" }).text_color(t.err).on_click(cx.listener(move |a, _, _, cx| {
+                    a.removing = None;
+                    on.update(cx, |s, cx| s.disconnect(&name, cx));
+                })))
+                .child(link(&t, "provider-keep", "Keep").on_click(cx.listener(|a, _, _, cx| {
+                    a.removing = None;
+                    cx.notify();
+                })))
+        });
+
+        col()
+            .px(px(16.))
+            .py(px(13.))
+            .gap(px(8.))
+            .child(
+                row()
+                    .flex_wrap()
+                    .gap_x(px(14.))
+                    .gap_y(px(8.))
+                    .child(
+                        col()
+                            .flex_1()
+                            .min_w(px(270.))
+                            .gap(px(1.))
+                            .child(div().text_size(px(15.)).line_height(px(22.)).font_weight(FontWeight::BOLD).child(p.name.clone()))
+                            .child(small(&t, p.about.clone()))
+                            .children(state)
+                            .children(problem),
+                    )
+                    .when(asking, |d| d.child(working(&t, "asking", format!("Asking {}", p.name)).flex_none()))
+                    .when(calm, |d| d.child(row().ml_auto().gap(px(12.)).children(quiet).children(main))),
+            )
+            .children(waits)
+            .children(form.map(|f| self.key_form(on, &name, &p, f, asking, cx)))
+            .children(said)
+            .children(there)
+            .children(new)
+            .children(ask)
+    }
+
+    /// What has to be said about a provider while it is used, with its link.
+    fn use_line(&self, i: usize, u: &Use) -> Div {
+        let (t, to) = (self.theme, u.link.clone());
+        row().gap(px(2.)).child(small(&t, u.text.clone())).when(!to.is_empty(), |d| d.child(link(&t, ("use", i), u.label.clone()).py(px(0.)).text_color(t.accent).on_click(move |_, _, cx| open_page(&to, cx))))
+    }
+
+    /// Below the box to write in: about the model that answers there.
+    pub fn using(&self, cx: &Context<Self>) -> Option<Div> {
+        let s = self.swarm.read(cx);
+        if s.example.is_some() {
+            return None;
+        }
+        let model = s.world().session(&s.open).map_or_else(|| s.agent(Role::Orchestrator).0.model, |x| x.model.clone());
+        let u = s.provider_of(&model).filter(|p| p.ready)?.in_use.as_ref()?;
+        Some(self.use_line(0, u).justify_center())
+    }
+
+    /// On the page usage: all that are ready, on any computer.
+    pub fn all_in_use(&self, cx: &Context<Self>) -> Vec<Div> {
+        let mut all: Vec<&Use> = self.all.iter().flat_map(|on| on.read(cx).providers.values()).filter(|p| p.ready).filter_map(|p| p.in_use.as_ref()).collect();
+        all.sort_by_key(|u| &u.text);
+        all.dedup_by_key(|u| &u.text);
+        all.into_iter().enumerate().map(|(i, u)| self.use_line(i + 1, u)).collect()
+    }
+
+    fn key_form(&self, on: &Entity<Swarm>, name: &str, p: &Provider, form: &KeyForm, asking: bool, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let good = !asking && !form.field.read(cx).text().trim().is_empty();
+        let (send, to, enter, to_too) = (on.clone(), name.to_string(), on.clone(), name.to_string());
+        let page = Some(p.key_page.clone()).filter(|l| !l.is_empty()).or_else(|| p.fix.as_ref().map(|f| f.link.clone()).filter(|l| !l.is_empty()));
+        col()
+            .gap(px(8.))
+            .key_context("Composer")
+            .on_action(cx.listener(move |a, _: &crate::app::Send, window, cx| a.give_key(&enter, &to_too, window, cx)))
+            .child(row().px(px(10.)).py(px(7.)).rounded(t.round(8.)).bg(t.bg).border_1().border_color(t.strong).overflow_hidden().text_size(px(14.)).child(form.field.clone()))
+            .child(small(&t, format!("{} is asked first whether the key works. Then it stays on {}, in a file that only you can read, and is not shown again.", p.name, on.read(cx).place.computer())))
+            .child(
+                row()
+                    .gap(px(8.))
+                    .child(button(&t, "give", "Connect", true, good).when(good, |d| d.on_click(cx.listener(move |a, _, window, cx| a.give_key(&send, &to, window, cx)))))
+                    .children(page.map(|l| link(&t, "key-page", "Get a key").text_color(t.accent).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| open_page(&l, cx)))))
+                    .child(link(&t, "key-not", "Cancel").on_click(cx.listener(|a, _, window, cx| a.close_key(window, cx)))),
+            )
+    }
+
+    fn ask_key(&mut self, on: &Entity<Swarm>, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let colors = self.theme.input();
+        let field = cx.new(|cx| TextInput::new("Paste the key here", colors, cx).one_line().secret());
+        window.focus(&field.focus_handle(cx));
+        (self.keying, self.removing) = (Some(KeyForm { of: key(on, &format!("provider/{name}")), field }), None);
+        on.update(cx, |s, _| s.connecting.said = None);
+        cx.notify();
+    }
+
+    /// The field is empty from here on. The form stays open if the key is not taken.
+    fn give_key(&mut self, on: &Entity<Swarm>, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(form) = &self.keying else { return };
+        if on.read(cx).connecting.asking.is_some() || !on.read(cx).is_up() || form.field.read(cx).text().trim().is_empty() {
+            return;
+        }
+        let (of, given) = (form.of.clone(), form.field.update(cx, |f, cx| f.take_text(cx)));
+        let (on, name) = (on.clone(), name.to_string());
+        let asked = on.update(cx, |s, cx| s.set_key(&name, given.trim().to_string(), cx));
+        cx.spawn_in(window, async move |this, cx| {
+            asked.await;
+            let _ = this.update_in(cx, |a, window, cx| {
+                let good = on.read(cx).connecting.said.as_ref().is_none_or(|(n, _)| *n != name);
+                if good && a.keying.as_ref().is_some_and(|f| f.of == of) {
+                    a.close_key(window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn close_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.keying = None;
+        self.give_back_keys(window, cx);
+    }
+
+    /// A field is gone, and what is typed goes where it went before.
+    pub fn give_back_keys(&self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&if self.inside && self.page != Page::Thread { self.focus.clone() } else { self.input.focus_handle(cx) });
+        cx.notify();
+    }
+
+    /// Something the person has to run, with a button that copies it.
+    fn in_terminal(&self, why: String, command: String, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let line = div().flex_1().min_w_0().font_family(MONO).text_size(px(13.)).line_height(px(19.)).child(command.clone());
+        let copy = link(&t, "copy", if self.copied { "Copied" } else { "Copy" }).text_color(t.accent).on_click(cx.listener(move |a, _, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(command.clone()));
+            a.copied = true;
+            cx.notify();
+        }));
+        col().gap(px(6.)).child(small(&t, why)).child(row().gap(px(8.)).px(px(10.)).py(px(5.)).rounded(t.round(7.)).bg(t.bg).child(line).child(copy))
+    }
+}

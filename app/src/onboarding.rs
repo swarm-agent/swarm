@@ -3,14 +3,13 @@
 //! anything.
 
 use gpui::prelude::*;
-use gpui::{ClipboardItem, Context, Div, Entity, FontWeight, div, px};
+use gpui::{Context, Div, FontWeight, div, px};
 
 use crate::app::App;
-use crate::chat::working;
 use crate::home::Menu;
 use crate::kit::*;
-use crate::state::Swarm;
-use crate::swarm::Provider;
+use crate::state::Role;
+use crate::swarm::Agent;
 
 const LOOK: &str = "Look at the repositories I use and suggest which to add.";
 
@@ -30,8 +29,9 @@ impl App {
         let mut talk = col().w_full().min_w_0().max_w(px(720.)).gap(px(18.)).child(mark(38.)).child(
             col().gap(px(8.)).child(title(&t, "Hi, I'm your Orchestrator")).child(body(&t, "You tell me what you want done, in any of your projects. I give the work to agents, many at once, and come back when it is finished.")),
         );
-        talk = talk.child(if ready { body(&t, "I think with this:") } else { body(&t, "First I need an AI to think with. One is enough.") }).child(self.connect(&self.swarm, true, cx));
+        talk = talk.child(if ready { body(&t, "I think with this:") } else { body(&t, "First I need an AI to think with. One is enough.") }).child(self.providers(&self.swarm, true, cx));
         if ready {
+            talk = talk.child(self.thinks(cx));
             talk = talk.child(body(&t, format!("Agents run commands on {}, as you. When one could do harm:", self.swarm.read(cx).place.computer()))).child(self.permissions(&self.swarm, cx));
         }
         if ready && fresh {
@@ -58,59 +58,26 @@ impl App {
             .relative()
             .child(top)
             .child(div().id("talk").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.reading.scroll).on_scroll_wheel(cx.listener(|a, _, _, cx| a.turned(cx))).child(row().justify_center().px(px(28.)).pb(px(36.)).child(talk)))
-            .child(row().flex_none().justify_center().px(px(28.)).pb(px(20.)).child(div().w_full().min_w_0().max_w(px(720.)).child(col().gap(px(10.)).child(self.asks(cx)).children(self.no_way(&self.swarm, cx)).child(self.composer(ready && up, cx)))))
+            .child(row().flex_none().justify_center().px(px(28.)).pb(px(20.)).child(div().w_full().min_w_0().max_w(px(720.)).child(col().gap(px(10.)).child(self.asks(cx)).children(self.no_way(&self.swarm, cx)).child(self.composer(ready && up, cx)).children(self.using(cx)))))
             .children(server)
     }
 
-    /// The providers; `who_too` says which models are recommended, and leaves out those that nobody
-    /// needs any more once one is ready: the settings have them all.
-    pub fn connect(&self, on: &Entity<Swarm>, who_too: bool, cx: &Context<Self>) -> Div {
+    /// Who thinks with what, in one line, and the way to choose others.
+    fn thinks(&self, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        let s = on.read(cx);
-        if s.providers.is_empty() {
-            return col().when(s.problem.is_empty(), |d| d.child(working(&t, "starting", if s.place.server.is_some() { "Looking for a login" } else { "Starting Swarm and looking for a login" })));
+        let s = self.swarm.read(cx);
+        let (lead, work) = (s.agent(Role::Orchestrator).0, s.agent(Role::Agents).0);
+        if self.choosing || lead.model.is_empty() {
+            return col().gap(px(10.)).child(body(&t, "Choose who thinks with what. You can change it at any time in the settings.")).child(self.roles(&self.swarm, cx));
         }
-        let (out, waiting) = (s.signed_out, s.signing_in);
-        let server = s.place.server.as_ref();
-        let list: Vec<(String, Provider)> = s.providers.iter().filter(|(_, p)| p.ready || !who_too || !s.is_ready()).map(|(k, p)| (k.clone(), p.clone())).collect();
-        col().gap(px(10.)).children(list.into_iter().enumerate().map(|(i, (key, p))| {
-            let (ready, on) = (p.ready && !out, on.clone());
-            let who = match (p.recommended.get("orchestrator"), p.recommended.get("tasks")) {
-                (Some(o), Some(k)) => format!("Orchestrator: {}, {} thinking.  Agents: {}, {} thinking.", s.model_name(&o.model), o.effort, s.model_name(&k.model), k.effort),
-                _ => String::new(),
-            };
-            // Only somebody on the server can sign in there.
-            let there = server.zip(p.fix.as_ref()).filter(|(_, f)| !ready && !f.command.is_empty()).map(|(s, f)| {
-                // Its folder for programs of one user is often not known to a command over ssh.
-                let command = format!("ssh -t {s} \x27PATH=~/.local/bin:$PATH {}\x27", f.command.join(" "));
-                self.in_terminal(format!("Sign in on {s}, in a terminal:"), command, cx)
-            });
-            let by_hand = there.is_some();
-            let label = p.fix.as_ref().map_or(format!("Sign in to {}", p.name), |f| f.label.clone());
-            panel(&t).p(px(18.)).gap(px(10.)).when(ready, |d| d.border_color(t.ok.opacity(0.5))).child(
-                row()
-                    .gap(px(16.))
-                    .child(col().flex_1().min_w_0().gap(px(2.)).child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).child(p.name.clone())).child(small(&t, p.about.clone())))
-                    .map(|d| match (ready, waiting) {
-                        (true, _) => d.child(row().gap(px(8.)).text_size(px(14.)).text_color(t.ok).child("✓ Signed in")),
-                        _ if by_hand => d,
-                        (_, true) => d.child(working(&t, "signing", "Finish in your browser")),
-                        _ => d.child(button(&t, ("fix", i), label, true, true).on_click(cx.listener(move |_, _, _, cx| on.update(cx, |s, cx| s.fix(&key, cx))))),
-                    }),
-            ).children(there).when(ready && who_too && !who.is_empty(), |d| d.child(small(&t, who)))
-        }))
-    }
-
-    /// Something the person has to run, with a button that copies it.
-    fn in_terminal(&self, why: String, command: String, cx: &Context<Self>) -> Div {
-        let t = self.theme;
-        let line = div().flex_1().min_w_0().font_family(MONO).text_size(px(13.)).line_height(px(19.)).child(command.clone());
-        let copy = link(&t, "copy", if self.copied { "Copied" } else { "Copy" }).text_color(t.accent).on_click(cx.listener(move |a, _, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(command.clone()));
-            a.copied = true;
+        if s.model(&lead.model).is_none() {
+            return col();
+        }
+        let one = |a: &Agent| if a.effort.is_empty() { s.model_name(&a.model) } else { format!("{}, {} thinking", s.model_name(&a.model), a.effort) };
+        row().gap(px(4.)).child(small(&t, format!("Orchestrator: {}.  Agents: {}.", one(&lead), one(&work))).min_w_0()).child(link(&t, "choose", "Change").on_click(cx.listener(|a, _, _, cx| {
+            a.choosing = true;
             cx.notify();
-        }));
-        col().gap(px(6.)).child(small(&t, why)).child(row().gap(px(8.)).px(px(10.)).py(px(5.)).rounded(t.round(7.)).bg(t.bg).child(line).child(copy))
+        })))
     }
 
     /// The projects the Orchestrator suggests, and the button that adds them.

@@ -47,7 +47,7 @@ func signins() {
 	defer w.end()
 	look := func(when string, ready, connected bool, problem string) wire.Provider {
 		p := Must(w.C.Providers(bg))[plan]
-		if p.Ready != ready || p.Connected != connected || p.Connect != wire.Page || !strings.Contains(p.Problem, problem) || ready != (p.Fix == nil) || connected != (p.Account != "") {
+		if p.Ready != ready || p.Connected != connected || p.Connect != wire.Page || !strings.Contains(p.Problem, problem) || ready != (p.Fix == nil) || ready != (p.Use != nil && p.Use.Text != "" && p.Use.Link != "") || connected != (p.Account != "") {
 			Wrong("%s: ready %v, connected %v as %q, %q, fix %+v", when, p.Ready, p.Connected, p.Account, p.Problem, p.Fix)
 		}
 		return p

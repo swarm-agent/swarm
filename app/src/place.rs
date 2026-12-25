@@ -56,6 +56,8 @@ pub struct Known {
     pub threads: Option<String>,
     /// None until something was chosen, here or in Swarm, which kept it before.
     pub look: Option<Look>,
+    /// The sign-ins whose first message was read: the server, or nothing for this PC, and the provider.
+    pub told: Vec<String>,
     /// Only while trying things out: nothing is kept.
     #[serde(skip)]
     pub trial: bool,
