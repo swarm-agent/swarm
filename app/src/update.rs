@@ -143,6 +143,8 @@ pub struct Spot {
     inside: bool,
     page: Value,
     open: String,
+    /// Where the person reads in it, if not at the end.
+    place: Value,
     draft: String,
     cursor: usize,
     /// How the window is, and its place and size.
@@ -281,6 +283,7 @@ impl App {
             inside: self.inside,
             page: json!(self.page),
             open: self.swarm.read(cx).open.clone(),
+            place: json!(self.reading.place()),
             draft: input.text(),
             cursor: input.cursor(),
             window: (how.into(), [at.origin.x, at.origin.y, at.size.width, at.size.height].map(f32::from)),
@@ -363,8 +366,22 @@ impl App {
                 if this.update_in(cx, |a, window, cx| a.settle(&next, old.as_ref(), window, cx)).is_err() {
                     return;
                 }
+                // Only now: what was opened goes to its end first.
+                if old.as_ref().is_none_or(|o| (&o.open, &o.place) != (&next.open, &next.place)) {
+                    let _ = this.update(cx, |a, cx| {
+                        match serde_json::from_value(next.place.clone()) {
+                            Ok(place) => a.reading.go(place),
+                            Err(_) if old.is_some() => a.reading.follow(),
+                            Err(_) => {}
+                        }
+                        cx.notify();
+                    });
+                }
+                // A window that is behind another one may not be drawn. Then it goes to the place
+                // when it is, after the old one has ended.
                 let from = Instant::now();
-                while from.elapsed() < Duration::from_secs(2) && this.read_with(cx, |a, cx| a.swarm.read(cx).is_opening()).unwrap_or(false) {
+                let waits = |a: &App, cx: &gpui::App| a.swarm.read(cx).is_opening() || a.page == Page::Thread && a.reading.is_going() && from.elapsed() < Duration::from_secs(1);
+                while from.elapsed() < Duration::from_secs(2) && this.read_with(cx, waits).unwrap_or(false) {
                     work.timer(Duration::from_millis(20)).await;
                 }
                 work.timer(Duration::from_millis(100)).await; // it is on the screen

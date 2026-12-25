@@ -35,9 +35,10 @@ start. A file that still changes, has the same in it, is older, or cannot say it
 not count. Not with `--try`: that Swarm ends with its window.
 
 **Open** starts the new build with the same `--dir` and `--home`, tells it over a socket where the
-person is, and ends the old one only when the new one shows the same: the page, the thread or
-agent, the text that was not sent, and the window. What is typed meanwhile goes along. How far a thread was
-scrolled does not. If the new one ends, cannot load, or takes more than 20 seconds for a step, it
+person is, and ends the old one only when the new one has loaded the same: the page, the thread or
+agent, how far it was scrolled, the text that was not sent, and the window. Who was at the end is
+at the end again and follows; so is who read something that is not there any more. What is typed
+meanwhile goes along. If the new one ends, cannot load, or takes more than 20 seconds for a step, it
 is ended, and the old one says why and stays.
 
 Swarm itself runs on through all of this, and so do the agents. That also means that a new `swarm`

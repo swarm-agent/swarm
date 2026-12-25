@@ -3,12 +3,14 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Bounds, Display, Element, ElementId, FlexDirection, GlobalElementId, InspectorElementId, LayoutId, Pixels, ScrollHandle, Style, Window, point, px};
+use serde::{Deserialize, Serialize};
 
 /// Names a part of the conversation, so that it is found again in the next frame.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
 pub enum Part {
     /// What was written in this step: the same while it is written and as a finished message.
     Text(i64),
@@ -21,9 +23,21 @@ pub enum Part {
     Passing,
 }
 
+/// Where somebody reads who is not at the end: the first part in view, and how far below the
+/// top of the view it begins.
+#[derive(Clone, Copy, Deserialize, Serialize)]
+pub struct Place {
+    part: Part,
+    top: f32,
+}
+
 #[derive(Default)]
 struct Seen {
     follow: bool,
+    /// Where to go as soon as that part is there.
+    wanted: Option<Place>,
+    /// Since when the conversation is shown without that part.
+    missed: Option<Instant>,
     /// The wheel was turned since the last frame.
     turned: bool,
     /// Of the last frame: the scroll offset, how much of the conversation is only there to
@@ -45,12 +59,33 @@ impl Reading {
     /// Goes to the end and stays there.
     pub fn follow(&self) {
         let mut s = self.seen.borrow_mut();
-        (s.follow, s.turned, s.offset) = (true, false, self.scroll.offset().y);
+        (s.follow, s.wanted, s.turned, s.offset) = (true, None, false, self.scroll.offset().y);
     }
 
     /// Whoever turns the wheel at the end wants to follow, also when nothing moves.
     pub fn turned(&self) {
-        self.seen.borrow_mut().turned = true;
+        let mut s = self.seen.borrow_mut();
+        (s.turned, s.wanted) = (true, None);
+    }
+
+    /// None at the end.
+    pub fn place(&self) -> Option<Place> {
+        let s = self.seen.borrow();
+        let (part, top, _) = s.parts.iter().find(|p| p.0 != Part::Passing && p.2 > -s.offset).filter(|_| !s.follow)?;
+        // Moving with the text leaves tiny differences, and nobody went anywhere then.
+        Some(Place { part: *part, top: (f32::from(*top + s.offset) * 64.).round() / 64. })
+    }
+
+    /// Goes to a place of an earlier window. Until it is there, and if it never is, this
+    /// follows the end.
+    pub fn go(&self, to: Place) {
+        self.follow();
+        let mut s = self.seen.borrow_mut();
+        (s.wanted, s.missed) = (Some(to), None);
+    }
+
+    pub fn is_going(&self) -> bool {
+        self.seen.borrow().wanted.is_some()
     }
 
     /// The parts of the conversation, one below the other, inside of what `scroll` moves.
@@ -123,7 +158,25 @@ impl Element for Conversation {
         // The first part in view that is still there keeps its place. This is known only
         // now, so what is drawn moves in this frame and the offset is right for the next.
         let mut by = px(0.);
-        if !s.follow {
+        let mut missing = None;
+        // Text that is being written comes a little after the messages. Later nobody wants to
+        // be taken away from the end any more.
+        if s.missed.is_some_and(|m| m.elapsed() > Duration::from_secs(2)) {
+            s.wanted = None;
+        }
+        let there = s.wanted.and_then(|w| Some(px(w.top) - parts.iter().find(|p| p.0 == w.part)?.1 - offset.y));
+        if s.wanted.is_some() && there.is_none() && !parts.is_empty() {
+            s.missed.get_or_insert_with(Instant::now);
+        }
+        if let Some(to) = there {
+            by = to.min(-offset.y);
+            offset.y += by;
+            scroll.set_offset(offset);
+            // Below it can be less than there was.
+            missing = Some((-offset.y - scroll.max_offset().height).max(px(0.)));
+            (s.follow, s.wanted) = (false, None);
+            window.on_next_frame(|window, _| window.refresh());
+        } else if !s.follow {
             let (from, to) = (-offset.y, view.size.height - offset.y);
             let in_view = s.parts.iter().filter(|p| p.0 != Part::Passing && p.2 > from && p.1 < to);
             by = in_view.filter_map(|old| Some(old.1 - parts.iter().find(|p| p.0 == old.0)?.1)).next().unwrap_or(by).min(-offset.y);
@@ -137,6 +190,10 @@ impl Element for Conversation {
         // More room can bring the end into view without the wheel.
         s.turned |= view.size.height > s.view && s.blank <= px(0.);
         (s.offset, s.blank, s.height, s.view, s.parts) = (offset.y, bounds.bottom() - end, bounds.size.height, view.size.height, parts);
+        if let Some(missing) = missing {
+            s.height += missing;
+            s.turned = false;
+        }
         drop(s);
         window.with_element_offset(point(px(0.), by), |window| {
             for (_, p) in &mut self.parts {
