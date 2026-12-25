@@ -10,6 +10,7 @@ mod permit;
 mod place;
 mod reading;
 mod remote;
+mod select;
 mod state;
 mod swarm;
 mod switch;
@@ -93,6 +94,10 @@ fn main() {
             KeyBinding::new("secondary-v", Paste, field),
             KeyBinding::new("secondary-c", Copy, field),
             KeyBinding::new("secondary-x", Cut, field),
+            // A thread that was clicked.
+            KeyBinding::new("secondary-a", SelectAll, Some("Conversation")),
+            KeyBinding::new("secondary-v", Paste, Some("Conversation")),
+            KeyBinding::new("secondary-c", Copy, Some("Conversation")),
         ]);
         let before = arrival.as_ref().and_then(|a| a.spot.window());
         let options = WindowOptions {

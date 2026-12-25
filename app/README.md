@@ -95,6 +95,7 @@ environment for agents that work on Swarm has
 | `src/kit.rs` | colors and small parts |
 | `src/chat.rs` | the conversation and the box to write in |
 | `src/reading.rs` | where you are in the conversation: at the end it follows, further up the text stays in place |
+| `src/select.rs` | text that wraps, and in a thread can be selected with the mouse and copied |
 | `src/onboarding.rs` | the first start: a conversation that ends with your projects |
 | `src/permit.rs` | Auto or Bypass, and the commands that wait for you |
 | `src/home` | the main screen: threads on the left, the open one in the middle, its agents on the right; automations, usage and settings |

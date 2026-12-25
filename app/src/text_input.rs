@@ -8,11 +8,16 @@ use std::ops::Range;
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, FocusHandle, Focusable, GlobalElementId, Hsla, LayoutId, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, SharedString, Style,
-    TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine, actions, div, fill, point, prelude::*, px,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ScrollHandle, SharedString, Style,
+    TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, prelude::*, px,
     relative, size,
 };
 use unicode_segmentation::*;
+
+use crate::select::{Laid, around, offer};
+
+/// So many rows are shown. More text scrolls in the field.
+const ROWS: f32 = 10.;
 
 actions!(
     text_input,
@@ -61,7 +66,13 @@ pub struct TextInput {
     marked_range: Option<Range<usize>>,
     last_laid: Option<Laid>,
     last_bounds: Option<Bounds<Pixels>>,
-    is_selecting: bool,
+    /// Clicks of the button that is down: a drag goes on by letters, words or lines.
+    is_selecting: Option<usize>,
+    /// What the first click of it chose.
+    selected_first: Range<usize>,
+    scroll: ScrollHandle,
+    /// The cursor moved and may be out of view.
+    reveal: bool,
 }
 
 impl TextInput {
@@ -80,7 +91,10 @@ impl TextInput {
             marked_range: None,
             last_laid: None,
             last_bounds: None,
-            is_selecting: false,
+            is_selecting: None,
+            selected_first: 0..0,
+            scroll: ScrollHandle::new(),
+            reveal: false,
         }
     }
 
@@ -93,6 +107,7 @@ impl TextInput {
         let end = self.content.len();
         self.selected_range = end..end;
         self.marked_range = None;
+        self.reveal = true;
         cx.notify();
     }
 
@@ -204,39 +219,48 @@ impl TextInput {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.is_selecting = true;
-
-        // Double-click selects the whole field (a code or a link in one go).
-        if event.click_count >= 2 {
+        // Double-click selects the whole of a short field (a code or a link in one go).
+        if event.click_count >= 2 && (self.read_only || self.one_line || self.secret) {
             self.selected_range = 0..self.content.len();
             self.selection_reversed = false;
             self.publish_primary(cx);
             cx.notify();
             return;
         }
+        let clicks = (event.click_count.max(1) - 1) % 3 + 1;
+        self.is_selecting = Some(clicks);
         if event.modifiers.shift {
-            self.select_to(self.index_for_mouse_position(event.position), cx);
+            self.selected_first = if self.selection_reversed { self.selected_range.end..self.selected_range.end } else { self.selected_range.start..self.selected_range.start };
+            self.drag_to(event.position, cx);
         } else {
-            self.move_to(self.index_for_mouse_position(event.position), cx)
+            self.selected_first = around(&self.content, self.index_for_mouse_position(event.position, clicks), clicks);
+            self.selected_range = self.selected_first.clone();
+            self.selection_reversed = false;
+            cx.notify();
         }
     }
 
+    fn drag_to(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(clicks) = self.is_selecting else { return };
+        let to = around(&self.content, self.index_for_mouse_position(position, clicks), clicks);
+        let first = &self.selected_first;
+        self.selection_reversed = to.start < first.start;
+        self.selected_range = first.start.min(to.start)..first.end.max(to.end);
+        self.reveal = true;
+        cx.notify();
+    }
+
     fn on_mouse_up(&mut self, _: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        self.is_selecting = false;
-        self.publish_primary(cx);
+        if self.is_selecting.take().is_some() {
+            self.publish_primary(cx);
+        }
     }
 
     /// On Linux, selected text is what middle-click pastes.
     fn publish_primary(&self, cx: &mut Context<Self>) {
         // A secret (a key, a password) never reaches a clipboard.
         if !self.selected_range.is_empty() && !self.secret {
-            cx.write_to_primary(ClipboardItem::new_string(self.content[self.selected_range.clone()].to_string()));
-        }
-    }
-
-    fn on_mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.is_selecting {
-            self.select_to(self.index_for_mouse_position(event.position), cx);
+            offer(self.content[self.selected_range.clone()].to_string(), cx);
         }
     }
 
@@ -249,28 +273,19 @@ impl TextInput {
         window.show_character_palette();
     }
 
-    fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(item) = cx.read_from_clipboard() else { return };
-        // An image, or files copied in a file manager, are for whoever owns the
-        // field (the composer attaches them), not text.
-        if let Some(image) = item.entries().iter().find_map(|e| match e {
-            gpui::ClipboardEntry::Image(image) => Some(image.clone()),
-            _ => None,
-        }) {
-            cx.emit(Pasted::Image(image));
-            return;
-        }
-        if let Some(text) = item.text() {
-            if let Some(files) = file_uris(&text) {
-                cx.emit(Pasted::Files(files));
-                return;
-            }
-            self.replace_text_in_range(None, &text.replace("\n", " "), window, cx);
-        }
+    pub fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else { return };
+        // Files that were copied in a file manager become their paths.
+        let text = file_uris(&text).unwrap_or(text).replace("\r\n", "\n").replace('\r', "\n");
+        let text = if self.one_line { text.trim().replace('\n', " ") } else { text };
+        self.replace_text_in_range(None, &text, window, cx);
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() && !self.secret {
+        if self.selected_range.is_empty() {
+            // Something may be chosen elsewhere.
+            cx.propagate();
+        } else if !self.secret {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
@@ -287,6 +302,7 @@ impl TextInput {
 
     fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.selected_range = offset..offset;
+        self.reveal = true;
         cx.notify()
     }
 
@@ -298,14 +314,14 @@ impl TextInput {
         }
     }
 
-    fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
+    fn index_for_mouse_position(&self, position: Point<Pixels>, clicks: usize) -> usize {
         if self.content.is_empty() {
             return 0;
         }
         let (Some(bounds), Some(laid)) = (self.last_bounds.as_ref(), self.last_laid.as_ref()) else {
             return 0;
         };
-        laid.index(point(position.x - bounds.left(), position.y - bounds.top()), self.content.len())
+        laid.index(point(position.x - bounds.left(), position.y - bounds.top()), clicks > 1)
     }
 
     /// A line break in the text (shift-enter); enter alone is the composer's.
@@ -322,7 +338,7 @@ impl TextInput {
         let Some(laid) = self.last_laid.as_ref() else { return };
         let p = laid.position(self.cursor_offset());
         let target = point(p.x, p.y + laid.line_height * rows + laid.line_height / 2.);
-        let at = if target.y < px(0.) { 0 } else { laid.index(target, self.content.len()) };
+        let at = laid.index(target, false);
         self.move_to(at, cx);
     }
 
@@ -332,6 +348,24 @@ impl TextInput {
 
     fn down(&mut self, _: &Down, _: &mut Window, cx: &mut Context<Self>) {
         self.vertical(1., cx);
+    }
+
+    /// Where the text goes so that the cursor is in view.
+    fn show_cursor(&mut self, laid: &Laid, mut bounds: Bounds<Pixels>, window: &Window) -> Bounds<Pixels> {
+        if !std::mem::take(&mut self.reveal) {
+            return bounds;
+        }
+        let view = laid.size().height.min(px(ROWS * self.line_height));
+        let top = laid.position(self.cursor_offset()).y;
+        let mut offset = self.scroll.offset();
+        let to = offset.y.min(view - top - laid.line_height).max(-top);
+        if to != offset.y {
+            bounds.origin.y += to - offset.y;
+            offset.y = to;
+            self.scroll.set_offset(offset);
+            window.on_next_frame(|window, _| window.refresh());
+        }
+        bounds
     }
 
     fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
@@ -344,6 +378,7 @@ impl TextInput {
             self.selection_reversed = !self.selection_reversed;
             self.selected_range = self.selected_range.end..self.selected_range.start;
         }
+        self.reveal = true;
         cx.notify()
     }
 
@@ -462,6 +497,7 @@ impl EntityInputHandler for TextInput {
                 .into();
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
         self.marked_range.take();
+        self.reveal = true;
         cx.notify();
     }
 
@@ -520,7 +556,7 @@ impl EntityInputHandler for TextInput {
     ) -> Option<usize> {
         let bounds = self.last_bounds?;
         let laid = self.last_laid.as_ref()?;
-        let utf8_index = laid.index(gpui::point(point.x - bounds.left(), point.y - bounds.top()), self.content.len());
+        let utf8_index = laid.index(gpui::point(point.x - bounds.left(), point.y - bounds.top()), false);
         Some(self.offset_to_utf16(utf8_index))
     }
 }
@@ -529,67 +565,9 @@ struct TextElement {
     input: Entity<TextInput>,
 }
 
-/// The field's text as laid out at the last paint: one wrapped line per
-/// paragraph (the text split on '\n'), stacked.
-struct Laid {
-    lines: Vec<WrappedLine>,
-    line_height: Pixels,
-}
-
-impl Laid {
-    /// Each paragraph's byte range in the text (the '\n' after it excluded).
-    fn paragraphs(&self) -> Vec<(usize, usize)> {
-        let mut out = Vec::with_capacity(self.lines.len());
-        let mut start = 0;
-        for l in &self.lines {
-            out.push((start, start + l.len()));
-            start += l.len() + 1;
-        }
-        out
-    }
-
-    fn height_of(&self, line: &WrappedLine) -> Pixels {
-        line.size(self.line_height).height
-    }
-
-    pub fn height(&self) -> Pixels {
-        self.lines.iter().map(|l| self.height_of(l)).fold(px(0.), |a, b| a + b)
-    }
-
-    /// Where a byte index sits: x, y (top of its row) relative to the field.
-    fn position(&self, index: usize) -> Point<Pixels> {
-        let mut y = px(0.);
-        for (l, (start, end)) in self.lines.iter().zip(self.paragraphs()) {
-            if index <= end {
-                let p = l.position_for_index(index - start, self.line_height).unwrap_or(point(px(0.), px(0.)));
-                return point(p.x, y + p.y);
-            }
-            y += self.height_of(l);
-        }
-        point(px(0.), y - self.line_height.max(px(0.)))
-    }
-
-    /// The byte index nearest a point relative to the field.
-    fn index(&self, position: Point<Pixels>, len: usize) -> usize {
-        if position.y < px(0.) {
-            return 0;
-        }
-        let mut y = px(0.);
-        for (l, (start, end)) in self.lines.iter().zip(self.paragraphs()) {
-            let h = self.height_of(l);
-            if position.y < y + h {
-                let local = point(position.x.max(px(0.)), position.y - y);
-                return match l.closest_index_for_position(local, self.line_height) {
-                    Ok(i) | Err(i) => (start + i).min(end),
-                };
-            }
-            y += h;
-        }
-        len
-    }
-}
-
 struct PrepaintState {
+    /// Where the text is, if it was scrolled to show the cursor.
+    bounds: Bounds<Pixels>,
     laid: Option<Laid>,
     cursor: Option<PaintQuad>,
     selection: Vec<PaintQuad>,
@@ -677,7 +655,7 @@ impl Element for TextElement {
             });
             let line_height = window.line_height();
             let height = match width {
-                Some(w) => element.lay_out(w, window, cx).0.height().max(line_height),
+                Some(w) => element.lay_out(w, window, cx).0.size().height.max(line_height),
                 None => line_height,
             };
             size(width.unwrap_or(px(0.)), height)
@@ -695,6 +673,7 @@ impl Element for TextElement {
         cx: &mut App,
     ) -> Self::PrepaintState {
         let (laid, placeholder) = self.lay_out(bounds.size.width, window, cx);
+        let bounds = self.input.update(cx, |input, _| input.show_cursor(&laid, bounds, window));
         let input = self.input.read(cx);
         let selected_range = input.selected_range.clone();
         let cursor_at = input.cursor_offset();
@@ -707,44 +686,42 @@ impl Element for TextElement {
             let p = at(cursor_at);
             (Vec::new(), Some(fill(Bounds::new(p, size(px(2.), line_height)), input.colors.cursor)))
         } else {
-            let (a, b) = (at(selected_range.start), at(selected_range.end));
-            let mut quads = Vec::new();
-            if a.y == b.y {
-                quads.push(fill(Bounds::from_corners(a, point(b.x, b.y + line_height)), input.colors.selection));
-            } else {
-                // The first row to its end, the rows between whole, the last row from its start.
-                quads.push(fill(Bounds::from_corners(a, point(bounds.right(), a.y + line_height)), input.colors.selection));
-                if b.y > a.y + line_height {
-                    quads.push(fill(Bounds::from_corners(point(bounds.left(), a.y + line_height), point(bounds.right(), b.y)), input.colors.selection));
-                }
-                quads.push(fill(Bounds::from_corners(point(bounds.left(), b.y), point(b.x, b.y + line_height)), input.colors.selection));
-            }
+            let quads = laid.marks(&selected_range).into_iter().map(|m| fill(Bounds::new(bounds.origin + m.origin, m.size), input.colors.selection)).collect();
             (quads, None)
         };
-        PrepaintState { laid: Some(laid), cursor, selection }
+        PrepaintState { bounds, laid: Some(laid), cursor, selection }
     }
 
     fn paint(
         &mut self,
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&gpui::InspectorElementId>,
-        bounds: Bounds<Pixels>,
+        _: Bounds<Pixels>,
         _request_layout: &mut Self::RequestLayoutState,
         prepaint: &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,
     ) {
+        let bounds = prepaint.bounds;
         let focus_handle = self.input.read(cx).focus_handle.clone();
         window.handle_input(&focus_handle, ElementInputHandler::new(bounds, self.input.clone()), cx);
-        for quad in prepaint.selection.drain(..) {
-            window.paint_quad(quad);
+        // While the button is down the mouse counts everywhere, also outside of the field.
+        if self.input.read(cx).is_selecting.is_some() {
+            let input = self.input.clone();
+            window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                if phase.bubble() {
+                    input.update(cx, |i, cx| i.drag_to(e.position, cx));
+                }
+            });
+        }
+        // What is chosen shows where the keys go.
+        if focus_handle.is_focused(window) {
+            for quad in prepaint.selection.drain(..) {
+                window.paint_quad(quad);
+            }
         }
         let laid = prepaint.laid.take().unwrap();
-        let mut y = bounds.top();
-        for line in &laid.lines {
-            let _ = line.paint(point(bounds.left(), y), laid.line_height, gpui::TextAlign::Left, None, window, cx);
-            y += laid.height_of(line);
-        }
+        laid.paint(bounds.origin, window, cx);
         if focus_handle.is_focused(window)
             && let Some(cursor) = prepaint.cursor.take()
         {
@@ -783,10 +760,17 @@ impl Render for TextInput {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
-            .on_mouse_move(cx.listener(Self::on_mouse_move))
             .w_full()
             .line_height(px(self.line_height))
-            .child(div().w_full().child(TextElement { input: cx.entity() }))
+            .child(
+                div()
+                    .id("text")
+                    .w_full()
+                    .max_h(px(ROWS * self.line_height))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(TextElement { input: cx.entity() }),
+            )
     }
 }
 
@@ -796,22 +780,13 @@ impl Focusable for TextInput {
     }
 }
 
-/// Something pasted that is not text.
-pub enum Pasted {
-    Image(gpui::Image),
-    /// Files copied in a file manager (file:// lines).
-    Files(Vec<std::path::PathBuf>),
-}
-
-impl gpui::EventEmitter<Pasted> for TextInput {}
-
 /// The files of a text/uri-list paste: every non-empty line a file:// URI.
-fn file_uris(text: &str) -> Option<Vec<std::path::PathBuf>> {
+fn file_uris(text: &str) -> Option<String> {
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
     if lines.is_empty() {
         return None;
     }
-    lines.iter().map(|l| l.strip_prefix("file://").map(|p| std::path::PathBuf::from(percent_decode(p)))).collect()
+    lines.iter().map(|l| l.strip_prefix("file://").map(percent_decode)).collect::<Option<Vec<_>>>().map(|l| l.join("\n"))
 }
 
 /// %XX escapes in a file URI's path.

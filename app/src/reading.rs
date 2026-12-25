@@ -6,8 +6,10 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Bounds, Display, Element, ElementId, FlexDirection, GlobalElementId, InspectorElementId, LayoutId, Pixels, ScrollHandle, Style, Window, point, px};
+use gpui::{AnyElement, App, Bounds, Display, Edges, Element, ElementId, FocusHandle, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, LayoutId, Pixels, ScrollHandle, Style, Window, point, px};
 use serde::{Deserialize, Serialize};
+
+use crate::select::Select;
 
 /// Names a part of the conversation, so that it is found again in the next frame.
 #[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
@@ -52,6 +54,7 @@ struct Seen {
 #[derive(Clone, Default)]
 pub struct Reading {
     pub scroll: ScrollHandle,
+    pub select: Select,
     seen: Rc<RefCell<Seen>>,
 }
 
@@ -89,7 +92,8 @@ impl Reading {
     }
 
     /// The parts of the conversation, one below the other, inside of what `scroll` moves.
-    pub fn show(&self, parts: Vec<(Part, AnyElement)>) -> Conversation {
+    /// `focus` gets the keys after a click there.
+    pub fn show(&self, parts: Vec<(Part, AnyElement)>, focus: FocusHandle) -> Conversation {
         let mut s = self.seen.borrow_mut();
         let (now, most) = (self.scroll.offset().y, self.scroll.max_offset().height);
         let end = (most - s.blank).max(px(0.));
@@ -106,7 +110,7 @@ impl Reading {
         // at the end, or what is read would move down. New text fills it, and it is gone when
         // the person turns the wheel. The view can reach below all there is, see `prepaint`.
         let least = if s.follow { px(0.) } else { s.height - (most + now) };
-        Conversation { reading: self.clone(), now, least: least.max(px(0.)), parts }
+        Conversation { reading: self.clone(), now, least: least.max(px(0.)), parts, focus, copy: None }
     }
 }
 
@@ -116,6 +120,9 @@ pub struct Conversation {
     now: Pixels,
     least: Pixels,
     parts: Vec<(Part, AnyElement)>,
+    focus: FocusHandle,
+    /// The small button to copy what is under the mouse.
+    copy: Option<AnyElement>,
 }
 
 impl IntoElement for Conversation {
@@ -128,7 +135,7 @@ impl IntoElement for Conversation {
 
 impl Element for Conversation {
     type RequestLayoutState = Vec<LayoutId>;
-    type PrepaintState = ();
+    type PrepaintState = Hitbox;
 
     fn id(&self) -> Option<ElementId> {
         None
@@ -139,14 +146,17 @@ impl Element for Conversation {
     }
 
     fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, Vec<LayoutId>) {
-        let mut style = Style { display: Display::Flex, flex_direction: FlexDirection::Column, ..Default::default() };
-        style.gap.height = px(16.).into();
+        // A column would measure all text again and again, and there can be a lot of it.
+        let mut style = Style { display: Display::Block, ..Default::default() };
         style.min_size.height = self.least.into();
-        let ids: Vec<LayoutId> = self.parts.iter_mut().map(|(_, p)| p.request_layout(window, cx)).collect();
-        (window.request_layout(style, ids.iter().copied(), cx), ids)
+        let parts = &mut self.parts;
+        let ids: Vec<LayoutId> = self.reading.select.lay_out(|| parts.iter_mut().map(|(_, p)| p.request_layout(window, cx)).collect());
+        let apart = |i| Style { margin: Edges { top: px(if i == 0 { 0. } else { 16. }).into(), ..Default::default() }, ..Default::default() };
+        let rows: Vec<LayoutId> = ids.iter().enumerate().map(|(i, id)| window.request_layout(apart(i), [*id], cx)).collect();
+        (window.request_layout(style, rows, cx), ids)
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, ids: &mut Vec<LayoutId>, window: &mut Window, cx: &mut App) {
+    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, ids: &mut Vec<LayoutId>, window: &mut Window, cx: &mut App) -> Hitbox {
         let scroll = &self.reading.scroll;
         let mut s = self.reading.seen.borrow_mut();
         let (view, mut offset) = (scroll.bounds(), scroll.offset());
@@ -201,16 +211,29 @@ impl Element for Conversation {
         }
         (s.offset, s.blank, s.height, s.window, s.parts) = (offset.y, bounds.bottom() - end, bounds.size.height, height, parts);
         drop(s);
-        window.with_element_offset(point(px(0.), offset.y - laid), |window| {
-            for (_, p) in &mut self.parts {
+        let area = window.insert_hitbox(view, HitboxBehavior::Normal);
+        let select = &self.reading.select;
+        let moved = point(px(0.), offset.y - laid);
+        select.begin();
+        window.with_element_offset(moved, |window| {
+            for (id, (part, p)) in ids.iter().zip(&mut self.parts) {
+                select.part(*part, window.layout_bounds(*id));
                 p.prepaint(window, cx);
             }
         });
+        self.copy = select.end(view, window, cx);
+        area
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut Vec<LayoutId>, _: &mut (), window: &mut Window, cx: &mut App) {
+    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut Vec<LayoutId>, area: &mut Hitbox, window: &mut Window, cx: &mut App) {
+        if self.reading.select.listen(area.clone(), self.focus.clone(), &self.reading.scroll, window) {
+            self.reading.turned();
+        }
         for (_, p) in &mut self.parts {
             p.paint(window, cx);
+        }
+        if let Some(copy) = &mut self.copy {
+            copy.paint(window, cx);
         }
     }
 }

@@ -4,7 +4,9 @@ use std::ops::Range;
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{Animation, AnimationExt, AnyElement, canvas, Div, ElementId, FontWeight, HighlightStyle, Hsla, SharedString, Stateful, StyledText, div, pulsating_between, px, rgb};
+use gpui::{Animation, AnimationExt, AnyElement, canvas, Div, ElementId, FontWeight, HighlightStyle, Hsla, SharedString, Stateful, div, pulsating_between, px, rgb};
+
+use crate::select::{CODE, Kind, Words, words};
 
 #[derive(Clone, Copy)]
 pub struct Theme {
@@ -88,6 +90,11 @@ pub fn small(t: &Theme, text: impl Into<SharedString>) -> Div {
     div().text_size(px(13.)).line_height(px(19.)).text_color(t.faint).child(text.into())
 }
 
+/// The same in a thread, where it can be selected.
+pub fn small_words(t: &Theme, text: impl Into<SharedString>) -> Div {
+    div().text_size(px(13.)).line_height(px(19.)).text_color(t.faint).child(words(text))
+}
+
 pub fn body(t: &Theme, text: impl Into<SharedString>) -> Div {
     div().text_size(px(15.)).line_height(px(23.)).text_color(t.muted).child(text.into())
 }
@@ -148,38 +155,45 @@ pub fn busy(t: &Theme, id: impl Into<ElementId>) -> AnyElement {
 
 /// Text of a model: paragraphs, points, **bold**, `code` and blocks of code.
 pub fn prose(t: &Theme, text: &str) -> Div {
-    let mut all = col().gap(px(8.)).text_size(px(15.)).line_height(px(23.)).text_color(t.text);
+    // Not a column of GPUI: that one measures all of its text again and again.
+    let mut all = div().text_size(px(15.)).line_height(px(23.)).text_color(t.text);
     let mut code: Option<Vec<String>> = None;
-    let block = |lines: Vec<String>| div().p(px(12.)).rounded(px(8.)).bg(t.card).border_1().border_color(t.line).font_family(MONO).text_size(px(13.)).line_height(px(20.)).child(lines.join("\n"));
-    for l in text.lines().map(str::trim_end) {
+    let mut apart = false; // an empty line was before this one
+    let mut first = true;
+    let mut next = |d: Div| if std::mem::take(&mut first) { d } else { d.mt(px(8.)) };
+    let block = |lines: Vec<String>, apart: bool| div().p(px(CODE)).rounded(px(8.)).bg(t.card).border_1().border_color(t.line).font_family(MONO).text_size(px(13.)).line_height(px(20.)).child(words(lines.join("\n")).kind(Kind::Code).after(apart, ""));
+    for whole in text.lines() {
+        let l = whole.trim_end();
         let inner = l.trim_start();
         if inner.starts_with("```") {
             match code.take() {
-                Some(lines) => all = all.child(block(lines)),
+                Some(lines) => all = all.child(next(block(lines, std::mem::take(&mut apart)))),
                 None => code = Some(vec![]),
             }
             continue;
         }
         if let Some(lines) = &mut code {
-            lines.push(l.to_string());
+            lines.push(whole.to_string());
             continue;
         }
         if inner.is_empty() {
+            apart = true;
             continue;
         }
         let point = inner.strip_prefix("- ").or_else(|| inner.strip_prefix("* "));
         let head = inner.trim_start_matches('#');
         let line = match point {
-            Some(p) => div().flex().gap(px(9.)).child(div().flex_none().text_color(t.faint).child("•")).child(div().flex_1().min_w_0().child(styled(t, p, false))),
-            None => div().child(styled(t, head.trim_start(), head.len() < inner.len())),
+            Some(p) => div().flex().gap(px(9.)).child(div().flex_none().text_color(t.faint).child("•")).child(div().flex_1().min_w_0().child(styled(t, p, false).after(apart, &l[..l.len() - p.len()]))),
+            None => div().child(styled(t, head.trim_start(), head.len() < inner.len()).after(apart, "")),
         };
-        all = all.child(line);
+        apart = false;
+        all = all.child(next(line));
     }
     // Still being written.
-    all.children(code.map(block))
+    all.children(code.map(|lines| next(block(lines, apart))))
 }
 
-fn styled(t: &Theme, line: &str, heavy: bool) -> StyledText {
+fn styled(t: &Theme, line: &str, heavy: bool) -> Words {
     let mut out = String::new();
     let mut marks: Vec<(Range<usize>, HighlightStyle)> = vec![];
     // Code keeps its colour inside bold text.
@@ -210,7 +224,7 @@ fn styled(t: &Theme, line: &str, heavy: bool) -> StyledText {
             _ => marks.push((from..out.len(), style)),
         }
     }
-    StyledText::new(out).with_highlights(marks)
+    words(out).marks(marks)
 }
 
 pub fn count(n: usize, one: &str) -> String {

@@ -1,13 +1,15 @@
 //! The conversation with the Orchestrator, as every screen shows it.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, div, px};
+use gpui::{AnyElement, Context, Div, EntityInputHandler, Focusable, KeyDownEvent, div, px};
 
 use crate::app::App;
 use crate::kit::*;
-use crate::reading::{Conversation, Part};
+use crate::reading::Part;
+use crate::select::{BUBBLE, Kind, words};
 use crate::state::{Live, Swarm};
 use crate::swarm::{Call, Message};
+use crate::text_input::{Copy, Paste, SelectAll};
 
 /// The name of a file. Swarm leaves long inputs out of its live news, so it can be missing.
 fn file(path: &str) -> &str {
@@ -101,11 +103,11 @@ pub fn did(calls: &[Call], done: bool) -> Vec<String> {
 }
 
 fn done_line(t: &Theme, text: String) -> Div {
-    row().items_start().gap(px(10.)).child(div().flex_none().w(px(12.)).text_size(px(13.)).line_height(px(19.)).text_color(t.ok).child("✓")).child(small(t, text).flex_1().min_w_0())
+    row().items_start().gap(px(10.)).child(div().flex_none().w(px(12.)).text_size(px(13.)).line_height(px(19.)).text_color(t.ok).child("✓")).child(small_words(t, text).flex_1().min_w_0())
 }
 
 pub fn working(t: &Theme, id: &'static str, text: impl Into<gpui::SharedString>) -> Div {
-    row().gap(px(10.)).child(row().w(px(12.)).justify_center().child(busy(t, id))).child(small(t, text).text_color(t.muted))
+    row().gap(px(10.)).child(row().w(px(12.)).justify_center().child(busy(t, id))).child(small(t, text).min_w_0().text_color(t.muted))
 }
 
 impl Swarm {
@@ -140,14 +142,15 @@ impl App {
     }
 
     /// All that was said in the open thread or agent, and what is going on.
-    pub fn transcript(&self, cx: &Context<Self>) -> Conversation {
+    pub fn transcript(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let t = self.theme;
         let s = self.swarm.read(cx);
         let mut parts: Vec<(Part, AnyElement)> = vec![];
         let written = |l: &Live| (Part::Text(l.step), prose(&t, l.text.trim()).into_any_element());
         let mut lives = s.lives().peekable();
+        self.reading.select.of(&s.open, t);
         let bubble = |text: &str| {
-            row().justify_end().child(div().max_w(px(460.)).px(px(16.)).py(px(10.)).rounded(px(14.)).bg(t.accent.opacity(0.14)).text_size(px(15.)).line_height(px(23.)).text_color(t.text).child(text.trim().to_string())).into_any_element()
+            row().justify_end().child(div().min_w_0().max_w(px(460.)).px(px(BUBBLE)).py(px(10.)).rounded(px(14.)).bg(t.accent.opacity(0.14)).text_size(px(15.)).line_height(px(23.)).text_color(t.text).child(words(text.trim().to_string()).kind(Kind::Bubble))).into_any_element()
         };
         let mut show = None;
         let mut stopped = 0; // many can be stopped at once, and that is one line
@@ -163,20 +166,20 @@ impl App {
                     let next = s.messages.get(i + 1).is_some_and(|m| m.role == "update" && matches!(ended(&m.text), Some((_, End::Stopped))));
                     if !next {
                         let what = if stopped == 1 { ended(&m.text).map(|(title, _)| title.to_string()).unwrap_or_default() } else { count(stopped, "agent") };
-                        parts.push((Part::Message(s.messages[i + 1 - stopped].n), small(&t, format!("You stopped {what}")).into_any_element()));
+                        parts.push((Part::Message(s.messages[i + 1 - stopped].n), small_words(&t, format!("You stopped {what}")).into_any_element()));
                         stopped = 0;
                     }
                 }
                 "update" => parts.push((Part::Message(m.n), match ended(&m.text) {
                     Some((title, End::Done)) => done_line(&t, format!("Finished: {title}")).into_any_element(),
-                    Some((title, End::Waits)) => small(&t, format!("Finished, but not in yet: {title}")).into_any_element(),
-                    Some((title, End::Open)) => small(&t, format!("Not finished: {title}")).into_any_element(),
-                    Some((title, End::Failed | End::Stopped)) => small(&t, format!("Did not finish: {title}")).text_color(t.err).into_any_element(),
+                    Some((title, End::Waits)) => small_words(&t, format!("Finished, but not in yet: {title}")).into_any_element(),
+                    Some((title, End::Open)) => small_words(&t, format!("Not finished: {title}")).into_any_element(),
+                    Some((title, End::Failed | End::Stopped)) => small_words(&t, format!("Did not finish: {title}")).text_color(t.err).into_any_element(),
                     // What an automation did, or what it wants done: the lines that are quoted.
                     None => {
                         let quoted: Vec<_> = m.text.lines().filter_map(|l| l.strip_prefix('>')).map(str::trim).collect();
                         let first = m.text.lines().next().unwrap_or("").split(". It started by itself").next().unwrap_or("").to_string();
-                        col().gap(px(4.)).child(small(&t, first)).when(!quoted.is_empty(), |d| d.child(prose(&t, &quoted.join("\n")))).into_any_element()
+                        col().gap(px(4.)).child(small_words(&t, first)).when(!quoted.is_empty(), |d| d.child(prose(&t, &quoted.join("\n")))).into_any_element()
                     }
                 })),
                 "assistant" => {
@@ -211,13 +214,38 @@ impl App {
             parts.push((Part::Passing, working(&t, "opening", "Opening").into_any_element()));
         }
         if !s.problem.is_empty() {
-            parts.push((Part::Passing, small(&t, s.problem.clone()).text_color(t.err).into_any_element()));
+            parts.push((Part::Passing, small_words(&t, s.problem.clone()).text_color(t.err).into_any_element()));
         }
         if let Some(at) = show.filter(|_| s.cards.iter().any(|c| !c.added)) {
             let shown = self.cards(cx).into_any_element();
             parts.insert(at, (Part::Cards, shown));
         }
-        self.reading.show(parts)
+        // After a click there it has the keys, to copy. Writing goes on in the box.
+        div()
+            .key_context("Composer Conversation")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|a, _: &crate::app::Send, window, cx| a.send(window, cx)))
+            .on_action(cx.listener(|a, _: &Copy, _, cx| a.reading.select.copy(cx)))
+            .on_action(cx.listener(|a, _: &SelectAll, _, cx| {
+                a.reading.select.all(cx);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|a, _: &Paste, window, cx| {
+                window.focus(&a.input.focus_handle(cx));
+                a.input.update(cx, |i, cx| i.paste(&Paste, window, cx));
+            }))
+            .on_key_down(cx.listener(|a, e: &KeyDownEvent, window, cx| {
+                let (k, m) = (&e.keystroke, e.keystroke.modifiers);
+                let letters = k.key_char.as_ref().filter(|c| !c.chars().any(char::is_control) && !m.control && !m.alt && !m.platform);
+                if letters.is_some() || k.key == "backspace" {
+                    window.focus(&a.input.focus_handle(cx));
+                    cx.stop_propagation();
+                }
+                if let Some(c) = letters {
+                    a.input.update(cx, |i, cx| i.replace_text_in_range(None, c, window, cx));
+                }
+            }))
+            .child(self.reading.show(parts, self.focus.clone()))
     }
 
     /// The box to write in. `on` is false while there is nobody to write to.
@@ -230,6 +258,7 @@ impl App {
             .w_full()
             .key_context("Composer")
             .on_action(cx.listener(|a, _: &crate::app::Send, window, cx| a.send(window, cx)))
+            .on_action(cx.listener(|a, _: &Copy, _, cx| a.reading.select.copy(cx)))
             .items_end()
             .gap(px(10.))
             .p(px(10.))
