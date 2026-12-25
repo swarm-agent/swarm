@@ -122,10 +122,21 @@ pub struct Automation {
     pub chat: String,
     pub same: bool,
     pub project: String,
-    /// The next time, or 0.
+    /// The project whose work starts it, in place of the clock.
+    pub after: String,
+    /// With `after`: how long nothing more has to go in before a run begins.
+    pub wait: i64,
+    /// With `after`: pieces of work that went in and that no run was told of yet.
+    pub new: usize,
+    /// The next time, or 0. With `after` 0 only means that nothing is due, and a time that
+    /// is over that the run begins as soon as nothing holds it up.
     pub at: i64,
     pub every: i64,
     pub days: Vec<String>,
+    /// Runs in a day at most, and how many there were on `day`.
+    pub most: i64,
+    pub today: i64,
+    pub day: String,
     pub paused: bool,
     pub why: String,
     pub last: String,

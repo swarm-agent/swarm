@@ -82,7 +82,7 @@ pub struct World {
     /// Threads and agents.
     pub sessions: Vec<Session>,
     pub machines: Vec<Machine>,
-    /// Those that run next come first.
+    /// Those that run next come first, those that have ended last.
     pub automations: Vec<Automation>,
     pub today: Usage,
     /// The last 24 hours, oldest first.
@@ -150,7 +150,14 @@ impl World {
     pub fn put_automation(&mut self, a: Automation) {
         self.automations.retain(|o| o.id != a.id);
         self.automations.push(a);
-        self.automations.sort_by(|a, b| (a.at == 0, a.at, &a.id).cmp(&(b.at == 0, b.at, &b.id)));
+        self.sort_automations();
+    }
+
+    /// One that waits for new work has no time, but it has not ended. While it is off, the
+    /// time for what went in says nothing.
+    pub fn sort_automations(&mut self) {
+        let at = |a: &Automation| if a.paused && !a.after.is_empty() { 0 } else { a.at };
+        self.automations.sort_by(|a, b| (!a.lives(), at(a) == 0, at(a), &a.id).cmp(&(!b.lives(), at(b) == 0, at(b), &b.id)));
     }
 
     pub fn put_project(&mut self, p: Project) {

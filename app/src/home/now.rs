@@ -80,8 +80,8 @@ impl World {
     }
 
     /// Nothing else says what comes next, if nothing works.
-    fn next(&self) -> Option<String> {
-        let a = self.automations.iter().find(|a| a.at > 0 && !a.paused)?;
+    fn next(&self, all_paused: bool) -> Option<String> {
+        let a = self.automations.iter().find(|a| a.comes(all_paused))?;
         Some(format!("Next: {}, {}", until(a.at), a.name))
     }
 }
@@ -198,8 +198,8 @@ impl App {
             }))
             .children(lead.map(line))
             .when(w.finished_today() + w.failed_today() > 0, |d| d.child(line(done)))
-            .children(w.next().filter(|_| all == 0 && !s.all_paused()).map(line))
-            .when(s.all_paused() && w.automations.iter().any(|a| a.at > 0), |d| {
+            .children(w.next(s.all_paused()).filter(|_| all == 0 && !s.all_paused()).map(line))
+            .when(s.all_paused() && w.automations.iter().any(|a| a.lives()), |d| {
                 d.child(row().justify_between().child(small(&t, "Automations are paused")).child(link(&t, "go-on", "Go on").py(px(1.)).on_click(cx.listener(|a, _, _, cx| {
                     cx.stop_propagation();
                     a.swarm.update(cx, |s, cx| s.pause_all(false, cx))
@@ -233,7 +233,7 @@ impl App {
             .gap(px(16.))
             .child(tiles)
             .when(!s.problem.is_empty(), |d| d.child(small(&t, s.problem.clone()).text_color(t.err)))
-            .when(busy.is_empty() && alone.is_empty(), |d| d.child(panel(&t).p(px(16.)).child(small(&t, w.next().unwrap_or("Nothing is running. Agents show up here as soon as they work.".into())))))
+            .when(busy.is_empty() && alone.is_empty(), |d| d.child(panel(&t).p(px(16.)).child(small(&t, w.next(s.all_paused()).unwrap_or("Nothing is running. Agents show up here as soon as they work.".into())))))
             .children(busy.iter().map(|(chat, x)| {
                 let id = chat.id.clone();
                 let mine = w.agents(|a| a.chat == chat.id && a.runs());

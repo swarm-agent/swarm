@@ -1,4 +1,4 @@
-//! Work that starts by itself: what there is, when it runs next, how it went, and the
+//! Work that starts by itself: what there is, what starts it and when, how it went, and the
 //! switches for it. New ones are made by asking for them in a thread.
 
 use gpui::prelude::*;
@@ -7,13 +7,106 @@ use gpui::{AnyElement, Context, Div, FontWeight, div, px};
 use super::parts::sign;
 use crate::app::App;
 use crate::kit::*;
+use crate::state::now;
 use crate::swarm::Automation;
-use crate::world::{State, World, dollars, until};
+use crate::world::{State, World, clock, dollars, until};
 
 const MINUTE: i64 = 60_000;
 const DAY: i64 = 24 * 60 * MINUTE;
+/// What Swarm wrote when all were paused. It stays there for a while after they go on.
+const PAUSED: &str = "The next run waits: all automations are paused";
+const LIMIT: &str = "The next run waits: it reached its limit of runs for the day";
 
 impl Automation {
+    /// It can start again by itself, once it is not off.
+    pub fn lives(&self) -> bool {
+        self.at > 0 || !self.after.is_empty()
+    }
+
+    /// A run begins at its time, as far as one can tell.
+    pub fn comes(&self, all_paused: bool) -> bool {
+        self.at > 0 && !self.paused && (self.after.is_empty() || self.at > now() && self.reason(all_paused).is_empty())
+    }
+
+    /// Why the run for the work that went in cannot begin at its time.
+    fn held(&self, all_paused: bool) -> &str {
+        match () {
+            _ if self.after.is_empty() || self.paused || self.new == 0 || self.at == 0 => "",
+            _ if all_paused => PAUSED,
+            // Swarm looks at it in the moment they go on.
+            _ if self.at <= now() && self.why == PAUSED => "",
+            _ if self.at <= now() => &self.why,
+            // Swarm says it only once the time is there.
+            _ if self.most > 0 && self.today >= self.most && self.day == clock(self.at).0[..10] => LIMIT,
+            _ => "",
+        }
+    }
+
+    /// Why it is off, left out a turn, or has to wait.
+    fn reason(&self, all_paused: bool) -> &str {
+        match self.held(all_paused) {
+            "" if self.after.is_empty() || self.paused => &self.why,
+            // More went in since it had to wait, which gave it a new time.
+            "" if self.new > 0 && self.why != PAUSED => &self.why,
+            held => held,
+        }
+    }
+
+    /// A project of one that starts after work was removed, so it cannot be turned on.
+    fn lost(&self, w: &World) -> bool {
+        !self.after.is_empty() && (w.project(&self.after).is_none() || !self.project.is_empty() && w.project(&self.project).is_none())
+    }
+
+    /// When the next run begins, in a few words.
+    fn next(&self, all_paused: bool) -> String {
+        match () {
+            _ if !self.lives() => "Ended".into(),
+            _ if self.paused => "Off".into(),
+            _ if all_paused => "Paused".into(),
+            _ if self.after.is_empty() => format!("Next: {}", until(self.at)),
+            _ if self.new == 0 || self.at == 0 => "Waits for new work".into(),
+            _ if !self.held(false).is_empty() => "Held up".into(),
+            _ if self.at <= now() => "Starting now".into(),
+            _ if !self.reason(false).is_empty() => format!("Next try: {}", until(self.at)),
+            _ => format!("Next: {}", until(self.at)),
+        }
+    }
+
+    /// The work that no run was told of yet.
+    fn waiting(&self, w: &World) -> Option<String> {
+        let what = match self.new {
+            0 => return None,
+            1 => "1 new piece of work waits".into(),
+            n => format!("{n} new pieces of work wait"),
+        };
+        Some(match () {
+            _ if self.lost(w) => what,
+            _ if self.paused => format!("{what} until it is turned on"),
+            // Its run could not even begin.
+            _ if self.at == 0 => format!("{what} until more goes in or you run it"),
+            _ => format!("{what} for the next run"),
+        })
+    }
+
+    /// What starts it, and where it works.
+    fn starts(&self, w: &World) -> String {
+        let name = |id: &str| w.project(id).map(|p| p.name.clone());
+        let gone = || "a project that was removed".to_string();
+        let (start, place) = match self.after.is_empty() {
+            true => (self.times(), name(&self.project).unwrap_or_default()),
+            false => (
+                format!("Starts after work went into {}", name(&self.after).unwrap_or_else(gone)),
+                match self.project.as_str() {
+                    "" => "in a new thread".into(),
+                    p if p == self.after => String::new(),
+                    p => format!("works in {}", name(p).unwrap_or_else(gone)),
+                },
+            ),
+        };
+        let place = if self.same { "in its thread".into() } else { place };
+        if place.is_empty() { start } else { format!("{start} · {place}") }
+    }
+
     /// When it runs, such as "Weekdays at 07:00".
     fn times(&self) -> String {
         let at = if self.at == 0 { String::new() } else { format!(" at {}", until(self.at).split(' ').next_back().unwrap_or_default()) };
@@ -65,12 +158,21 @@ impl Automation {
     }
 }
 
+/// Such as "2 minutes".
+fn span(ms: i64) -> String {
+    match (ms + 999) / 1000 {
+        s if s % 3600 == 0 => count((s / 3600) as usize, "hour"),
+        s if s % 60 == 0 => count((s / 60) as usize, "minute"),
+        s => count(s as usize, "second"),
+    }
+}
+
 impl App {
     /// What stands beside the page's name at the left.
     pub fn automations_side(&self, cx: &Context<Self>) -> String {
         let s = self.swarm.read(cx);
         let list = &s.world().automations;
-        let on = list.iter().filter(|a| a.at > 0 && !a.paused).count();
+        let on = list.iter().filter(|a| a.lives() && !a.paused).count();
         match list.iter().filter(|a| a.calls()).count() {
             0 if s.all_paused() && on > 0 => "paused".into(),
             0 if on > 0 => format!("{on} on"),
@@ -120,15 +222,9 @@ impl App {
         let s = self.swarm.read(cx);
         let real = s.example.is_none();
         let open = s.runs.0 == a.id;
-        let ended = a.at == 0;
-        let next = match () {
-            _ if ended => "Ended".to_string(),
-            _ if a.paused => "Off".into(),
-            _ if s.all_paused() => "Paused".into(),
-            _ => format!("Next: {}", until(a.at)),
-        };
-        let place = if a.same { "in its thread".into() } else { w.project(&a.project).map(|p| p.name.clone()).unwrap_or_default() };
-        let times = if place.is_empty() { a.times() } else { format!("{} · {place}", a.times()) };
+        // What holds up the work that waits stands with it, anything else with the last run.
+        let why = Some(a.reason(s.all_paused()).to_string()).filter(|w| !w.is_empty());
+        let (held, why) = if a.after.is_empty() || a.paused { (None, why) } else { (why, None) };
         let id = a.id.clone();
         let line = |text: String| div().flex().min_w_0().text_color(t.muted).child(cut(13., text));
         let head = row()
@@ -142,10 +238,12 @@ impl App {
                 col()
                     .flex_1()
                     .min_w_0()
-                    .child(row().gap(px(10.)).child(cut(14.5, a.name.clone()).font_weight(FontWeight::BOLD)).child(small(&t, next).flex_none()))
-                    .child(line(times))
+                    .child(row().gap(px(10.)).child(cut(14.5, a.name.clone()).font_weight(FontWeight::BOLD)).child(small(&t, a.next(s.all_paused())).flex_none()))
+                    .child(line(a.starts(w)))
+                    .children(a.waiting(w).map(line))
+                    .children(held.map(line))
                     .child(line(a.result()).when(a.calls(), |d| d.text_color(t.text)))
-                    .when(!a.why.is_empty(), |d| d.child(line(a.why.clone()))),
+                    .children(why.map(line)),
             )
             .on_click(cx.listener(move |x, _, _, cx| x.swarm.update(cx, |s, cx| s.show_runs(&id, cx))));
         let (run, pause, ask, yes, off) = (a.id.clone(), a.id.clone(), a.id.clone(), a.id.clone(), a.paused);
@@ -158,7 +256,7 @@ impl App {
                     x.swarm.update(cx, |s, cx| s.automate(cx, move |api| api.run_automation(&id)))
                 })))
             })
-            .when(!sure && !ended, |d| {
+            .when(!sure && a.lives() && !(off && a.lost(w)), |d| {
                 d.child(link(&t, ("pause", i), if off { "Turn on" } else { "Turn off" }).on_click(cx.listener(move |x, _, _, cx| {
                     let id = pause.clone();
                     x.swarm.update(cx, |s, cx| s.automate(cx, move |api| api.pause_automation(&id, !off)))
@@ -190,6 +288,7 @@ impl App {
                     .pb(px(14.))
                     .gap(px(8.))
                     .child(small(&t, a.note.clone()).text_color(t.muted))
+                    .when(!a.after.is_empty(), |d| d.child(small(&t, format!("A run begins when no more work went in for {}, and at the latest {} after the first.", span(a.wait), span(5 * a.wait)))))
                     .when(a.said.trim().chars().count() > 90 || a.said.trim().contains('\n'), |d| d.child(prose(&t, &a.said)))
                     .children(w.automated.iter().find(|u| u.group.get("automation") == Some(&a.id)).map(|u| small(&t, format!("{} at list price in the last 30 days", dollars(u.cost_nanos)))))
                     .child(match runs.is_empty() {

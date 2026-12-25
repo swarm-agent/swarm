@@ -257,6 +257,7 @@ impl Swarm {
             let Some((projects, settings, automations, (sessions, seq))) = s.fail(got) else { return };
             s.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
             (s.world.projects, s.world.automations, s.world.sessions) = (projects, automations, sessions);
+            s.world.sort_automations();
             s.loaded = true;
             s.follow(seq, cx);
             s.look_at_agents(cx);
@@ -366,10 +367,11 @@ impl Swarm {
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
-        self.ask(cx, |api| Ok((api.projects()?, api.settings()?, api.sessions()?.0)), |s, got, cx| {
-            let Some((projects, settings, sessions)) = s.fail(got) else { return };
+        self.ask(cx, |api| Ok((api.projects()?, api.settings()?, api.automations()?, api.sessions()?.0)), |s, got, cx| {
+            let Some((projects, settings, automations, sessions)) = s.fail(got) else { return };
             s.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
-            (s.world.projects, s.used) = (projects, true);
+            (s.world.projects, s.world.automations, s.used) = (projects, automations, true);
+            s.world.sort_automations();
             for x in sessions {
                 s.session(x);
             }

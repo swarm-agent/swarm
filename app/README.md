@@ -15,6 +15,18 @@ Both sides of the main screen fold away: Ctrl B the threads, Ctrl Alt B the agen
 begins a thread, Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd instead of
 Ctrl. How the window looks is kept in Swarm, as the setting `app`.
 
+## Automations
+
+The page says for each one what starts it, when it runs next and how the last run went. By the
+clock it shows the next time. One that starts after work went into a project says which project
+that is, and where it works if that is somewhere else. Instead of a time it shows
+
+- **Waits for new work** while nothing is due. It is on, and has not ended.
+- **Next** with a time once work went in, and how many pieces wait. The time moves when more goes in.
+- **Held up** when the run cannot begin, such as after the last run of the day, and why. The work is kept.
+
+New ones are made by asking for them in a thread.
+
 ## A newer build
 
 The app looks at its own program file every two seconds. When a newer build is there, it says
