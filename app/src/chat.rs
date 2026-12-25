@@ -150,7 +150,7 @@ impl App {
         let mut lives = s.lives().peekable();
         self.reading.select.of(&s.open, t);
         let bubble = |text: &str| {
-            row().justify_end().child(div().min_w_0().max_w(px(460.)).px(px(BUBBLE)).py(px(10.)).rounded(px(14.)).bg(t.accent.opacity(0.14)).text_size(px(15.)).line_height(px(23.)).text_color(t.text).child(words(text.trim().to_string()).kind(Kind::Bubble))).into_any_element()
+            row().justify_end().child(div().min_w_0().max_w(px(460.)).px(px(BUBBLE)).py(px(10.)).rounded(t.round(14.)).bg(t.fill).border_1().border_color(t.frame).text_size(px(15.)).line_height(px(23.)).text_color(t.text).child(words(text.trim().to_string()).kind(Kind::Bubble))).into_any_element()
         };
         let mut show = None;
         let mut stopped = 0; // many can be stopped at once, and that is one line
@@ -193,7 +193,7 @@ impl App {
                         parts.push((Part::Message(m.n), col().gap(px(16.)).children(lines.into_iter().map(|l| done_line(&t, l))).into_any_element()));
                     }
                     let ids = started.iter().filter_map(|c| s.world().agents(|a| s.answer(&c.id).is_some_and(|m| m.text.contains(&a.id))).first().map(|a| a.id.clone()));
-                    let rows: Vec<_> = ids.collect::<Vec<_>>().iter().filter_map(|id| s.world().session(id)).map(|a| self.agent_row("said", a, cx)).collect();
+                    let rows: Vec<_> = ids.collect::<Vec<_>>().iter().filter_map(|id| s.world().session(id)).map(|a| self.agent_row("said", &self.swarm, a, cx)).collect();
                     if !rows.is_empty() {
                         parts.push((Part::Agents(m.n), panel(&t).p(px(5.)).children(rows).into_any_element()));
                     }
@@ -208,7 +208,7 @@ impl App {
         if let Some(text) = &s.sending {
             parts.push((Part::Passing, bubble(text)));
         }
-        if let Some(d) = s.doing() {
+        if let Some(d) = s.doing().filter(|_| s.is_up()) {
             parts.push((Part::Passing, working(&t, "doing", d).into_any_element()));
         } else if s.is_opening() && s.is_up() && s.place.server.is_some() {
             parts.push((Part::Passing, working(&t, "opening", "Opening").into_any_element()));
@@ -253,7 +253,7 @@ impl App {
         let t = self.theme;
         // Something can also be said while it works.
         let s = self.swarm.read(cx);
-        let (stop, open) = (s.running && self.input.read(cx).is_empty(), s.open.clone());
+        let (stop, open, there) = (s.running && s.is_up() && self.input.read(cx).is_empty(), s.open.clone(), self.swarm.clone());
         row()
             .w_full()
             .key_context("Composer")
@@ -263,15 +263,16 @@ impl App {
             .gap(px(10.))
             .p(px(10.))
             .pl(px(16.))
-            .rounded(px(14.))
+            .rounded(t.round(14.))
             .bg(t.card)
             .border_1()
-            .border_color(t.strong)
+            .border_color(t.frame)
             .when(!on, |d| d.opacity(0.45))
             .child(div().flex_1().min_w_0().py(px(7.)).text_size(px(15.)).text_color(t.text).child(self.input.clone()))
+            .children(self.goes_to(cx))
             .map(|d| {
                 if stop {
-                    d.child(button(&t, "stop", "Stop", false, true).on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.halt(&open, false, cx)))))
+                    d.child(button(&t, "stop", "Stop", false, true).on_click(cx.listener(move |_, _, _, cx| there.update(cx, |s, cx| s.halt(&open, false, cx)))))
                 } else {
                     d.child(button(&t, "send", "Send", false, on).when(on, |d| d.on_click(cx.listener(|a, _, window, cx| a.send(window, cx)))))
                 }

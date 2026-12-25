@@ -1,5 +1,5 @@
-//! Everything there is besides the open conversation: projects, threads, agents,
-//! computers and what was used.
+//! Everything there is on one computer besides the open conversation: projects, threads,
+//! agents and what was used.
 
 use std::collections::HashMap;
 
@@ -68,6 +68,25 @@ impl Session {
     }
 }
 
+impl Automation {
+    /// Those that run next come first. One that waits for new work has no time, but it has not
+    /// ended. While it is off, the time for what went in says nothing.
+    pub fn order(&self) -> (bool, bool, i64) {
+        let at = if self.paused && !self.after.is_empty() { 0 } else { self.at };
+        (!self.lives(), at == 0, at)
+    }
+}
+
+impl Usage {
+    pub fn add(&mut self, u: &Usage) {
+        self.input += u.input;
+        self.output += u.output;
+        self.cost_nanos += u.cost_nanos;
+        self.plan_nanos += u.plan_nanos;
+        self.unpriced += u.unpriced;
+    }
+}
+
 /// What was used in one hour of the day.
 #[derive(Clone, Default)]
 pub struct Hour {
@@ -81,7 +100,8 @@ pub struct World {
     pub projects: Vec<Project>,
     /// Threads and agents.
     pub sessions: Vec<Session>,
-    pub machines: Vec<Machine>,
+    /// How busy the computer is, while that is known.
+    pub machine: Option<Machine>,
     /// Those that run next come first, those that have ended last.
     pub automations: Vec<Automation>,
     pub today: Usage,
@@ -153,11 +173,8 @@ impl World {
         self.sort_automations();
     }
 
-    /// One that waits for new work has no time, but it has not ended. While it is off, the
-    /// time for what went in says nothing.
     pub fn sort_automations(&mut self) {
-        let at = |a: &Automation| if a.paused && !a.after.is_empty() { 0 } else { a.at };
-        self.automations.sort_by(|a, b| (!a.lives(), at(a) == 0, at(a), &a.id).cmp(&(!b.lives(), at(b) == 0, at(b), &b.id)));
+        self.automations.sort_by(|a, b| (a.order(), &a.id).cmp(&(b.order(), &b.id)));
     }
 
     pub fn put_project(&mut self, p: Project) {
@@ -191,6 +208,14 @@ pub fn clock(at: i64) -> (String, i64) {
     (t.tm_hour, t.tm_min, t.tm_sec) = (0, 0, 0);
     t.tm_isdst = -1;
     (name, unsafe { libc::mktime(&mut t) } * 1000)
+}
+
+/// How far the clock on the wall is ahead of UTC, in milliseconds.
+pub fn zone() -> i64 {
+    let mut t: libc::tm = unsafe { std::mem::zeroed() };
+    let secs = (crate::state::now() / 1000) as libc::time_t;
+    unsafe { libc::localtime_r(&secs, &mut t) };
+    t.tm_gmtoff as i64 * 1000
 }
 
 pub fn dollars(nanos: i64) -> String {

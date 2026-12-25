@@ -539,7 +539,7 @@ impl Select {
         let mut button = div()
             .id("copy-this")
             .px(px(8.))
-            .rounded(px(6.))
+            .rounded(t.round(6.))
             .bg(t.card)
             .border_1()
             .border_color(t.strong)

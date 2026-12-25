@@ -222,7 +222,7 @@ pub struct Event {
     pub setting: Option<Setting>,
 }
 
-/// Something the person chose. Swarm keeps it, so it is the same in every client.
+/// Something the person chose for this Swarm. It is the same in every client.
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub struct Setting {
@@ -468,11 +468,14 @@ pub struct Daemon {
 }
 
 impl Daemon {
+    /// The one that runs in this folder already.
+    pub fn running(dir: &Path) -> Option<Daemon> {
+        let api = Api::new(dir);
+        api.up().then_some(Daemon { api, trial: None })
+    }
+
     pub fn start(dir: &Path, home: Option<&Path>, trial: bool) -> Result<Daemon, String> {
         let api = Api::new(dir);
-        if !trial && api.up() {
-            return Ok(Daemon { api, trial: None });
-        }
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let log = std::fs::File::create(dir.join("app-start.log")).map_err(|e| e.to_string())?;
         let mut c = Command::new(program());

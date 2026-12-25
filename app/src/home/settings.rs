@@ -2,29 +2,44 @@
 //! Swarm really does is here.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Stateful, div, px};
+use gpui::{AnyElement, Context, Div, Entity, FontWeight, SharedString, Stateful, div, px, relative};
 
+use super::sides::Side;
 use crate::app::App;
+use crate::computers::key;
 use crate::kit::*;
-use crate::state::Role;
+use crate::state::{Role, Swarm};
+use crate::theme::themes;
 
 impl App {
     pub fn settings(&self, cx: &Context<Self>) -> AnyElement {
-        let (refused, here) = (self.swarm.read(cx).refused.clone(), self.swarm.read(cx).place.server.is_none());
-        let page = col()
-            .w_full()
-            .min_w_0()
-            .max_w(px(720.))
-            .gap(px(26.))
-            .when(!refused.is_empty(), |d| d.child(small(&self.theme, refused).text_color(self.theme.err)))
-            .child(self.part("Models", "For new threads and new agents. What runs now keeps its model.", col().gap(px(8.)).child(self.role(Role::Orchestrator, cx)).child(self.role(Role::Agents, cx))))
-            .child(self.part("Commands of agents", format!("They run on {}, as you. A change counts at once, also for what waits now.", self.swarm.read(cx).place.computer()), self.permissions(cx)))
-            .child(self.part("Connected", "", self.connect(false, cx)))
-            .child(self.part("Projects", "To add or change one, just tell the Orchestrator.", self.projects(cx)))
-            .child(self.part("What Swarm knows about you", "Say \u{201c}remember that…\u{201d} in any thread, and every thread knows it.", self.memory(cx)))
-            .when(!self.trial && here, |d| d.child(self.part("Start with the computer", "So automations and unfinished work go on without opening this window.", self.starts(cx))))
-            .child(self.part("Look", "", self.colors(cx)));
+        let on = self.tab.as_ref().unwrap_or(&self.swarm);
+        let s = on.read(cx);
+        let page = col().w_full().min_w_0().max_w(px(720.)).gap(px(26.)).child(self.part("Look", "", self.looks(cx))).when(!self.all.servers().is_empty(), |d| d.child(self.tabs(on, cx)));
+        let page = match self.no_way(on, cx) {
+            Some(why) => page.child(why),
+            None => page
+                .when(!s.refused.is_empty(), |d| d.child(small(&self.theme, s.refused.clone()).text_color(self.theme.err)))
+                .child(self.part("Models", "For new threads and new agents. What runs now keeps its model.", col().gap(px(8.)).child(self.role(on, Role::Orchestrator, cx)).child(self.role(on, Role::Agents, cx))))
+                .child(self.part("Commands of agents", format!("They run on {}, as you. A change counts at once, also for what waits now.", s.place.computer()), self.permissions(on, cx)))
+                .child(self.part("Connected", "", self.connect(on, false, cx)))
+                .child(self.part("Projects", "To add or change one, just tell the Orchestrator.", self.projects(on, cx)))
+                .child(self.part("What Swarm knows about you", "Say \u{201c}remember that…\u{201d} in any thread, and every thread knows it.", self.memory(on, cx)))
+                .when(!self.trial && on == self.all.here(), |d| d.child(self.part("Start with the computer", "So automations and unfinished work go on without opening this window.", self.starts(cx)))),
+        };
         div().id("settings").size_full().overflow_y_scroll().child(row().justify_center().px(px(28.)).py(px(26.)).child(page)).into_any_element()
+    }
+
+    /// What follows is about one computer: this one.
+    fn tabs(&self, now: &Entity<Swarm>, cx: &Context<Self>) -> Div {
+        let one = |(i, on): (usize, &Entity<Swarm>)| {
+            let to = on.clone();
+            self.choice(("tab", i), self.all.name(on, cx), on == now).on_click(cx.listener(move |a, _, _, cx| {
+                (a.tab, a.picking, a.removing, a.copied) = (Some(to.clone()), None, None, false);
+                cx.notify();
+            }))
+        };
+        div().flex().flex_wrap().gap(px(6.)).pt(px(20.)).border_t_1().border_color(self.theme.line).children(self.all.iter().enumerate().map(one))
     }
 
     fn part(&self, name: &'static str, about: impl Into<SharedString>, what: Div) -> Div {
@@ -35,12 +50,12 @@ impl App {
     /// One of several values that are all in sight.
     fn choice(&self, id: impl Into<gpui::ElementId>, name: impl Into<SharedString>, on: bool) -> Stateful<Div> {
         let t = self.theme;
-        link(&t, id, name).px(px(11.)).border_1().map(|d| if on { d.border_color(t.accent).bg(t.accent.opacity(0.14)).text_color(t.text) } else { d.border_color(t.line) })
+        chip(&t, id, name).px(px(11.)).when(on, |d| d.bg(t.accent).border_color(t.accent).text_color(t.on_accent).hover(move |s| s.bg(t.accent).text_color(t.on_accent)))
     }
 
-    fn role(&self, role: Role, cx: &Context<Self>) -> Div {
+    fn role(&self, on: &Entity<Swarm>, role: Role, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        let s = self.swarm.read(cx);
+        let s = on.read(cx);
         let (now, about) = s.agent(role);
         let (name, what, n) = match role {
             Role::Orchestrator => ("Orchestrator", "Talks to you and hands out the work", 0),
@@ -59,7 +74,7 @@ impl App {
                     .child(col().flex_1().min_w_0().child(div().text_size(px(15.)).font_weight(FontWeight::BOLD).child(name)).child(small(&t, what)))
                     .child(small(&t, about))
                     .child(
-                        self.choice(("model", n), format!("{}  {}", s.model_name(&now.model), if open { "▴" } else { "▾" }), open).text_color(t.text).on_click(cx.listener(move |a, _, _, cx| {
+                        self.choice(("model", n), format!("{}  {}", s.model_name(&now.model), if open { "▴" } else { "▾" }), false).text_color(t.text).on_click(cx.listener(move |a, _, _, cx| {
                             a.picking = if a.picking == Some(role) { None } else { Some(role) };
                             cx.notify();
                         })),
@@ -67,29 +82,29 @@ impl App {
             )
             .when(open, |d| {
                 d.child(div().flex().flex_wrap().gap(px(6.)).children(models.enumerate().map(|(i, m)| {
-                    let id = m.id.clone();
+                    let (on, id) = (on.clone(), m.id.clone());
                     self.choice(("pick", n * 1000 + i), m.name.clone(), m.id == now.model).on_click(cx.listener(move |a, _, _, cx| {
                         a.picking = None;
-                        a.swarm.update(cx, |s, cx| s.choose_model(role, &id, cx));
+                        on.update(cx, |s, cx| s.choose_model(role, &id, cx));
                     }))
                 })))
             })
             .when(!efforts.is_empty(), |d| {
                 d.child(row().gap(px(6.)).child(small(&t, "Thinking").pr(px(6.))).children(efforts.into_iter().enumerate().map(|(i, e)| {
-                    let to = e.clone();
-                    self.choice(("effort", n * 100 + i), e.clone(), e == pick).on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.choose_effort(role, &to, cx))))
+                    let (on, to) = (on.clone(), e.clone());
+                    self.choice(("effort", n * 100 + i), e.clone(), e == pick).on_click(cx.listener(move |_, _, _, cx| on.update(cx, |s, cx| s.choose_effort(role, &to, cx))))
                 })))
             })
     }
 
-    fn projects(&self, cx: &Context<Self>) -> Div {
+    fn projects(&self, on: &Entity<Swarm>, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        let s = self.swarm.read(cx);
+        let s = on.read(cx);
         let real = s.example.is_none();
         let list = &s.world().projects;
         let line = list.iter().enumerate().map(|(i, p)| {
-            let sure = self.removing.as_ref() == Some(&p.id);
-            let (ask, yes) = (p.id.clone(), p.id.clone());
+            let (ask, yes, on) = (key(on, &p.id), p.id.clone(), on.clone());
+            let sure = self.removing.as_ref() == Some(&ask);
             row()
                 .px(px(16.))
                 .py(px(10.))
@@ -112,7 +127,7 @@ impl App {
                     d.child(small(&t, "Your files stay."))
                         .child(link(&t, ("sure", i), "Remove it").text_color(t.err).on_click(cx.listener(move |a, _, _, cx| {
                             a.removing = None;
-                            a.swarm.update(cx, |s, cx| s.remove_project(&yes, cx));
+                            on.update(cx, |s, cx| s.remove_project(&yes, cx));
                         })))
                         .child(link(&t, ("keep", i), "Keep").on_click(cx.listener(|a, _, _, cx| {
                             a.removing = None;
@@ -123,29 +138,59 @@ impl App {
         panel(&t).when(list.is_empty(), |d| d.child(small(&t, "None yet.").p(px(16.)))).children(line)
     }
 
-    fn memory(&self, cx: &Context<Self>) -> Div {
+    fn memory(&self, on: &Entity<Swarm>, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        let notes = self.swarm.read(cx).remembered();
+        let notes = on.read(cx).remembered();
         let empty = notes.is_empty();
         panel(&t).when(empty, |d| d.child(small(&t, "Nothing yet.").p(px(16.)))).children(notes.into_iter().enumerate().map(|(i, note)| {
-            let gone = note.clone();
+            let (on, gone) = (on.clone(), note.clone());
             row()
                 .px(px(16.))
                 .py(px(9.))
                 .gap(px(12.))
                 .when(i > 0, |d| d.border_t_1().border_color(t.line))
                 .child(div().flex_1().min_w_0().text_size(px(14.)).line_height(px(20.)).child(note))
-                .child(link(&t, ("forget", i), "Forget").on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.forget(&gone, cx)))))
+                .child(link(&t, ("forget", i), "Forget").on_click(cx.listener(move |_, _, _, cx| on.update(cx, |s, cx| s.forget(&gone, cx)))))
         }))
     }
 
     fn starts(&self, cx: &Context<Self>) -> Div {
-        let now = self.swarm.read(cx).starts;
+        let now = self.all.here().read(cx).starts;
         row().gap(px(6.)).children([("On", true), ("Off", false)].map(|(name, to)| self.choice(name, name, now == Some(to)).on_click(cx.listener(move |a, _, _, cx| a.start_with_computer(Some(to), cx)))))
     }
 
-    fn colors(&self, cx: &Context<Self>) -> Div {
-        let light = self.swarm.read(cx).look().light;
-        row().gap(px(6.)).children([("Dark", false), ("Light", true)].map(|(name, to)| self.choice(name, name, light == to).on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.set_look(|l| l.light = to, cx))))))
+    /// The themes as small pictures of the window, and where the panels are.
+    fn looks(&self, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let tiles = themes().map(|x| {
+            let on = x.id == t.id;
+            let bar = |w: f32, color| div().h(px(4.)).w(relative(w)).rounded(x.round(2.)).bg(color);
+            let picture = row()
+                .h(px(74.))
+                .overflow_hidden()
+                .rounded(t.round(8.))
+                .border_1()
+                .border_color(if on { t.accent } else { t.line })
+                .bg(x.bg)
+                .child(col().w(relative(0.32)).h_full().p(px(7.)).gap(px(6.)).bg(x.panel).border_r_1().border_color(x.edge).child(bar(0.9, x.muted)).child(bar(0.6, x.faint)).child(bar(0.75, x.faint)))
+                .child(col().flex_1().h_full().p(px(8.)).gap(px(6.)).child(bar(0.8, x.text)).child(bar(0.55, x.muted)).child(div().flex_1()).child(row().h(px(14.)).px(px(4.)).justify_end().rounded(x.round(4.)).bg(x.card).border_1().border_color(x.frame).child(div().size(px(6.)).rounded(x.round(2.)).bg(x.accent))));
+            col()
+                .id(x.id)
+                .w(px(130.))
+                .gap(px(6.))
+                .cursor_pointer()
+                .child(picture)
+                .child(small(&t, x.name).font_family(x.font()).text_color(if on { t.text } else { t.muted }))
+                .on_click(cx.listener(move |a, _, _, cx| a.set_look(|l| l.theme = x.id.into(), cx)))
+        });
+        let place = |side: Side, name: &'static str| {
+            let left = self.is_left(side);
+            let one = |label: &'static str, to: bool| self.choice((name, to as usize), label, left == to).on_click(cx.listener(move |a, _, _, cx| a.set_left(side, to, cx)));
+            row().gap(px(6.)).child(small(&t, name).w(px(76.))).child(one("Left", true)).child(one("Right", false))
+        };
+        col()
+            .gap(px(16.))
+            .child(div().flex().flex_wrap().gap(px(14.)).children(tiles))
+            .child(col().gap(px(8.)).child(place(Side::Threads, "Threads")).child(place(Side::Agents, "Agents")).child(small(&t, "You can also pull a panel by its head to the other side, and pull its edge to make it wider.")))
     }
 }

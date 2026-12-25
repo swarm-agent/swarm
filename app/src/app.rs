@@ -1,28 +1,41 @@
-//! The window: which screen it shows, and the box to write in that they share.
+//! The window: which screen it shows, the box to write in that they share, and the computers.
 
 use gpui::prelude::*;
 use gpui::{Context, Entity, FocusHandle, Focusable, Window, actions, div, px};
 
-use crate::home::Page;
+use crate::computers::Computers;
+use crate::home::sides::{Pull, Side};
+use crate::home::{Menu, Page};
 use crate::kit::*;
 use crate::reading::Reading;
-use crate::place::Place;
-use crate::state::{Role, Swarm, Told};
-use crate::switch::Switch;
+use crate::place::{Known, Place};
+use crate::state::{Look, Role, Swarm, Told};
 use crate::text_input::TextInput;
+use crate::theme::themes;
 use crate::update::Update;
 
 actions!(app, [Send, New, FoldLeft, FoldRight, Settings, Back]);
 
 pub struct App {
+    pub all: Computers,
+    /// The one of them whose thread is open, or where a new one goes. What is written goes
+    /// there.
     pub swarm: Entity<Swarm>,
+    /// What the app keeps itself.
+    pub known: Known,
+    /// The servers are only for this time.
+    pub once: bool,
+    /// The computer that the settings are shown of, if it is not that one.
+    pub tab: Option<Entity<Swarm>>,
+    pub menu: Menu,
     pub theme: Theme,
-    light: bool,
     pub input: Entity<TextInput>,
     pub reading: Reading,
     /// Has the keys while there is no box to write in.
     pub focus: FocusHandle,
     pub page: Page,
+    /// A panel that is pulled wider or to another side now.
+    pub pull: Pull,
     /// Whose models are shown to choose from.
     pub picking: Option<Role>,
     /// The project that is about to be removed, if the person is sure.
@@ -33,8 +46,6 @@ pub struct App {
     pub inside: bool,
     /// A newer build of the app.
     pub update: Update,
-    /// Which Swarm this is, and the others.
-    pub switch: Switch,
     /// The command to sign in on a server was copied.
     pub copied: bool,
     /// With the bar to try things out.
@@ -42,27 +53,49 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(place: Place, window: &mut Window, cx: &mut Context<Self>) -> App {
-        let theme = Theme::dark();
+    /// `servers` are only for this time if there are any, and those that are known if not.
+    pub fn new(mut place: Place, servers: Vec<String>, once: bool, window: &mut Window, cx: &mut Context<Self>) -> App {
         let trial = place.trial;
-        let swarm = cx.new(|cx| Swarm::new(place, cx));
+        let known = if trial { Known { trial, ..Known::default() } } else { Known::read() };
+        // Who has a server does not need a Swarm here as well.
+        place.starts = servers.is_empty();
+        let swarm = cx.new(|cx| Swarm::new(place, servers.is_empty(), cx));
+        let theme = Theme::of(known.look.as_ref().map_or("", |l| &l.theme));
         let input = cx.new(|cx| TextInput::new("", theme.input(), cx));
-        cx.observe(&swarm, |a, s, cx| {
-            // Who has projects and no open suggestion is not new here, or not any more:
-            // projects can also be added by just saying so.
-            if s.read(cx).look().light != a.light {
-                a.turn(cx);
-            }
-            a.arrived(cx);
-            let s = s.read(cx);
-            let done = !s.world().projects.is_empty() && !s.running && s.cards.iter().all(|c| c.off || c.added);
-            if !a.inside && s.loaded && (done || s.look().skipped) {
-                a.enter(cx);
-            }
-            cx.notify();
+        cx.on_app_quit(|a, cx| {
+            let ways: Vec<_> = a.all.iter().map(|on| on.update(cx, |s, _| s.end())).collect();
+            // At the same time: each can take a moment.
+            std::thread::scope(|all| {
+                for way in ways {
+                    all.spawn(move || drop(way));
+                }
+            });
+            async {}
         })
         .detach();
-        cx.subscribe(&swarm, |a, _, told, cx| {
+        window.focus(&input.focus_handle(cx));
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, removing: None, stopping: None, inside: false, update: Update::None, trial };
+        app.watch(&app.swarm, cx);
+        for name in servers {
+            app.join(|cx| Swarm::new(Place::server(name, once), false, cx), cx);
+        }
+        app
+    }
+
+    /// One more computer.
+    pub fn join(&mut self, make: impl FnOnce(&mut Context<Swarm>) -> Swarm, cx: &mut Context<Self>) {
+        let on = cx.new(make);
+        self.watch(&on, cx);
+        self.all.add(on);
+        cx.notify();
+    }
+
+    fn watch(&self, on: &Entity<Swarm>, cx: &mut Context<Self>) {
+        cx.observe(on, |a, on, cx| a.changed(&on, cx)).detach();
+        cx.subscribe(on, |a, on, told, cx| {
+            if on != a.swarm {
+                return;
+            }
             match told {
                 Told::End => a.reading.follow(),
                 Told::Added if !a.inside => a.enter(cx),
@@ -82,14 +115,66 @@ impl App {
             cx.notify();
         })
         .detach();
-        cx.on_app_quit(|a, cx| {
-            a.swarm.update(cx, |s, _| s.end());
-            async {}
-        })
-        .detach();
-        window.focus(&input.focus_handle(cx));
-        let switch = Switch::new(theme.input(), cx);
-        App { switch, copied: false, swarm, theme, light: false, input, reading: Reading::default(), focus: cx.focus_handle(), page: Page::Thread, picking: None, removing: None, stopping: None, inside: false, update: Update::None, trial }
+    }
+
+    /// Something is different on one of the computers.
+    fn changed(&mut self, on: &Entity<Swarm>, cx: &mut Context<Self>) {
+        if !self.all.has(on) {
+            return;
+        }
+        let s = on.read(cx);
+        // A server is kept once it has answered. One that never did is not worth a place.
+        let new = s.place.server.clone().filter(|n| s.is_up() && !s.place.once && !self.known.servers.contains(n));
+        if let Some(name) = new {
+            self.known.change(|k| {
+                k.servers.retain(|n| *n != name);
+                k.servers.push(name.clone());
+            });
+        }
+        if let Some(old) = s.old_look().filter(|_| self.known.look.is_none()) {
+            self.set_look(|l| *l = old, cx);
+        }
+        if !self.inside && self.is_set_up(cx) {
+            self.enter(cx);
+        }
+        self.aim(cx);
+        cx.notify();
+    }
+
+    /// Whether the first start is over. There is none for who has a server.
+    fn is_set_up(&self, cx: &Context<Self>) -> bool {
+        if !self.all.servers().is_empty() {
+            return self.all.iter().any(|on| on.read(cx).loaded) || self.all.iter().all(|on| on.read(cx).trouble().is_some());
+        }
+        // Who has projects and no open suggestion is not new here, or not any more: projects
+        // can also be added by just saying so.
+        let s = self.swarm.read(cx);
+        let done = !s.world().projects.is_empty() && !s.running && s.cards.iter().all(|c| c.off || c.added);
+        s.loaded && (done || self.look().skipped)
+    }
+
+    /// A new thread goes to the best computer there is now. Once something is written it stays
+    /// where it is: nobody should send a message to another one than the box said.
+    fn aim(&mut self, cx: &mut Context<Self>) {
+        let s = self.swarm.read(cx);
+        if self.inside && s.open.is_empty() && s.sending.is_none() && self.input.read(cx).is_empty() {
+            self.swarm = self.all.best(self.known.threads.as_deref(), cx).clone();
+        }
+    }
+
+    pub fn look(&self) -> Look {
+        self.known.look.clone().unwrap_or_default()
+    }
+
+    pub fn set_look(&mut self, change: impl FnOnce(&mut Look), cx: &mut Context<Self>) {
+        let mut look = self.look();
+        change(&mut look);
+        self.known.change(|k| k.look = Some(look.clone()));
+        if look.theme != self.theme.id {
+            self.theme = Theme::of(&look.theme);
+            self.input.update(cx, |i, _| i.set_colors(self.theme.input()));
+        }
+        cx.notify();
     }
 
     pub fn send(&mut self, _: &mut Window, cx: &mut Context<Self>) {
@@ -101,10 +186,23 @@ impl App {
         self.swarm.update(cx, |s, cx| s.send(text, cx));
     }
 
-    /// Opens a thread or an agent; nothing for a new thread.
-    pub fn open(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.swarm.update(cx, |s, cx| s.open(id, cx));
+    /// Opens a thread or an agent of a computer; nothing for a new thread there.
+    pub fn open(&mut self, on: &Entity<Swarm>, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.go_to(on, id, cx);
         self.show(Page::Thread, window, cx);
+    }
+
+    pub fn go_to(&mut self, on: &Entity<Swarm>, id: &str, cx: &mut Context<Self>) {
+        if self.swarm != *on {
+            self.swarm.update(cx, |s, cx| s.leave(cx));
+            self.swarm = on.clone();
+        }
+        on.update(cx, |s, cx| s.open(id, cx));
+    }
+
+    pub fn new_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let on = self.all.best(self.known.threads.as_deref(), cx).clone();
+        self.open(&on, "", window, cx);
     }
 
     /// Puts the beginning of a message in the box.
@@ -115,7 +213,7 @@ impl App {
     }
 
     pub fn show(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        (self.page, self.picking, self.removing, self.stopping) = (page, None, None, None);
+        (self.page, self.picking, self.removing, self.stopping, self.tab, self.copied, self.menu) = (page, None, None, None, None, false, Menu::Closed);
         if matches!(page, Page::Automations | Page::Settings) {
             self.start_with_computer(None, cx);
         }
@@ -127,19 +225,20 @@ impl App {
         cx.notify();
     }
 
-    pub fn fold_side(&mut self, left: bool, cx: &mut Context<Self>) {
+    pub fn fold_side(&mut self, side: Side, cx: &mut Context<Self>) {
         if self.inside {
-            let side = move |l: &mut crate::state::Look| if left { l.no_left = !l.no_left } else { l.no_right = !l.no_right };
-            self.swarm.update(cx, |s, cx| s.set_look(side, cx));
+            self.set_look(|l| match side {
+                Side::Threads => l.no_left = !l.no_left,
+                Side::Agents => l.no_right = !l.no_right,
+            }, cx);
         }
     }
 
     /// From the first start into the app. If agents work already it stays with them; if
     /// not, everything is ready for the first thing to do.
     fn enter(&mut self, cx: &mut Context<Self>) {
-        self.inside = true;
+        self.settled(cx);
         self.swarm.update(cx, |s, cx| {
-            s.first = false;
             if s.world().agents(|a| a.chat == s.open).is_empty() {
                 s.open("", cx);
             }
@@ -147,53 +246,64 @@ impl App {
         cx.notify();
     }
 
+    pub fn settled(&mut self, cx: &mut Context<Self>) {
+        self.inside = true;
+        self.all.here().update(cx, |s, _| s.first = false);
+    }
+
     /// Straight into the app, without projects.
     pub fn skip(&self, id: &'static str, label: &'static str, cx: &Context<Self>) -> impl IntoElement + use<> {
         link(&self.theme, id, label).on_click(cx.listener(|a, _, _, cx| {
-            a.swarm.update(cx, |s, cx| s.set_look(|l| l.skipped = true, cx));
+            a.set_look(|l| l.skipped = true, cx);
             a.enter(cx);
         }))
     }
 
     fn again(&mut self, cx: &mut Context<Self>) {
+        self.show_example(false, cx);
         self.inside = false;
-        self.page = Page::Thread;
         self.reading = Reading::default();
         self.input.update(cx, |i, cx| i.set_text("", cx));
+        self.set_look(|l| l.skipped = false, cx);
         self.swarm.update(cx, |s, cx| s.restart(cx));
-        cx.notify();
     }
 
-    fn turn(&mut self, cx: &mut Context<Self>) {
-        self.light = !self.light;
-        self.theme = if self.light { Theme::light() } else { Theme::dark() };
-        self.input.update(cx, |i, _| i.set_colors(self.theme.input()));
-        self.switch.set_colors(self.theme.input(), cx);
-        cx.notify();
+    /// A made-up busy day, on this PC and on servers that do not exist.
+    fn show_example(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.page = Page::Thread;
+        self.swarm = self.all.here().clone();
+        for server in self.all.servers().to_vec() {
+            self.all.remove(&server);
+        }
+        let mut worlds = on.then(crate::example::worlds).into_iter().flatten();
+        let here = worlds.next().map(|(_, w)| w);
+        self.swarm.update(cx, |s, cx| s.show_example(here, cx));
+        for (name, world) in worlds {
+            self.join(|_| Swarm::made_up(Place::server(name.into(), true), world), cx);
+        }
     }
 
     /// Only with --try.
     fn trial_bar(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let t = self.theme;
-        let s = self.swarm.read(cx);
+        let s = self.all.here().read(cx);
         let (out, example) = (s.signed_out, s.example.is_some());
-        let on = move |d: gpui::Stateful<gpui::Div>| d.bg(t.accent.opacity(0.16)).text_color(t.text);
-        let mut bar = row().flex_none().h(px(44.)).px(px(12.)).gap(px(2.)).bg(t.panel).border_t_1().border_color(t.line);
+        let on = move |d: gpui::Stateful<gpui::Div>| d.bg(t.pick).text_color(t.text);
+        let mut bar = row().flex_none().h(px(44.)).px(px(12.)).gap(px(2.)).bg(t.panel).border_t_1().border_color(t.edge);
         bar = bar.child(link(&t, "again", "First start").when(!self.inside, on).on_click(cx.listener(|a, _, _, cx| a.again(cx))));
         bar.child(div().flex_1())
             .when(self.inside, |d| {
-                d.child(link(&t, "example", if example { "Example: on" } else { "Show a busy example" }).when(example, on).on_click(cx.listener(|a, _, _, cx| {
-                    a.page = Page::Thread;
-                    a.swarm.update(cx, |s, cx| s.show_example(s.example.is_none(), cx));
+                d.child(link(&t, "example", if example { "Example: on" } else { "Show a busy example" }).when(example, on).on_click(cx.listener(move |a, _, _, cx| {
+                    a.show_example(!example, cx);
                 })))
             })
             .when(!self.inside, |d| {
                 d.child(link(&t, "out", if out { "As signed in" } else { "As not signed in" }).on_click(cx.listener(|a, _, _, cx| {
-                    a.swarm.update(cx, |s, _| s.signed_out = !s.signed_out);
+                    a.all.here().update(cx, |s, _| s.signed_out = !s.signed_out);
                     a.again(cx);
                 })))
             })
-            .child(link(&t, "light", if self.light { "Dark" } else { "Light" }).on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.set_look(|l| l.light = !l.light, cx)))))
+            .children(themes().map(|x| link(&t, x.id, x.name).when(x.id == t.id, on).on_click(cx.listener(move |a, _, _, cx| a.set_look(|l| l.theme = x.id.into(), cx)))))
     }
 }
 
@@ -202,7 +312,7 @@ impl Render for App {
         let t = self.theme;
         let screen = match () {
             _ if self.inside => self.home(cx).into_any_element(),
-            _ if !self.trial && !self.swarm.read(cx).loaded => self.waiting(cx),
+            _ if !self.trial && !self.all.iter().any(|on| on.read(cx).loaded) => self.waiting(cx),
             _ => self.onboarding(cx).into_any_element(),
         };
         let trial = self.trial.then(|| self.trial_bar(cx).into_any_element());
@@ -212,30 +322,28 @@ impl Render for App {
             .key_context("App")
             .on_action(cx.listener(|a, _: &New, window, cx| {
                 if a.inside {
-                    a.open("", window, cx);
+                    a.new_thread(window, cx);
                 }
             }))
-            .on_action(cx.listener(|a, _: &FoldLeft, _, cx| a.fold_side(true, cx)))
-            .on_action(cx.listener(|a, _: &FoldRight, _, cx| a.fold_side(false, cx)))
+            .on_action(cx.listener(|a, _: &FoldLeft, _, cx| a.fold_side(Side::Threads, cx)))
+            .on_action(cx.listener(|a, _: &FoldRight, _, cx| a.fold_side(Side::Agents, cx)))
             .on_action(cx.listener(|a, _: &Settings, window, cx| {
                 if a.inside {
                     a.show(Page::Settings, window, cx);
                 }
             }))
             .on_action(cx.listener(|a, _: &Back, window, cx| {
-                if a.switch.is_open() {
+                if a.menu != Menu::Closed {
                     a.close_menu(window, cx);
                 } else if a.page != Page::Thread {
                     a.show(Page::Thread, window, cx);
                 }
             }))
             .bg(t.bg)
-            .font_family(FONT)
+            .font_family(t.font())
             .text_color(t.text)
             .child(div().flex_1().min_h_0().child(screen))
-            .children(self.lost(cx))
             .children(self.notice(false, cx))
             .children(trial)
-            .children(self.menu(cx))
     }
 }
