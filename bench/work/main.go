@@ -629,6 +629,18 @@ func waiting() {
 	for _, id := range ids {
 		Must(w.C.Stop(bg, id))
 	}
+	fmt.Printf("waiting: %d commands that keep every processor busy, and a short one\n", n)
+	Each(n, func(i int) {
+		ids[i] = w.agent(fmt.Sprint("Busy ", i))
+		w.send(ids[i], bash("timeout 60 sh -c 'while :; do :; done'"))
+	})
+	time.Sleep(8 * time.Second)
+	began = time.Now()
+	w.do(w.agent("Short too"), bash("echo done"))
+	Number("waiting: beside long builds, s", time.Since(began).Seconds(), 15)
+	for _, id := range ids {
+		Must(w.C.Stop(bg, id))
+	}
 }
 
 // crash kills Swarm while agents work.
