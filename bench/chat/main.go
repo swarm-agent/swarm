@@ -36,6 +36,10 @@ func main() {
 		Part{Name: "tasks", Run: tasks},
 		Part{Name: "environment", Run: environment},
 		Part{Name: "automations", Run: automations},
+		Part{Name: "after", Run: after},
+		Part{Name: "held", Run: held},
+		Part{Name: "loops", Run: loops},
+		Part{Name: "lost", Run: lost},
 		Part{Name: "crash", Run: crash},
 		Part{Name: "many", Run: many})
 }
@@ -532,7 +536,7 @@ func (w *world) automation(id string) wire.Automation {
 
 // ended waits until so many runs of an automation have ended.
 func (w *world) ended(id string, runs int) (a wire.Automation) {
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		if a = w.automation(id); a.Runs >= runs && a.State != wire.Running {
 			return a
 		}

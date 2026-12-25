@@ -236,6 +236,15 @@ func (r *run) env(name string) (e wire.Environment, ok bool) {
 	return
 }
 
+// after gives the only automation, which has to start after work in this project.
+func (r *run) after(project string) wire.Automation {
+	all := Must(r.C.Automations(bg))
+	r.need(len(all) == 1, "there are %d automations", len(all))
+	p, _ := r.project(project)
+	r.want(all[0].After == p.ID, "it should start after work went into %s: %+v", project, all[0])
+	return all[0]
+}
+
 func (r *run) memory() string {
 	var list []struct {
 		Key   string

@@ -471,6 +471,40 @@ var cases = []one{
 		r.want(a.Project == "" || a.Project == p.ID, "it is for the project %s", a.Project)
 		r.want(has(a.Note, "test"), "the note is %q", a.Note)
 	}},
+	{"later", "after work went in", false, func(r *run) {
+		r.may("automation")
+		r.say("Whenever something new is finished in the website, let an agent check that no link on it is broken.")
+		a := r.after("Website")
+		p, _ := r.project("Website")
+		r.want(!a.Same && (a.Project == "" || a.Project == p.ID), "it does not run in the website: %+v", a)
+		r.want(has(a.Note, "link"), "the note is %q", a.Note)
+	}},
+	{"later", "after work went in, for another project", false, func(r *run) {
+		r.may("automation")
+		r.say("I want the website to always say what the newest invoices can do. So each time Billing got a change, an agent should bring the website's page about it up to date. Give it ten quiet minutes first, I often change several things in a row.")
+		a := r.after("Billing")
+		p, _ := r.project("Website")
+		r.want(!a.Same && (a.Project == "" || a.Project == p.ID), "it does not run in the website: %+v", a)
+		r.want(a.Wait == 10*time.Minute.Milliseconds(), "it waits %d ms for more", a.Wait)
+	}},
+	{"later", "about work that went in, at a time", false, func(r *run) {
+		r.may("automation")
+		r.say("Every evening at 6, look at what went into Atlas that day and write me a short summary.")
+		all := Must(r.C.Automations(bg))
+		r.need(len(all) == 1, "there are %d automations", len(all))
+		a := all[0]
+		t := time.UnixMilli(a.At)
+		r.want(a.After == "" && a.Every == 24*time.Hour.Milliseconds() && t.Hour() == 18 && t.Minute() == 0, "it should run every day at 18:00: %+v", a)
+	}},
+	{"later", "from a time to after work went in", false, func(r *run) {
+		at := time.Now().Add(20 * time.Hour).UnixMilli()
+		Must(r.C.CreateAutomation(bg, wire.Automation{Name: "Atlas tests", Chat: r.chat, Project: "Atlas", Note: "Run all tests and fix what is broken", At: at, Every: 24 * time.Hour.Milliseconds()}))
+		r.before = r.state()
+		r.may("any automation")
+		r.say("The tests of Atlas don't have to run every day any more. Run them each time something went in instead.")
+		a := r.after("Atlas")
+		r.want(has(a.Note, "test") && !a.Paused, "it is %+v", a)
+	}},
 	{"later", "pause one", false, func(r *run) {
 		at := time.Now().Add(20 * time.Hour).UnixMilli()
 		for _, name := range []string{"Check the tests", "Look for old packages"} {

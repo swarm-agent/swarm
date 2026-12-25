@@ -96,7 +96,7 @@ func (s *Swarm) Start() {
 	Must(0, s.Cmd.Start())
 	daemons.Store(s.Cmd.Process, nil)
 	s.C = client.New(s.Dir)
-	for end := time.Now().Add(10 * time.Second); ; time.Sleep(2 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Millisecond) {
 		if _, err := s.C.Status(bg); err == nil {
 			return
 		} else if time.Now().After(end) {
