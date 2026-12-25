@@ -144,7 +144,8 @@ Totals can be split by `day`, `hour`, `project`, `chat`, `kind`, `session`, `pro
 of `cost_nanos` that a plan covers, and `unpriced` counts the steps that are missing in it.
 
 With Auto, a model's look at a command of an agent is counted too: as a step of that session with
-the `result` `check` and a number below zero.
+the `result` `check` and a number below zero. So are the notes that make a [long conversation](providers.md#a-conversation-that-gets-too-long)
+shorter for the model, with the `result` `shorter`. The messages here always stay whole.
 
 To show totals live, load them once, follow the stream from their `seq`, and add each `step`.
 Load them again after the connection ended.

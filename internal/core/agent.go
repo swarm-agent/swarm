@@ -215,19 +215,49 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		}
 	}
 	rests := 0 // times in a row that the service had no room for this step
+	h, err := c.short(ctx, id)
+	if err != nil {
+		return err
+	}
+	used, err := c.used(ctx, s.Session, h, s.Steps+1)
+	if err != nil {
+		return err
+	}
+	var holds int64 // tokens; 0 while that is not known
+	stuck := false  // it cannot get shorter before the service says that it has to
 	for step := s.Steps + 1; ; {
 		failed := noBench
 		if failed == nil {
 			failed = c.rest(ctx, &s)
 		}
-		news, err := c.talk(ctx, s.Session, step, step)
+		news, err := c.talk(ctx, s.Session, h, step, step)
 		if err != nil {
 			return err
+		}
+		if failed == nil && used > 0 && !stuck {
+			if holds == 0 {
+				m, _ := c.providers.Model(ctx, s.Model)
+				holds = m.Context
+			}
+			if holds > 0 && used+tokens(news) >= holds*8/10 {
+				next, why, err := c.shorten(ctx, s.Session, set, h, tight{step: step, used: used, holds: holds})
+				if err != nil {
+					return err
+				}
+				if why == nil {
+					hangUp()
+					h, used, rests = next, 0, 0
+					continue
+				}
+				if stuck = patience(why, rests).IsZero(); !stuck {
+					failed = why
+				}
+			}
 		}
 		started := time.Now()
 		var reply provider.Reply
 		if failed == nil && chat == nil {
-			history, err := c.talk(ctx, s.Session, 0, step-1)
+			history, err := c.talk(ctx, s.Session, h, 0, step-1)
 			if err != nil {
 				return err
 			}
@@ -236,6 +266,21 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		}
 		if failed == nil {
 			reply, failed = chat.Step(ctx, news, out{&c.hub, l})
+		}
+		if isFull(failed) && ctx.Err() == nil {
+			t := tight{step: step, used: used, holds: holds, full: failed}
+			c.owe(&t.owes, s.Session, reply, started)
+			reply = provider.Reply{}
+			var next digest
+			if next, failed, err = c.shorten(ctx, s.Session, set, h, t); err != nil {
+				return err
+			}
+			if failed == nil {
+				hangUp()
+				out{&c.hub, l}.Restart()
+				h, used, rests = next, 0, 0
+				continue
+			}
 		}
 		if until := patience(failed, rests); !until.IsZero() && ctx.Err() == nil {
 			hangUp() // it would hold memory for hours
@@ -282,6 +327,12 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		more, err := c.endStep(l, m, reply, failed, work, auto, started)
 		if err != nil {
 			return err
+		}
+		if used > 0 {
+			used += tokens(news)
+		}
+		if reply.Used > 0 {
+			used = reply.Used
 		}
 		if !more {
 			hangUp()
@@ -364,31 +415,37 @@ func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed err
 	return more, err
 }
 
-// talk reads the messages of some steps in the order the model should see them.
-func (c *Core) talk(ctx context.Context, s wire.Session, from, to int) ([]provider.Message, error) {
-	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,model,state,calls,at from messages where session=? and step between ? and ? order by step,role<>'tools',n", s.ID, from, to)
+// dated is a message with the time and who it is from.
+func dated(role provider.Role, text string, at int64) string {
+	from := "the person"
+	if role == update {
+		from = "Swarm, not the person"
+	}
+	return fmt.Sprintf("[%s, from %s]\n%s", time.UnixMilli(at).Format("Monday 2006-01-02 15:04"), from, text)
+}
+
+// told reads the messages of some steps in the order the model should see them.
+func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, error) {
+	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,model,state,calls,at,step from messages where session=? and step between ? and ? order by step,role<>'tools',n", s.ID, from, to)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var list []provider.Message
+	var list []told
 	for rows.Next() {
-		var m provider.Message
+		var m told
 		var by string
 		var state []byte
 		var asked string
 		var at int64
-		if err := rows.Scan(&m.Role, &m.Text, &by, &state, &asked, &at); err != nil {
+		if err := rows.Scan(&m.Role, &m.Text, &by, &state, &asked, &at, &m.step); err != nil {
 			return nil, err
 		}
+		m.by = m.Role
 		if m.Role == update || m.Role == provider.User && s.Kind == wire.Chat {
 			// A chat plans by the clock. The time is part of the message, not of the
 			// system prompt, so what the provider has cached stays valid.
-			from := "the person"
-			if m.Role == update {
-				from = "Swarm, not the person"
-			}
-			m.Role, m.Text = provider.User, fmt.Sprintf("[%s, from %s]\n%s", time.UnixMilli(at).Format("Monday 2006-01-02 15:04"), from, m.Text)
+			m.Role, m.Text = provider.User, dated(m.Role, m.Text, at)
 		}
 		var calls []wire.Call
 		if asked != "" {

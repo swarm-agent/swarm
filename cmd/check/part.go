@@ -21,7 +21,7 @@ var covers = map[string][]string{
 	"internal/repo/":                {"work/files", "work/place", "work/torn", "work/odd", "merge"},
 	"internal/permit/":              {"services", "permit", "work/auto"},
 	"internal/orchestrator/":        {"chat", "merge/choices"},
-	"internal/core/":                {"core/rules", "core/restarts", "core/stopping", "chat", "usage/cost", "merge/choices", "work/auto"},
+	"internal/core/":                {"core/rules", "core/restarts", "core/stopping", "chat", "usage/cost", "merge/choices", "work/auto", "services/long"},
 	"internal/prices/":              {"usage"},
 	"internal/keys/":                {"services"},
 	"internal/api/":                 {"services", "core/rules", "chat/cards", "chat/tasks", "usage/cost", "work/auto", "app"},

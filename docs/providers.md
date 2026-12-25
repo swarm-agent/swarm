@@ -35,6 +35,8 @@ results as the news of the next step.
 - When the context ends, `Step` returns within a second.
 - Every call has an ID that is unique in the conversation, and valid JSON as input.
 - Tokens are counted also when `Step` returns an error: they were paid for.
+- A provider that gives `Reply.Used` or the error `Full` gets a history whose beginning is left out later. So `State` may only be about
+  its own step there, never an ID under which the service still has the whole conversation.
 - `Setup.History` is enough to continue, also without `State`: Swarm may have been
   killed, or the person may have changed to this provider in the middle.
 - `State` is the provider's own. Swarm saves it and gives it back unchanged, only
@@ -68,7 +70,7 @@ The kind of a `provider.Error` decides what happens:
 | `SignIn` | no key, a wrong one, no money, not allowed | ends the step, and the person reads why |
 | `Limit` | too much for now, with `Until` if the service says when it ends | waits, and makes the same step again |
 | `Busy` | the service or the network has trouble | the same, up to six times |
-| `Full` | the conversation no longer fits | ends the step |
+| `Full` | the conversation no longer fits | makes it [shorter](#a-conversation-that-gets-too-long) and the same step again, or ends the step if that does not work |
 | `Cut` | the answer reached the length limit; its text is kept | ends the step |
 | `Refused` | the model or a filter does not want to answer | ends the step |
 | `Bad` | asking again gives the same | ends the step |
@@ -78,8 +80,28 @@ conversation, waits until `Until`, or a little longer each time, and makes the s
 
 **How full it is.** `Model.Context` is how many tokens a model holds and `Reply.Used` how many of them the conversation
 takes after a step. Both are 0 if that is not known, and `Context` also if the provider makes room by itself, as Claude Code
-does. `Set.Model` gives the first. Nothing uses them yet, and `Used` is not saved: Swarm does not make a conversation shorter by itself.
-For one that was opened again, the last step in the database has `input` and `output`, but they are a sum if it was asked more than once.
+does. `Set.Model` gives the first, and `used` in the table `steps` has the second.
+
+## A conversation that gets too long
+
+`internal/core/shorter.go` makes it shorter for the model. It is the same for tasks and chats and for every provider that gives `Used` with a
+`Context`, or `Full`. Claude Code gives neither: it does this itself.
+
+- **When.** Before a step that would begin with 80 % of `Context` taken, or when the service says `Full`. The second is enough if one of
+  the numbers is not known or too high.
+- **What the model gets then.** One message with what was asked, word for word, and with notes; after it the last steps as they were, up to
+  a quarter of the room. The first message and the newest have precedence if what was asked is more than an eighth of the room (at most 60 KB);
+  a very long one loses its middle, and older ones are only in the notes. The cut is always before an answer of the model, so its calls keep their results.
+- **The notes** are written by the model of the session with its effort, in a conversation of its own without tools: what was asked, decided, done, found and is
+  open. It gets the notes from before and the steps that are left out now, with long results cut to 2 KB, in pieces if they are too many.
+- **Nothing is lost.** All messages stay in the database and visible. The table `shorter` has what the model gets instead, saved in one change with the
+  cost of the notes, as steps with the result `shorter`. After a kill before that the notes are made again; after it they count.
+- **It ends.** For one step this happens at most three times, also over restarts, and each time less is left: the second and third time results of tools
+  are cut to 4 KB and 1 KB. If that is not enough, or the first message alone is too long, the agent ends and says so. If the notes
+  cannot be written, it goes on without until the service says `Full`, and then ends with the reason. A limit or a busy service only makes it wait.
+- The service has to read the shorter conversation anew, because its cache is of the old one.
+
+`go run ./bench/services long` shows it with the stand-in, whose notes are perfect. How good those of a real model are, it does not say.
 
 ## A service with a plain API
 
@@ -132,7 +154,8 @@ The provider `script` has a page with nothing behind it, to try the way of the a
 
 `bench/services/standin` plays the services on this computer, each under its own path. `swarm daemon --stand-in http://127.0.0.1:PORT` sends
 the providers there. `go run ./bench/services` uses it to check keys, a task with tools and every fault: a wrong key, no money, a limit, busy, a
-connection that is cut, an error in the middle, broken JSON of a call, a conversation that is too long, an answer that is cut or refused.
+connection that is cut, an error in the middle, broken JSON of a call, a conversation that is too long, an answer that is cut or refused, and
+long conversations.
 
 **This is no proof for the real services.** It does what their documentation says, as we read it. Whether they do that, only
 `go run ./bench/provider NAME/MODEL` shows, with a key that is in Swarm and real calls that cost money.
@@ -141,13 +164,13 @@ For a new protocol:
 
 1. Write its place like `completions.go` or `interactions.go`: read the request into a `Request`, let `Next` say which `Turn` comes, and write it as the service would.
    Call `Wrong` for everything in a request that the service would not take.
+   Give the `Request` its `Size`, and answer with `read` as the tokens that went in: `long` needs both.
 2. Add it to `places` in `standin.go`, and a model of it to `services` in `bench/services/main.go`. Then it goes through all parts.
 
 A message with `Plan(...)` in it says what the model answers, turn by turn, and which faults come.
 
 ## Not there yet
 
-- Swarm does not make a conversation shorter when it gets `Full`.
 - Images and files in messages and results.
 
 ## OpenRouter and Fireworks

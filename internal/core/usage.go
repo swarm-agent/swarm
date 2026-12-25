@@ -18,9 +18,9 @@ const quarter = int64(15 * time.Minute / time.Millisecond) // every time zone be
 func (t *Tx) count(s wire.Step, r provider.Reply) error {
 	s.Ended, s.Paid, s.Cost = t.now, r.Paid, price(r, t.now)
 	s.Tokens = wire.Tokens{Input: r.Usage.Input, CacheRead: r.Usage.CacheRead, CacheWrite: r.Usage.CacheWrite, Output: r.Usage.Output}
-	if _, err := t.exec(`insert into steps(id,session,n,try,model,served,place,result,started,ended,input,cache_read,cache_write,cache_write_long,output,seller,cost,paid)
-		values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, newID("t"), s.Session, s.N, s.Try, s.Model, s.Served, s.Place, s.Result, s.Started, s.Ended,
-		s.Input, s.CacheRead, s.CacheWrite, r.Usage.CacheWriteLong, s.Output, r.Seller, s.Cost, s.Paid); err != nil {
+	if _, err := t.exec(`insert into steps(id,session,n,try,model,served,place,result,started,ended,input,cache_read,cache_write,cache_write_long,output,seller,cost,paid,used)
+		values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, newID("t"), s.Session, s.N, s.Try, s.Model, s.Served, s.Place, s.Result, s.Started, s.Ended,
+		s.Input, s.CacheRead, s.CacheWrite, r.Usage.CacheWriteLong, s.Output, r.Seller, s.Cost, s.Paid, r.Used); err != nil {
 		return err
 	}
 	cost, unpriced := int64(0), 1

@@ -98,7 +98,7 @@ func interactions(s *Server, service string, w http.ResponseWriter, r *http.Requ
 	if !in.Stream || in.Store == nil || *in.Store || in.Config.Summaries != "auto" {
 		s.Wrong("%s: a request has no stream or no summaries, or Google is to keep it", service)
 	}
-	ask := Request{Service: service, Model: in.Model, Effort: in.Config.Level}
+	ask := Request{Service: service, Model: in.Model, Effort: in.Config.Level, Size: r.ContentLength / 4}
 	for _, t := range in.Tools {
 		if t.Type != "function" || t.Parameters["type"] != "object" {
 			s.Wrong("%s: the tool %q is not described well", service, t.Name)
@@ -197,7 +197,7 @@ func interactions(s *Server, service string, w http.ResponseWriter, r *http.Requ
 		s.mu.Unlock()
 	}
 	send("interaction.completed", map[string]any{"interaction": map[string]any{"id": "v1_1", "status": status, "object": "interaction", "model": in.Model,
-		"usage": map[string]any{"total_tokens": 1100, "total_input_tokens": 1000, "total_cached_tokens": 600, "total_output_tokens": 60, "total_thought_tokens": 40, "total_tool_use_tokens": 0}}})
+		"usage": map[string]any{"total_tokens": s.read(ask) + 100, "total_input_tokens": s.read(ask), "total_cached_tokens": 600, "total_output_tokens": 60, "total_thought_tokens": 40, "total_tool_use_tokens": 0}}})
 	fmt.Fprint(w, "event: done\ndata: [DONE]\n\n")
 }
 

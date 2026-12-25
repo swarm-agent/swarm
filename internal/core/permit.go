@@ -140,7 +140,7 @@ func (c *Core) look(ctx context.Context, s *sessionRow, cmd permit.Command, idle
 		}
 		risk, asked, failed := c.judge.Look(ctx, cmd)
 		if asked.Reply.Usage != (provider.Usage{}) {
-			owes = append(owes, func(t *Tx) error { return t.countCheck(s.ID, c.place, asked) })
+			owes = append(owes, func(t *Tx) error { return t.countBeside(s.ID, c.place, "check", asked) })
 		}
 		if failed == nil || ctx.Err() != nil {
 			return risk, owes, nil
@@ -292,12 +292,12 @@ func (t *Tx) allowAll() (ids []string, err error) {
 	return ids, nil
 }
 
-// countCheck saves what a question about a command used. It is no step of the agent, so
-// its number is below zero.
-func (t *Tx) countCheck(id, place string, a permit.Asked) error {
+// countBeside saves what a question about a command used, or something else that is asked for an
+// agent. It is no step of the agent, so its number is below zero.
+func (t *Tx) countBeside(id, place, result string, a permit.Asked) error {
 	var n int
 	if err := t.row("select coalesce(min(n),0)-1 from steps where session=? and n<0", id).Scan(&n); err != nil {
 		return err
 	}
-	return t.count(wire.Step{Session: id, N: n, Try: 1, Model: a.Model, Served: a.Reply.Model, Place: place, Result: "check", Started: a.Started.UnixMilli()}, a.Reply)
+	return t.count(wire.Step{Session: id, N: n, Try: 1, Model: a.Model, Served: a.Reply.Model, Place: place, Result: result, Started: a.Started.UnixMilli()}, a.Reply)
 }

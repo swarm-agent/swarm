@@ -73,8 +73,9 @@ type Setup struct {
 	Effort string // one of the model's efforts; empty leaves it to the provider
 	System string
 	Tools  []Tool
-	// History is what was said before, oldest first. It only ever grows, so
-	// what a provider has cached stays valid.
+	// History is what was said before, oldest first. Within a chat it only ever grows, so
+	// what a provider has cached stays valid. A long one is made shorter between two chats:
+	// then it begins with a message about what is left out.
 	// Every call in it has a result in the next message: Swarm fills in those
 	// that a stop or a crash left open.
 	History []Message
@@ -131,7 +132,8 @@ type Reply struct {
 	// like "opus" can mean another one tomorrow. Empty if it is not known.
 	Model string
 	// State is the provider's own note about this step, such as signed thinking
-	// or where to continue. Swarm saves it and hands it back in Setup.History.
+	// or where to continue. Swarm saves it and hands it back in Setup.History. If Used is
+	// given, it is only about this step: the ones before may no longer count.
 	State json.RawMessage
 }
 

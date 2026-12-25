@@ -120,7 +120,7 @@ func responses(s *Server, service string, w http.ResponseWriter, r *http.Request
 	if !in.Stream || in.Store == nil || *in.Store || in.Reasoning.Summary != "auto" && in.Model != Unverified {
 		s.Wrong("%s: a request has no stream, is stored, or wants no summary", service)
 	}
-	ask := Request{Service: service, Model: in.Model, Effort: in.Reasoning.Effort, Talk: in.Key}
+	ask := Request{Service: service, Model: in.Model, Effort: in.Reasoning.Effort, Talk: in.Key, Size: r.ContentLength / 4}
 	tools, space := in.Tools, ""
 	if plan && len(tools) > 0 {
 		if len(tools) != 1 || tools[0].Type != "namespace" || tools[0].Name == "" {
@@ -264,7 +264,7 @@ func responses(s *Server, service string, w http.ResponseWriter, r *http.Request
 		}
 		send("response.output_item.done", map[string]any{"item": call})
 	}
-	used := map[string]any{"error": nil, "incomplete_details": nil, "usage": map[string]any{"input_tokens": 1000, "output_tokens": 100, "total_tokens": 1100,
+	used := map[string]any{"error": nil, "incomplete_details": nil, "usage": map[string]any{"input_tokens": s.read(ask), "output_tokens": 100, "total_tokens": s.read(ask) + 100,
 		"input_tokens_details": map[string]any{"cached_tokens": 600, "cache_write_tokens": 100}}}
 	switch t.Fault {
 	case Cut:

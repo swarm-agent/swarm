@@ -81,7 +81,7 @@ func completions(s *Server, service string, w http.ResponseWriter, r *http.Reque
 		fail(400, "invalid_request", "Invalid JSON", nil)
 		return
 	}
-	ask := Request{Service: service, Model: in.Model, Effort: in.Effort + in.Reason.Effort, Talk: in.Session + r.Header.Get("X-Session-Affinity")}
+	ask := Request{Service: service, Model: in.Model, Effort: in.Effort + in.Reason.Effort, Talk: in.Session + r.Header.Get("X-Session-Affinity"), Size: r.ContentLength / 4}
 	if _, ok := prices.List()[service].Models[in.Model]; !ok {
 		fail(404, "not_found", "Model not found: "+in.Model, nil)
 		return
@@ -188,7 +188,8 @@ func completions(s *Server, service string, w http.ResponseWriter, r *http.Reque
 	case Refused:
 		finish = "content_filter"
 	}
-	used := map[string]any{"usage": map[string]any{"prompt_tokens": 1000, "completion_tokens": 100, "total_tokens": 1100, "prompt_tokens_details": map[string]any{"cached_tokens": 600}}}
+	read := s.read(ask)
+	used := map[string]any{"usage": map[string]any{"prompt_tokens": read, "completion_tokens": 100, "total_tokens": read + 100, "prompt_tokens_details": map[string]any{"cached_tokens": 600}}}
 	if router { // the end comes twice, and the tokens with the second
 		send(map[string]any{}, finish, nil)
 	}

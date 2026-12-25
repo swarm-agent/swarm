@@ -10,7 +10,9 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -67,6 +69,7 @@ type Message struct {
 type Request struct {
 	Service, Model, Effort, Talk string
 	Messages                     []Message
+	Size                         int64 // tokens; four bytes are one
 	Tools                        []string
 	At                           time.Time
 }
@@ -82,6 +85,9 @@ type Server struct {
 	asked []Request
 	wrong []string
 	gave  []string // the answers of Google, that have to come back as they were
+	holds map[string]int64
+	long  map[string]func(n int) Turn
+	watch func(r Request)
 }
 
 // places are the services; a new protocol adds its own.
@@ -139,6 +145,68 @@ func (s *Server) Seen() ([]Request, []string) {
 // Think is what the model thinks before a turn, so that it can be known again.
 func Think(n int) string { return fmt.Sprintf("I think about turn %d. ", n) }
 
+// Hold is how many tokens a model, with its service in front, takes before it says that the conversation is too long. It
+// then also says how many there were. Without that it takes everything.
+func (s *Server) Hold(model string, tokens int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.holds == nil {
+		s.holds = map[string]int64{}
+	}
+	s.holds[model] = tokens
+}
+
+// Long is a plan that is too long for a message: one with "LONG:name." in it follows it.
+func (s *Server) Long(name string, turn func(n int) Turn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.long == nil {
+		s.long = map[string]func(int) Turn{}
+	}
+	s.long[name] = turn
+}
+
+// Watch is called with each request before it is answered.
+func (s *Server) Watch(f func(r Request)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.watch = f
+}
+
+// read is what a request counts as.
+func (s *Server) read(r Request) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.holds[r.Service+"/"+r.Model] == 0 {
+		return 1000
+	}
+	return r.Size
+}
+
+var (
+	longs = regexp.MustCompile(`LONG:(\w+)\.`)
+	dones = regexp.MustCompile(`DONE=(\d+)`)
+	Facts = regexp.MustCompile(`(ASKED|DECIDED|OPEN)-\w+`)
+)
+
+// Notes says whether a request wants notes of a conversation that became too long.
+func (r Request) Notes() bool {
+	n := len(r.Messages) // the rules for it can be one more, before
+	return n > 0 && n <= 2 && strings.HasSuffix(r.Messages[n-1].Text, " words.") && strings.Contains(r.Messages[n-1].Text, "\n\nThis is the end of the part. Write the notes now, ")
+}
+
+// notes are those of a careful model: all facts that it was given, and how many turns there were.
+func notes(text string) string {
+	done := strings.Count(text, "[The agent]\n")
+	if m := dones.FindStringSubmatch(text); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		done += n
+	}
+	facts := Facts.FindAllString(text, -1)
+	slices.Sort(facts)
+	return fmt.Sprintf("DONE=%d\n%s", done, strings.Join(slices.Compact(facts), " "))
+}
+
 // Next says what to answer: the turn of the last plan that is due. It checks what holds
 // in every protocol: each call has its answer, and the thinking came back as it was, but not to another service.
 func (s *Server) Next(r Request) Turn {
@@ -146,8 +214,19 @@ func (s *Server) Next(r Request) Turn {
 	s.mu.Lock()
 	s.asked = append(s.asked, r)
 	made := maps.Clone(s.made)
+	holds, watch := s.holds[r.Service+"/"+r.Model], s.watch
 	s.mu.Unlock()
+	if watch != nil {
+		watch(r)
+	}
+	if holds > 0 && r.Size > holds {
+		return Turn{Fault: Full}
+	}
+	if r.Notes() {
+		return Turn{Text: notes(r.Messages[len(r.Messages)-1].Text)}
+	}
 	var plan []Turn
+	long := ""
 	text, n := "", 0
 	open := map[string]bool{}
 	for _, m := range r.Messages {
@@ -167,7 +246,12 @@ func (s *Server) Next(r Request) Turn {
 		if _, p, ok := strings.Cut(m.Text, "PLAN["); ok && m.Role == "user" {
 			plan, text, n = nil, p, 0
 			json.NewDecoder(strings.NewReader("[" + p)).Decode(&plan)
-			continue
+		}
+		if name := longs.FindStringSubmatch(m.Text); name != nil && m.Role == "user" && name[1] != long {
+			long, n = name[1], 0
+		}
+		if done := dones.FindStringSubmatch(m.Text); done != nil && m.Role == "user" { // what notes stand for
+			n, _ = strconv.Atoi(done[1])
 		}
 		if m.Role == "assistant" {
 			if n < len(plan) && plan[n].Think != "" && len(m.Calls) > 0 {
@@ -184,6 +268,12 @@ func (s *Server) Next(r Request) Turn {
 	}
 	if len(open) > 0 {
 		s.Wrong("%s: calls have no answer at the end", r.Service)
+	}
+	if long != "" && plan == nil {
+		s.mu.Lock()
+		turn := s.long[long]
+		s.mu.Unlock()
+		return turn(n)
 	}
 	if n >= len(plan) {
 		return Turn{Text: "There is nothing left to do."}

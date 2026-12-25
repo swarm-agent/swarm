@@ -267,6 +267,9 @@ const (
 	Money = "money" // it is on a bill
 )
 
+// Shorter is the result of what it took to make a conversation shorter.
+const Shorter = "shorter"
+
 // Tokens counts what a model read and wrote.
 type Tokens struct {
 	Input      int64 `json:"input"` // all tokens read, with the next two
@@ -276,15 +279,16 @@ type Tokens struct {
 }
 
 // Step is one finished step of an agent: one answer of a model. Every total is a sum
-// of these. A check of a command counts as one too, with the result "check".
+// of these. What is asked beside them counts as one too: a check of a command with the result
+// "check", and the notes that make a long conversation shorter with Shorter.
 type Step struct {
 	Session string `json:"session"`
-	N       int    `json:"n"` // below zero for a check
+	N       int    `json:"n"` // below zero for what was asked beside the steps
 	Try     int    `json:"try"`
 	Model   string `json:"model"`            // what was asked for
 	Served  string `json:"served,omitempty"` // the one that answered, if the provider says so
 	Place   string `json:"place"`            // the computer it ran on
-	Result  string `json:"result"`           // ok, failed, stopped or check
+	Result  string `json:"result"`           // ok, failed, stopped, check or shorter
 	Paid    string `json:"paid,omitempty"`   // plan or money; empty if it is not known
 	Started int64  `json:"started"`
 	Ended   int64  `json:"ended"`

@@ -217,6 +217,22 @@ alter table sessions add column minutes integer not null default 0; -- of a task
 alter table sessions add column late integer not null default 0;    -- that was done
 update sessions set minutes=30 where kind='task';
 update sessions set counted=cast(unixepoch('subsec')*1000 as integer) where status='running';
+`, `
+-- How many tokens of what the model holds the conversation takes after a step; 0: not known.
+alter table steps add column used integer not null default 0;
+-- Conversations that became too long for the model. It gets the newest of these in place of
+-- everything before the answer of a step. The messages stay as they are.
+create table shorter(
+	session text not null,
+	n integer not null,       -- how often it was made shorter
+	made integer not null,    -- the step before which that was done
+	before integer not null,  -- the step whose answer is the first thing that the model still gets
+	trim integer not null,    -- bytes that are left of each tool's answer, up to the step made; 0: all
+	text text not null,       -- what the model gets instead: what was asked, and the notes
+	notes text not null,      -- for the next time
+	at integer not null,
+	primary key(session, n)
+) without rowid;
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
@@ -283,6 +299,8 @@ func Check(dir string) ([]string, error) {
 				from steps group by 1,2,3,4,5,6,7 except select * from usage)
 			union select * from (select * from usage except select ended/900000*900000, session, model, served, place, result, paid, count(*), sum(input), sum(cache_read), sum(cache_write), sum(output), coalesce(sum(cost),0), count(*)-count(cost)
 				from steps group by 1,2,3,4,5,6,7))
+		union all select 'session '||h.session||' was made shorter up to the answer of step '||h.before||', which is not there' from shorter h
+			where not exists(select 1 from messages where session=h.session and step=h.before and role='assistant')
 		union all select 'automation '||id||' counts '||coalesce(json_extract(body,'$.new'),0)||' new pieces of work but has '||(select count(*) from arrivals where automation=a.id)
 			from automations a where coalesce(json_extract(body,'$.new'),0) <> (select count(*) from arrivals where automation=a.id)
 		union all select 'session '||session||' has '||asked||' calls in step '||step||' but '||answered||' answers' from (
