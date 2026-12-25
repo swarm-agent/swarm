@@ -61,6 +61,7 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	on("GET /v1/providers", func(r *http.Request) (any, error) {
 		return map[string]any{"providers": c.Providers(r.Context())}, nil
 	})
+	connect(c, on, byAgent)
 	on("GET /v1/folders", func(r *http.Request) (any, error) { return pc.Folders(r.Context()) })
 	on("GET /v1/sessions", func(r *http.Request) (any, error) {
 		limit, err := num(r, "limit", 100, 1000)

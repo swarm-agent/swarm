@@ -24,7 +24,7 @@ type benchmark struct {
 }
 
 // benches use no plan. Those with long parts come first, so that nothing has to wait for them.
-var benches = []benchmark{{"merge", true, true}, {"work", true, true}, {"core", true, true}, {"chat", true, true}, {"usage", true, true}, {"permit", true, true},
+var benches = []benchmark{{"merge", true, true}, {"work", true, true}, {"core", true, true}, {"chat", true, true}, {"usage", true, true}, {"permit", true, true}, {"services", true, true},
 	{"app", true, false}, {"claudecode", false, false}}
 
 // others in the folder bench: two are no benchmarks, and three use the plan of the person.

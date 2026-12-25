@@ -40,6 +40,23 @@ type Chat interface {
 	Close()
 }
 
+// Keyed is a provider that a person connects with a key.
+type Keyed interface {
+	// SetKey tries a key and keeps it. If the service does not take it, the old one stays.
+	// An empty one is forgotten. The key is never in the error.
+	SetKey(ctx context.Context, key string) error
+}
+
+// Paged is a provider that a person connects on a page in the browser.
+type Paged interface {
+	// SignIn begins one and gives the page. It leads back to that port of 127.0.0.1 on
+	// the computer with the browser, where the app waits. A new one ends the one before.
+	SignIn(ctx context.Context, port int) (wire.SignIn, error)
+	// Answer takes the address that the browser was sent back to, from its path on.
+	Answer(ctx context.Context, address string) error
+	SignOut(ctx context.Context) error
+}
+
 // Out takes what the model writes, the moment it arrives. It never waits for a
 // disk or a client.
 type Out interface {
@@ -107,6 +124,9 @@ type Reply struct {
 	Seller string
 	// Paid is wire.Plan or wire.Money, or empty if it is not known.
 	Paid string
+	// Used is how many tokens of what the model holds the conversation takes after this step,
+	// see Model.Context. Usage can be more: it also has what was asked again. 0 if not known.
+	Used int64
 	// Model is the one that answered, by the name its maker gives it. A short name
 	// like "opus" can mean another one tomorrow. Empty if it is not known.
 	Model string
@@ -141,6 +161,10 @@ const (
 	Limit  Kind = "limit"   // the plan or rate limit is used up; see Error.Until
 	Busy   Kind = "busy"    // the service or the network has trouble; later works
 	Bad    Kind = "bad"     // asking again gives the same error
+
+	Full    Kind = "full"    // the conversation no longer fits into the model
+	Cut     Kind = "cut"     // the answer was cut at the length limit; its text so far is there
+	Refused Kind = "refused" // the model or a filter of the service does not want to answer
 )
 
 // Error is a failure whose kind the provider knows.
@@ -210,6 +234,9 @@ func (s Set) Model(ctx context.Context, id string) (Model, bool) {
 	}
 	return list[i], true
 }
+
+// One is the status of one provider that is there.
+func (s Set) One(ctx context.Context, name string) Status { return s.status(ctx, name) }
 
 func (s Set) status(ctx context.Context, name string) Status {
 	st := s[name].Status(ctx)

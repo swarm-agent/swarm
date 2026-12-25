@@ -1,0 +1,125 @@
+package plain
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"swarm/internal/provider"
+)
+
+// Failure sorts what a service says went wrong: the status of its answer or, in a stream, the
+// number of the error, and the body with the error. The services give it in similar ways.
+func (s *Service) Failure(status int, h http.Header, body []byte) *provider.Error {
+	said, word, source := read(body)
+	is := func(words ...string) bool {
+		for _, w := range words {
+			if strings.Contains(word, w) {
+				return true
+			}
+		}
+		return false
+	}
+	text := strings.ToLower(said)
+	about := func(words ...string) bool {
+		for _, w := range words {
+			if strings.Contains(text, w) {
+				return true
+			}
+		}
+		return false
+	}
+	why := ""
+	if said != "" {
+		why = ": " + said
+	}
+	e := &provider.Error{Kind: provider.Bad, Until: until(h), Text: s.Name + " refused the request" + why}
+	paying := func() {
+		e.Kind, e.Until, e.Text = provider.SignIn, time.Time{}, s.Name+" wants to be paid first"+why
+	}
+	switch {
+	case is("context_length_exceeded", "token_limit_exceeded", "string_too_long", "payload_too_large") || status == 413 || h.Get("X-Should-Retry") == "false" && status == 429 ||
+		status/100 == 4 && status != 429 && about("context length", "context window", "prompt is too long", "maximum number of tokens allowed"):
+		e.Kind, e.Until, e.Text = provider.Full, time.Time{}, "The conversation no longer fits into the model. "+s.Name+" says"+cmp.Or(why, " so")
+	case is("content_policy_violation", "content_filter", "refusal"):
+		e.Kind, e.Until, e.Text = provider.Refused, time.Time{}, s.Name+" does not want to answer"+why
+	case status == 401 || is("authentication", "invalid_api_key", "unauthenticated"):
+		// What it says can have a part of the key in it.
+		e.Kind, e.Until, e.Text = provider.SignIn, time.Time{}, s.Name+" does not accept the key or sign-in. Connect it again in the settings."
+	case is("insufficient_quota") || status == 412 || source == "openrouter_credits" || source == "openrouter_key_limit":
+		paying()
+	case status == 402 && e.Until.IsZero():
+		paying()
+	case status == 429 || status == 402 || is("rate_limit", "resource_exhausted"):
+		e.Kind, e.Text = provider.Limit, "The limit of "+s.Name+" is used up for now"+why
+	case status == 403:
+		e.Kind, e.Text = provider.SignIn, s.Name+" does not allow this with your account"+why
+	case status == 408 || status >= 500 || is("overloaded", "unavailable", "server", "timeout"):
+		e.Kind, e.Text = provider.Busy, s.Name+" has trouble now"+cmp.Or(why, fmt.Sprintf(" (%d)", status))
+	}
+	return e
+}
+
+// read finds the text of an error, the words that name its kind, and who set a limit.
+func read(body []byte) (said, word, source string) {
+	body = bytes.TrimSpace(body)
+	var list []json.RawMessage
+	if json.Unmarshal(body, &list) == nil && len(list) > 0 { // Google puts it in a list
+		body = list[0]
+	}
+	var out struct {
+		Error           json.RawMessage
+		Message, Detail any
+	}
+	if json.Unmarshal(body, &out) != nil {
+		return "", "", "" // a page of somebody in between
+	}
+	var in struct {
+		Message  string
+		Code     any
+		Type     any
+		Status   any
+		Metadata struct {
+			ErrorType string `json:"error_type"`
+			Limit     string `json:"limit_source"`
+			Raw       any
+		}
+	}
+	if json.Unmarshal(out.Error, &in) != nil {
+		json.Unmarshal(out.Error, &in.Message)
+	}
+	for _, more := range []any{out.Message, out.Detail} {
+		if t, ok := more.(string); ok && in.Message == "" {
+			in.Message = t
+		}
+	}
+	if raw, ok := in.Metadata.Raw.(string); ok && raw != "" { // what the one behind OpenRouter said
+		in.Message += ": " + raw
+	}
+	in.Message = strings.Join(strings.Fields(in.Message), " ")
+	if len(in.Message) > 500 {
+		in.Message = strings.ToValidUTF8(in.Message[:500], "") + "…"
+	}
+	return in.Message, strings.ToLower(fmt.Sprint(in.Metadata.ErrorType, " ", in.Code, " ", in.Type, " ", in.Status)), in.Metadata.Limit
+}
+
+// until reads when a limit ends, if the service says so.
+func until(h http.Header) time.Time {
+	if s := h.Get("Retry-After"); s != "" {
+		if n, err := strconv.ParseFloat(s, 64); err == nil && n >= 0 && n < 1e8 {
+			return time.Now().Add(time.Duration(n * float64(time.Second)))
+		}
+		if t, err := http.ParseTime(s); err == nil {
+			return t
+		}
+	}
+	if n, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64); err == nil && n > 1e12 { // milliseconds, at OpenRouter
+		return time.UnixMilli(n)
+	}
+	return time.Time{}
+}

@@ -66,6 +66,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `bench/orchestrator` | how well a real model does what a person asks |
 | `bench/agents` | many real agents at the same time on one project; it uses your plan |
 | `bench/provider` | checks a provider with real calls; the same checks for every one |
+| `bench/services` | keys, tools and faults of the services with a plain API, which a stand-in plays by their documentation |
 | `bench/claudecode` | breaks the connection of Claude Code on purpose; free |
 | `docs/api.md` | the API for client authors |
 | `docs/merging.md` | how finished work gets into your branch, and when it does not |
@@ -160,7 +161,7 @@ and every benchmark that uses no plan. It ends with a few lines: the commit, **G
 - Never change the database outside `Core.write`. Never wait for a model, a
   command or the network inside it.
 - Never edit a database version that is already in use. Add the next one.
-- Keys and logins never go into settings, events or logs.
+- Keys and logins never go into settings, events or logs. They are only in `~/.swarm/keys`: see [providers.md](docs/providers.md#keys).
 
 ## License
 

@@ -89,6 +89,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 		c.held = make(chan struct{})
 	}
 	c.judge = c.newJudge()
+	c.judge.Home = dir
 	c.hub = hub{c: c, subs: map[*Sub]struct{}{}, lives: map[string]*Live{}}
 	if c.hub.head, err = head(r); err != nil {
 		wdb.Close()

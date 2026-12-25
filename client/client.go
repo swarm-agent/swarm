@@ -97,6 +97,34 @@ func (c *Client) Create(ctx context.Context, in wire.NewSession) (s wire.Session
 	return
 }
 
+// SetKey connects a provider with a key, or with an empty one forgets it.
+func (c *Client) SetKey(ctx context.Context, provider, key string) (out wire.Provider, err error) {
+	path := "/providers/" + url.PathEscape(provider) + "/key"
+	if key == "" {
+		err = c.call(ctx, "DELETE", path, nil, &out)
+	} else {
+		err = c.call(ctx, "PUT", path, map[string]string{"key": key}, &out)
+	}
+	return
+}
+
+// SignIn begins a sign-in on a page that leads back to a port of this computer.
+func (c *Client) SignIn(ctx context.Context, provider string, port int) (out wire.SignIn, err error) {
+	err = c.call(ctx, "POST", "/providers/"+url.PathEscape(provider)+"/signin", map[string]int{"port": port}, &out)
+	return
+}
+
+// SignedIn hands over the address that the browser was sent back to.
+func (c *Client) SignedIn(ctx context.Context, provider, address string) (out wire.Provider, err error) {
+	err = c.call(ctx, "PUT", "/providers/"+url.PathEscape(provider)+"/signin", map[string]string{"address": address}, &out)
+	return
+}
+
+func (c *Client) SignOut(ctx context.Context, provider string) (out wire.Provider, err error) {
+	err = c.call(ctx, "DELETE", "/providers/"+url.PathEscape(provider)+"/signin", nil, &out)
+	return
+}
+
 // Computer says how busy the computer is that Swarm runs on.
 func (c *Client) Computer(ctx context.Context) (out wire.Computer, err error) {
 	err = c.call(ctx, "GET", "/computer", nil, &out)

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"swarm/internal/provider"
+	"swarm/wire"
 )
 
 type Provider struct{}
@@ -85,8 +86,23 @@ func Text(answerTo string, step, n int, think bool) string {
 }
 
 func (Provider) Status(context.Context) provider.Status {
-	return provider.Status{Name: "Script", About: "Plays a script, for benchmarks.", Ready: true, Models: []provider.Model{{ID: "tokens=20", Name: "Scripted text, not an AI"}}}
+	return provider.Status{Connect: wire.Page, Connected: true, Name: "Script", About: "Plays a script, for benchmarks.", Ready: true, Models: []provider.Model{{ID: "tokens=20", Name: "Scripted text, not an AI"}}}
 }
+
+// SignIn is there to try the way of an answer from the browser: there is nothing to sign in to.
+func (Provider) SignIn(_ context.Context, port int) (wire.SignIn, error) {
+	back := fmt.Sprintf("http://127.0.0.1:%d/signed-in", port)
+	return wire.SignIn{Link: back + "?code=good", Back: back}, nil
+}
+
+func (Provider) Answer(_ context.Context, address string) error {
+	if address != "/signed-in?code=good" {
+		return errors.New("this is no answer to the last sign-in")
+	}
+	return nil
+}
+
+func (Provider) SignOut(context.Context) error { return nil }
 
 func (Provider) Open(_ context.Context, s provider.Setup) (provider.Chat, error) {
 	p, err := Parse(s.Model)

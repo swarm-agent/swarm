@@ -80,6 +80,7 @@ func (p *Provider) Status(ctx context.Context) provider.Status {
 }
 
 func about(s provider.Status) provider.Status {
+	s.Connect, s.Connected = wire.Program, s.Ready
 	s.Name, s.About = "Claude", "Uses your Claude plan through Claude Code. No key needed."
 	s.Recommended = prices.List()[seller].Recommended
 	return s

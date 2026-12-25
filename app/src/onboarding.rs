@@ -62,7 +62,8 @@ impl App {
             .children(server)
     }
 
-    /// The providers; `who_too` says which models are recommended.
+    /// The providers; `who_too` says which models are recommended, and leaves out those that nobody
+    /// needs any more once one is ready: the settings have them all.
     pub fn connect(&self, on: &Entity<Swarm>, who_too: bool, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let s = on.read(cx);
@@ -71,7 +72,7 @@ impl App {
         }
         let (out, waiting) = (s.signed_out, s.signing_in);
         let server = s.place.server.as_ref();
-        let list: Vec<(String, Provider)> = s.providers.iter().map(|(k, p)| (k.clone(), p.clone())).collect();
+        let list: Vec<(String, Provider)> = s.providers.iter().filter(|(_, p)| p.ready || !who_too || !s.is_ready()).map(|(k, p)| (k.clone(), p.clone())).collect();
         col().gap(px(10.)).children(list.into_iter().enumerate().map(|(i, (key, p))| {
             let (ready, on) = (p.ready && !out, on.clone());
             let who = match (p.recommended.get("orchestrator"), p.recommended.get("tasks")) {

@@ -4,8 +4,11 @@ A provider connects Swarm to one AI service or program. Everything Swarm needs
 from it is in [`internal/provider/provider.go`](../internal/provider/provider.go);
 nothing else in Swarm knows which providers exist.
 
+Look first at [what is there](#a-service-with-a-plain-api) for a service with a plain API.
+
 1. Make a package `internal/provider/NAME` with a type that has `Status` and
-   `Open`, and a chat that has `Step` and `Close`.
+   `Open`, and a chat that has `Step` and `Close`. With a key it also has `SetKey`, with a page
+   to sign in on `SignIn`, `Answer` and `SignOut`.
 2. Add one line to `daemon` in `cmd/swarm/main.go` and one to `bench/provider`.
 3. Give `Status` a `Name`, one sentence `About` it, and, when it is not ready, a `Fix`: the
    app shows them to somebody who has never used it. The recommended models come from
@@ -43,7 +46,7 @@ results as the news of the next step.
   a long request can cost more for each token.
 - `Reply.Model` is the model that answered, as the service names it, or empty if it
   does not say. A name that is asked for can stand for another model.
-- Keys and sign-ins never go into errors, `State` or logs.
+- Keys and sign-ins never go into errors, `State` or logs: see [Keys](#keys).
 
 ## Prices
 
@@ -56,18 +59,100 @@ last read.
 Only the normal price counts, not the one for batches, for more speed or for a region. A
 model that is not in the list has no cost until it is; its steps get one at the next start.
 
+## Errors
+
+The kind of a `provider.Error` decides what happens:
+
+| Kind | When | What the core does |
+| --- | --- | --- |
+| `SignIn` | no key, a wrong one, no money, not allowed | ends the step, and the person reads why |
+| `Limit` | too much for now, with `Until` if the service says when it ends | waits, and makes the same step again |
+| `Busy` | the service or the network has trouble | the same, up to six times |
+| `Full` | the conversation no longer fits | ends the step |
+| `Cut` | the answer reached the length limit; its text is kept | ends the step |
+| `Refused` | the model or a filter does not want to answer | ends the step |
+| `Bad` | asking again gives the same | ends the step |
+
+After each of them the next message goes on with the conversation. `Limit` and `Busy` are no failure: the core closes the
+conversation, waits until `Until`, or a little longer each time, and makes the same step again.
+
+**How full it is.** `Model.Context` is how many tokens a model holds and `Reply.Used` how many of them the conversation
+takes after a step. Both are 0 if that is not known, and `Context` also if the provider makes room by itself, as Claude Code
+does. `Set.Model` gives the first. Nothing uses them yet, and `Used` is not saved: Swarm does not make a conversation shorter by itself.
+For one that was opened again, the last step in the database has `input` and `output`, but they are a sum if it was asked more than once.
+
+## A service with a plain API
+
+`internal/provider/plain` has what they all need, so a new one is only its protocol:
+
+- `Service.Stream` asks once and gives each server-sent event. Five minutes without a byte are `Busy`.
+- `plain.Step` around it makes a step again when that can help soon: up to three times in all, with `Out.Restart`. The core does
+  the longer waiting. Return `Service.Broken()` if the stream ended before the answer did, and `plain.Garbled` for a
+  call whose input is no JSON. Count the tokens of each time in `Reply.Requests`.
+- `Service.Failure` sorts an error of the service by its status and what it says. Give it those in a stream too. If a service
+  has words of its own, add them there.
+- `plain.Keyed` is a whole `Status` and `SetKey`: it only needs a `Check` that costs nothing. Without a key it asks nobody.
+- `plain.Models` makes the list of models from the price list. A provider can also take the list from the account.
+
+`internal/provider/completions` is the protocol "chat completions" on top of that. `openrouter` and `fireworks` are the example: each is
+an address, a check, the efforts, and the few fields that only it knows. The thinking that a service wants back is in `State`, with
+the model it is from, because another one may not take it.
+
+In `daemon` give the provider `safe.Of(NAME)` for its secret and `at(NAME)` for its address, which is empty but in a benchmark.
+
+## Keys
+
+`internal/keys` keeps each secret in a file of its own, `~/.swarm/keys/NAME`, that only the user can read (0600, in a folder with 0700).
+
+- The file is the only place. Never put a secret into an error, `State`, a log or a URL. `Service` takes it out of what a service says, and
+  follows no redirect. A `Key` that is printed shows only its file.
+- An agent's command that names the folder waits for the person: `internal/permit` does not ask a model about it. A command can hide what
+  it reads, and with Bypass nothing is looked at. So this is no wall: an agent runs as the person.
+- `Key.Get` reads the file each time, so a key that was changed counts at once, also for agents that work.
+- What a sign-in gave can be one JSON text in such a file. Something that has to outlive signing out, such as the ID of this computer, gets a
+  file of its own. `Key.Renew` is for tokens that run out: many agents can call it with the secret they used, one renews it,
+  and the others get the new one. A stop of the agent does not cut it off.
+
+## A page to sign in on
+
+A provider that has one implements `provider.Paged`; the API and the client have the rest. The browser can be on another computer than Swarm, so
+the provider never listens itself: `SignIn` gets the port where the app waits, and gives the page and the address that it
+leads back to. `Answer` gets that address from its path on, also when it has an error in it. What proves the sign-in (state, verifier) stays in the memory
+of the provider, and it has to check it.
+
+In `Status`, `Connected` without `Ready` is for somebody who is signed in but may not use the plan. Say in `Problem` and `Fix` what
+the person can do. `Fix.Do` is `wire.Page` if signing in again helps, otherwise give a `Link`.
+
+The provider `script` has a page with nothing behind it, to try the way of the answer.
+
+## The stand-in
+
+`bench/services/standin` plays the services on this computer, each under its own path. `swarm daemon --stand-in http://127.0.0.1:PORT` sends
+the providers there. `go run ./bench/services` uses it to check keys, a task with tools and every fault: a wrong key, no money, a limit, busy, a
+connection that is cut, an error in the middle, broken JSON of a call, a conversation that is too long, an answer that is cut or refused.
+
+**This is no proof for the real services.** It does what their documentation says, as we read it. Whether they do that, only
+`go run ./bench/provider NAME/MODEL` shows, with a key that is in Swarm and real calls that cost money.
+
+For a new protocol:
+
+1. Write its place like `completions.go`: read the request into a `Request`, let `Next` say which `Turn` comes, and write it as the service would.
+   Call `Wrong` for everything in a request that the service would not take.
+2. Add it to `places` in `standin.go`, and a model of it to `services` in `bench/services/main.go`. Then it goes through all parts.
+
+A message with `Plan(...)` in it says what the model answers, turn by turn, and which faults come.
+
 ## Not there yet
 
-Claude Code takes care of these itself. A plain API will need them, and the first
-one that does should add them for all:
+- Swarm does not make a conversation shorter when it gets `Full`.
+- Images and files in messages and results.
 
-- a kind of error for a conversation that no longer fits, and how much a model holds;
-- saying that an answer was cut at the length limit, or refused;
-- images and files in messages and results.
+## OpenRouter and Fireworks
 
-An error of the kind `Limit` or `Busy` is no failure: the core closes the conversation, waits
-until `Until`, or a little longer each time, and makes the same step again. A provider only
-has to say which kind it is.
+- Only tried against the stand-in so far.
+- OpenRouter says itself which models can use tools and which efforts they know. Swarm shows those that are also in the price list. Fireworks does not
+  document such a list, so all of the price list are shown, with the efforts from its documentation.
+- The cost is the list price. What OpenRouter really takes can be a little different, because it chooses who runs the model.
 
 ## Claude Code
 

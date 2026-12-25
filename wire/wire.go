@@ -92,16 +92,38 @@ type Provider struct {
 	Ready   bool   `json:"ready"`
 	Problem string `json:"problem,omitempty"` // what is wrong and how to fix it
 	Fix     *Fix   `json:"fix,omitempty"`     // the same as something an app can offer
+	// Connect is how a person connects it: Program, Key or Page. Connected says that there is
+	// a key or a sign-in, which does not mean that it works or may be used: that is Ready.
+	Connect   string `json:"connect"`
+	Connected bool   `json:"connected"`
+	KeyPage   string `json:"key_page,omitempty"` // where to get a key
+	Account   string `json:"account,omitempty"`  // who is signed in, if the service says so
 	// Recommended says which model to use for what: "orchestrator" and "tasks",
 	// like the settings.
 	Recommended map[string]Agent `json:"recommended,omitempty"`
 	Models      []Model          `json:"models"`
 }
 
+// How a person connects a provider.
+const (
+	Program = "program" // it has a sign-in of its own, see Fix.Command
+	Key     = "key"     // PUT /v1/providers/{name}/key
+	Page    = "page"    // POST /v1/providers/{name}/signin
+)
+
+// SignIn is a page that is to be opened in the browser. It leads back to Back, on the same
+// computer as the browser.
+type SignIn struct {
+	Link string `json:"link"`
+	Back string `json:"back"`
+}
+
 // Fix is what makes a provider ready. It has a page to open or a command to run, on
-// the computer of the person and as that person.
+// the computer of the person and as that person. With Do it is a key to paste or a page to
+// sign in on, and Link is only where to get the key.
 type Fix struct {
-	Label   string   `json:"label"` // for a button
+	Do      string   `json:"do,omitempty"` // Key or Page
+	Label   string   `json:"label"`        // for a button
 	Command []string `json:"command,omitempty"`
 	Link    string   `json:"link,omitempty"`
 }
@@ -110,6 +132,7 @@ type Model struct {
 	ID      string   `json:"id"` // what NewSession.Model takes
 	Name    string   `json:"name"`
 	Efforts []string `json:"efforts,omitempty"` // lowest first
+	Context int64    `json:"context,omitempty"` // tokens it holds; missing if that is not known or the provider makes room by itself
 	Price   string   `json:"price,omitempty"`   // its seller and name in the price list, such as "anthropic/claude-opus-5-6"
 }
 

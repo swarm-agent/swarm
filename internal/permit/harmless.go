@@ -2,8 +2,11 @@ package permit
 
 import (
 	"path"
+	"regexp"
 	"slices"
 	"strings"
+
+	"swarm/internal/keys"
 )
 
 // Harmless says that a command only looks at the agent's copy, changes files in it, or
@@ -61,6 +64,21 @@ func (c Command) stays(word string) bool {
 		return !strings.Contains(word, "/")
 	}
 	return word == "" || c.own(word)
+}
+
+var word = regexp.MustCompile(`[A-Za-z0-9_.-]+`)
+
+// keys says that a line names the folder of Swarm, outside the agent's own part of it, and
+// the keys in there. No model has to be asked about that. A line can hide it: then the
+// model has to see it, as with everything else.
+func (c Command) keys(home string) bool {
+	line := strings.NewReplacer(c.Copy, "", c.Tmp, "", "'", "", `"`, "", `\`, "").Replace(c.Line)
+	swarm, secret := false, false
+	for _, w := range word.FindAllString(line, -1) {
+		swarm = swarm || w == path.Base(home) || w == ".swarm"
+		secret = secret || w == keys.Name
+	}
+	return swarm && secret
 }
 
 func always([]string) bool { return true }

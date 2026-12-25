@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -23,9 +24,12 @@ import (
 	"swarm/internal/deliver"
 	"swarm/internal/desktop"
 	"swarm/internal/dev"
+	"swarm/internal/keys"
 	"swarm/internal/orchestrator"
 	"swarm/internal/provider"
 	"swarm/internal/provider/claudecode"
+	"swarm/internal/provider/fireworks"
+	"swarm/internal/provider/openrouter"
 	"swarm/internal/provider/script"
 	"swarm/internal/work"
 	"swarm/wire"
@@ -76,6 +80,7 @@ func main() {
 	f.Usage = func() { fmt.Print(usage) }
 	dir := f.String("dir", filepath.Join(home, ".swarm"), "")
 	scripted := f.Bool("script-model", false, "")
+	standIn := f.String("stand-in", "", "")
 	notify := f.Bool("notify", false, "")
 	projects := f.String("home", home, "")
 	model := f.String("model", "", "")
@@ -89,7 +94,7 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "daemon":
-		err = daemon(*dir, *projects, *scripted, *notify)
+		err = daemon(*dir, *projects, *scripted, *notify, *standIn)
 	case "chat":
 		err = chat(*dir, *model, *effort, *session, strings.Join(f.Args(), " "))
 	case "do":
@@ -151,7 +156,10 @@ func lock(dir string) (*os.File, error) {
 // 32 MB of garbage or more, instead of many times a second while little is in use.
 var spare = make([]byte, 32<<20)
 
-func daemon(dir, home string, scripted, notify bool) error {
+func daemon(dir, home string, scripted, notify bool, standIn string) error {
+	if u, err := url.Parse(standIn); err != nil || standIn != "" && u.Hostname() != "127.0.0.1" {
+		return errors.New("--stand-in is only for benchmarks on this computer") // keys go there
+	}
 	syscall.Umask(0o077) // everything Swarm makes is for this user only
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -167,8 +175,20 @@ func daemon(dir, home string, scripted, notify bool) error {
 		return err
 	}
 	defer l.Close()
+	// at is the address of a service: its own, or a place in the stand-in of a benchmark.
+	at := func(name string) string {
+		if standIn == "" {
+			return ""
+		}
+		return standIn + "/" + name
+	}
+	safe := keys.In(dir)
 	// One line for each provider.
-	providers := provider.Set{"claude": claudecode.New(filepath.Join(dir, "claude"))}
+	providers := provider.Set{
+		"claude":     claudecode.New(filepath.Join(dir, "claude")),
+		"fireworks":  fireworks.New(safe.Of("fireworks"), at("fireworks")),
+		"openrouter": openrouter.New(safe.Of("openrouter"), at("openrouter")),
+	}
 	if scripted {
 		providers["script"] = script.Provider{}
 	}

@@ -167,7 +167,7 @@ func (c *Core) recommended(ctx context.Context, what string) (wire.Agent, error)
 		if a, ok := p.Recommended[what]; ok && p.Ready {
 			return a, nil
 		}
-		if p.Problem != "" {
+		if p.Problem != "" && (p.Connected || p.Connect == wire.Program) { // the others are only not used
 			why = p.Problem
 		}
 	}

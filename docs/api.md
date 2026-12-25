@@ -10,7 +10,9 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | `GET /v1/status` | version, agents working, clients connected; the `commit` that Swarm was built from, if it knows, and whether there was more in it (`changed`); `dev`, see [Dev mode](#dev-mode); and `deliveries`, see [Delivering](#delivering) |
 | `GET /v1/sessions?limit=100` | sessions, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
 | `GET /v1/computer` | the computer Swarm runs on: `name`, `system`, `cores`, how busy it is (`cpu`, from 0 to 1) and its `memory` and `memory_used` in bytes. What the system does not tell is `null` |
-| `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and the `fix` (a `label`, and a `command` to run or a `link` to open), what a person reads (`name`, `about`), the `recommended` model and effort for `orchestrator` and `tasks`, and its `models` with the `efforts` they know and their `price`, the seller and name in the price list |
+| `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and the `fix` (a `label`, and a `command` to run or a `link` to open), how to [connect](#connecting-a-provider) it, what a person reads (`name`, `about`), the `recommended` model and effort for `orchestrator` and `tasks`, and its `models` with the `efforts` they know, their `price`, the seller and name in the price list, and `context`, the tokens they hold, which is missing if Swarm does not have to care |
+| `PUT`, `DELETE /v1/providers/{name}/key` `{key}` | keeps a key that the service takes, or removes it; see [Connecting a provider](#connecting-a-provider) |
+| `POST`, `PUT`, `DELETE /v1/providers/{name}/signin` | begins a sign-in on a page `{port}`, takes its answer `{address}`, or signs out |
 | `POST /v1/sessions` `{key, title, model, effort, repo}` | makes a session. With `repo`, a folder in a Git repository on this computer, the agent has tools and works in its own copy of it; see [agents.md](agents.md). `model` is an `id` from the list above, such as `claude/opus`; without `effort` the provider decides. A `chat` without a `title` is called after its first message |
 | `GET /v1/sessions/{id}` | one session |
 | `GET /v1/sessions/{id}/messages?after=0&limit=200` | messages with a number above `after` |
@@ -41,6 +43,41 @@ exist, 5xx if Swarm could not do it.
 **Keys.** If a request got no answer, nobody knows whether it was done. Send it
 again with the same `key`: Swarm does it once and answers with the session or message that is already
 there.
+
+## Connecting a provider
+
+`connect` says how a person does it, whether or not it is done:
+
+- `program`: a program on Swarm's computer has its own sign-in; `fix` has its `command` or a `link` to get it.
+- `key`: the person pastes one. `key_page` is where to get it.
+- `page`: the person signs in on a page in the browser.
+
+`connected` says that there is a key or a sign-in, and `ready` that Swarm can work with it now. They are two things:
+somebody can be signed in without being allowed to use the plan. Then `problem` says so in a sentence for the
+person, and `fix` what to do: `do` is `key` (ask for one) or `page` (sign in, maybe again), and without `do` there
+is a `link` to open or a `command`. `label` is for the button. `account` is who is signed in, if that is known.
+
+**A key.** `PUT .../key` `{"key": "..."}` asks the service first. If it does not take the key, the answer is 400 with
+the reason and the old key stays. If it cannot be reached now, the key is kept and `problem` says so. The answer is the provider as
+in `GET /v1/providers`. A key counts from the next request of every agent on. `DELETE .../key` removes it. No answer ever has a key in it.
+
+**A page.** The page sends the browser back to 127.0.0.1, which is the computer with the browser, and Swarm can be on another. So the app waits there:
+
+1. Listen on a free port of 127.0.0.1.
+2. `POST .../signin` `{"port": 54321}` gives `{"link", "back"}`. Open `link` in the browser.
+3. The browser asks your port for the path of `back` with something behind it. Answer with a short page such as "You can go back to
+   Swarm". Ignore every other path.
+4. `PUT .../signin` `{"address": "/auth/callback?code=..."}`: the path and all behind it, as it came, also if it has an `error` in it. The
+   answer is the provider, or 400 with the reason.
+
+The address is secret: do not show or save it. The rest of the sign-in stays in Swarm, so the address is of no use elsewhere. A new `POST`
+ends the sign-in before it. `DELETE .../signin` signs out.
+
+Commands of agents are refused here. There is no event when a provider changes: use the answer, or ask again.
+
+**To choose a model**, take the `models` of every provider that is `ready`, with the `efforts` of each, and put it into the setting
+`orchestrator` or `tasks`. `recommended` can be missing or have a model that is not in the list. A list can have hundreds
+of models, the recommended ones first, so let people search in it.
 
 ## The live stream
 

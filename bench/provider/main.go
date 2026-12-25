@@ -4,7 +4,8 @@
 //	go run ./bench/provider claude/haiku
 //
 // Every provider must pass the same checks, so the rest of Swarm never needs to
-// know which one an agent uses. It costs about 15 short answers.
+// know which one an agent uses. It costs about 15 short answers. A provider with a key needs one
+// that is in Swarm already.
 package main
 
 import (
@@ -22,8 +23,11 @@ import (
 	"syscall"
 	"time"
 
+	"swarm/internal/keys"
 	"swarm/internal/provider"
 	"swarm/internal/provider/claudecode"
+	"swarm/internal/provider/fireworks"
+	"swarm/internal/provider/openrouter"
 )
 
 var (
@@ -280,7 +284,13 @@ func main() {
 		panic(err)
 	}
 	defer os.RemoveAll(dir)
-	all = provider.Set{"claude": claudecode.New(filepath.Join(dir, "claude"))}
+	home, _ := os.UserHomeDir()
+	safe := keys.In(filepath.Join(home, ".swarm")) // those that the person has given to Swarm
+	all = provider.Set{
+		"claude":     claudecode.New(filepath.Join(dir, "claude")),
+		"fireworks":  fireworks.New(safe.Of("fireworks"), ""),
+		"openrouter": openrouter.New(safe.Of("openrouter"), ""),
+	}
 	if len(os.Args) == 3 {
 		write()
 		return

@@ -23,6 +23,7 @@ const (
 // Judge asks a model about commands. Opening a chat with one can take seconds, so some
 // are open before they are needed.
 type Judge struct {
+	Home string // the folder of Swarm, whose keys no agent reads without being allowed to
 	open func(system string) (chat provider.Chat, model string, err error)
 	now  chan struct{}
 
@@ -54,6 +55,9 @@ type Asked struct {
 func (j *Judge) Look(ctx context.Context, c Command) (Risk, Asked, error) {
 	if len(c.Line) > mostLine {
 		return Risk{true, fmt.Sprintf("it is %d KB long, too much to check", len(c.Line)>>10)}, Asked{}, nil
+	}
+	if c.keys(j.Home) {
+		return Risk{true, "it could read the keys of your AI services"}, Asked{}, nil
 	}
 	key := c.Copy + "\x00" + c.Line
 	j.mu.Lock()
