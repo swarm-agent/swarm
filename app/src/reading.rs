@@ -45,7 +45,7 @@ struct Seen {
     offset: Pixels,
     blank: Pixels,
     height: Pixels,
-    view: Pixels,
+    window: Pixels,
     parts: Vec<(Part, Pixels, Pixels)>,
 }
 
@@ -103,14 +103,17 @@ impl Reading {
             self.scroll.scroll_to_bottom();
         }
         // Text can also go away, such as when a step is made again. Then there is room left
-        // at the end, or what is read would move down.
-        let least = if s.follow { px(0.) } else { s.height - (most + now).max(px(0.)) };
-        Conversation { reading: self.clone(), least: least.max(px(0.)), parts }
+        // at the end, or what is read would move down. New text fills it, and it is gone when
+        // the person turns the wheel. The view can reach below all there is, see `prepaint`.
+        let least = if s.follow { px(0.) } else { s.height - (most + now) };
+        Conversation { reading: self.clone(), now, least: least.max(px(0.)), parts }
     }
 }
 
 pub struct Conversation {
     reading: Reading,
+    /// The scroll offset that the person left.
+    now: Pixels,
     least: Pixels,
     parts: Vec<(Part, AnyElement)>,
 }
@@ -157,8 +160,8 @@ impl Element for Conversation {
         }
         // The first part in view that is still there keeps its place. This is known only
         // now, so what is drawn moves in this frame and the offset is right for the next.
-        let mut by = px(0.);
-        let mut missing = None;
+        let laid = offset.y;
+        let height = window.viewport_size().height;
         // Text that is being written comes a little after the messages. Later nobody wants to
         // be taken away from the end any more.
         if s.missed.is_some_and(|m| m.elapsed() > Duration::from_secs(2)) {
@@ -169,33 +172,36 @@ impl Element for Conversation {
             s.missed.get_or_insert_with(Instant::now);
         }
         if let Some(to) = there {
-            by = to.min(-offset.y);
-            offset.y += by;
+            // Below it can be less than there was. `show` leaves room for that.
+            offset.y += to.min(-offset.y);
             scroll.set_offset(offset);
-            // Below it can be less than there was.
-            missing = Some((-offset.y - scroll.max_offset().height).max(px(0.)));
             (s.follow, s.wanted) = (false, None);
             window.on_next_frame(|window, _| window.refresh());
         } else if !s.follow {
+            // What is below the conversation can go away too, such as a command that waited for
+            // an answer. The view is higher then, and must not pull the text down. Only a higher
+            // window does that.
+            if height <= s.window {
+                offset.y = offset.y.min(self.now);
+            }
             let (from, to) = (-offset.y, view.size.height - offset.y);
             let in_view = s.parts.iter().filter(|p| p.0 != Part::Passing && p.2 > from && p.1 < to);
-            by = in_view.filter_map(|old| Some(old.1 - parts.iter().find(|p| p.0 == old.0)?.1)).next().unwrap_or(by).min(-offset.y);
-            if by != px(0.) {
-                offset.y += by;
+            let by = in_view.filter_map(|old| Some(old.1 - parts.iter().find(|p| p.0 == old.0)?.1)).next().unwrap_or(px(0.)).min(-offset.y);
+            offset.y += by;
+            if offset.y != laid {
                 scroll.set_offset(offset);
                 // What scrolls along above the conversation.
                 window.on_next_frame(|window, _| window.refresh());
             }
         }
-        // More room can bring the end into view without the wheel.
-        s.turned |= view.size.height > s.view && s.blank <= px(0.);
-        (s.offset, s.blank, s.height, s.view, s.parts) = (offset.y, bounds.bottom() - end, bounds.size.height, view.size.height, parts);
-        if let Some(missing) = missing {
-            s.height += missing;
-            s.turned = false;
+        // A higher window can bring the end into view without the wheel.
+        if there.is_none() && height > s.window && s.window > px(0.) {
+            s.turned = true;
+            window.on_next_frame(|window, _| window.refresh());
         }
+        (s.offset, s.blank, s.height, s.window, s.parts) = (offset.y, bounds.bottom() - end, bounds.size.height, height, parts);
         drop(s);
-        window.with_element_offset(point(px(0.), by), |window| {
+        window.with_element_offset(point(px(0.), offset.y - laid), |window| {
             for (_, p) in &mut self.parts {
                 p.prepaint(window, cx);
             }
