@@ -3,6 +3,9 @@
 Runs many AI agents in parallel, in the background. Everything it does goes
 through one API; the app, the command line and other programs are all clients.
 
+**This is a new Swarm, written from scratch and still in development.** It shares no code with the
+versions up to v0.1.59, which stay under Releases and in the history of this repository.
+
 You talk to the Orchestrator. It knows your projects, starts agents for what you ask,
 and tells you when they are done.
 
@@ -106,3 +109,7 @@ Agents that work on Swarm itself build it quickly with the environment in
   command or the network inside it.
 - Never edit a database version that is already in use. Add the next one.
 - Keys and logins never go into settings, events or logs.
+
+## License
+
+Apache-2.0, see [LICENSE](LICENSE). `app/patches` holds changed copies of two libraries with their own licenses.
