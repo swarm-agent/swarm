@@ -16,6 +16,7 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | `GET /v1/sessions/{id}/messages?after=0&limit=200` | messages with a number above `after` |
 | `POST /v1/sessions/{id}/messages` `{key, text}` | sends a message and starts the agent. A busy agent sees it at its next step. If it had ended, it gets its copy back with all its work |
 | `POST /v1/sessions/{id}/stop` | stops the agent and what it runs, and keeps its text and work so far |
+| `POST /v1/stop` `{chat}` | stops a chat with all of its tasks, or without `chat` everything that works, and says how many it `stopped`. Without `chat` the automations are paused too, if there are any, until the setting `automations` is `{"paused": false}`. Finished work that only waits to go in still does |
 | `POST /v1/sessions/{id}/answer` `{call, allow}` | the person's answer to the risky command that the session waits with; `call` is from its `asks` |
 | `GET /v1/folders` | the Git repositories in the person's home folder, used last first: `path`, `name` (`~/…`) and when it was `used`. It only looks, and takes about a second |
 | `GET /v1/projects`, `POST /v1/projects` `{name, nicknames, about, folders, notes}` | the project cards; `folders` are Git repositories on this computer |
@@ -67,6 +68,8 @@ Each `data` line is one update. Apply `text` first, then `events`.
     With `rests`, a running agent waits until that time, because the plan is used up or the
     service is too busy; `error` says which. Then it goes on by itself. Nobody has to do
     anything, and a stop works meanwhile.
+    `since` is when it came into its status, so for a running one how long it works. `cost_nanos`
+    is what its steps have cost so far, of a chat without its tasks; `unpriced` steps are missing in it.
   - `message`: a finished message without its text. If your live copy has the
     same `step` and `try` and as many bytes as `text_bytes` and `think_bytes`,
     it is the message. If not, get it with `after=n-1&limit=1`.

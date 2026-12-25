@@ -144,6 +144,9 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		return wire.Session{}, err
 	}
 	s.Updated, s.Merging = t.now, s.landing
+	if s.Status != was {
+		s.Since = t.now
+	}
 	if s.Status != wire.Running {
 		s.Rests, s.asking = 0, nil
 	}
@@ -164,8 +167,9 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		}
 		settles = string(b)
 	}
-	if _, err := t.exec("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,asks=? where id=?",
-		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, asks, id); err != nil {
+	// The cost is what the steps say, also those that f has just counted.
+	if err := t.row("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,asks=?,since=? where id=? returning cost,unpriced",
+		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, asks, s.Since, id).Scan(&s.Cost, &s.Unpriced); err != nil {
 		return wire.Session{}, err
 	}
 	if err := t.event(wire.Event{Session: &s.Session}); err != nil {
@@ -183,9 +187,9 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 }
 
 func (t *Tx) newSession(s wire.Session, key, base string) error {
-	s.Status, s.Created, s.Updated = wire.Idle, t.now, t.now
-	if _, err := t.exec("insert into sessions(id,key,kind,chat,project,environment,title,model,effort,repo,base,target,automation,status,created,updated) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-		s.ID, nullable(key), s.Kind, s.Chat, s.Project, s.Environment, s.Title, s.Model, s.Effort, s.Repo, base, s.Into, s.Automation, s.Status, s.Created, s.Updated); err != nil {
+	s.Status, s.Created, s.Updated, s.Since = wire.Idle, t.now, t.now, t.now
+	if _, err := t.exec("insert into sessions(id,key,kind,chat,project,environment,title,model,effort,repo,base,target,automation,status,created,updated,since) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		s.ID, nullable(key), s.Kind, s.Chat, s.Project, s.Environment, s.Title, s.Model, s.Effort, s.Repo, base, s.Into, s.Automation, s.Status, s.Created, s.Updated, s.Since); err != nil {
 		return err
 	}
 	return t.event(wire.Event{Session: &s})
@@ -340,6 +344,65 @@ func (c *Core) Send(ctx context.Context, session, key, text string) (m wire.Mess
 // Stop ends the step that is running and keeps what it wrote so far.
 func (c *Core) Stop(ctx context.Context, session string) error {
 	return c.stop(ctx, session, errStopped)
+}
+
+// StopAll stops a chat with all of its tasks, or without a chat everything that
+// works, and says how many it were. Then automations are paused too, if there are any, or the next
+// one would begin it all again. Finished work that only waits to go in still does.
+func (c *Core) StopAll(ctx context.Context, chat string) (stopped int, err error) {
+	which, args := "", []any{wire.Running}
+	if chat != "" {
+		s, err := c.Session(ctx, chat)
+		if err != nil {
+			return 0, err
+		}
+		if s.Kind != wire.Chat {
+			return 0, Refused{fmt.Errorf("%s is not a chat", chat)}
+		}
+		which, args = " and (id=? or chat=?)", append(args, chat, chat)
+	} else {
+		var some bool
+		if err := c.r.QueryRowContext(ctx, "select exists(select 1 from automations where at>0)").Scan(&some); err != nil {
+			return 0, err
+		}
+		if some {
+			if err := c.SetSetting(ctx, wire.Setting{Key: Pause, Value: json.RawMessage(`{"paused":true}`)}); err != nil {
+				return 0, err
+			}
+		}
+	}
+	// A task that ends just now wakes its chat, and a chat that is about to stop can
+	// still start a task. So it looks again until nothing works.
+	seen := map[string]bool{}
+	for {
+		var ids []string
+		rows, err := c.r.QueryContext(ctx, "select id from sessions where status=?"+which+" order by kind", args...)
+		if err != nil {
+			return len(seen), err
+		}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return len(seen), err
+			}
+			ids = append(ids, id)
+			seen[id] = true
+		}
+		if err := rows.Err(); err != nil || len(ids) == 0 {
+			return len(seen), err
+		}
+		failed := make(chan error, len(ids))
+		for _, id := range ids {
+			go func() { failed <- c.stop(ctx, id, errStopped) }()
+		}
+		for range ids {
+			err = errors.Join(err, <-failed)
+		}
+		if err != nil {
+			return len(seen), err
+		}
+	}
 }
 
 func (c *Core) stop(ctx context.Context, session string, why error) error {

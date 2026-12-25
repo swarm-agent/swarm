@@ -178,6 +178,14 @@ create index sessions_automation on sessions(automation, created desc) where aut
 -- A command can wait until the person allows it.
 alter table sessions add column asks text not null default ''; -- it and the answer, as JSON
 create index sessions_asks on sessions(id) where asks <> '';
+`, `
+-- What a session has cost so far, and since when it is in its state. The cost repeats
+-- what steps says, and changes together with it.
+alter table sessions add column cost integer not null default 0;
+alter table sessions add column unpriced integer not null default 0; -- steps whose price is not known
+alter table sessions add column since integer not null default 0;
+update sessions set since=updated, cost=coalesce((select sum(cost) from steps where session=sessions.id),0),
+	unpriced=(select count(*)-count(cost) from steps where session=sessions.id);
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
@@ -235,6 +243,8 @@ func Check(dir string) ([]string, error) {
 			from sessions s where messages <> (select count(*) from messages where session=s.id)
 		union all select 'session '||id||' counts '||steps||' steps but has '||(select count(*) from steps where session=s.id and n>0)
 			from sessions s where steps <> (select count(*) from steps where session=s.id and n>0)
+		union all select 'the cost of session '||id||' is not that of its steps' from sessions s
+			where (cost,unpriced) <> (select coalesce(sum(cost),0), count(*)-count(cost) from steps where session=s.id)
 		union all select distinct 'session '||p.session||' has leftover text of finished step '||p.step
 			from partial p join sessions s on s.id=p.session where p.step <= s.steps
 		union all select 'the totals of session '||session||' are not those of its steps' from (

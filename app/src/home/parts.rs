@@ -1,7 +1,7 @@
 //! The small parts of the main screen.
 
 use gpui::prelude::*;
-use gpui::{Context, Div, FontWeight, SharedString, Stateful, div, px, relative};
+use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Stateful, div, px, relative};
 
 use super::Page;
 use crate::app::App;
@@ -97,6 +97,7 @@ impl App {
         let to = session.id.clone();
         row()
             .id(id)
+            .group("line")
             .w_full()
             .px(px(10.))
             .py(px(7.))
@@ -108,32 +109,48 @@ impl App {
             .on_click(cx.listener(move |a, _, window, cx| a.open(&to, window, cx)))
     }
 
-    /// One thread, with how many agents work for it, or how long ago it changed.
+    /// One thread: how many agents work for it, what the Orchestrator does, what it has
+    /// cost, and stop. One in which nothing works says it in short.
     pub fn thread_row(&self, i: usize, x: &Session, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
-        let w = self.swarm.read(cx).world();
-        let working = w.working(|a| a.chat == x.id);
-        let busy = working > 0 || x.state() == State::Working;
-        let asks = w.asking().iter().any(|a| a.chat == x.id || a.id == x.id);
-        self.line(("thread", i), x, cx)
-            .child(cut(14.5, x.name()))
-            .child(match (busy, working) {
-                _ if asks => sign(&t, State::Asks),
-                (true, 0) => sign(&t, State::Working),
-                (true, n) => row().flex_none().gap(px(5.)).child(small(&t, n.to_string()).text_color(t.muted)).child(sign(&t, State::Working)),
-                _ => small(&t, brief(x.updated)).flex_none(),
-            })
+        let about = self.swarm.read(cx).world().thread(x);
+        let (runs, cost) = (about.runs(), if about.cost > 0 { dollars(about.cost) } else { String::new() });
+        let end = match () {
+            _ if about.asks > 0 => sign(&t, State::Asks),
+            _ if runs > 0 => sign(&t, State::Working),
+            _ => small(&t, brief(x.updated)).flex_none(),
+        };
+        let line = |left: String, right: AnyElement| row().h(px(21.)).justify_between().child(small(&t, left)).child(right);
+        let cost = small(&t, cost).into_any_element();
+        self.line(("thread", i), x, cx).child(
+            col().flex_1().min_w_0().child(row().gap(px(10.)).child(cut(14.5, x.name())).child(end)).map(|d| match (runs, about.agents) {
+                (0, 0) => d,
+                (0, _) => d.child(line(about.agents(), cost)),
+                _ => d.child(line(about.agents(), self.stop("row", &x.id, runs, cx).into_any_element())).child(line(about.lead().into(), cost)),
+            }),
+        )
     }
 
-    /// One agent: what it is for, and what it does or how it ended.
-    pub fn agent_row(&self, place: &'static str, x: &Session, short: bool, cx: &Context<Self>) -> Stateful<Div> {
+    /// One agent: what it is for, what it does or how it ended, how long, and the cost.
+    pub fn agent_row(&self, place: &'static str, x: &Session, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
-        let n = x.id.bytes().fold(0usize, |n, b| n.wrapping_mul(31).wrapping_add(b as usize));
-        let row = self.line((place, n), x, cx).child(sign(&t, x.state()));
-        if short {
-            return row.py(px(5.)).child(cut(13.5, x.name()).text_color(t.muted));
+        self.line((place, number(&x.id)), x, cx).child(sign(&t, x.state())).child(cut(14., x.name())).child(small(&t, self.what(x, cx)).flex_none().max_w(px(240.)).truncate()).child(self.agent_end(place, x, cx))
+    }
+
+    /// The same where there is little room.
+    pub fn agent_card(&self, x: &Session, cx: &Context<Self>) -> Stateful<Div> {
+        let t = self.theme;
+        let row_ = self.line(("right", number(&x.id)), x, cx).py(px(5.));
+        if !x.runs() {
+            return row_.child(sign(&t, x.state())).child(cut(13.5, x.name()).text_color(t.muted)).child(self.agent_end("right", x, cx));
         }
-        row.child(cut(14., x.name())).child(small(&t, self.what(x, cx)).flex_none().max_w(px(240.)).truncate())
+        row_.items_start().child(sign(&t, x.state()).mt(px(3.))).child(
+            col()
+                .flex_1()
+                .min_w_0()
+                .child(cut(13.5, x.name()))
+                .child(row().gap(px(8.)).child(cut(12.5, self.what(x, cx)).text_color(t.faint)).child(self.agent_end("right", x, cx))),
+        )
     }
 
     /// What an agent does now, or when and how it ended.
@@ -213,6 +230,11 @@ impl App {
         }
     }
 
+}
+
+/// A number for each ID, which is what GPUI tells the parts of a list apart by.
+fn number(id: &str) -> usize {
+    id.bytes().fold(0usize, |n, b| n.wrapping_mul(31).wrapping_add(b as usize))
 }
 
 /// How long ago, as short as it can be.

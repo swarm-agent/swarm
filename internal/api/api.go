@@ -88,6 +88,14 @@ func Handler(c *core.Core, pc Computer) http.Handler {
 		}
 		return c.Session(r.Context(), r.PathValue("id"))
 	})
+	on("POST /v1/stop", func(r *http.Request) (any, error) {
+		var in struct{ Chat string }
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		n, err := c.StopAll(r.Context(), in.Chat)
+		return map[string]int{"stopped": n}, err
+	})
 	on("POST /v1/sessions/{id}/answer", func(r *http.Request) (any, error) {
 		var in wire.Answer
 		if err := body(r, &in); err != nil {

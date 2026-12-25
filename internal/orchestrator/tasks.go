@@ -208,22 +208,46 @@ func (b *bench) lines(ctx context.Context, tasks []wire.Session) (string, error)
 		if t.Asks != nil {
 			rests = ", waits until the person allows a risky command in the app (" + t.Asks.Why + ")"
 		}
-		s = append(s, fmt.Sprintf("%s %s: %q in %s, %s%s%s", t.ID, said(t), t.Title, where, ago(t.Updated), chat, rests))
+		s = append(s, fmt.Sprintf("%s %s: %q in %s, %s, cost %s%s%s", t.ID, said(t), t.Title, where, since(t), cost(t), chat, rests))
 	}
 	return strings.Join(s, "\n"), nil
 }
 
+// since says how long a task works already, or when it ended.
+func since(t wire.Session) string {
+	if t.Status == wire.Running {
+		return "for " + long(t.Since)
+	}
+	return ago(t.Since)
+}
+
+func cost(t wire.Session) string {
+	s := fmt.Sprintf("$%.2f", float64(t.Cost)/1e9)
+	if t.Unpriced > 0 {
+		s += " and steps without a known price"
+	}
+	return s
+}
+
 func ago(at int64) string {
+	if time.Since(time.UnixMilli(at)) < time.Minute {
+		return "just now"
+	}
+	return long(at) + " ago"
+}
+
+// long is how long ago something was.
+func long(at int64) string {
 	d := time.Since(time.UnixMilli(at))
 	switch {
 	case d < time.Minute:
-		return "just now"
+		return "less than a minute"
 	case d < time.Hour:
-		return fmt.Sprintf("%d min ago", int(d.Minutes()))
+		return fmt.Sprintf("%d min", int(d.Minutes()))
 	case d < 48*time.Hour:
-		return fmt.Sprintf("%d h ago", int(d.Hours()))
+		return fmt.Sprintf("%d h", int(d.Hours()))
 	}
-	return fmt.Sprintf("%d days ago", int(d.Hours()/24))
+	return fmt.Sprintf("%d days", int(d.Hours()/24))
 }
 
 func (b *bench) task(ctx context.Context, t wire.Session) (string, error) {

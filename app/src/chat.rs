@@ -24,6 +24,8 @@ enum End {
     /// It stopped with a question, or could not make it work.
     Open,
     Failed,
+    /// By the person.
+    Stopped,
 }
 
 /// Swarm tells the Orchestrator how an agent ended, in words for it. A person only needs
@@ -35,6 +37,7 @@ fn ended(text: &str) -> Option<(&str, End)> {
         h if h.starts_with("ended without") => End::Open,
         h if h.starts_with("ended") && h.contains("finished but not in ") => End::Waits,
         h if h.starts_with("ended") => End::Done,
+        h if h.starts_with("been stopped") => End::Stopped,
         _ => End::Failed,
     };
     Some((title, end))
@@ -139,14 +142,24 @@ impl App {
             row().justify_end().child(div().max_w(px(460.)).px(px(16.)).py(px(10.)).rounded(px(14.)).bg(t.accent.opacity(0.14)).text_size(px(15.)).line_height(px(23.)).text_color(t.text).child(text.trim().to_string())).into_any_element()
         };
         let mut show = None;
-        for m in &s.messages {
+        let mut stopped = 0; // many can be stopped at once, and that is one line
+        for (i, m) in s.messages.iter().enumerate() {
             match m.role.as_str() {
                 "user" => parts.push(bubble(&m.text)),
+                "update" if matches!(ended(&m.text), Some((_, End::Stopped))) => {
+                    stopped += 1;
+                    let next = s.messages.get(i + 1).is_some_and(|m| m.role == "update" && matches!(ended(&m.text), Some((_, End::Stopped))));
+                    if !next {
+                        let what = if stopped == 1 { ended(&m.text).map(|(title, _)| title.to_string()).unwrap_or_default() } else { count(stopped, "agent") };
+                        parts.push(small(&t, format!("You stopped {what}")).into_any_element());
+                        stopped = 0;
+                    }
+                }
                 "update" => parts.push(match ended(&m.text) {
                     Some((title, End::Done)) => done_line(&t, format!("Finished: {title}")).into_any_element(),
                     Some((title, End::Waits)) => small(&t, format!("Finished, but not in yet: {title}")).into_any_element(),
                     Some((title, End::Open)) => small(&t, format!("Not finished: {title}")).into_any_element(),
-                    Some((title, End::Failed)) => small(&t, format!("Did not finish: {title}")).text_color(t.err).into_any_element(),
+                    Some((title, End::Failed | End::Stopped)) => small(&t, format!("Did not finish: {title}")).text_color(t.err).into_any_element(),
                     // What an automation did, or what it wants done: the lines that are quoted.
                     None => {
                         let quoted: Vec<_> = m.text.lines().filter_map(|l| l.strip_prefix('>')).map(str::trim).collect();
@@ -162,7 +175,7 @@ impl App {
                     let (started, other): (Vec<Call>, Vec<Call>) = s.answered(m).into_iter().partition(|c| c.name == "start_task");
                     parts.extend(did(&other, true).into_iter().map(|l| done_line(&t, l).into_any_element()));
                     let ids = started.iter().filter_map(|c| s.world().agents(|a| s.answer(&c.id).is_some_and(|m| m.text.contains(&a.id))).first().map(|a| a.id.clone()));
-                    let rows: Vec<_> = ids.collect::<Vec<_>>().iter().filter_map(|id| s.world().session(id)).map(|a| self.agent_row("said", a, false, cx)).collect();
+                    let rows: Vec<_> = ids.collect::<Vec<_>>().iter().filter_map(|id| s.world().session(id)).map(|a| self.agent_row("said", a, cx)).collect();
                     if !rows.is_empty() {
                         parts.push(panel(&t).p(px(5.)).children(rows).into_any_element());
                     }
@@ -196,7 +209,8 @@ impl App {
     pub fn composer(&self, on: bool, cx: &Context<Self>) -> Div {
         let t = self.theme;
         // Something can also be said while it works.
-        let stop = self.swarm.read(cx).running && self.input.read(cx).is_empty();
+        let s = self.swarm.read(cx);
+        let (stop, open) = (s.running && self.input.read(cx).is_empty(), s.open.clone());
         row()
             .w_full()
             .key_context("Composer")
@@ -213,7 +227,7 @@ impl App {
             .child(div().flex_1().min_w_0().py(px(7.)).text_size(px(15.)).text_color(t.text).child(self.input.clone()))
             .map(|d| {
                 if stop {
-                    d.child(button(&t, "stop", "Stop", false, true).on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.halt(cx)))))
+                    d.child(button(&t, "stop", "Stop", false, true).on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.halt(&open, false, cx)))))
                 } else {
                     d.child(button(&t, "send", "Send", false, on).when(on, |d| d.on_click(cx.listener(|a, _, window, cx| a.send(window, cx)))))
                 }

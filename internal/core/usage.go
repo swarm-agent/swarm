@@ -33,6 +33,9 @@ func (t *Tx) count(s wire.Step, r provider.Reply) error {
 		s.Input, s.CacheRead, s.CacheWrite, s.Output, cost, unpriced); err != nil {
 		return err
 	}
+	if _, err := t.exec("update sessions set cost=cost+?, unpriced=unpriced+? where id=?", cost, unpriced, s.Session); err != nil {
+		return err
+	}
 	return t.event(wire.Event{Step: &s})
 }
 
@@ -95,6 +98,9 @@ func (c *Core) priceOld() error {
 			}
 			if _, err := t.exec("update usage set cost=cost+?, unpriced=unpriced-1 where at=? and session=? and model=? and served=? and place=? and result=? and paid=?",
 				n, s.Ended/quarter*quarter, s.Session, s.Model, s.Served, s.Place, s.Result, s.Paid); err != nil {
+				return err
+			}
+			if _, err := t.exec("update sessions set cost=cost+?, unpriced=unpriced-1 where id=?", n, s.Session); err != nil {
 				return err
 			}
 		}

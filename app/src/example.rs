@@ -49,7 +49,8 @@ pub fn world() -> World {
     for (t, (title, project, agents, working, min)) in THREADS.into_iter().enumerate() {
         let chat = format!("t{t}");
         let status = |on| if on { "running" } else { "idle" }.to_string();
-        w.sessions.push(Session { id: chat.clone(), kind: "chat".into(), title: title.into(), status: status(t == 0), updated: at - min * 60_000, ..Default::default() });
+        w.sessions.push(Session { id: chat.clone(), kind: "chat".into(), title: title.into(), status: status(t == 0), since: at - min * 60_000, updated: at - min * 60_000, ..Default::default() });
+        w.spent.insert(chat.clone(), agents as i64 * 730_000_000 + 410_000_000);
         for a in 0..agents {
             let id = format!("{chat}a{a}");
             let failed = a >= working && a % 17 == 13;
@@ -67,6 +68,8 @@ pub fn world() -> World {
                 into: "main".into(),
                 merged: if a < working || failed { String::new() } else { format!("example-{t}-{a}") },
                 asks: ASKS.iter().find(|x| (x.0, x.1) == (t, a)).map(|x| Ask { call: "example".into(), command: x.2.into(), why: x.3.into(), at: at - 60_000 }),
+                cost_nanos: (a as i64 * 37 % 90 + 12) * 10_000_000,
+                since: at - (min + if a < working { a as i64 * 3 % 19 } else { a as i64 * 3 }) * 60_000,
                 updated: at - (min + if a < working { 0 } else { a as i64 * 3 }) * 60_000,
                 ..Default::default()
             });

@@ -194,7 +194,7 @@ impl App {
                     .children(w.automated.iter().find(|u| u.group.get("automation") == Some(&a.id)).map(|u| small(&t, format!("{} at list price in the last 30 days", dollars(u.cost_nanos)))))
                     .child(match runs.is_empty() {
                         true => small(&t, if a.same { "It goes on in its thread, so its runs are there." } else { "No runs to show." }),
-                        false => col().children(runs.iter().take(20).map(|r| self.agent_row("run", r, false, cx))),
+                        false => col().children(runs.iter().take(20).map(|r| self.agent_row("run", r, cx))),
                     }),
             )
         })

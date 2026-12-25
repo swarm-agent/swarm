@@ -23,6 +23,8 @@ pub struct App {
     pub picking: Option<Role>,
     /// The project that is about to be removed, if the person is sure.
     pub removing: Option<String>,
+    /// The button that stops more than one was clicked once: which one.
+    pub stopping: Option<String>,
     /// The first start is over.
     inside: bool,
     /// With the bar to try things out.
@@ -64,7 +66,7 @@ impl App {
         })
         .detach();
         window.focus(&input.focus_handle(cx));
-        App { swarm, theme, light: false, input, scroll: ScrollHandle::new(), focus: cx.focus_handle(), page: Page::Thread, picking: None, removing: None, inside: false, trial }
+        App { swarm, theme, light: false, input, scroll: ScrollHandle::new(), focus: cx.focus_handle(), page: Page::Thread, picking: None, removing: None, stopping: None, inside: false, trial }
     }
 
     pub fn send(&mut self, _: &mut Window, cx: &mut Context<Self>) {
@@ -90,7 +92,7 @@ impl App {
     }
 
     pub fn show(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        (self.page, self.picking, self.removing) = (page, None, None);
+        (self.page, self.picking, self.removing, self.stopping) = (page, None, None, None);
         if matches!(page, Page::Automations | Page::Settings) {
             self.start_with_computer(None, cx);
         }

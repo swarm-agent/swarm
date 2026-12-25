@@ -256,6 +256,7 @@ impl Swarm {
             (s.world.projects, s.world.automations, s.world.sessions) = (projects, automations, sessions);
             s.loaded = true;
             s.follow(seq, cx);
+            s.look_at_agents(cx);
             // Setting up was not finished the last time: go on there.
             if s.world.projects.is_empty()
                 && let Some(id) = s.world.threads().first().map(|c| c.id.clone())
@@ -305,9 +306,10 @@ impl Swarm {
                         return;
                     }
                     let (at, midnight) = (now(), clock(now()).1);
-                    let ask = move |api: Api| Ok((api.usage(midnight, "")?, api.usage(at - 23 * HOUR, "hour")?, api.usage(at - 30 * 24 * HOUR, "project")?, api.usage(at - 30 * 24 * HOUR, "automation")?));
+                    let ask = move |api: Api| Ok((api.usage(midnight, "")?, api.usage(at - 23 * HOUR, "hour")?, api.usage(at - 30 * 24 * HOUR, "project")?, api.usage(at - 30 * 24 * HOUR, "automation")?, api.usage(0, "chat")?));
                     s.ask(cx, ask, move |s, got, _| {
-                        let Ok((today, hours, month, automated)) = got else { return };
+                        let Ok((today, hours, month, automated, chats)) = got else { return };
+                        s.world.spent = chats.into_iter().map(|u| (u.group.get("chat").cloned().unwrap_or_default(), u.cost_nanos)).collect();
                         s.world.automated = automated;
                         s.world.month = month;
                         s.world.today = today.into_iter().next().unwrap_or_default();
@@ -364,6 +366,26 @@ impl Swarm {
                 s.session(x);
             }
             s.read_messages(cx);
+        });
+    }
+
+    /// The stream only tells what changes from now on. What the agents do already is in
+    /// their last messages.
+    fn look_at_agents(&mut self, cx: &mut Context<Self>) {
+        let running: Vec<(String, i64)> = self.world.sessions.iter().filter(|s| s.is_agent() && s.runs()).map(|s| (s.id.clone(), s.messages)).collect();
+        let look = move |api: Api| {
+            let last = |(id, n): (String, i64)| {
+                let calls = api.messages(&id, (n - 6).max(0)).ok()?.into_iter().rev().find(|m| m.role == "assistant")?.calls;
+                Some((id, crate::chat::did(&calls, false).pop()?))
+            };
+            Ok(running.into_iter().filter_map(last).collect::<Vec<_>>())
+        };
+        self.ask(cx, look, |s, got, _| {
+            for (id, line) in got.unwrap_or_default() {
+                if s.world.session(&id).is_some_and(|x| x.runs()) {
+                    s.world.doing.entry(id).or_insert(line);
+                }
+            }
         });
     }
 
@@ -800,9 +822,20 @@ impl Swarm {
         );
     }
 
-    pub fn halt(&mut self, cx: &mut Context<Self>) {
-        let open = self.open.clone();
-        self.ask(cx, move |api| api.stop(&open), |s, got, _| {
+    /// Stops an agent, a thread, or with "" everything. `all` is a thread with its agents;
+    /// without it only what the Orchestrator does now.
+    pub fn halt(&mut self, id: &str, all: bool, cx: &mut Context<Self>) {
+        self.problem.clear();
+        if let Some(e) = &mut self.example {
+            for s in e.sessions.iter_mut().filter(|s| s.runs() && (id.is_empty() || s.id == id || all && s.chat == id)) {
+                (s.status, s.asks, s.since, s.updated) = ("stopped".into(), None, now(), now());
+            }
+            cx.notify();
+            return;
+        }
+        let alone = !all || self.world.session(id).is_some_and(|s| s.kind != "chat");
+        let id = id.to_string();
+        self.ask(cx, move |api| if alone { api.stop(&id) } else { api.stop_all(&id) }, |s, got, _| {
             s.fail(got);
         });
     }

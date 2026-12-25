@@ -131,6 +131,14 @@ func (c *Client) Stop(ctx context.Context, session string) (s wire.Session, err 
 	return
 }
 
+// StopAll stops a chat with all of its tasks, or without a chat everything, also
+// automations. It says how many worked.
+func (c *Client) StopAll(ctx context.Context, chat string) (int, error) {
+	var out struct{ Stopped int }
+	err := c.call(ctx, "POST", "/stop", map[string]string{"chat": chat}, &out)
+	return out.Stopped, err
+}
+
 // Answer allows the command that a session waits with, or refuses it.
 func (c *Client) Answer(ctx context.Context, session, call string, allow bool) (s wire.Session, err error) {
 	err = c.call(ctx, "POST", "/sessions/"+url.PathEscape(session)+"/answer", wire.Answer{Call: call, Allow: allow}, &s)

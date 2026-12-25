@@ -91,6 +91,8 @@ pub struct World {
     pub automated: Vec<Usage>,
     /// What each project used in the last 30 days.
     pub month: Vec<Usage>,
+    /// What each thread has cost with all of its agents.
+    pub spent: HashMap<String, i64>,
     /// What each agent did last, in words.
     pub doing: HashMap<String, String>,
 }
@@ -127,7 +129,7 @@ impl World {
     }
 
     pub fn finished_since(&self, at: i64) -> usize {
-        self.sessions.iter().filter(|s| s.is_agent() && s.state() == State::Done && s.updated >= at).count()
+        self.sessions.iter().filter(|s| s.is_agent() && s.state() == State::Done && s.since >= at).count()
     }
 
     pub fn project(&self, id: &str) -> Option<&Project> {

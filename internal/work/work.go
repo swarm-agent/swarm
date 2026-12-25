@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -29,7 +28,7 @@ const (
 type Workshop struct {
 	dir    string
 	runner *run.Runner
-	turns  chan struct{} // one for each command that can run now
+	turns  *turns
 
 	mu   sync.Mutex
 	full []*bench // copies with every file on the disk, the last used at the end
@@ -54,7 +53,7 @@ func New(dir string) (*Workshop, error) {
 			return nil, err
 		}
 	}
-	return &Workshop{dir: dir, runner: r, turns: make(chan struct{}, max(2, runtime.NumCPU()/4))}, nil
+	return &Workshop{dir: dir, runner: r, turns: newTurns()}, nil
 }
 
 // Check finds the repository of a folder, the branch that work goes into and the
@@ -133,7 +132,7 @@ func (w *Workshop) opened(b *bench) {
 	defer w.mu.Unlock()
 	w.forget(b)
 	w.full = append(w.full, b)
-	for len(w.full) > keepOpen*cap(w.turns) {
+	for len(w.full) > keepOpen*w.turns.some() {
 		old := w.full[0]
 		w.full = w.full[1:]
 		go old.shrink()

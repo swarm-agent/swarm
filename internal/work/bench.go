@@ -198,12 +198,11 @@ func (b *bench) Search(ctx context.Context, pattern, p, files string) ([]string,
 
 // Command waits for its turn, opens the whole copy and runs a line of shell.
 func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (string, error) {
-	select {
-	case b.w.turns <- struct{}{}:
-		defer func() { <-b.w.turns }()
-	case <-ctx.Done():
-		return "", context.Cause(ctx)
+	done, err := b.w.turns.take(ctx)
+	if err != nil {
+		return "", err
 	}
+	defer done()
 	if err := b.w.room(); err != nil {
 		return "", err
 	}

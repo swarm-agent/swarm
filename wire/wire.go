@@ -40,11 +40,14 @@ type Session struct {
 	Automation  string `json:"automation,omitempty"` // whose run this is, or belongs to
 	Status      string `json:"status"`
 	Error       string `json:"error,omitempty"`
-	Rests       int64  `json:"rests,omitempty"` // until when a running agent waits, because the plan is used up or the service is too busy; error says why
-	Asks        *Ask   `json:"asks,omitempty"`  // a command that a running agent waits with until the person allows it
-	Messages    int    `json:"messages"`        // number of the newest message
-	Steps       int    `json:"steps"`           // finished steps
-	Created     int64  `json:"created"`         // milliseconds since 1970, like every time here
+	Rests       int64  `json:"rests,omitempty"`    // until when a running agent waits, because the plan is used up or the service is too busy; error says why
+	Asks        *Ask   `json:"asks,omitempty"`     // a command that a running agent waits with until the person allows it
+	Messages    int    `json:"messages"`           // number of the newest message
+	Steps       int    `json:"steps"`              // finished steps
+	Cost        int64  `json:"cost_nanos"`         // list price of its steps so far, in billionths of a dollar; of a chat without its tasks
+	Unpriced    int    `json:"unpriced,omitempty"` // steps that are missing in it, because their price is not known
+	Since       int64  `json:"since"`              // when it came into its status
+	Created     int64  `json:"created"`            // milliseconds since 1970, like every time here
 	Updated     int64  `json:"updated"`
 }
 

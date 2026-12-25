@@ -2,6 +2,7 @@
 //! agents on the right. Both sides can be folded away.
 
 mod automations;
+mod now;
 mod parts;
 mod settings;
 mod usage;
@@ -11,7 +12,7 @@ use gpui::{AnyElement, Context, Div, FontWeight, Stateful, div, px};
 
 use crate::app::App;
 use crate::kit::*;
-use crate::world::State;
+use crate::world::dollars;
 use parts::{Tip, heading, sign};
 
 /// What the middle shows.
@@ -19,6 +20,8 @@ use parts::{Tip, heading, sign};
 pub enum Page {
     /// The open thread or agent, or the place to begin one.
     Thread,
+    /// Everything that works.
+    Now,
     Settings,
     Usage,
     Automations,
@@ -40,6 +43,7 @@ impl App {
             Page::Settings => self.settings(cx),
             Page::Usage => self.usage(cx),
             Page::Automations => self.automations(cx),
+            Page::Now => self.now_page(cx),
             Page::Thread if new => self.start(cx),
             Page::Thread => self.thread(cx),
         };
@@ -62,6 +66,7 @@ impl App {
                 .child(cut(15., match p {
                     Page::Settings => "Settings",
                     Page::Automations => "Automations",
+                    Page::Now => "Running now",
                     _ => "Usage",
                 }).font_weight(FontWeight::BOLD))
                 .child(link(&t, "close", "Close").on_click(cx.listener(|a, _, window, cx| a.show(Page::Thread, window, cx)))),
@@ -98,13 +103,7 @@ impl App {
     fn left(&self, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
         let w = self.swarm.read(cx).world();
-        // On the other pages nothing else says that something waits.
-        let waits = w.asking();
-        let first = waits.first().map(|x| x.id.clone()).filter(|_| self.page != Page::Thread);
-        let wait = first.map(|id| {
-            let text = if waits.len() == 1 { "1 command waits for you".to_string() } else { format!("{} commands wait for you", waits.len()) };
-            row().id("wait").px(px(10.)).py(px(7.)).gap(px(10.)).rounded(px(8.)).cursor_pointer().text_size(px(13.5)).bg(t.accent.opacity(0.14)).child(sign(&t, State::Asks)).child(text).on_click(cx.listener(move |a, _, window, cx| a.open(&id, window, cx)))
-        });
+
         let list = col().gap(px(1.)).children(w.threads().into_iter().enumerate().map(|(i, x)| self.thread_row(i, x, cx)));
         let go = |id: &'static str, name: &'static str, side: String, page: Page| {
             row()
@@ -124,7 +123,7 @@ impl App {
         };
         col()
             .flex_none()
-            .w(px(230.))
+            .w(px(250.))
             .h_full()
             .bg(t.panel)
             .border_r_1()
@@ -135,11 +134,11 @@ impl App {
                     .p(px(12.))
                     .gap(px(10.))
                     .child(row().px(px(6.)).pt(px(4.)).gap(px(9.)).child(mark(20.)).child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).child("Swarm")))
-                    .child(self.new_thread(cx))
-                    .children(wait),
+                    .child(self.now_card(cx))
+                    .child(self.new_thread(cx)),
             )
             .child(div().id("side").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).pb(px(12.)).child(list))
-            .child(col().flex_none().p(px(8.)).gap(px(1.)).border_t_1().border_color(t.line).child(go("automations", "Automations", self.automations_side(cx), Page::Automations)).child(go("usage", "Usage", format!("{} today", w.cost().0), Page::Usage)).child(go("settings", "Settings", String::new(), Page::Settings)))
+            .child(col().flex_none().p(px(8.)).gap(px(1.)).border_t_1().border_color(t.line).child(go("automations", "Automations", self.automations_side(cx), Page::Automations)).child(go("usage", "Usage", String::new(), Page::Usage)).child(go("settings", "Settings", String::new(), Page::Settings)))
             .into_any_element()
     }
 
@@ -173,9 +172,12 @@ impl App {
         // With a thread open its agents, also when one of them is open; if not, all.
         let of = w.session(&s.open).map(|x| if x.is_agent() { x.chat.clone() } else { x.id.clone() });
         let agents = w.agents(|a| of.as_ref().is_none_or(|c| *c == a.chat));
-        let working = agents.iter().filter(|a| a.state() == State::Working).count();
-        let more = agents.len().saturating_sub(40);
-        let side = if agents.is_empty() { String::new() } else { format!("{working} of {} working", agents.len()) };
+        // Those that run come first, and all of them are shown.
+        let runs = agents.iter().filter(|a| a.runs()).count();
+        let most = runs + 40;
+        let more = agents.len().saturating_sub(most);
+        let chat = of.as_ref().and_then(|id| w.session(id));
+        let about = chat.map(|c| (c.id.clone(), w.thread(c)));
         col()
             .flex_none()
             .w(px(290.))
@@ -185,15 +187,22 @@ impl App {
             .bg(t.panel)
             .border_l_1()
             .border_color(t.line)
-            .child(row().px(px(18.)).justify_between().child(heading(&t, if of.is_some() { "Agents of this thread" } else { "Agents" })).child(small(&t, side)))
+            .child(
+                col()
+                    .px(px(18.))
+                    .gap(px(3.))
+                    .child(row().h(px(22.)).justify_between().child(heading(&t, if of.is_some() { "This thread" } else { "Agents" })).children(about.as_ref().filter(|(_, x)| x.runs() > 0).map(|(id, x)| self.stop("side", id, x.runs(), cx))))
+                    .children(about.as_ref().map(|(_, x)| row().justify_between().child(small(&t, x.agents())).child(small(&t, dollars(x.cost)).text_color(t.text))))
+                    .children(about.as_ref().map(|(_, x)| small(&t, x.lead()))),
+            )
             .child(
                 div().id("agents").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).child(
                     col()
                         .when(agents.is_empty(), |d| d.child(small(&t, "Agents show up here when you ask for something.").px(px(10.))))
-                        .children(agents.into_iter().take(40).map(|a| {
+                        .children(agents.into_iter().take(most).map(|a| {
                             let mut tip = vec![a.name().into(), self.what(a, cx).into()];
                             tip.extend((!a.waits.is_empty()).then(|| a.waits.clone().into()));
-                            self.agent_row("right", a, true, cx).tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into())
+                            self.agent_card(a, cx).tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into())
                         }))
                         .when(more > 0, |d| d.child(small(&t, format!("and {more} more")).px(px(34.)))),
                 ),

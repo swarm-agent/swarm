@@ -93,6 +93,12 @@ pub struct Session {
     pub rests: i64,
     /// The risky command that it waits with, until the person says yes or no.
     pub asks: Option<Ask>,
+    /// Number of the newest message.
+    pub messages: i64,
+    /// The list price of all it did, of a thread without its agents.
+    pub cost_nanos: i64,
+    /// When it came into its status.
+    pub since: i64,
     pub updated: i64,
 }
 
@@ -352,6 +358,11 @@ impl Api {
 
     pub fn stop(&self, session: &str) -> Result<(), String> {
         self.call::<Value>("POST", &format!("/sessions/{session}/stop"), Some(json!({}))).map(|_| ())
+    }
+
+    /// Stops a thread with its agents, or with "" everything.
+    pub fn stop_all(&self, chat: &str) -> Result<(), String> {
+        self.call::<Value>("POST", "/stop", Some(json!({"chat": chat}))).map(|_| ())
     }
 
     pub fn answer(&self, session: &str, call: &str, allow: bool) -> Result<(), String> {

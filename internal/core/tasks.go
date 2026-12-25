@@ -273,10 +273,14 @@ func (t *Tx) tell(s wire.Session) error {
 	case wire.Stopped:
 		how = "been stopped by the person"
 	}
-	if report = tail(report); report == "" {
-		report = "(none)"
+	news := fmt.Sprintf("The task %s, %q, has %s. %s", s.ID, s.Title, how, Where(s))
+	if s.Status != wire.Stopped { // what it said halfway is no report, and many can be stopped at once
+		if report = tail(report); report == "" {
+			report = "(none)"
+		}
+		news += "\n\nIts report:\n" + Quote(report)
 	}
-	_, err := t.hear(s.Chat, update, "", fmt.Sprintf("The task %s, %q, has %s. %s\n\nIts report:\n%s", s.ID, s.Title, how, Where(s), Quote(report)), s.Status != wire.Stopped)
+	_, err := t.hear(s.Chat, update, "", news, s.Status != wire.Stopped)
 	if err == ErrNotFound {
 		return nil
 	}

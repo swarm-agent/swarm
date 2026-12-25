@@ -26,6 +26,7 @@ import (
 	"swarm/internal/provider/claudecode"
 	"swarm/internal/provider/script"
 	"swarm/internal/work"
+	"swarm/wire"
 )
 
 const usage = `swarm runs AI agents in parallel.
@@ -45,7 +46,9 @@ const usage = `swarm runs AI agents in parallel.
                  served, place, result, paid and automation. With --session ID it is one agent, turn by turn
   swarm autostart on
                  start when you sign in to the computer; off ends that
-  swarm status   show whether Swarm is running
+  swarm status   what runs now, for how long and at what cost
+  swarm stop     stop everything that works, and pause the automations. With --session ID
+                 it is one agent, or a chat with all of its agents. Their work so far stays
   swarm check    look for damage in the database, with Swarm stopped
 
 Both use the model that is recommended for them. --model and --effort choose another.
@@ -92,6 +95,8 @@ func main() {
 		err = autostart(*dir, f.Arg(0))
 	case "status":
 		err = status(*dir)
+	case "stop":
+		err = stop(*dir, *session)
 	case "check":
 		err = check(*dir)
 	default:
@@ -211,7 +216,53 @@ func status(dir string) error {
 	if err != nil {
 		return fmt.Errorf("Swarm is not running in %s", dir)
 	}
-	fmt.Printf("Swarm %s is running: %d agents working, %d clients connected\n", s.Version, s.Running, s.Clients)
+	fmt.Printf("Swarm %s is running: %d working, %d clients connected\n", s.Version, s.Running, s.Clients)
+	list, _, err := client.New(dir).Sessions(context.Background(), 1000)
+	if err != nil {
+		return err
+	}
+	for _, a := range list {
+		if a.Status != wire.Running {
+			continue
+		}
+		what := "agent"
+		if a.Kind == wire.Chat {
+			what = "Orchestrator"
+		}
+		for _, w := range []struct {
+			is   bool
+			what string
+		}{{a.Asks != nil, "waits for your OK"}, {a.Rests > 0, "waits for the plan"}, {a.Merging, "its work goes in"}} {
+			if w.is {
+				what += ", " + w.what
+			}
+		}
+		fmt.Printf("  %s  %-50s %6s  $%.2f  %s\n", a.ID, a.Title, time.Since(time.UnixMilli(a.Since)).Round(time.Second), float64(a.Cost)/1e9, what)
+	}
+	return nil
+}
+
+// stop stops one agent, a chat with its agents, or everything.
+func stop(dir, session string) error {
+	c, ctx := client.New(dir), context.Background()
+	if session != "" {
+		s, err := c.Session(ctx, session)
+		if err != nil {
+			return err
+		}
+		if s.Kind != wire.Chat {
+			_, err = c.Stop(ctx, session)
+			return err
+		}
+	}
+	n, err := c.StopAll(ctx, session)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%d stopped. Their work so far is kept, and a message lets each go on.\n", n)
+	if session == "" {
+		fmt.Println("Automations are paused, until you let them go on in the app.")
+	}
 	return nil
 }
 
