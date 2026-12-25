@@ -47,7 +47,7 @@ impl App {
         col()
             .size_full()
             .child(top)
-            .child(div().id("talk").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll).child(row().justify_center().px(px(28.)).pb(px(36.)).child(talk)))
+            .child(div().id("talk").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.reading.scroll).on_scroll_wheel(cx.listener(|a, _, _, cx| a.turned(cx))).child(row().justify_center().px(px(28.)).pb(px(36.)).child(talk)))
             .child(row().flex_none().justify_center().px(px(28.)).pb(px(20.)).child(div().w_full().min_w_0().max_w(px(720.)).child(col().gap(px(10.)).child(self.asks(cx)).child(self.composer(ready, cx)))))
     }
 

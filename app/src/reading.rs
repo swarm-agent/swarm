@@ -1,0 +1,153 @@
+//! Where the person is in the conversation. At the end it follows what is new; further up
+//! the text that is being read stays where it is, whatever comes or changes around it.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpui::prelude::*;
+use gpui::{AnyElement, App, Bounds, Display, Element, ElementId, FlexDirection, GlobalElementId, InspectorElementId, LayoutId, Pixels, ScrollHandle, Style, Window, point, px};
+
+/// Names a part of the conversation, so that it is found again in the next frame.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Part {
+    /// What was written in this step: the same while it is written and as a finished message.
+    Text(i64),
+    /// The message with this number, or what was done in it.
+    Message(i64),
+    /// The agents that were started in it.
+    Agents(i64),
+    Cards,
+    /// What is only there for now, such as what the agent does. Nobody reads on from it.
+    Passing,
+}
+
+#[derive(Default)]
+struct Seen {
+    follow: bool,
+    /// The wheel was turned since the last frame.
+    turned: bool,
+    /// Of the last frame: the scroll offset, how much of the conversation is only there to
+    /// hold the place, its height with that, and where each part was in all that scrolls.
+    offset: Pixels,
+    blank: Pixels,
+    height: Pixels,
+    view: Pixels,
+    parts: Vec<(Part, Pixels, Pixels)>,
+}
+
+#[derive(Clone, Default)]
+pub struct Reading {
+    pub scroll: ScrollHandle,
+    seen: Rc<RefCell<Seen>>,
+}
+
+impl Reading {
+    /// Goes to the end and stays there.
+    pub fn follow(&self) {
+        let mut s = self.seen.borrow_mut();
+        (s.follow, s.turned, s.offset) = (true, false, self.scroll.offset().y);
+    }
+
+    /// Whoever turns the wheel at the end wants to follow, also when nothing moves.
+    pub fn turned(&self) {
+        self.seen.borrow_mut().turned = true;
+    }
+
+    /// The parts of the conversation, one below the other, inside of what `scroll` moves.
+    pub fn show(&self, parts: Vec<(Part, AnyElement)>) -> Conversation {
+        let mut s = self.seen.borrow_mut();
+        let (now, most) = (self.scroll.offset().y, self.scroll.max_offset().height);
+        let end = (most - s.blank).max(px(0.));
+        if now > s.offset {
+            s.follow = end <= px(0.);
+        } else if std::mem::take(&mut s.turned) && -now >= end - px(1.) {
+            s.follow = true;
+        }
+        s.turned = false;
+        if s.follow {
+            self.scroll.scroll_to_bottom();
+        }
+        // Text can also go away, such as when a step is made again. Then there is room left
+        // at the end, or what is read would move down.
+        let least = if s.follow { px(0.) } else { s.height - (most + now).max(px(0.)) };
+        Conversation { reading: self.clone(), least: least.max(px(0.)), parts }
+    }
+}
+
+pub struct Conversation {
+    reading: Reading,
+    least: Pixels,
+    parts: Vec<(Part, AnyElement)>,
+}
+
+impl IntoElement for Conversation {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for Conversation {
+    type RequestLayoutState = Vec<LayoutId>;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, Vec<LayoutId>) {
+        let mut style = Style { display: Display::Flex, flex_direction: FlexDirection::Column, ..Default::default() };
+        style.gap.height = px(16.).into();
+        style.min_size.height = self.least.into();
+        let ids: Vec<LayoutId> = self.parts.iter_mut().map(|(_, p)| p.request_layout(window, cx)).collect();
+        (window.request_layout(style, ids.iter().copied(), cx), ids)
+    }
+
+    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, ids: &mut Vec<LayoutId>, window: &mut Window, cx: &mut App) {
+        let scroll = &self.reading.scroll;
+        let mut s = self.reading.seen.borrow_mut();
+        let (view, mut offset) = (scroll.bounds(), scroll.offset());
+        let top = view.top() + offset.y;
+        let mut end = bounds.top();
+        let mut parts = Vec::with_capacity(ids.len());
+        for (id, (part, _)) in ids.iter().zip(&self.parts) {
+            let b = window.layout_bounds(*id);
+            parts.push((*part, b.top() - top, b.bottom() - top));
+            end = b.bottom();
+        }
+        // The first part in view that is still there keeps its place. This is known only
+        // now, so what is drawn moves in this frame and the offset is right for the next.
+        let mut by = px(0.);
+        if !s.follow {
+            let (from, to) = (-offset.y, view.size.height - offset.y);
+            let in_view = s.parts.iter().filter(|p| p.0 != Part::Passing && p.2 > from && p.1 < to);
+            by = in_view.filter_map(|old| Some(old.1 - parts.iter().find(|p| p.0 == old.0)?.1)).next().unwrap_or(by).min(-offset.y);
+            if by != px(0.) {
+                offset.y += by;
+                scroll.set_offset(offset);
+                // What scrolls along above the conversation.
+                window.on_next_frame(|window, _| window.refresh());
+            }
+        }
+        // More room can bring the end into view without the wheel.
+        s.turned |= view.size.height > s.view && s.blank <= px(0.);
+        (s.offset, s.blank, s.height, s.view, s.parts) = (offset.y, bounds.bottom() - end, bounds.size.height, view.size.height, parts);
+        drop(s);
+        window.with_element_offset(point(px(0.), by), |window| {
+            for (_, p) in &mut self.parts {
+                p.prepaint(window, cx);
+            }
+        });
+    }
+
+    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut Vec<LayoutId>, _: &mut (), window: &mut Window, cx: &mut App) {
+        for (_, p) in &mut self.parts {
+            p.paint(window, cx);
+        }
+    }
+}

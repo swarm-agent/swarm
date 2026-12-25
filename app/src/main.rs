@@ -7,6 +7,7 @@ mod home;
 mod kit;
 mod onboarding;
 mod permit;
+mod reading;
 mod state;
 mod swarm;
 mod text_input;

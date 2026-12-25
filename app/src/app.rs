@@ -1,10 +1,11 @@
 //! The window: which screen it shows, and the box to write in that they share.
 
 use gpui::prelude::*;
-use gpui::{Context, Entity, FocusHandle, Focusable, ScrollHandle, Window, actions, div, px};
+use gpui::{Context, Entity, FocusHandle, Focusable, Window, actions, div, px};
 
 use crate::home::Page;
 use crate::kit::*;
+use crate::reading::Reading;
 use crate::state::{Place, Role, Swarm, Told};
 use crate::text_input::TextInput;
 use crate::update::Update;
@@ -16,7 +17,7 @@ pub struct App {
     pub theme: Theme,
     light: bool,
     pub input: Entity<TextInput>,
-    pub scroll: ScrollHandle,
+    pub reading: Reading,
     /// Has the keys while there is no box to write in.
     pub focus: FocusHandle,
     pub page: Page,
@@ -56,7 +57,7 @@ impl App {
         .detach();
         cx.subscribe(&swarm, |a, _, told, cx| {
             match told {
-                Told::Chat => a.scroll.scroll_to_bottom(),
+                Told::End => a.reading.follow(),
                 Told::Added if !a.inside => a.enter(cx),
                 Told::Added => {}
             }
@@ -69,7 +70,7 @@ impl App {
         })
         .detach();
         window.focus(&input.focus_handle(cx));
-        App { swarm, theme, light: false, input, scroll: ScrollHandle::new(), focus: cx.focus_handle(), page: Page::Thread, picking: None, removing: None, stopping: None, inside: false, update: Update::None, trial }
+        App { swarm, theme, light: false, input, reading: Reading::default(), focus: cx.focus_handle(), page: Page::Thread, picking: None, removing: None, stopping: None, inside: false, update: Update::None, trial }
     }
 
     pub fn send(&mut self, _: &mut Window, cx: &mut Context<Self>) {
@@ -138,6 +139,7 @@ impl App {
     fn again(&mut self, cx: &mut Context<Self>) {
         self.inside = false;
         self.page = Page::Thread;
+        self.reading = Reading::default();
         self.input.update(cx, |i, cx| i.set_text("", cx));
         self.swarm.update(cx, |s, cx| s.restart(cx));
         cx.notify();

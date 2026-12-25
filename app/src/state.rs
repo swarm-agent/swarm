@@ -114,6 +114,8 @@ pub struct Swarm {
     /// What was sent and is not among the messages yet.
     pub sending: Option<String>,
     lives: HashMap<String, Live>,
+    /// Of the open one: text of earlier steps whose messages were not read yet.
+    written: Vec<Live>,
     pub cards: Vec<Card>,
     cards_from: String,
     pub adding: bool,
@@ -122,8 +124,8 @@ pub struct Swarm {
 const LOOK: &str = "app";
 
 pub enum Told {
-    /// Something new is in the chat.
-    Chat,
+    /// The person opened something or said something, and wants to see the end of it.
+    End,
     /// All cards that were on are projects now.
     Added,
 }
@@ -160,6 +162,7 @@ impl Swarm {
             messages: vec![],
             sending: None,
             lives: Default::default(),
+            written: vec![],
             cards: vec![],
             cards_from: String::new(),
             adding: false,
@@ -272,13 +275,13 @@ impl Swarm {
         self.open = id.to_string();
         self.running = self.world().session(id).is_some_and(|s| s.runs());
         self.problem = self.world().session(id).map(|s| s.problem()).unwrap_or_default();
-        (self.messages, self.sending) = (vec![], None);
+        (self.messages, self.written, self.sending) = (vec![], vec![], None);
         (self.cards, self.cards_from) = (vec![], String::new());
         if self.example.is_some() {
             self.messages = self.world().session(id).map(|s| crate::example::messages(self.world(), s)).unwrap_or_default();
         }
         self.read_messages(cx);
-        cx.emit(Told::Chat);
+        cx.emit(Told::End);
         cx.notify();
     }
 
@@ -396,7 +399,8 @@ impl Swarm {
 
     fn session(&mut self, x: Session) {
         let working = x.runs();
-        if !working {
+        // The text of the open one stays until its message is there.
+        if !working && x.id != self.open {
             self.lives.remove(&x.id);
         }
         if x.id == self.open && self.example.is_none() {
@@ -416,21 +420,25 @@ impl Swarm {
             let mine = d.session == self.open;
             let l = self.lives.entry(d.session).or_default();
             if (d.step, d.attempt) != (l.step, l.attempt) {
-                *l = Live { step: d.step, attempt: d.attempt, text: String::new() };
+                let old = std::mem::replace(l, Live { step: d.step, attempt: d.attempt, text: String::new() });
+                if mine && old.step < d.step && !self.messages.iter().any(|m| m.role == "assistant" && m.step == old.step) {
+                    self.written.push(old);
+                }
             }
             // Text whose beginning is missing comes whole with the message.
             if l.text.is_char_boundary(d.off) {
                 l.text.truncate(d.off);
                 l.text.push_str(&d.text);
             }
-            if mine {
-                cx.emit(Told::Chat);
-            }
         }
         for e in f.events {
             self.used |= e.step.is_some();
             if let Some(x) = e.session {
+                let ended = x.id == self.open && !x.runs();
                 self.session(x);
+                if ended {
+                    self.read_messages(cx);
+                }
             }
             if let Some(m) = e.message {
                 if let Some(line) = crate::chat::did(&m.calls, false).pop().filter(|_| m.role == "assistant") {
@@ -463,9 +471,9 @@ impl Swarm {
         }
     }
 
-    /// What the open one is writing now.
-    pub fn live(&self) -> Option<&Live> {
-        self.lives.get(&self.open).filter(|l| self.running && self.example.is_none() && !l.text.trim().is_empty())
+    /// What the open one is writing now, after what it wrote that is not among the messages yet.
+    pub fn lives(&self) -> impl Iterator<Item = &Live> {
+        self.written.iter().chain(self.lives.get(&self.open)).filter(|l| self.example.is_none() && !l.text.trim().is_empty())
     }
 
     /// Shows the runs of an automation, or hides them if they are shown.
@@ -527,7 +535,7 @@ impl Swarm {
         }
         let (open, after) = (self.open.clone(), self.messages.iter().map(|m| m.n).max().unwrap_or(0));
         let asked = open.clone();
-        self.ask(cx, move |api| api.messages(&asked, after), move |s, got, cx| {
+        self.ask(cx, move |api| api.messages(&asked, after), move |s, got, _| {
             // Something else was opened in the meantime.
             if s.open != open || s.example.is_some() {
                 return;
@@ -539,14 +547,22 @@ impl Swarm {
                 if m.role == "user" {
                     s.sending = None;
                 }
-                if m.role == "assistant" && s.lives.get(&open).is_some_and(|l| l.step <= m.step) {
-                    s.lives.remove(&open);
+                if m.role == "assistant" {
+                    s.written.retain(|l| l.step > m.step);
+                    if s.lives.get(&open).is_some_and(|l| l.step <= m.step) {
+                        s.lives.remove(&open);
+                    }
                 }
                 s.messages.push(m);
             }
             s.messages.sort_by_key(|m| (m.step, m.n));
+            // It ended and all is read: text that is left has no message.
+            let read = s.messages.iter().map(|m| m.n).max().unwrap_or(0);
+            if s.world.session(&open).is_some_and(|x| !x.runs() && x.messages <= read) {
+                s.lives.remove(&open);
+                s.written.clear();
+            }
             s.find_cards();
-            cx.emit(Told::Chat);
         });
     }
 
@@ -801,7 +817,7 @@ impl Swarm {
         self.problem.clear();
         self.sending = Some(text.clone());
         self.running = true;
-        cx.emit(Told::Chat);
+        cx.emit(Told::End);
         cx.notify();
         let (open, title) = (self.open.clone(), if self.first { "Setting up" } else { "" });
         let to = open.clone();

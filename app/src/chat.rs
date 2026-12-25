@@ -5,7 +5,8 @@ use gpui::{AnyElement, Context, Div, div, px};
 
 use crate::app::App;
 use crate::kit::*;
-use crate::state::Swarm;
+use crate::reading::{Conversation, Part};
+use crate::state::{Live, Swarm};
 use crate::swarm::{Call, Message};
 
 /// The name of a file. Swarm leaves long inputs out of its live news, so it can be missing.
@@ -133,29 +134,40 @@ impl Swarm {
 }
 
 impl App {
+    pub fn turned(&self, cx: &mut Context<Self>) {
+        self.reading.turned();
+        cx.notify();
+    }
+
     /// All that was said in the open thread or agent, and what is going on.
-    pub fn transcript(&self, cx: &Context<Self>) -> Div {
+    pub fn transcript(&self, cx: &Context<Self>) -> Conversation {
         let t = self.theme;
         let s = self.swarm.read(cx);
-        let mut parts: Vec<AnyElement> = vec![];
+        let mut parts: Vec<(Part, AnyElement)> = vec![];
+        let written = |l: &Live| (Part::Text(l.step), prose(&t, l.text.trim()).into_any_element());
+        let mut lives = s.lives().peekable();
         let bubble = |text: &str| {
             row().justify_end().child(div().max_w(px(460.)).px(px(16.)).py(px(10.)).rounded(px(14.)).bg(t.accent.opacity(0.14)).text_size(px(15.)).line_height(px(23.)).text_color(t.text).child(text.trim().to_string())).into_any_element()
         };
         let mut show = None;
         let mut stopped = 0; // many can be stopped at once, and that is one line
         for (i, m) in s.messages.iter().enumerate() {
+            // What was said while this is being written comes after it.
+            while let Some(l) = lives.next_if(|l| l.step < m.step) {
+                parts.push(written(l));
+            }
             match m.role.as_str() {
-                "user" => parts.push(bubble(&m.text)),
+                "user" => parts.push((Part::Message(m.n), bubble(&m.text))),
                 "update" if matches!(ended(&m.text), Some((_, End::Stopped))) => {
                     stopped += 1;
                     let next = s.messages.get(i + 1).is_some_and(|m| m.role == "update" && matches!(ended(&m.text), Some((_, End::Stopped))));
                     if !next {
                         let what = if stopped == 1 { ended(&m.text).map(|(title, _)| title.to_string()).unwrap_or_default() } else { count(stopped, "agent") };
-                        parts.push(small(&t, format!("You stopped {what}")).into_any_element());
+                        parts.push((Part::Message(s.messages[i + 1 - stopped].n), small(&t, format!("You stopped {what}")).into_any_element()));
                         stopped = 0;
                     }
                 }
-                "update" => parts.push(match ended(&m.text) {
+                "update" => parts.push((Part::Message(m.n), match ended(&m.text) {
                     Some((title, End::Done)) => done_line(&t, format!("Finished: {title}")).into_any_element(),
                     Some((title, End::Waits)) => small(&t, format!("Finished, but not in yet: {title}")).into_any_element(),
                     Some((title, End::Open)) => small(&t, format!("Not finished: {title}")).into_any_element(),
@@ -166,18 +178,21 @@ impl App {
                         let first = m.text.lines().next().unwrap_or("").split(". It started by itself").next().unwrap_or("").to_string();
                         col().gap(px(4.)).child(small(&t, first)).when(!quoted.is_empty(), |d| d.child(prose(&t, &quoted.join("\n")))).into_any_element()
                     }
-                }),
+                })),
                 "assistant" => {
                     if !m.text.trim().is_empty() {
-                        parts.push(prose(&t, m.text.trim()).into_any_element());
+                        parts.push((Part::Text(m.step), prose(&t, m.text.trim()).into_any_element()));
                     }
                     // An agent that was started here is shown as it is now.
                     let (started, other): (Vec<Call>, Vec<Call>) = s.answered(m).into_iter().partition(|c| c.name == "start_task");
-                    parts.extend(did(&other, true).into_iter().map(|l| done_line(&t, l).into_any_element()));
+                    let lines = did(&other, true);
+                    if !lines.is_empty() {
+                        parts.push((Part::Message(m.n), col().gap(px(16.)).children(lines.into_iter().map(|l| done_line(&t, l))).into_any_element()));
+                    }
                     let ids = started.iter().filter_map(|c| s.world().agents(|a| s.answer(&c.id).is_some_and(|m| m.text.contains(&a.id))).first().map(|a| a.id.clone()));
                     let rows: Vec<_> = ids.collect::<Vec<_>>().iter().filter_map(|id| s.world().session(id)).map(|a| self.agent_row("said", a, cx)).collect();
                     if !rows.is_empty() {
-                        parts.push(panel(&t).p(px(5.)).children(rows).into_any_element());
+                        parts.push((Part::Agents(m.n), panel(&t).p(px(5.)).children(rows).into_any_element()));
                     }
                     if m.calls.iter().any(|c| s.is_shown(&c.id)) {
                         show = Some(parts.len());
@@ -186,23 +201,21 @@ impl App {
                 _ => {}
             }
         }
+        parts.extend(lives.map(written));
         if let Some(text) = &s.sending {
-            parts.push(bubble(text));
-        }
-        if let Some(l) = s.live() {
-            parts.push(prose(&t, l.text.trim()).into_any_element());
+            parts.push((Part::Passing, bubble(text)));
         }
         if let Some(d) = s.doing() {
-            parts.push(working(&t, "doing", d).into_any_element());
+            parts.push((Part::Passing, working(&t, "doing", d).into_any_element()));
         }
         if !s.problem.is_empty() {
-            parts.push(small(&t, s.problem.clone()).text_color(t.err).into_any_element());
+            parts.push((Part::Passing, small(&t, s.problem.clone()).text_color(t.err).into_any_element()));
         }
         if let Some(at) = show.filter(|_| s.cards.iter().any(|c| !c.added)) {
             let shown = self.cards(cx).into_any_element();
-            parts.insert(at, shown);
+            parts.insert(at, (Part::Cards, shown));
         }
-        col().gap(px(16.)).children(parts)
+        self.reading.show(parts)
     }
 
     /// The box to write in. `on` is false while there is nobody to write to.

@@ -160,7 +160,7 @@ impl App {
     fn thread(&self, cx: &Context<Self>) -> AnyElement {
         col()
             .size_full()
-            .child(div().id("chat").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll).child(
+            .child(div().id("chat").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.reading.scroll).on_scroll_wheel(cx.listener(|a, _, _, cx| a.turned(cx))).child(
                 row().justify_center().px(px(28.)).py(px(24.)).child(div().w_full().min_w_0().max_w(px(720.)).child(self.transcript(cx))),
             ))
             .child(self.foot(cx))

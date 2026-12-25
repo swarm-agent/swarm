@@ -38,6 +38,7 @@ new one the next time it finds none running. The app does not say so.
 | `src/state.rs` | what the app knows and can do; no screen has knowledge of its own |
 | `src/kit.rs` | colors and small parts |
 | `src/chat.rs` | the conversation and the box to write in |
+| `src/reading.rs` | where you are in the conversation: at the end it follows, further up the text stays in place |
 | `src/onboarding.rs` | the first start: a conversation that ends with your projects |
 | `src/permit.rs` | Auto or Bypass, and the commands that wait for you |
 | `src/home` | the main screen: threads on the left, the open one in the middle, its agents on the right; automations, usage and settings |
