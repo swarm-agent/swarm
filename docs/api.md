@@ -7,7 +7,7 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 
 | Request | What it does |
 | --- | --- |
-| `GET /v1/status` | version, agents working, clients connected; the `commit` that Swarm was built from, if it knows, and whether there was more in it (`changed`); and `dev`, see [Dev mode](#dev-mode) |
+| `GET /v1/status` | version, agents working, clients connected; the `commit` that Swarm was built from, if it knows, and whether there was more in it (`changed`); `dev`, see [Dev mode](#dev-mode); and `deliveries`, see [Delivering](#delivering) |
 | `GET /v1/sessions?limit=100` | sessions, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
 | `GET /v1/computer` | the computer Swarm runs on: `name`, `system`, `cores`, how busy it is (`cpu`, from 0 to 1) and its `memory` and `memory_used` in bytes. What the system does not tell is `null` |
 | `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and the `fix` (a `label`, and a `command` to run or a `link` to open), what a person reads (`name`, `about`), the `recommended` model and effort for `orchestrator` and `tasks`, and its `models` with the `efforts` they know and their `price`, the seller and name in the price list |
@@ -22,6 +22,7 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | `GET /v1/projects`, `POST /v1/projects` `{name, nicknames, about, folders, notes}` | the project cards; `folders` are Git repositories on this computer |
 | `GET`, `PATCH`, `DELETE /v1/projects/{ref}` | one card, by its ID, name or nickname. `PATCH` changes only what it has: `name`, `about`, and `add_` or `remove_` with `nicknames`, `folders` or `notes`. Removing a card touches no file |
 | `GET /v1/environments`, `POST /v1/environments` `{name, about, projects, setup, check, variables, server}` | the environment cards; see [orchestrator.md](orchestrator.md) |
+| `GET`, `PATCH /v1/projects/{ref}/delivery` | where checked work of the project goes, and how that is; see [Delivering](#delivering) |
 | `GET`, `PATCH`, `DELETE /v1/environments/{ref}` | one card, by ID or name. `PATCH` has `name`, `about`, `setup`, `check`, `server`, `add_projects`, `remove_projects`, `set_variables`, `remove_variables` |
 | `GET /v1/tasks?chat=ID&limit=100` | tasks, of one chat or of all |
 | `POST /v1/tasks` `{key, chat, project, folder, environment, title, brief, model, effort}` | starts a task. `folder` is needed if the project has several. With `chat`, that chat hears when it ends |
@@ -164,6 +165,21 @@ In the status, `dev` has `on`, and while that is true:
 
 When Swarm goes over to a newer commit, the live stream ends and is there again after about a second.
 For three more seconds it answers, but no agent begins; a message is taken, and its agent begins after that.
+
+## Delivering
+
+Swarm [puts checked work on a branch of a remote](delivering.md) if the person turned it on for a project. `GET
+/v1/projects/{ref}/delivery` and each entry of `deliveries` in the status have the setting: `on`, `check`,
+`remote`, `branch`, `key` (a path), `folder`, `from` and `minutes`. And how it is:
+
+- `state`: `off`, `waits`, `checks`, `pushes`, `done`, `bad`, `behind` (the remote has something that is not here), `stuck` (no answer about the
+  commit, or it was refused), or `stopped` (after three that were not good).
+- `commit` is the one that this is about, `since` when it began, and `why` says more. `said` is the end of the output of a check
+  that was not good, and `failed` how many in a row.
+- `done` is the last commit that is on the branch of the remote, seen there at `done_at`.
+
+`PATCH` changes only what it has. Without anything, `{}`, Swarm goes on after it stopped or gave up. It is refused for
+commands of agents. There is no event for a change: ask again.
 
 ## Tools
 

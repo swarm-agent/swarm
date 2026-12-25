@@ -59,6 +59,9 @@ suggestion is a new call with all of it.
 - The report in it is marked as a quote, so it cannot pass for words of the person.
 - If the person stops a task, its chat finds a note about it, but does not start to work.
 - Finished work goes into the person's branch by itself: see [merging](merging.md).
+- It pushes nothing and has no tool for that. If the person lets Swarm [deliver](delivering.md) a project, its rules and the card say so to the
+  chats, `read_project` says how it is, and the chat whose work went in last hears of a commit that is not good or of something new
+  on the remote. It starts a task for that.
 
 The setting `tasks`, such as `{"model": "claude/sonnet"}`, says which model tasks use.
 `orchestrator` does the same for new chats. Without them, a new chat uses what its

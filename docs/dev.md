@@ -17,7 +17,7 @@ The person also gets a notification when a commit was not taken, if Swarm runs w
 
 1. Every minute Swarm looks at `dev` on GitHub (`swarm-agent/swarm`, without a login) and in the repository
    folder on this computer.
-2. If there is a newer commit and no agent works, it builds that in a copy of its own, `~/.swarm/dev/source`.
+2. If there is a newer commit and nothing works, it builds that in a copy of its own, `~/.swarm/dev/source`.
    The first time takes minutes and about 2 GB, later ones seconds. This needs `go`, and `cargo` for the app. The
    app is built only if there is one beside the program.
 3. The new Swarm updates and checks a copy of the database.
@@ -34,6 +34,8 @@ An app that runs on the same computer sees its new program by itself and [offers
 - **An agent works.** Also one that began during the build. If agents always work, Swarm never goes over.
 - An agent that only waits for the person's OK or for the plan does not count: it runs nothing, its command has not begun,
   and after the restart it waits for the same.
+- **Swarm [delivers](delivering.md).** A check or a push is not cut off. The build takes a turn like a command of an agent,
+  so it also waits while a commit is checked alone.
 
 ## Which commit
 

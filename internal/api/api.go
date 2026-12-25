@@ -30,8 +30,15 @@ type Dev interface {
 	Look()
 }
 
-// Handler also gets what this Swarm was built from, for whoever asks.
-func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev) http.Handler {
+// Deliverer pushes checked work, see package deliver.
+type Deliverer interface {
+	Get(ctx context.Context, project string) (wire.Delivery, error)
+	Change(ctx context.Context, project string, in wire.DeliveryChange) (wire.Delivery, error)
+}
+
+// Handler also gets what this Swarm was built from, for whoever asks. byAgent says whether a
+// request comes from a command of an agent.
+func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, deliver Deliverer, byAgent func(ctx context.Context) bool) http.Handler {
 	m := http.NewServeMux()
 	on := func(pattern string, f func(r *http.Request) (any, error)) {
 		m.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +50,11 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev) ht
 	on("GET /v1/status", func(r *http.Request) (any, error) {
 		s := c.Status(Version)
 		s.Commit, s.Changed, s.Dev = commit, changed, dev.Status()
-		return s, nil
+		all, err := c.Deliveries(r.Context())
+		for _, d := range all {
+			s.Deliveries = append(s.Deliveries, d.Delivery)
+		}
+		return s, err
 	})
 	meter := computer.NewMeter()
 	on("GET /v1/computer", func(r *http.Request) (any, error) { return meter.Look(), nil })
@@ -157,6 +168,17 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev) ht
 		return map[string]any{"sellers": prices.List()}, nil
 	})
 	cards(c, on)
+	on("GET /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) { return deliver.Get(r.Context(), r.PathValue("ref")) })
+	on("PATCH /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) {
+		if byAgent(r.Context()) {
+			return nil, core.Refuse("only the person decides what Swarm delivers, not a command of an agent")
+		}
+		var in wire.DeliveryChange
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		return deliver.Change(r.Context(), r.PathValue("ref"), in)
+	})
 	on("/", func(r *http.Request) (any, error) {
 		return nil, fmt.Errorf("%s %s: %w", r.Method, r.URL.Path, core.ErrNotFound)
 	})

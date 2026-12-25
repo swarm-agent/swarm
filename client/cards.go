@@ -28,6 +28,18 @@ func (c *Client) DeleteProject(ctx context.Context, ref string) error {
 	return c.call(ctx, "DELETE", "/projects/"+url.PathEscape(ref), nil, nil)
 }
 
+// Delivery says how it is with delivering the work of a project.
+func (c *Client) Delivery(ctx context.Context, ref string) (d wire.Delivery, err error) {
+	err = c.call(ctx, "GET", "/projects/"+url.PathEscape(ref)+"/delivery", nil, &d)
+	return
+}
+
+// SetDelivery is refused for commands of agents.
+func (c *Client) SetDelivery(ctx context.Context, ref string, in wire.DeliveryChange) (d wire.Delivery, err error) {
+	err = c.call(ctx, "PATCH", "/projects/"+url.PathEscape(ref)+"/delivery", in, &d)
+	return
+}
+
 func (c *Client) Environments(ctx context.Context) ([]wire.Environment, error) {
 	var out struct{ Environments []wire.Environment }
 	err := c.call(ctx, "GET", "/environments", nil, &out)

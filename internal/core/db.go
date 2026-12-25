@@ -200,6 +200,12 @@ create index arrivals_automation on arrivals(automation, n);
 -- The automations whose runs led to what a session does, with spaces. Its work does not start them.
 alter table sessions add column led text not null default '';
 update sessions set led=automation;
+`, `
+-- Checked work of a project goes to a branch of a remote: what the person chose, and how it is.
+create table deliveries(
+	project text primary key,
+	body text not null -- all of it, as JSON
+) without rowid;
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

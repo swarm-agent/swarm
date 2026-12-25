@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -148,4 +149,28 @@ func total() (bytes int64) {
 		}
 	}
 	return 0
+}
+
+// Asks says whether what holds the other end of this connection was started by a command. A
+// command that wants to hide can do so: this is no wall. Who cannot be seen counts as one.
+func (r *Runner) Asks(c net.Conn) bool {
+	s, ok := c.(*net.UnixConn)
+	if !ok {
+		return true
+	}
+	raw, err := s.SyscallConn()
+	if err != nil {
+		return true
+	}
+	var who *syscall.Ucred
+	if e := raw.Control(func(fd uintptr) { who, err = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED) }); e != nil || err != nil {
+		return true
+	}
+	at := fmt.Sprintf("/proc/%d/", who.Pid)
+	group, err := os.ReadFile(at + "cgroup")
+	if err != nil {
+		return true
+	}
+	env, _ := os.ReadFile(at + "environ") // not of a program with more rights, which no command has
+	return bytes.Contains(group, []byte("/"+r.groups.name)) || bytes.Contains(append([]byte{0}, env...), []byte("\x00"+marked+"="+r.dir+"\x00"))
 }

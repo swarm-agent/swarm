@@ -267,11 +267,13 @@ type Status struct {
 	Commit  string `json:"commit,omitempty"`  // it was built from; empty if it does not know
 	Changed bool   `json:"changed,omitempty"` // with changes that were in no commit
 	Dev     Dev    `json:"dev"`
-	PID     int    `json:"pid"`
-	Seq     int64  `json:"seq"`
-	Running int    `json:"running"`
-	Clients int    `json:"clients"`
-	Dropped int64  `json:"dropped"` // clients cut off for being too slow
+	// Deliveries are of the projects for which that was ever set up; see DeliverySetting.
+	Deliveries []Delivery `json:"deliveries,omitempty"`
+	PID        int        `json:"pid"`
+	Seq        int64      `json:"seq"`
+	Running    int        `json:"running"`
+	Clients    int        `json:"clients"`
+	Dropped    int64      `json:"dropped"` // clients cut off for being too slow
 }
 
 // DevMode is the setting that keeps Swarm at the newest commit of the branch dev.

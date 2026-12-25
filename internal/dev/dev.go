@@ -58,6 +58,7 @@ type Updater struct {
 	home    home
 	program string // the place of the program
 	core    *core.Core
+	turn    func(context.Context) (done func(), err error) // for a build, as for any other heavy command
 	tell    func(title, text string)
 	nudge   chan struct{}
 	runner  *run.Runner
@@ -68,8 +69,8 @@ type Updater struct {
 	logged string
 }
 
-func New(dir string, c *core.Core, tell func(title, text string)) *Updater {
-	return &Updater{Ready: make(chan struct{}), home: home(abs(dir)), core: c, tell: tell, nudge: make(chan struct{}, 1)}
+func New(dir string, c *core.Core, turn func(context.Context) (func(), error), tell func(title, text string)) *Updater {
+	return &Updater{Ready: make(chan struct{}), home: home(abs(dir)), core: c, turn: turn, tell: tell, nudge: make(chan struct{}, 1)}
 }
 
 // Status says how it is.
@@ -223,8 +224,11 @@ func (u *Updater) work(ctx context.Context, set wire.DevSetting) (ready bool) {
 		}
 		wait := time.Until(looked.Add(lookEvery))
 		if target != "" {
-			if busy := u.core.Working(); len(busy) > 0 {
-				u.say(wire.DevWaits, target, u.who(ctx, busy))
+			if agents, others := u.core.Working(); len(agents) > 0 {
+				u.say(wire.DevWaits, target, u.who(ctx, agents))
+				wait = min(wait, askEvery)
+			} else if len(others) > 0 {
+				u.say(wire.DevWaits, target, strings.Join(others, ", ")+" goes on")
 				wait = min(wait, askEvery)
 			} else if b == nil {
 				if b = u.make(ctx, src, target); b == nil {
@@ -291,7 +295,12 @@ func (u *Updater) find(ctx context.Context, src *source, set wire.DevSetting, ru
 func (u *Updater) make(ctx context.Context, src source, target string) *built {
 	u.say(wire.DevBuilds, target, "")
 	log.Printf("dev mode: builds commit %.9s", target)
+	done, err := u.turn(ctx)
+	if err != nil {
+		return nil
+	}
 	b, err := u.build(ctx, src, target)
+	done()
 	if err == nil {
 		return &b
 	}

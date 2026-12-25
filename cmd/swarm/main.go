@@ -20,6 +20,7 @@ import (
 	"swarm/client"
 	"swarm/internal/api"
 	"swarm/internal/core"
+	"swarm/internal/deliver"
 	"swarm/internal/desktop"
 	"swarm/internal/dev"
 	"swarm/internal/orchestrator"
@@ -49,6 +50,11 @@ const usage = `swarm runs AI agents in parallel.
                  start when you sign in to the computer; off ends that
   swarm dev on   keep Swarm at the newest commit of the branch dev of its repository; off
                  ends that, and without either it says how it is
+  swarm deliver  how checked work of projects gets to a branch of a remote. It is off, until
+                 you turn it on for one:
+                 swarm deliver on --project shop --check "make test"
+                 --remote git@github.com:me/shop.git --branch main --key ~/.ssh/shop
+                 Later "on" alone is enough, also after it stopped; off ends it
   swarm status   what runs now, for how long and at what cost
   swarm stop     stop everything that works, and pause the automations. With --session ID
                  it is one agent, or a chat with all of its agents. Their work so far stays
@@ -77,7 +83,9 @@ func main() {
 	session := f.String("session", "", "")
 	by := f.String("by", "day", "")
 	days := f.Int("days", 30, "")
-	f.Parse(os.Args[2:])
+	if os.Args[1] != "deliver" { // it has options of its own
+		f.Parse(os.Args[2:])
+	}
 	var err error
 	switch os.Args[1] {
 	case "daemon":
@@ -96,6 +104,8 @@ func main() {
 		}
 	case "autostart":
 		err = autostart(*dir, f.Arg(0))
+	case "deliver":
+		err = deliverWork(*dir, os.Args[2:])
 	case "dev":
 		err = devMode(*dir, f.Arg(0))
 	case "dev-watch":
@@ -185,13 +195,26 @@ func daemon(dir, home string, scripted, notify bool) error {
 		c.Close()
 		return err
 	}
-	updates := dev.New(dir, c, tell)
+	updates := dev.New(dir, c, shop.Take, tell)
+	delivers := deliver.New(dir, c, shop)
 	commit, changed := dev.Commit()
-	srv := &http.Server{Handler: api.Handler(c, desk, commit, changed, updates), ReadHeaderTimeout: 10 * time.Second}
+	type conn struct{}
+	byAgent := func(ctx context.Context) bool {
+		from, ok := ctx.Value(conn{}).(net.Conn)
+		return !ok || shop.Asks(from) || delivers.Asks(from)
+	}
+	srv := &http.Server{Handler: api.Handler(c, desk, commit, changed, updates, delivers, byAgent), ReadHeaderTimeout: 10 * time.Second,
+		ConnContext: func(ctx context.Context, from net.Conn) context.Context { return context.WithValue(ctx, conn{}, from) }}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
 	log.Printf("Swarm %s is running in %s", api.Version, dir)
 	go updates.Run(ctx, try)
+	delivering, endDelivering := context.WithCancel(context.Background())
+	delivered := make(chan struct{})
+	go func() {
+		defer close(delivered)
+		delivers.Run(delivering)
+	}()
 	over := false
 	select {
 	case <-ctx.Done():
@@ -201,6 +224,8 @@ func daemon(dir, home string, scripted, notify bool) error {
 		over = true
 	}
 	runtime.KeepAlive(spare)
+	endDelivering()
+	<-delivered
 	c.Close()
 	end, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -247,6 +272,9 @@ func status(dir string) error {
 	fmt.Println(commit(s))
 	if s.Dev.On {
 		fmt.Println(devState(s))
+	}
+	if err := deliveries(client.New(dir), s.Deliveries); err != nil {
+		return err
 	}
 	list, _, err := client.New(dir).Sessions(context.Background(), 1000)
 	if err != nil {

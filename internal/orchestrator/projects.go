@@ -190,6 +190,24 @@ func (b *bench) whole(ctx context.Context, p wire.Project) (string, error) {
 		}
 		s += "\n- " + b.pc.short(f) + ": " + now
 	}
+	delivered, err := b.core.Deliveries(ctx)
+	if err != nil {
+		return "", err
+	}
+	if on := goesOn(p, delivered); on != "" {
+		i := slices.IndexFunc(delivered, func(d core.Delivery) bool { return d.Project == p.ID })
+		d := delivered[i]
+		s += "\nDelivering:" + on + " " + d.State
+		if d.Commit != "" {
+			s += fmt.Sprintf(", commit %.9s", d.Commit)
+		}
+		if d.Why != "" {
+			s += ": " + d.Why
+		}
+		if d.Done != "" {
+			s += fmt.Sprintf(". Pushed so far: %.9s", d.Done)
+		}
+	}
 	envs, err := b.core.Environments(ctx)
 	if err != nil {
 		return "", err

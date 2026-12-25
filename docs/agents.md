@@ -56,6 +56,9 @@ With Auto, `internal/permit` decides in this order:
    the computer itself is changed. The app shows the command and why, with Allow and Don't allow;
    `swarm allow` and `swarm refuse` do the same.
 
+Whatever is chosen here, a command of an agent cannot change what Swarm [delivers](delivering.md#who-can-change-it)
+through its API or the command `swarm`. That stops mistakes, not an agent that wants to get around it.
+
 A command that is being checked when Swarm restarts has not begun, so it is checked again and then
 runs. While a command waits, all other agents go on, and so does Swarm: it also waits after a restart. A
 refused agent is told, and goes on without it or says what it needs. If the check
@@ -68,7 +71,7 @@ does not work, the person decides. Choosing Bypass lets everything run that wait
   More begin one after another while a quarter of the memory is free, up to four for each thread:
   at once if the processors are under 60 %, and after 3 seconds if they are busy. So neither one
   that only waits, such as for a server, nor a long build holds up the others.
-  The others wait for their turn.
+  The others wait for their turn. All wait while a commit is [checked alone](delivering.md#while-agents-work).
 - What a command starts ends with it, and all of it ends with Swarm.
 - `$TMPDIR` is a scratch folder of the agent, deleted when it ends.
 - Reading, searching and changing files with the other tools stays inside the copy and

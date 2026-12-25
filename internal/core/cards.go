@@ -19,6 +19,9 @@ import (
 
 func refuse(f string, a ...any) error { return Refused{fmt.Errorf(f, a...)} }
 
+// Refuse is for what the person has to give in another way.
+func Refuse(f string, a ...any) error { return refuse(f, a...) }
+
 const (
 	projects     = "project"
 	environments = "environment"
@@ -417,6 +420,9 @@ func (c *Core) DeleteProject(ctx context.Context, ref string) (p wire.Project, h
 					return err
 				}
 			}
+		}
+		if err := t.dropDelivery(p.ID); err != nil {
+			return err
 		}
 		return t.dropCard(projects, p.ID)
 	})

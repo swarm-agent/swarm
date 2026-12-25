@@ -5,7 +5,7 @@ use gpui::{Context, Entity, FocusHandle, Focusable, Window, actions, div, px};
 
 use crate::computers::Computers;
 use crate::home::sides::{Pull, Side};
-use crate::home::{Menu, Page};
+use crate::home::{Form, Menu, Page};
 use crate::kit::*;
 use crate::reading::Reading;
 use crate::place::{Known, Place};
@@ -41,6 +41,8 @@ pub struct App {
     pub picking: Option<Role>,
     /// The project that is about to be removed, if the person is sure.
     pub removing: Option<String>,
+    /// The project whose delivering is being set up.
+    pub delivering: Option<Form>,
     /// The button that stops more than one was clicked once: which one.
     pub stopping: Option<String>,
     /// The first start is over.
@@ -72,7 +74,7 @@ impl App {
         })
         .detach();
         window.focus(&input.focus_handle(cx));
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, removing: None, stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, removing: None, delivering: None, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         for name in servers {
             app.join(|cx| Swarm::new(Place::server(name, once), false, cx), cx);
@@ -225,6 +227,7 @@ impl App {
     }
 
     pub fn show(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        self.delivering = None;
         (self.page, self.picking, self.removing, self.stopping, self.tab, self.copied, self.menu) = (page, None, None, None, None, false, Menu::Closed);
         if matches!(page, Page::Automations | Page::Settings) {
             self.start_with_computer(None, cx);

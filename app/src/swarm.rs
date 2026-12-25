@@ -167,6 +167,30 @@ pub struct Status {
     pub changed: bool,
     /// None from a Swarm that is older than dev mode.
     pub dev: Option<Dev>,
+    /// Of the projects for which it was ever set up.
+    pub deliveries: Vec<Delivery>,
+}
+
+/// Where checked work of a project goes, and how that is.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Delivery {
+    pub project: String,
+    pub on: bool,
+    pub check: String,
+    pub remote: String,
+    pub branch: String,
+    /// Only the path.
+    pub key: String,
+    pub folder: String,
+    pub from: String,
+    pub state: String,
+    pub commit: String,
+    pub since: i64,
+    pub why: String,
+    pub failed: i64,
+    /// The last commit that is there.
+    pub done: String,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -355,6 +379,11 @@ impl Api {
 
     pub fn set(&self, key: &str, value: Value) -> Result<(), String> {
         self.call::<Value>("PUT", &format!("/settings/{key}"), Some(value)).map(|_| ())
+    }
+
+    /// Changes only what is in it. Without anything in it, Swarm goes on after it stopped.
+    pub fn deliver(&self, project: &str, change: Value) -> Result<Delivery, String> {
+        self.call("PATCH", &format!("/projects/{project}/delivery"), Some(change))
     }
 
     pub fn remove_project(&self, id: &str) -> Result<(), String> {

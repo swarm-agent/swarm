@@ -3,6 +3,7 @@
 package run
 
 import (
+	"net"
 	"syscall"
 	"time"
 )
@@ -20,3 +21,6 @@ func (groups) end(string) bool         { return true }
 func (groups) endAll()                 {}
 
 func endMarked(string, time.Duration) int { return 0 }
+
+// Asks does not know here who holds the other end.
+func (r *Runner) Asks(net.Conn) bool { return false }

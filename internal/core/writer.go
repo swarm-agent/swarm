@@ -22,6 +22,7 @@ type Tx struct {
 	wake     []string  // sessions whose agents start once this is saved
 	freed    bool      // somebody no longer settles files
 	rouse    bool      // an automation can be due now, or no longer has to wait
+	deliver  bool      // there can be something to deliver, or no longer
 	tellings []telling // what the person hears once this is saved
 	now      int64
 }
@@ -181,6 +182,12 @@ func (c *Core) writer() {
 			}
 			if tx.rouse {
 				c.rouse()
+			}
+			if tx.deliver {
+				select {
+				case c.Deliver <- struct{}{}:
+				default:
+				}
 			}
 			for _, l := range tx.tellings {
 				go c.tell(l.title, l.text)

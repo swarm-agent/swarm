@@ -21,10 +21,12 @@ type turns struct {
 	most   int
 	look   func() (memory, processors bool) // whether there is room
 
-	mu   sync.Mutex
-	runs int
-	line []waiter // the longest wait first
-	asks bool     // somebody looks for room for them
+	mu    sync.Mutex
+	runs  int
+	begun int           // since Swarm started
+	line  []waiter      // the longest wait first
+	asks  bool          // somebody looks for room for them
+	still chan struct{} // while nobody begins; it is closed when nobody runs any more. See alone.go
 }
 
 type waiter struct {
@@ -51,8 +53,9 @@ func newTurns() *turns {
 // take waits for a turn. done gives it back.
 func (t *turns) take(ctx context.Context) (done func(), err error) {
 	t.mu.Lock()
-	if t.runs < t.always {
+	if t.runs < t.always && t.still == nil {
 		t.runs++
+		t.begun++
 		t.mu.Unlock()
 		return t.done, nil
 	}
@@ -90,6 +93,12 @@ func (t *turns) done() {
 
 // next lets those run who always can.
 func (t *turns) next() {
+	if t.still != nil {
+		if t.runs == 0 {
+			close(t.still)
+		}
+		return
+	}
 	for len(t.line) > 0 && t.runs < t.always {
 		t.begin()
 	}
@@ -99,6 +108,7 @@ func (t *turns) begin() {
 	close(t.line[0].turn)
 	t.line = t.line[1:]
 	t.runs++
+	t.begun++
 }
 
 // serve lets one more run whenever there is room, until nobody waits.
@@ -107,7 +117,7 @@ func (t *turns) serve() {
 		time.Sleep(between)
 		memory, processors := t.look()
 		t.mu.Lock()
-		if len(t.line) > 0 && t.runs < t.most && memory && (processors || time.Since(t.line[0].since) > patience) {
+		if len(t.line) > 0 && t.still == nil && t.runs < t.most && memory && (processors || time.Since(t.line[0].since) > patience) {
 			t.begin()
 		}
 		if len(t.line) == 0 {

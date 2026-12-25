@@ -942,6 +942,19 @@ impl Swarm {
         self.set("remembered", json!(left), cx);
     }
 
+    /// Where the checked work of a project goes. It is done when Swarm has answered.
+    pub fn deliver(&mut self, project: &str, change: Value, cx: &mut Context<Self>) -> Task<()> {
+        let id = project.to_string();
+        self.asked(cx, move |api| api.deliver(&id, change), |s, got, _| match got {
+            Ok(now) => {
+                s.refused.clear();
+                s.status.deliveries.retain(|d| d.project != now.project);
+                s.status.deliveries.push(now);
+            }
+            Err(why) => s.refused = why,
+        })
+    }
+
     /// Only the card: no file is touched.
     pub fn remove_project(&mut self, id: &str, cx: &mut Context<Self>) {
         let id = id.to_string();

@@ -47,7 +47,7 @@ impl App {
         let page = match self.no_way(on, cx) {
             Some(why) => page.child(why),
             None => page
-                .when(!s.refused.is_empty(), |d| d.child(small(&self.theme, s.refused.clone()).text_color(self.theme.err)))
+                .when(!s.refused.is_empty() && self.delivering.is_none(), |d| d.child(small(&self.theme, s.refused.clone()).text_color(self.theme.err)))
                 .child(self.part("Models", "For new threads and new agents. What runs now keeps its model.", col().gap(px(8.)).child(self.role(on, Role::Orchestrator, cx)).child(self.role(on, Role::Agents, cx))))
                 .child(self.part("Commands of agents", format!("They run on {}, as you. A change counts at once, also for what waits now.", s.place.computer()), self.permissions(on, cx)))
                 .child(self.part("Connected", "", self.connect(on, false, cx)))
@@ -64,6 +64,7 @@ impl App {
         let one = |(i, on): (usize, &Entity<Swarm>)| {
             let to = on.clone();
             self.choice(("tab", i), self.all.name(on, cx), on == now).on_click(cx.listener(move |a, _, _, cx| {
+                a.delivering = None;
                 (a.tab, a.picking, a.removing, a.copied) = (Some(to.clone()), None, None, false);
                 cx.notify();
             }))
@@ -132,6 +133,7 @@ impl App {
         let real = s.example.is_none();
         let list = &s.world().projects;
         let line = list.iter().enumerate().map(|(i, p)| {
+            let below = real.then(|| self.delivery(on, i, p, cx));
             let (ask, yes, on) = (key(on, &p.id), p.id.clone(), on.clone());
             let sure = self.removing.as_ref() == Some(&ask);
             row()
@@ -144,7 +146,8 @@ impl App {
                         .flex_1()
                         .min_w_0()
                         .child(div().text_size(px(14.5)).child(p.name.clone()))
-                        .child(div().text_size(px(12.)).line_height(px(18.)).font_family(MONO).text_color(t.faint).child(p.folders.iter().map(|f| s.tidy(f)).collect::<Vec<_>>().join("   "))),
+                        .child(div().text_size(px(12.)).line_height(px(18.)).font_family(MONO).text_color(t.faint).child(p.folders.iter().map(|f| s.tidy(f)).collect::<Vec<_>>().join("   ")))
+                        .children(below),
                 )
                 .when(real && !sure, |d| {
                     d.child(link(&t, ("remove", i), "Remove").on_click(cx.listener(move |a, _, _, cx| {

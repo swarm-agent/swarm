@@ -62,6 +62,11 @@ type Core struct {
 	later   map[string]*Live // who begins after that
 	quiet   map[string]bool  // agents that only wait
 	called  map[string]bool  // and those of them that are about to go on
+	busy    map[string]int   // what else must not be cut off
+
+	// Deliver gets something when work went into a branch, or when the delivering of a project
+	// was changed; see delivery.go.
+	Deliver chan struct{}
 }
 
 type run struct {
@@ -79,7 +84,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	place, _ := os.Hostname()
 	c := &Core{w: w, wdb: wdb, r: r, providers: providers, workshop: workshop, desk: desk, tell: tell, place: place, ops: make(chan *op, 1024),
 		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), bell: make(chan struct{}, 1), runs: map[string]*run{}, lanes: map[string]chan struct{}{}, free: make(chan struct{}), asked: map[string]chan struct{}{},
-		later: map[string]*Live{}, quiet: map[string]bool{}, called: map[string]bool{}}
+		later: map[string]*Live{}, quiet: map[string]bool{}, called: map[string]bool{}, busy: map[string]int{}, Deliver: make(chan struct{}, 1)}
 	if held {
 		c.held = make(chan struct{})
 	}
@@ -197,6 +202,7 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		}
 	}
 	if s.Merged != "" && s.Merged != merged {
+		t.deliver = true
 		err = t.arrives(s.Session)
 	}
 	t.rouse = t.rouse || was == wire.Running && s.Status != wire.Running || waits != s.Waits

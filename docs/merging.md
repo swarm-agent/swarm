@@ -2,8 +2,8 @@
 
 By itself. When a task is finished, Swarm brings its work into the branch that was open
 in your folder when the task started, usually `main`. Nobody has to say "merge", and a
-task counts as done only when its work is in. Nothing is ever pushed: all of this happens
-on your computer.
+task counts as done only when its work is in. All of this happens on your computer. Nothing is
+pushed, unless you turn on that Swarm [delivers checked work](delivering.md) of a project.
 
 `internal/repo/land.go` does it with Git, `internal/core/land.go` decides what happens next.
 
@@ -55,7 +55,9 @@ Tell the Orchestrator. On the card they are:
 ## What it does not do
 
 - Swarm does not test the branch after merging. Each agent tests its own work, but two changes
-  that fit as text can still break each other.
+  that fit as text can still break each other. Your own check does, if you let Swarm [deliver](delivering.md).
+- Commits that an agent makes in its copy count only as files, also merges. The one exception is a merge of
+  what a remote [has and you do not](delivering.md#the-remote-has-something-new).
 - It does not open pull requests.
 - It needs Git 2.38 or newer. An empty file `swarm.lock` in the repository's `.git` keeps two
   Swarms from merging at the same time.

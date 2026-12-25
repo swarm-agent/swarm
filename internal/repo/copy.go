@@ -249,7 +249,11 @@ func (c *Copy) Save(ctx context.Context, title string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if tree == strings.TrimSpace(old) {
+	brought, err := c.brought(ctx)
+	if err != nil {
+		return false, err
+	}
+	if tree == strings.TrimSpace(old) && len(brought) == 0 {
 		if c.tip == c.Base {
 			return false, nil
 		}
@@ -272,7 +276,7 @@ func (c *Copy) Save(ctx context.Context, title string) (bool, error) {
 	} else if where != "" {
 		return false, fmt.Errorf("the branch %s is open in %s: switch that folder to another branch and send a message to try again", c.Branch, where)
 	}
-	commit, err := c.Repo.record(ctx, tree, c.tip, title)
+	commit, err := c.Repo.record(ctx, tree, title, append([]string{c.tip}, brought...)...)
 	if err != nil {
 		return false, err
 	}
@@ -288,6 +292,11 @@ func (c *Copy) Save(ctx context.Context, title string) (bool, error) {
 		return false, fmt.Errorf("somebody else changed the branch %s: give it another name with \"git branch -m\" and send a message to try again (%w)", c.Branch, err)
 	}
 	c.tip = commit
+	if len(brought) > 0 { // or the agent goes on with a merge that is saved already
+		for _, name := range []string{"MERGE_HEAD", "MERGE_MSG", "MERGE_MODE"} {
+			os.Remove(filepath.Join(c.admin, name))
+		}
+	}
 	return true, errors.Join(replace(filepath.Join(c.place, readyFile), commit), replace(filepath.Join(c.admin, "HEAD"), commit+"\n"))
 }
 

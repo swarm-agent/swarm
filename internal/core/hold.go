@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"maps"
 	"slices"
 )
 
@@ -11,12 +12,30 @@ import (
 //
 // An agent that waits for the plan or for the person's OK runs nothing, and a restart does not
 // change what it waits for. It does not count as working, and goes on only past the hold.
+//
+// What is no agent and must not be cut off either, such as the check of a commit, says so
+// with Busy.
 
-// Working names the sessions that a restart would cut off.
-func (c *Core) Working() []string {
+// Working names the sessions that a restart would cut off, and what else is Busy.
+func (c *Core) Working() (agents, others []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.working()
+	return c.working(), slices.Sorted(maps.Keys(c.busy))
+}
+
+// Busy begins something that is no agent and that a restart would cut off, once nothing is
+// held. what says it in a few words.
+func (c *Core) Busy(ctx context.Context, what string) (done func(), err error) {
+	if err := c.pass(ctx, func() { c.busy[what]++ }); err != nil {
+		return nil, err
+	}
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.busy[what]--; c.busy[what] == 0 {
+			delete(c.busy, what)
+		}
+	}, nil
 }
 
 func (c *Core) working() (ids []string) { // mu is held
@@ -29,11 +48,11 @@ func (c *Core) working() (ids []string) { // mu is held
 	return ids
 }
 
-// Hold keeps every agent from beginning, if none works now, and says whether it does.
+// Hold keeps every agent from beginning, if nothing works now, and says whether it does.
 func (c *Core) Hold() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.held != nil || c.closing || len(c.working()) > 0 {
+	if c.held != nil || c.closing || len(c.working())+len(c.busy) > 0 {
 		return false
 	}
 	c.held = make(chan struct{})

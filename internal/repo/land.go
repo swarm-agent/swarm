@@ -68,6 +68,10 @@ func (r Repo) Land(ctx context.Context, w Work) (Landed, error) {
 			}
 			r.unnote(ctx, work) // that try did not get so far
 		}
+		brought, err := r.brought(ctx, work, top)
+		if err != nil {
+			return Landed{}, err
+		}
 		base, err := git(ctx, r.Root, nil, "merge-base", work, top)
 		if err != nil {
 			return Landed{}, fmt.Errorf("the branches %s and %s have nothing in common", w.Branch, w.Into)
@@ -100,7 +104,7 @@ func (r Repo) Land(ctx context.Context, w Work) (Landed, error) {
 			}
 			files, said, _ := strings.Cut(rest, "\x00\x00")
 			c := &Clash{Base: top, Files: strings.Split(files, "\x00"), Said: messages(said)}
-			if c.Tip, err = r.record(ctx, tree, top, w.Title+unsettled+c.Said); err != nil {
+			if c.Tip, err = r.record(ctx, tree, w.Title+unsettled+c.Said, append([]string{top}, brought...)...); err != nil {
 				return Landed{}, err
 			}
 			_, err = git(ctx, r.Root, nil, "update-ref", "-m", "swarm: newest state", "refs/heads/"+w.Branch, c.Tip, work)
@@ -108,11 +112,11 @@ func (r Repo) Land(ctx context.Context, w Work) (Landed, error) {
 		}
 		if old, err := git(ctx, r.Root, nil, "rev-parse", top+"^{tree}"); err != nil {
 			return Landed{}, err
-		} else if strings.TrimSpace(old) == tree {
+		} else if strings.TrimSpace(old) == tree && len(brought) == 0 {
 			_, err := git(ctx, r.Root, nil, "update-ref", landed(work), top)
 			return Landed{Commit: top}, err // somebody else did the same
 		}
-		commit, err := r.record(ctx, tree, top, w.Title)
+		commit, err := r.record(ctx, tree, w.Title, append([]string{top}, brought...)...)
 		if err != nil {
 			return Landed{}, err
 		}
@@ -225,8 +229,11 @@ func messages(s string) string {
 }
 
 // record makes a commit in the name of the person.
-func (r Repo) record(ctx context.Context, tree, parent, text string) (string, error) {
-	args := []string{"commit-tree", tree, "-p", parent, "-F", "-"}
+func (r Repo) record(ctx context.Context, tree, text string, parents ...string) (string, error) {
+	args := []string{"commit-tree", tree, "-F", "-"}
+	for _, p := range parents {
+		args = append(args, "-p", p)
+	}
 	if _, err := git(ctx, r.Root, nil, "config", "user.email"); err != nil {
 		args = append([]string{"-c", "user.name=Swarm", "-c", "user.email=swarm@localhost"}, args...)
 	}

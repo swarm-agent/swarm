@@ -3,6 +3,7 @@
 
 mod automations;
 mod computers;
+mod deliver;
 mod now;
 mod parts;
 mod settings;
@@ -17,6 +18,7 @@ use crate::app::App;
 use crate::kit::*;
 use crate::world::dollars;
 pub use computers::Menu;
+pub use deliver::Form;
 pub use now::Thread;
 use parts::{Tip, heading};
 use sides::Side;

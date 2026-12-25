@@ -70,6 +70,12 @@ func (c *check) result(err error) int {
 	word, code := "GOOD", 0
 	if err != nil {
 		word, code = "NOT CHECKED", 1
+		// go run makes 1 of every code, so whoever has to tell this from BAD gives a file.
+		if to := os.Getenv("SWARM_NOT_CHECKED"); to != "" {
+			if e := os.WriteFile(to, []byte(err.Error()+"\n"), 0o600); e != nil {
+				c.note("%v", e)
+			}
+		}
 	} else if len(c.bad) > 0 {
 		word, code = "BAD", 1
 	}

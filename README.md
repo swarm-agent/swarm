@@ -21,6 +21,7 @@ for your OK, unless you choose Bypass.
     swarm allow         # risky commands that wait for you; swarm allow ID lets one run
     swarm usage         # tokens and cost by day; --session ID shows one agent turn by turn
     swarm status
+    swarm deliver       # checked work goes to a branch of a remote, if you turn it on; see docs/delivering.md
     swarm dev on        # stay at the newest commit of the branch dev; see docs/dev.md
     swarm check         # looks for damage, with Swarm stopped
 
@@ -48,6 +49,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `internal/provider` | the one way to an AI; one folder for each provider |
 | `internal/prices` | what every model costs, and the command that takes it from swarm-models |
 | `internal/computer` | how busy this computer is |
+| `internal/deliver` | checks the newest work of a project and pushes it if it is good; off unless the person turns it on |
 | `internal/dev` | dev mode: builds the newest commit of dev, goes over to it, and back if it does not work |
 | `internal/desktop` | notifications, and starting Swarm with the computer |
 | `internal/api` | the HTTP API |
@@ -67,6 +69,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `bench/claudecode` | breaks the connection of Claude Code on purpose; free |
 | `docs/api.md` | the API for client authors |
 | `docs/merging.md` | how finished work gets into your branch, and when it does not |
+| `docs/delivering.md` | how checked work gets to a remote, and what an agent could still do |
 | `docs/orchestrator.md` | projects, environments, tasks, automations |
 | `docs/dev.md` | dev mode: how Swarm keeps itself at the newest commit |
 | `docs/providers.md` | how to add a provider |
@@ -118,6 +121,8 @@ a few lines: the commit, **GOOD**, **BAD** and why, or **NOT CHECKED** and why. 
 - Nothing stays behind, also when it is interrupted, and `bench/results` of your folder does not change.
 - It needs what `bench/app` needs, and Claude Code, which can be signed out. Without them it says
   NOT CHECKED: a commit that was only partly checked is not called good.
+- If `$SWARM_NOT_CHECKED` names a file, NOT CHECKED also writes there why. So Swarm can tell it from BAD when it
+  [delivers](docs/delivering.md) its own work.
 - A new benchmark goes into one of the lists in `cmd/check/bench.go`; until then it says NOT CHECKED.
 
 ## Rules for changes
