@@ -4,6 +4,12 @@
 // The agents run on a scripted model, not on an AI: it writes a known text at a
 // known speed, so nothing here says anything about real models.
 //
+// Two limits go by how fast the computer is at that moment: "speed setting p99 ms", which is
+// 50, and "fast cpu cores", which is 0.8. A fixed piece of work is timed before and after the
+// part. Where it takes longer than on a quiet AMD EPYC 7B12, both rise half as much, and never
+// by more than a quarter: 62.5 and 1. The number of processors says less: a quiet computer
+// with 8 needs less for the same than one with 12. Every other limit is always the same.
+//
 //	go run ./bench/core          every part, about a minute
 //	go run ./bench/core crash    one part: speed, fast, one, rules, restarts or crash
 package main
@@ -12,10 +18,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -44,14 +52,55 @@ func (s *swarm) sessions(n int, name, script string) []string {
 	return ids
 }
 
+const quiet = 9 // the most that sorting gives on a quiet AMD EPYC 7B12, where the limits were tried
+
+// sorting is how many ms of a processor a fixed piece of work takes now. It uses nothing of
+// Swarm, so a slower core does not change it. It is more when others use the other half of the
+// same processor, which the core also feels, but less: about half as much.
+func sorting() float64 {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	const thread = 1 // RUSAGE_THREAD, a name that only Linux has
+	used := func() float64 {
+		var u syscall.Rusage
+		Must(0, syscall.Getrusage(thread, &u))
+		return float64(u.Utime.Nano()+u.Stime.Nano()) / 1e6
+	}
+	r := rand.New(rand.NewPCG(1, 2))
+	words := make([]string, 50000)
+	for i := range words {
+		words[i] = fmt.Sprintf("session-%08x", r.Uint32())
+	}
+	list, took := make([]string, len(words)), make([]float64, 25)
+	for i := range took {
+		copy(list, words)
+		c := used()
+		slices.Sort(list)
+		took[i] = used() - c
+	}
+	slices.Sort(took)
+	return took[len(took)/2]
+}
+
+// Which of the limits of load goes by the computer.
+const (
+	none    = -1
+	cores   = 0
+	setting = 4
+)
+
 // load runs agents at a speed, with one client watching everything, while a
 // setting changes and a list of 500 sessions loads 20 times a second.
-func load(name string, agents, rate, secs int, limits [6]float64) {
+func load(name string, agents, rate, secs int, limits [6]float64, fits int) {
 	fmt.Printf("%s: %d agents, %d tokens a second\n", name, agents, agents*rate)
 	s := begin()
 	defer s.Finish()
 	if agents > 1 {
 		s.sessions(500-agents, "old", "script/tokens=20")
+	}
+	var before float64
+	if fits != none {
+		before = sorting()
 	}
 	const steps = 4
 	script := fmt.Sprintf("script/tokens=%d&think=%d&rate=%d&steps=%d", rate*secs/steps*3/4, rate*secs/steps/4, rate, steps)
@@ -98,6 +147,13 @@ func load(name string, agents, rate, secs int, limits [6]float64) {
 	time.Sleep(50 * time.Millisecond)
 	stop()
 	wg.Wait()
+	if fits != none {
+		work := max(before, sorting())
+		limits[fits] = math.Round(limits[fits]*(1+min(max(work/quiet-1, 0), .5)/2)*100) / 100
+		// Both are kept in the result, as they are not the same everywhere.
+		Number(name+" fixed work, ms", work, 0)
+		Number(name+" limit for "+map[int]string{cores: "cpu cores", setting: "setting p99 ms"}[fits], limits[fits], 0)
+	}
 	Number(name+" tokens/s seen", rate2, 0)
 	if rate2 < float64(agents*rate)*.95 {
 		Wrong("%s: only %.0f of %d tokens a second arrived", name, rate2, agents*rate)
@@ -668,9 +724,9 @@ func main() {
 	Main("core",
 		// limits: cpu cores, memory MB, disk MB/s, text ms, setting ms, list ms
 		Part{Name: "full", Run: full},
-		Part{Name: "speed", Run: func() { load("speed", 300, 17, 8, [6]float64{0.5, 100, 5, 25, 50, 50}) }},
-		Part{Name: "fast", Run: func() { load("fast", 300, 100, 6, [6]float64{0.8, 100, 15, 40, 100, 50}) }},
-		Part{Name: "one", Run: func() { load("one", 1, 5000, 5, [6]float64{0.3, 60, 5, 25, 50, 50}) }},
+		Part{Name: "speed", Run: func() { load("speed", 300, 17, 8, [6]float64{0.5, 100, 5, 25, 50, 50}, setting) }},
+		Part{Name: "fast", Run: func() { load("fast", 300, 100, 6, [6]float64{0.8, 100, 15, 40, 100, 50}, cores) }},
+		Part{Name: "one", Run: func() { load("one", 1, 5000, 5, [6]float64{0.3, 60, 5, 25, 50, 50}, none) }},
 		Part{Name: "rules", Run: rules},
 		Part{Name: "restarts", Run: restarts},
 		Part{Name: "crash", Run: crash})
