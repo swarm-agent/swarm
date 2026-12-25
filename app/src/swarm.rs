@@ -6,9 +6,9 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use futures::channel::mpsc::UnboundedSender;
 use serde::{Deserialize, Serialize};
@@ -466,6 +466,64 @@ impl Api {
     }
 }
 
+/// Something that must not outlast the app: a Swarm to try things out, or the way to a server.
+/// Some of them start or end away from the window, so all are counted until they are gone.
+pub struct Held(());
+
+/// How many there are, and whether the app ends.
+static HELD: Mutex<(usize, bool)> = Mutex::new((0, false));
+static LET_GO: Condvar = Condvar::new();
+
+fn held() -> MutexGuard<'static, (usize, bool)> {
+    HELD.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Held {
+    /// None once the app ends: then nothing begins any more.
+    pub fn new() -> Option<Held> {
+        let mut all = held();
+        if all.1 {
+            return None;
+        }
+        all.0 += 1;
+        Some(Held(()))
+    }
+
+    /// From now on the app ends. What starts just now is told so, and gives up.
+    pub fn no_more() {
+        held().1 = true;
+    }
+
+    pub fn is_over() -> bool {
+        held().1
+    }
+
+    /// Waits until all of them are gone. Each has a limit of its own, so this one is not
+    /// reached unless something is broken.
+    pub fn wait() {
+        let _ = LET_GO.wait_timeout_while(held(), Duration::from_secs(10), |all| all.0 > 0);
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        held().0 -= 1;
+        LET_GO.notify_all();
+    }
+}
+
+/// Whether it ended in time.
+pub fn wait(child: &mut Child, most: Duration) -> bool {
+    let from = Instant::now();
+    while from.elapsed() < most {
+        if !matches!(child.try_wait(), Ok(None)) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    false
+}
+
 /// A program that is started so ends with the thread that started it, also when the app is
 /// killed. Only Linux knows this.
 pub fn ends_with_app(c: &mut Command) {
@@ -494,22 +552,37 @@ pub fn autostart(dir: &Path, set: Option<bool>) -> Result<bool, String> {
     Ok(out.stdout.starts_with(b"on"))
 }
 
+/// The folder in the temporary one in which each Swarm to try things out has its own.
+pub const TRIALS: &str = "swarm-try";
+
 /// Swarm in one folder: the one that is running there, or one that this starts.
 pub struct Daemon {
     pub api: Api,
     /// Only a Swarm to try things out ends with the app. A real one goes on working.
-    trial: Option<(Child, PathBuf)>,
+    _trial: Option<Trial>,
+}
+
+/// A Swarm to try things out. It ends, and its folder goes, when this is dropped.
+struct Trial {
+    dir: PathBuf,
+    child: Option<Child>,
+    _held: Held,
 }
 
 impl Daemon {
     /// The one that runs in this folder already.
     pub fn running(dir: &Path) -> Option<Daemon> {
         let api = Api::new(dir);
-        api.up().then_some(Daemon { api, trial: None })
+        api.up().then_some(Daemon { api, _trial: None })
     }
 
     pub fn start(dir: &Path, home: Option<&Path>, trial: bool) -> Result<Daemon, String> {
         let api = Api::new(dir);
+        // From here on, also when it does not start.
+        let mut own = match trial {
+            true => Some(Trial { dir: dir.to_path_buf(), child: None, _held: Held::new().ok_or("The app ends.")? }),
+            false => None,
+        };
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let log = std::fs::File::create(dir.join("app-start.log")).map_err(|e| e.to_string())?;
         let mut c = Command::new(program());
@@ -528,25 +601,36 @@ impl Daemon {
         let mut child = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(log).spawn().map_err(|e| format!("Swarm could not be started: {e}"))?;
         for _ in 0..200 {
             if api.up() {
-                return Ok(Daemon { api, trial: trial.then(|| (child, dir.to_path_buf())) });
+                if let Some(own) = &mut own {
+                    own.child = Some(child);
+                }
+                return Ok(Daemon { api, _trial: own });
             }
-            if let Ok(Some(_)) = child.try_wait() {
+            if matches!(child.try_wait(), Ok(Some(_))) || trial && Held::is_over() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
         let _ = child.kill();
+        let _ = child.wait();
         let why = std::fs::read_to_string(dir.join("app-start.log")).unwrap_or_default();
         Err(format!("Swarm did not start. {}", why.lines().last().unwrap_or("")))
     }
 }
 
-impl Drop for Daemon {
+impl Drop for Trial {
     fn drop(&mut self) {
-        if let Some((child, dir)) = &mut self.trial {
+        if let Some(child) = &mut self.child {
             unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
-            let _ = child.wait();
-            let _ = std::fs::remove_dir_all(dir);
+            if !wait(child, Duration::from_secs(5)) {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+        let _ = std::fs::remove_dir_all(&self.dir);
+        // The folder around it goes with the last one in it, but not one given with --dir.
+        if let Some(all) = self.dir.parent().filter(|d| d.ends_with(TRIALS)) {
+            let _ = std::fs::remove_dir(all);
         }
     }
 }

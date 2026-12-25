@@ -10,7 +10,8 @@ have no server and Swarm is not running on this PC, the app starts it.
 
 `--try` opens a new, empty Swarm that is gone when the window closes, with a bar at the
 bottom to begin again, fill it with a made-up busy day on two computers, and switch between the themes. It looks in your real home folder, or the one
-given with `--home`. Agents that are started there do real work, in copies.
+given with `--home`. Agents that are started there do real work, in copies. Closing the window ends that
+Swarm with its agents, and removes its folder from `swarm-try` in the temporary folder.
 
 The panels beside the middle, threads and agents, each have a button in their head that folds
 them away (also Ctrl B and Ctrl Alt B). Pull the edge of one to make it wider, and pull its
@@ -106,9 +107,8 @@ or FAIL and the reason.
 - It does not read what the window says: a wrong word, or a color that is hard to see, passes.
 - Not tried: the other three themes, the buttons for the place of the panels in the settings, the small
   **Copy** at a message, the edge of the agents, and servers.
-- With more than about three at once on a computer like the one of 6 processors where it was measured, the
-  app sometimes starts with a window that stays black until the mouse moves. That is a fault of the app or
-  its window library, so it is a FAIL and says so.
+- A window that stays black at the start until the mouse moves is a FAIL too, also with many at once. GPUI
+  did that on X11 until it was changed in `patches`.
 - This needs Linux with Xvfb, i3, xdotool and Mesa's software driver for Vulkan. If that is not the
   `lvp_icd` in `/usr/share/vulkan/icd.d`, name its file in `VK_ICD_FILENAMES`.
 
@@ -157,4 +157,4 @@ environment for agents that work on Swarm has
 | `src/text_input.rs` | the text field |
 | `src/update.rs` | a newer build of the app: seeing it, and going over to it |
 | `libs.sh` | the libraries for a fresh copy, already built |
-| `patches` | two libraries of GPUI 0.2.2 with a small fix each; see `Cargo.toml` |
+| `patches` | GPUI 0.2.2 and two libraries of it, with a small fix each; see `Cargo.toml` |

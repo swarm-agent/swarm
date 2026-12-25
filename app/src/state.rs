@@ -3,8 +3,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures::StreamExt;
@@ -107,6 +107,8 @@ pub struct Swarm {
     home: Home,
     /// Looks for Swarm on this PC, or starts it.
     seek: Task<()>,
+    /// What that found, until it is the way.
+    found: Arc<Mutex<Option<Daemon>>>,
     /// What goes on by itself as soon as Swarm has answered once.
     watched: bool,
     unsent: Vec<Unsent>,
@@ -168,6 +170,10 @@ pub enum Told {
 
 impl EventEmitter<Told> for Swarm {}
 
+fn take(found: &Mutex<Option<Daemon>>) -> Option<Daemon> {
+    found.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
 pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
@@ -191,6 +197,7 @@ impl Swarm {
             place,
             way: None,
             seek: Task::ready(()),
+            found: Default::default(),
             watched: false,
             line: Line::Connecting,
             unsent: vec![],
@@ -236,7 +243,7 @@ impl Swarm {
     pub fn end(&mut self) -> impl Send + use<> {
         self.stop.store(true, Ordering::Relaxed);
         (self.seek, self.line) = (Task::ready(()), Line::Connecting);
-        self.way.take()
+        (self.way.take(), take(&self.found))
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
@@ -332,13 +339,20 @@ impl Swarm {
         self.seek = cx.spawn(async move |this, cx| {
             let started = loop {
                 let at = place.clone();
-                let found = cx.background_executor().spawn(async move {
-                    match Daemon::running(&at.dir) {
+                let Ok(to) = this.read_with(cx, |s, _| s.found.clone()) else { return };
+                let started = cx.background_executor().spawn(async move {
+                    let found = match Daemon::running(&at.dir) {
                         None if at.starts => Some(Daemon::start(&at.dir, at.home.as_deref(), at.trial)),
                         found => found.map(Ok),
+                    };
+                    let started = found.map(|f| f.map(|d| *to.lock().unwrap_or_else(|e| e.into_inner()) = Some(d)));
+                    // The app ended meanwhile, and may have looked there too early.
+                    if Held::is_over() {
+                        drop(take(&to));
                     }
+                    started
                 });
-                if let Some(started) = found.await {
+                if let Some(started) = started.await {
                     break started;
                 }
                 // Somebody else can start it.
@@ -355,8 +369,8 @@ impl Swarm {
             };
             let _ = this.update(cx, |s, cx| {
                 match started {
-                    Ok(d) => {
-                        s.way = Some(Way::Here(d));
+                    Ok(()) => {
+                        s.way = take(&s.found).map(Way::Here);
                         s.up(s.home.clone(), cx);
                     }
                     Err(e) => s.line = Line::Lost(e),

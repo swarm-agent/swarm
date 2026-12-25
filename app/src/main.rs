@@ -58,7 +58,7 @@ fn main() {
                 }
             },
             "--home" => place.home = value(),
-            "--try" => (place.trial, place.dir) = (true, std::env::temp_dir().join("swarm-try")),
+            "--try" => (place.trial, place.dir) = (true, std::env::temp_dir().join(swarm::TRIALS)),
             // How an older build starts this one, to go on where the person is.
             "--take-over" => arrival = update::Arrival::new(),
             "--version" => {

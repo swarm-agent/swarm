@@ -10,6 +10,7 @@ use crate::kit::*;
 use crate::reading::Reading;
 use crate::place::{Known, Place};
 use crate::state::{Look, Role, Swarm, Told};
+use crate::swarm::Held;
 use crate::text_input::TextInput;
 use crate::theme::themes;
 use crate::update::Update;
@@ -62,14 +63,11 @@ impl App {
         let swarm = cx.new(|cx| Swarm::new(place, servers.is_empty(), cx));
         let theme = Theme::of(known.look.as_ref().map_or("", |l| &l.theme));
         let input = cx.new(|cx| TextInput::new("", theme.input(), cx));
+        // When the window closes, this goes before the app quits. When a newer build takes
+        // over, the app quits with the window open.
+        cx.on_release(|a, cx| a.end(cx)).detach();
         cx.on_app_quit(|a, cx| {
-            let ways: Vec<_> = a.all.iter().map(|on| on.update(cx, |s, _| s.end())).collect();
-            // At the same time: each can take a moment.
-            std::thread::scope(|all| {
-                for way in ways {
-                    all.spawn(move || drop(way));
-                }
-            });
+            a.end(cx);
             async {}
         })
         .detach();
@@ -80,6 +78,20 @@ impl App {
             app.join(|cx| Swarm::new(Place::server(name, once), false, cx), cx);
         }
         app
+    }
+
+    /// The app ends, and everything that must not outlast it.
+    fn end(&mut self, cx: &mut gpui::App) {
+        Held::no_more();
+        let ways: Vec<_> = self.all.iter().map(|on| on.update(cx, |s, _| s.end())).collect();
+        // At the same time: each can take a moment.
+        std::thread::scope(|all| {
+            for way in ways {
+                all.spawn(move || drop(way));
+            }
+        });
+        // Those that the window had given up already, or that were only starting.
+        Held::wait();
     }
 
     /// One more computer.

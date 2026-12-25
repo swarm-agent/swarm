@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use futures::channel::mpsc::UnboundedSender;
 
-use crate::swarm::{Api, ends_with_app};
+use crate::swarm::{Api, Held, ends_with_app, wait};
 
 /// How the connection is.
 #[derive(Clone, PartialEq)]
@@ -70,6 +70,7 @@ pub struct Remote {
     orders: Sender<Order>,
     hold: Arc<Mutex<Hold>>,
     thread: Option<JoinHandle<()>>,
+    _held: Held,
 }
 
 enum Order {
@@ -100,6 +101,7 @@ impl Hold {
 
 impl Remote {
     pub fn open(host: String, tell: UnboundedSender<Line>) -> Result<Remote, String> {
+        let held = Held::new().ok_or("The app ends.")?;
         let dir = folder()?;
         let api = Api::at(dir.join("s"));
         let (orders, heard) = channel();
@@ -109,7 +111,7 @@ impl Remote {
             keeper.run();
             let _ = std::fs::remove_dir_all(&keeper.dir);
         });
-        Ok(Remote { api, orders, hold, thread: Some(thread) })
+        Ok(Remote { api, orders, hold, thread: Some(thread), _held: held })
     }
 
     pub fn again(&self) {
@@ -325,18 +327,6 @@ impl Keeper {
         let _ = ssh.wait();
         hold.ssh = None;
     }
-}
-
-/// Whether it ended in time.
-fn wait(child: &mut Child, most: Duration) -> bool {
-    let from = Instant::now();
-    while from.elapsed() < most {
-        if !matches!(child.try_wait(), Ok(None)) {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    false
 }
 
 /// The last thing `ssh` said. If it goes through another program that failed, that one knows
