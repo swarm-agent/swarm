@@ -9,6 +9,7 @@ mod usage;
 
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, FontWeight, Stateful, div, px};
+use serde::{Deserialize, Serialize};
 
 use crate::app::App;
 use crate::kit::*;
@@ -16,7 +17,7 @@ use crate::world::dollars;
 use parts::{Tip, heading, sign};
 
 /// What the middle shows.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
 pub enum Page {
     /// The open thread or agent, or the place to begin one.
     Thread,
@@ -138,6 +139,7 @@ impl App {
                     .child(self.new_thread(cx)),
             )
             .child(div().id("side").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).pb(px(12.)).child(list))
+            .children(self.notice(true, cx))
             .child(col().flex_none().p(px(8.)).gap(px(1.)).border_t_1().border_color(t.line).child(go("automations", "Automations", self.automations_side(cx), Page::Automations)).child(go("usage", "Usage", String::new(), Page::Usage)).child(go("settings", "Settings", String::new(), Page::Settings)))
             .into_any_element()
     }

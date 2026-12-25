@@ -7,6 +7,7 @@ use crate::home::Page;
 use crate::kit::*;
 use crate::state::{Place, Role, Swarm, Told};
 use crate::text_input::TextInput;
+use crate::update::Update;
 
 actions!(app, [Send, New, FoldLeft, FoldRight, Settings, Back]);
 
@@ -26,7 +27,9 @@ pub struct App {
     /// The button that stops more than one was clicked once: which one.
     pub stopping: Option<String>,
     /// The first start is over.
-    inside: bool,
+    pub inside: bool,
+    /// A newer build of the app.
+    pub update: Update,
     /// With the bar to try things out.
     pub trial: bool,
 }
@@ -66,7 +69,7 @@ impl App {
         })
         .detach();
         window.focus(&input.focus_handle(cx));
-        App { swarm, theme, light: false, input, scroll: ScrollHandle::new(), focus: cx.focus_handle(), page: Page::Thread, picking: None, removing: None, stopping: None, inside: false, trial }
+        App { swarm, theme, light: false, input, scroll: ScrollHandle::new(), focus: cx.focus_handle(), page: Page::Thread, picking: None, removing: None, stopping: None, inside: false, update: Update::None, trial }
     }
 
     pub fn send(&mut self, _: &mut Window, cx: &mut Context<Self>) {
@@ -201,6 +204,7 @@ impl Render for App {
             .font_family(FONT)
             .text_color(t.text)
             .child(div().flex_1().min_h_0().child(screen))
+            .children(self.notice(false, cx))
             .children(trial)
     }
 }

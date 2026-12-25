@@ -106,6 +106,16 @@ impl TextInput {
         taken.to_string()
     }
 
+    pub fn cursor(&self) -> usize {
+        self.cursor_offset()
+    }
+
+    pub fn set_cursor(&mut self, at: usize, cx: &mut Context<Self>) {
+        if self.content.is_char_boundary(at) {
+            self.move_to(at, cx);
+        }
+    }
+
     pub fn set_placeholder(&mut self, text: impl Into<SharedString>) {
         self.placeholder = text.into();
     }

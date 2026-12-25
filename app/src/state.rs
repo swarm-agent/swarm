@@ -78,7 +78,7 @@ pub struct Place {
 }
 
 pub struct Swarm {
-    place: Place,
+    pub place: Place,
     daemon: Option<Daemon>,
     /// Ends what still runs for an earlier start.
     stop: Arc<AtomicBool>,
@@ -280,6 +280,11 @@ impl Swarm {
         self.read_messages(cx);
         cx.emit(Told::Chat);
         cx.notify();
+    }
+
+    /// Something is open, and what was said in it is not there yet.
+    pub fn is_opening(&self) -> bool {
+        !self.open.is_empty() && self.messages.is_empty() && self.problem.is_empty()
     }
 
     pub fn show_example(&mut self, on: bool, cx: &mut Context<Self>) {

@@ -10,6 +10,7 @@ mod permit;
 mod state;
 mod swarm;
 mod text_input;
+mod update;
 mod world;
 
 use std::path::PathBuf;
@@ -22,11 +23,13 @@ const USAGE: &str = "swarm-app opens Swarm in a window, and starts it if it is n
   --home FOLDER   where to look for repositories; your home folder if not given
   --try           a new, empty Swarm that is gone when the window closes, with a bar
                   to begin again or to fill it with a made-up busy day
+  --version       say which version this is
 ";
 
 fn main() {
     let home = std::env::home_dir().unwrap_or_default();
     let mut place = state::Place { dir: home.join(".swarm"), home: None, trial: false };
+    let mut arrival = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().map(PathBuf::from);
@@ -34,6 +37,12 @@ fn main() {
             "--dir" => place.dir = value().unwrap_or(place.dir),
             "--home" => place.home = value(),
             "--try" => (place.trial, place.dir) = (true, std::env::temp_dir().join("swarm-try")),
+            // How an older build starts this one, to go on where the person is.
+            "--take-over" => arrival = update::Arrival::new(),
+            "--version" => {
+                println!("swarm-app {}", env!("CARGO_PKG_VERSION"));
+                return;
+            }
             _ => {
                 print!("{USAGE}");
                 std::process::exit(2);
@@ -66,14 +75,23 @@ fn main() {
             KeyBinding::new("secondary-c", Copy, field),
             KeyBinding::new("secondary-x", Cut, field),
         ]);
+        let before = arrival.as_ref().and_then(|a| a.spot.window());
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1180.), px(800.)), cx))),
+            window_bounds: Some(before.unwrap_or_else(|| WindowBounds::Windowed(Bounds::centered(None, size(px(1180.), px(800.)), cx)))),
             window_min_size: Some(size(px(900.), px(600.))),
             titlebar: Some(TitlebarOptions { title: Some("Swarm".into()), ..Default::default() }),
             app_id: Some("swarm".into()),
             ..Default::default()
         };
-        cx.open_window(options, |window, cx| cx.new(|cx| app::App::new(place, window, cx))).expect("open the window");
+        let app = |window: &mut gpui::Window, cx: &mut gpui::Context<app::App>| {
+            let app = app::App::new(place, window, cx);
+            app.watch_program(cx);
+            if let Some(from) = arrival {
+                app.arrive(from, window, cx);
+            }
+            app
+        };
+        cx.open_window(options, |window, cx| cx.new(|cx| app(window, cx))).expect("open the window");
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
                 // Not from inside the event that closed the window: gpui 0.2.2 panics then.
