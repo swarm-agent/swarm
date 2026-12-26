@@ -59,8 +59,13 @@ func (r *run) sit() *person {
 	p.shop = standin.Start(map[string]string{service: p.good})
 	program(p.path("bin", "swarm"), `[ "$1" = daemon ] && exec "`+Bin+`" "$@" --script-model --stand-in "`+p.shop.URL+`"
 exec "`+Bin+`" "$@"`)
-	// Swarm finds this Claude Code before any other. It is signed out, and notes who asks.
-	program(p.path("bin", "claude"), `echo "$*" >> "`+p.path("claude")+`"
+	// Swarm finds this Claude Code before any other. It is signed out, and notes who asks. With a
+	// list of models it is signed in, says that list, and notes what else it is asked.
+	program(p.path("bin", "claude"), `if [ -f "`+p.path("claude-list")+`" ]; then
+	[ "$*" = "auth status" ] && echo '{"loggedIn": true}' && exit
+	read -r hello && cat "`+p.path("claude-list")+`" && exec cat >> "`+p.path("claude")+`"
+fi
+echo "$*" >> "`+p.path("claude")+`"
 [ "$*" = "auth status" ] && echo '{"loggedIn": false}'
 exit 1`)
 	// The browser: it only notes which page it is to open.

@@ -45,6 +45,7 @@ type Session struct {
 	Status      string `json:"status"`
 	Error       string `json:"error,omitempty"`
 	Rests       int64  `json:"rests,omitempty"`    // until when a running agent waits, because the plan is used up or the service is too busy; error says why
+	Tries       bool   `json:"tries,omitempty"`    // with Rests: nobody said when there is room again, so Swarm only tries it then
 	Asks        *Ask   `json:"asks,omitempty"`     // a command that a running agent waits with until the person allows it
 	Messages    int    `json:"messages"`           // number of the newest message
 	Steps       int    `json:"steps"`              // finished steps
@@ -145,6 +146,7 @@ type Model struct {
 	Name    string   `json:"name"`
 	Efforts []string `json:"efforts,omitempty"` // lowest first
 	Context int64    `json:"context,omitempty"` // tokens it holds; missing if that is not known or the provider makes room by itself
+	Also    []string `json:"also,omitempty"`    // other IDs of it, which a session, a setting or a client can have
 	Price   string   `json:"price,omitempty"`   // its seller and name in the price list, such as "anthropic/claude-opus-5-6"
 }
 

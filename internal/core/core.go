@@ -198,8 +198,8 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		settles = string(b)
 	}
 	// The cost is what the steps say, also those that f has just counted.
-	if err := t.row("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,asks=?,since=?,thinking=?,commands=?,waiting=?,counted=?,queued=?,late=? where id=? returning cost,unpriced",
-		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, asks, s.Since, s.Spent.Thinking, s.Spent.Commands, s.Spent.Waiting, s.counted, s.queued, s.Late, id).Scan(&s.Cost, &s.Unpriced); err != nil {
+	if err := t.row("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,tries=?,asks=?,since=?,thinking=?,commands=?,waiting=?,counted=?,queued=?,late=? where id=? returning cost,unpriced",
+		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, s.Tries && s.Rests > 0, asks, s.Since, s.Spent.Thinking, s.Spent.Commands, s.Spent.Waiting, s.counted, s.queued, s.Late, id).Scan(&s.Cost, &s.Unpriced); err != nil {
 		return wire.Session{}, err
 	}
 	if err := t.event(wire.Event{Session: &s.Session}); err != nil {
@@ -586,10 +586,10 @@ func (c *Core) SetModel(ctx context.Context, id string, a wire.Agent) (s wire.Se
 	if p := c.providers.One(ctx, name); !p.Ready {
 		return s, refuse("%s cannot be used now: %s", p.Name, p.Problem)
 	}
-	rested := false
+	names, rested := c.providers.Names(ctx, a.Model), false
 	err = c.write(ctx, nil, func(t *Tx) error {
 		s, err = t.change(id, func(s *sessionRow) error {
-			if rested = s.Model != a.Model && s.Rests > 0; rested { // it waited for the old one
+			if rested = !slices.Contains(names, s.Model) && s.Rests > 0; rested { // it waited for the old one
 				s.Rests, s.Error = 0, ""
 			}
 			s.Model, s.Effort = a.Model, a.Effort

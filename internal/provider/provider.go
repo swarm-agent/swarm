@@ -230,12 +230,41 @@ func (s Set) Model(ctx context.Context, id string) (Model, bool) {
 	if s[name] == nil {
 		return Model{}, false
 	}
-	list := s.status(ctx, name).Models
+	return named(s.status(ctx, name).Models, id)
+}
+
+// named finds a model in the list of its provider, by its ID or by another name it has.
+func named(list []Model, id string) (Model, bool) {
 	i := slices.IndexFunc(list, func(m Model) bool { return m.ID == id })
+	if i < 0 {
+		i = slices.IndexFunc(list, func(m Model) bool { return slices.Contains(m.Also, id) })
+	}
 	if i < 0 {
 		return Model{}, false
 	}
 	return list[i], true
+}
+
+// Names has every name of a model, with this one first. It is the same model if the provider
+// and the price are the same. Whoever compares models asks here; for the app it is same in
+// app/src/state.rs.
+func (s Set) Names(ctx context.Context, id string) []string {
+	names := []string{id}
+	name, _, _ := strings.Cut(id, "/")
+	if s[name] == nil {
+		return names
+	}
+	list := s.status(ctx, name).Models
+	is, ok := named(list, id)
+	if !ok {
+		return names
+	}
+	for _, m := range list {
+		if m.ID == is.ID || m.Price != "" && m.Price == is.Price {
+			names = append(append(names, m.ID), m.Also...)
+		}
+	}
+	return names
 }
 
 // One is the status of one provider that is there.
@@ -246,12 +275,19 @@ func (s Set) status(ctx context.Context, name string) Status {
 	models := make([]Model, len(st.Models)) // never nil, and the provider's own list stays as it is
 	for i, m := range st.Models {
 		m.ID = name + "/" + m.ID
+		m.Also = slices.Clone(m.Also)
+		for j := range m.Also {
+			m.Also[j] = name + "/" + m.Also[j]
+		}
 		models[i] = m
 	}
 	st.Models = models
 	best := map[string]wire.Agent{}
 	for what, a := range st.Recommended {
 		a.Model = name + "/" + a.Model
+		if m, ok := named(models, a.Model); ok {
+			a.Model = m.ID
+		}
 		best[what] = a
 	}
 	st.Recommended = best

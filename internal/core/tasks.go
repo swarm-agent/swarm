@@ -148,8 +148,10 @@ func (c *Core) taskModel(ctx context.Context, chat string) (a wire.Agent, err er
 	a = wire.Agent{Model: s.Model, Effort: s.Effort}
 	// Who chose another model than the recommended one for the chat wants it for its
 	// tasks too.
+	names := c.providers.Names(ctx, a.Model)
 	for _, p := range c.providers.Status(ctx) {
-		if best, ok := p.Recommended["tasks"]; ok && a == p.Recommended["orchestrator"] {
+		lead := p.Recommended["orchestrator"]
+		if best, ok := p.Recommended["tasks"]; ok && a.Effort == lead.Effort && slices.Contains(names, lead.Model) {
 			return best, nil
 		}
 	}

@@ -208,6 +208,9 @@ func (b *bench) lines(ctx context.Context, tasks []wire.Session) (string, error)
 		rests := ""
 		if t.Rests > 0 {
 			rests = ", waits until " + time.UnixMilli(t.Rests).Format(clockForm) + " and then goes on by itself, because: " + t.Error
+			if t.Tries {
+				rests = ", tries again at " + time.UnixMilli(t.Rests).Format(clockForm) + " by itself, because: " + t.Error
+			}
 		}
 		if t.Asks != nil {
 			rests = ", waits until the person allows a risky command in the app (" + t.Asks.Why + ")"

@@ -234,10 +234,14 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			hangUp()
 			set.Model, set.Effort = s.Model, s.Effort
 			holds, stuck, rests = 0, false, 0
-			if used, err = c.used(ctx, s.Session, h, step); err != nil {
+			var names []string // before the first step nobody has counted or answered
+			if step > 1 {
+				names = c.providers.Names(ctx, s.Model)
+			}
+			if used, err = c.used(ctx, s.Session, names, h, step); err != nil {
 				return err
 			}
-			if guess, err = c.moved(ctx, s.Session); err != nil {
+			if guess, err = c.moved(ctx, s.Session, names); err != nil {
 				return err
 			}
 			guess = guess && used == 0
@@ -267,7 +271,8 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 					h, used, guess, rests = next, 0, false, 0
 					continue
 				}
-				if stuck = patience(why, rests).IsZero(); !stuck {
+				until, _ := patience(why, rests)
+				if stuck = until.IsZero(); !stuck {
 					failed = why
 				}
 			}
@@ -300,10 +305,10 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 				continue
 			}
 		}
-		if until := patience(failed, rests); !until.IsZero() && ctx.Err() == nil {
+		if until, tries := patience(failed, rests); !until.IsZero() && ctx.Err() == nil {
 			hangUp() // it would hold memory for hours
 			out{&c.hub, l}.Restart()
-			if err := c.restUntil(l, &s, until, failed); err != nil {
+			if err := c.restUntil(l, &s, until, tries, failed); err != nil {
 				return err
 			}
 			rests++

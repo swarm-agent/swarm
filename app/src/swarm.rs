@@ -44,6 +44,8 @@ pub struct Model {
     pub efforts: Vec<String>,
     /// How many tokens it holds, or 0.
     pub context: i64,
+    /// Other IDs of it, which a thread or a setting can have.
+    pub also: Vec<String>,
     /// Its place in the price list, or empty.
     pub price: String,
 }
@@ -130,6 +132,8 @@ pub struct Session {
     pub unfinished: bool,
     /// Until when a working one waits, because there is no room; error says why.
     pub rests: i64,
+    /// Nobody said that there is room again then, so Swarm only tries.
+    pub tries: bool,
     /// The risky command that it waits with, until the person says yes or no.
     pub asks: Option<Ask>,
     /// Number of the newest message.

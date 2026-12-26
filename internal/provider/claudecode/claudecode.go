@@ -121,27 +121,69 @@ func (p *Provider) check(ctx context.Context) ([]provider.Model, error) {
 // but takes them: those that the price list has are put before the one they follow.
 func (h hello) models() (list []provider.Model) {
 	known := map[string]bool{}
-	for _, m := range h.Models {
-		name, _, _ := strings.Cut(m.ResolvedModel, "[")
-		known[prices.Undated(name)] = true
+	for i, m := range h.Models {
+		if m.ResolvedModel == "" && strings.HasPrefix(m.Value, "claude-") {
+			h.Models[i].ResolvedModel = m.Value
+		}
+		known[plain(h.Models[i].ResolvedModel)] = true
 	}
+	var full []string // what each in the list stands for
 	for _, m := range h.Models {
 		if m.Value != "default" {
 			it := provider.Model{ID: m.Value, Name: m.DisplayName, Efforts: m.SupportedEffortLevels}
-			if name, _, _ := strings.Cut(m.ResolvedModel, "["); name != "" { // a size can stand behind it
+			if name := plain(m.ResolvedModel); name != "" {
 				it.Price = seller + "/" + name
 				if family(name) == m.Value { // a short name is the newest one that Claude Code knows
 					for _, id := range newer(name) {
 						if !known[id] {
 							list = append(list, provider.Model{ID: id, Name: strings.TrimPrefix(prices.List()[seller].Models[id].Name, "Claude "), Efforts: m.SupportedEffortLevels, Price: seller + "/" + id})
+							full = append(full, id)
 						}
 					}
 				}
 			}
-			list = append(list, it)
+			list, full = append(list, it), append(full, m.ResolvedModel)
 		}
 	}
+	alias(list, full)
 	return
+}
+
+// alias says which other names Claude Code takes for the models of its list: sessions and
+// settings have them from another version of it, and the price list has the full ones.
+func alias(list []provider.Model, full []string) {
+	taken := map[string]bool{"": true}
+	for _, m := range list {
+		taken[m.ID] = true
+	}
+	also := func(i int, name string) {
+		if !taken[name] {
+			taken[name] = true
+			list[i].Also = append(list[i].Also, name)
+		}
+	}
+	for i := range list { // the one of this very size comes before the others
+		also(i, full[i])
+	}
+	for i := range list {
+		name, _, _ := strings.Cut(full[i], "[")
+		also(i, name)
+		also(i, plain(full[i]))
+	}
+	for i := range list { // a short name that is not in the list is the newest one
+		if name := plain(full[i]); !slices.ContainsFunc(newer(name), func(id string) bool {
+			return slices.ContainsFunc(list, func(m provider.Model) bool { return m.Price == seller+"/"+id })
+		}) {
+			also(i, family(name))
+		}
+	}
+}
+
+// plain is the name in the price list for one that can end in a day and a size, such as
+// "claude-haiku-4-5-20251001" or "claude-opus-5-6[1m]".
+func plain(model string) string {
+	name, _, _ := strings.Cut(model, "[")
+	return prices.Undated(name)
 }
 
 // family is "opus" for "claude-opus-5-6".

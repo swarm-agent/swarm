@@ -67,6 +67,8 @@ impl Swarm {
     fn lines(&self, target: &ModelFor, search: &str, only: Option<&str>) -> Vec<Line> {
         let words: Vec<String> = search.to_lowercase().split_whitespace().map(str::to_string).collect();
         let (now, best) = (self.chosen_model(target).model, self.recommended(target.role()).model);
+        // Both by the name they have in the list.
+        let [now, best] = [now, best].map(|id| self.model(&id).map_or(id, |m| m.id.clone()));
         let ready: Vec<_> = self.choices(target).into_iter().filter(|(key, _)| only.is_none_or(|o| o == *key)).collect();
         let mut all = vec![];
         for (key, p) in &ready {

@@ -146,9 +146,9 @@ func (c *Core) look(ctx context.Context, s *sessionRow, cmd permit.Command, idle
 			return risk, owes, nil
 		}
 		var e *provider.Error
-		if until := patience(failed, rests); !until.IsZero() && errors.As(failed, &e) && (e.Kind == provider.Limit || rests < 2) {
+		if until, tries := patience(failed, rests); !until.IsZero() && errors.As(failed, &e) && (e.Kind == provider.Limit || rests < 2) {
 			idle()
-			if err := c.restUntil(nil, s, until, failed); err != nil {
+			if err := c.restUntil(nil, s, until, tries, failed); err != nil {
 				return risk, owes, err
 			}
 			if err := c.rest(ctx, s); err != nil && ctx.Err() == nil {

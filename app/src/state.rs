@@ -916,7 +916,7 @@ impl Swarm {
     pub fn agent(&self, role: Role) -> (Agent, &'static str) {
         let (own, best): (Agent, Agent) = (self.setting(role.key()), self.recommended(role));
         if !own.model.is_empty() {
-            let same = own == best;
+            let same = self.same_agent(&own, &best);
             return (own, if same { "Recommended" } else { "Your choice" });
         }
         if role == Role::Agents {
@@ -932,7 +932,7 @@ impl Swarm {
     /// thread, or the matching recommended pair, even on another provider.
     fn agents_of(&self, lead: Agent) -> (Agent, &'static str) {
         let pair = self.providers.values().find_map(|p| {
-            (p.recommended.get(Role::Orchestrator.key()) == Some(&lead)).then(|| p.recommended.get(Role::Agents.key())).flatten()
+            p.recommended.get(Role::Orchestrator.key()).is_some_and(|best| self.same_agent(best, &lead)).then(|| p.recommended.get(Role::Agents.key())).flatten()
         });
         pair.map_or((lead, "Same as the Orchestrator"), |work| (work.clone(), "Recommended"))
     }
@@ -973,7 +973,19 @@ impl Swarm {
     }
 
     pub fn model(&self, id: &str) -> Option<&Model> {
-        self.providers.values().flat_map(|p| &p.models).find(|m| m.id == id)
+        let all = || self.providers.values().flat_map(|p| &p.models);
+        all().find(|m| m.id == id).or_else(|| all().find(|m| m.also.iter().any(|a| a == id)))
+    }
+
+    /// Whether two IDs are one model: the provider and the price are the same. Like Names in
+    /// the service.
+    pub fn same(&self, a: &str, b: &str) -> bool {
+        let of = |id: &str| id.split('/').next().map(str::to_string);
+        a == b || of(a) == of(b) && matches!((self.model(a), self.model(b)), (Some(x), Some(y)) if x.id == y.id || !x.price.is_empty() && x.price == y.price)
+    }
+
+    fn same_agent(&self, a: &Agent, b: &Agent) -> bool {
+        a.effort == b.effort && self.same(&a.model, &b.model)
     }
 
     /// The provider of a model, which is the beginning of its ID.
@@ -990,8 +1002,8 @@ impl Swarm {
         let (now, best) = (self.chosen_model(target), self.recommended(target.role()));
         let has = |effort: &str| self.model(id).is_some_and(|m| m.efforts.iter().any(|e| e == effort));
         let effort = match () {
-            _ if id == now.model => now.effort,
-            _ if id == best.model => best.effort,
+            _ if self.same(id, &now.model) => now.effort,
+            _ if self.same(id, &best.model) => best.effort,
             _ if has(&now.effort) => now.effort,
             _ if has("medium") => "medium".into(),
             _ => String::new(),

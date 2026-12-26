@@ -46,7 +46,7 @@ var services = map[string]string{
 }
 
 func main() {
-	Main("services", Part{Name: "keys", Run: secrets}, Part{Name: "inuse", Run: inUse}, Part{Name: "plan", Run: signins}, Part{Name: "work", Run: work}, Part{Name: "moves", Run: moves}, Part{Name: "faults", Run: faults}, Part{Name: "pages", Run: pages}, Part{Name: "long", Run: long})
+	Main("services", Part{Name: "keys", Run: secrets}, Part{Name: "inuse", Run: inUse}, Part{Name: "plan", Run: signins}, Part{Name: "work", Run: work}, Part{Name: "moves", Run: moves}, Part{Name: "names", Run: names}, Part{Name: "faults", Run: faults}, Part{Name: "pages", Run: pages}, Part{Name: "long", Run: long})
 }
 
 type world struct {
@@ -406,6 +406,9 @@ func faults() {
 		}
 		if how != string(r.status) || !strings.Contains(s.Error, r.error) || how == "failed" && r.text != "" && last.Text != r.text {
 			Wrong("%s: ended as %s with %q and the text %q", s.Title, how, s.Error, last.Text)
+		}
+		if ends := r.fault == Limit && r.name != "google"; how == "rests" && s.Tries == ends {
+			Wrong("%s: it says %v for whether it only tries again", s.Title, s.Tries)
 		}
 		if r.fault == Limit {
 			from := LimitTime - time.Second

@@ -87,7 +87,9 @@ ends the sign-in before it. `DELETE .../signin` signs out.
 Commands of agents are refused here. There is no event when a provider changes: use the answer, or ask again.
 
 **To choose a model**, take the `models` of every provider that is `ready`, with the `efforts` of each, and put it into the setting
-`orchestrator` or `tasks`. `recommended` can be missing or have a model that is not in the list. A list can have hundreds
+`orchestrator` or `tasks`. `recommended` can be missing or have a model that is not in the list; if the list has it, it has the `id` from there.
+A session or a setting can have another name of a model than its `id`: those are in `also`. It is the same model if the provider and the
+`price` are the same. A list can have hundreds
 of models, the recommended ones first, so let people search in it.
 
 ## The live stream
@@ -115,7 +117,8 @@ Each `data` line is one update. Apply `text` first, then `events`.
     With `asks`, a running agent waits until the person answers: `call`, `command`, `why` it
     is risky and `at`, since when.
     With `rests`, a running agent waits until that time, because the plan is used up or the
-    service is too busy; `error` says which. Then it goes on by itself. Nobody has to do
+    service is too busy; `error` says which. Then it goes on by itself. With `tries` too, nobody said
+    when there is room again, so Swarm only tries it then, and may have to wait again. Nobody has to do
     anything, and a stop works meanwhile.
     `since` is when it came into its status, so for a running one how long it works. `cost_nanos`
     is what its steps have cost so far, of a chat without its tasks; `unpriced` steps are missing in it.

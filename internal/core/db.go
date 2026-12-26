@@ -233,6 +233,9 @@ create table shorter(
 	at integer not null,
 	primary key(session, n)
 ) without rowid;
+`, `
+-- With rests: nobody said when there is room again, so it is only tried then.
+alter table sessions add column tries integer not null default 0;
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

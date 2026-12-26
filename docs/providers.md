@@ -129,6 +129,8 @@ does. `Set.Model` gives the first, and `used` in the table `steps` has the secon
 - `Service.Failure` sorts an error of the service by its status and what it says. Give it those in a stream too. If a service
   has words of its own, add them there.
 - `plain.Keyed` is a whole `Status` and `SetKey`: it only needs a `Check` that costs nothing. Without a key it asks nobody.
+- A model that can also have other names, as with Claude Code, has them in `Also`. `Set.Names` in `internal/provider/provider.go` says which
+  names are one model: whoever compares models asks it.
 - `plain.Models` makes the list of models from the price list. A provider can also take the list from the account.
 
 `internal/provider/responses` is the Responses API of OpenAI, and `openai` its two providers: see [OpenAI](#openai-with-a-key-and-with-a-chatgpt-plan).

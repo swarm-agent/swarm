@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -127,10 +128,11 @@ func middle(text string, most int) string {
 }
 
 // used is how many tokens of the model the conversation takes before a step, or 0 if that
-// is not known. What was counted before it was made shorter says nothing any more.
-func (c *Core) used(ctx context.Context, s wire.Session, h digest, step int) (n int64, err error) {
+// is not known. What was counted before it was made shorter says nothing any more. names are
+// those of the model.
+func (c *Core) used(ctx context.Context, s wire.Session, names []string, h digest, step int) (n int64, err error) {
 	var last int
-	err = c.r.QueryRowContext(context.WithoutCancel(ctx), "select n,used from steps where session=? and n>=? and n<? and used>0 and model=? order by n desc limit 1", s.ID, max(h.made, 1), step, s.Model).Scan(&last, &n)
+	err = c.r.QueryRowContext(context.WithoutCancel(ctx), "select n,used from steps where session=? and n>=? and n<? and used>0 and model in (select value from json_each(?)) order by n desc limit 1", s.ID, max(h.made, 1), step, asJSON(names)).Scan(&last, &n)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	} else if err != nil {
@@ -141,12 +143,17 @@ func (c *Core) used(ctx context.Context, s wire.Session, h digest, step int) (n 
 }
 
 // moved says whether another model than that of the session gave the last answer.
-func (c *Core) moved(ctx context.Context, s wire.Session) (yes bool, err error) {
-	err = c.r.QueryRowContext(context.WithoutCancel(ctx), "select model<>? from messages where session=? and role=? order by n desc limit 1", s.Model, s.ID, provider.Assistant).Scan(&yes)
+func (c *Core) moved(ctx context.Context, s wire.Session, names []string) (yes bool, err error) {
+	err = c.r.QueryRowContext(context.WithoutCancel(ctx), "select model not in (select value from json_each(?)) from messages where session=? and role=? order by n desc limit 1", asJSON(names), s.ID, provider.Assistant).Scan(&yes)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
 	return
+}
+
+func asJSON(names []string) string {
+	b, _ := json.Marshal(names) // texts always can be
+	return string(b)
 }
 
 // guess is used for a model that has not counted anything of the conversation yet.

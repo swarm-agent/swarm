@@ -51,7 +51,8 @@ impl Session {
 
     /// What it waits for, if its plan is used up or the service has no room.
     pub fn rest(&self) -> Option<String> {
-        (self.rests > 0).then(|| format!("Waits until {} and then goes on", until(self.rests)))
+        let at = until(self.rests);
+        (self.rests > 0).then(|| if self.tries { format!("Tries again at {at}") } else { format!("Waits until {at} and then goes on") })
     }
 
     /// Why it ended. What only makes it wait is no problem.
