@@ -136,7 +136,7 @@ func (p *person) talksFar() {
 	p.git("commit", "-q", "--allow-empty", "-m", "first")
 	need(p.C.CreateProject(bg, wire.Project{Name: "Shop", Folders: []string{p.home + "/shop"}}))
 	p.set(wire.Hear, wire.VoiceSetting{Provider: "google"})
-	p.shop.Play("google", standin.Voice{Words: "what is new today and more", Rest: untilSure, Late: untilHear})
+	p.shop.Play("google", standin.Voice{Words: "what is new today what is new today", Rest: untilSure, Late: untilHear})
 
 	ways := []struct {
 		name string
@@ -255,7 +255,7 @@ func (p *person) times(chat, name string) {
 
 // breathes stops for a moment in the middle, and speaks where it is never quiet.
 func (p *person) breathes(chat string) {
-	p.shop.Play("google", standin.Voice{Words: "what is new today and more", Rest: 300 * time.Millisecond}) // final words come long before the pause is over
+	p.shop.Play("google", standin.Voice{Words: "what is new today what is new today", Rest: 300 * time.Millisecond}) // final words come long before the pause is over. The microphone can stay on beside a short answer: then the next words follow these
 	p.pauses()
 	n := p.count(chat)
 	p.speak(2)
@@ -266,18 +266,27 @@ func (p *person) breathes(chat string) {
 		fail("a breath of 0.8 seconds sent %q", m.Text)
 	}
 	p.hearsOut("the answer after a breath", thoughtOut)
+	calm := p.played.first().Sub(time.UnixMilli(need(p.C.Messages(bg, chat, n, 1))[0].At))
 
 	p.listens()
 	n = p.count(chat)
+	p.played.clear()
 	p.noise.Store(steady)
 	p.speak(4)
 	over := p.end()
 	m := p.said(chat, n)
+	p.until("the answer in steady noise is not said", func() bool { return !p.played.first().IsZero() })
 	p.noise.Store(0)
 	took, least := time.UnixMilli(m.At).Sub(over), 300*time.Millisecond+pause+3*way
 	Number("far away, with steady noise, last sound to sent, s", took.Seconds(), 0)
 	if m.Text != "what is new today" || took < least-60*time.Millisecond || took > least+time.Second {
 		fail("with steady noise %q was sent after %v, not %v", m.Text, took, least)
+	}
+	noisy := p.played.first().Sub(time.UnixMilli(m.At))
+	Number("far away, sent to first sound, s", calm.Seconds(), 0)
+	Number("far away, sent to first sound with steady noise, s", noisy.Seconds(), 0)
+	if noisy > calm+500*time.Millisecond {
+		fail("steady noise holds an answer back: its first sound came after %v, and without noise after %v", noisy, calm)
 	}
 	p.listens()
 	p.shop.Play("google", standin.Voice{Words: "what is new today and more"})
@@ -326,7 +335,7 @@ func (p *person) never(chat, name string) {
 	p.speak(2)
 	p.until("what was said meanwhile did not arrive", func() bool {
 		all := p.messages(chat, "user")
-		return len(all) > 0 && all[len(all)-1] == "what is"
+		return len(all) > 0 && all[len(all)-1] == "is new" // after "what": the microphone was on all the time
 	})
 	p.rests("voice mode still listens after it sent more")
 	time.Sleep(6 * way)

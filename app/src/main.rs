@@ -5,7 +5,7 @@ mod app;
 mod chat;
 mod computers;
 mod example;
-// Voice mode does not use it yet, only bench/finished does.
+// Voice mode only uses `voiced` yet, the rest only bench/finished does.
 #[allow(dead_code)]
 mod finished;
 mod growing;

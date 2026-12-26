@@ -7,13 +7,15 @@ use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use futures::channel::mpsc::UnboundedSender;
 use serde::Deserialize;
 
+use crate::finished::RATE;
+use crate::finished::voiced::{VOICE, Voiced};
 use crate::heard::Course;
 use crate::sound::{Microphone, Speaker};
 use crate::swarm::{Api, CUT, SILENT};
@@ -30,6 +32,10 @@ const IDLE: Duration = Duration::from_secs(60);
 const AHEAD: f32 = 4.;
 /// If it breaks so soon after the first text, it was broken before that came.
 const BROKEN: Duration = Duration::from_secs(2);
+/// So long after a voice its words are known. Nothing is said to somebody who has just spoken, but other
+/// voices in the room hold nobody up for longer than the second.
+const WORDS: Duration = Duration::from_millis(600);
+const NOISE: Duration = Duration::from_millis(1200);
 
 /// Decibels below the loudest sound that lasted: what is softer than that is no voice. And what nobody hears at all.
 const SOFTER: f32 = 20.;
@@ -112,12 +118,27 @@ struct Call {
     level: AtomicU32,
     /// When the microphone heard the last sound, and whether that goes on.
     sound: Mutex<Option<(Instant, bool)>>,
+    /// When it heard the last voice: noise is none, however loud.
+    voice: Mutex<Option<Instant>>,
     /// Of the sound that the service wants, once that is known.
     rate: AtomicU32,
     to: Mutex<Option<UnixStream>>,
+    /// Who has the loudspeaker: the microphone gives silence until that is over, so what was said before
+    /// it still becomes words.
+    beside: Mutex<Option<Arc<Call>>>,
 }
 
 impl Call {
+    /// Whether the microphone would hear the loudspeaker now.
+    fn is_beside(&self) -> bool {
+        let mut by = self.beside.lock().unwrap_or_else(PoisonError::into_inner);
+        let is = by.as_ref().is_some_and(|c| !c.is_over() || matches!(SOUNDS.try_lock(), Err(TryLockError::WouldBlock)));
+        if !is {
+            *by = None;
+        }
+        is
+    }
+
     fn is_over(&self) -> bool {
         self.over.load(Relaxed)
     }
@@ -261,16 +282,25 @@ fn record(rate: u32, call: &Arc<Call>, broken: &Arc<Mutex<Option<String>>>, tell
     thread::spawn(move || {
         let mut piece = vec![0i16; rate as usize / PIECES];
         let mut silence = Silence { last: [f32::MIN; 3], voice: f32::MIN };
+        let mut voiced = Voiced::new();
         while !own.is_over() && !own.finished.load(Relaxed) {
             match microphone.read(&mut piece) {
                 Ok(0) => {}
                 Ok(n) => {
+                    if own.is_beside() {
+                        piece[..n].fill(0);
+                    }
                     let db = loud(&piece[..n]);
                     own.level.store(level(db).to_bits(), Relaxed);
                     let quiet = silence.is(db);
                     let mut sound = own.sound.lock().unwrap_or_else(PoisonError::into_inner);
                     *sound = if quiet { sound.map(|(at, _)| (at, false)) } else { Some((Instant::now(), true)) };
                     drop(sound);
+                    // One moment alone can be a key or a breath.
+                    let voices = voiced.hear(&at_rate(piece[..n].to_vec(), rate, RATE as u32)).into_iter().filter(|v| *v >= VOICE).count();
+                    if voices > 1 && !quiet {
+                        *own.voice.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+                    }
                     if to.send(piece[..n].to_vec()).is_err() {
                         return;
                     }
@@ -339,11 +369,27 @@ fn listen(on: &[Api], call: &Arc<Call>, known: Option<u32>, tell: &UnboundedSend
 struct Shared {
     way: Mutex<Course>,
     wrote: Condvar,
+    ear: Mutex<Option<Arc<Call>>>,
 }
 
 impl Shared {
     fn way(&self) -> MutexGuard<'_, Course> {
         self.way.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn ear(&self) -> Option<Arc<Call>> {
+        self.ear.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Before the first sound: lets the person speak who has begun to, and then the microphone hears nothing.
+    fn begins(&self, call: &Arc<Call>) {
+        let from = Instant::now();
+        while !call.is_over() && from.elapsed() < NOISE && self.ear().is_some_and(|e| e.voice.lock().unwrap_or_else(PoisonError::into_inner).is_some_and(|at| at.elapsed() < WORDS)) {
+            thread::sleep(Duration::from_millis(10));
+        }
+        if let Some(e) = self.ear() {
+            *e.beside.lock().unwrap_or_else(PoisonError::into_inner) = Some(call.clone());
+        }
     }
 }
 
@@ -351,6 +397,11 @@ impl Shared {
 pub struct Speaking(Arc<Call>, Arc<Shared>);
 
 impl Speaking {
+    /// This microphone is on: it is not to hear what is said, and who speaks into it is not interrupted.
+    pub fn minds(&self, ear: &Hearing) {
+        *self.1.ear.lock().unwrap_or_else(PoisonError::into_inner) = Some(ear.0.clone());
+    }
+
     /// Where in the text the letter is that comes out of the loudspeaker now.
     pub fn heard(&self) -> Option<usize> {
         self.1.way().heard()
@@ -526,6 +577,10 @@ fn play_once(on: &[Api], call: &Arc<Call>, text: &Text, came: &mut Came, far: &A
             }
         };
         if !std::mem::replace(&mut came.begun, true) {
+            far.begins(call);
+            if call.is_over() {
+                return Ok(());
+            }
             let _ = tell.unbounded_send(Spoke::Begun);
         }
         // Short ones: whoever cuts it off waits for the one that is being played.

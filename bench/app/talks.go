@@ -131,6 +131,7 @@ func (p *person) talks() {
 
 	chat := p.rounds()
 	p.cutsOff(chat)
+	p.goesOnSpeaking(chat)
 	p.breaks(chat)
 	p.asksAloud(chat)
 	p.elsewhere(chat)
@@ -146,8 +147,10 @@ func (p *person) talks() {
 	}
 	p.hearsOut("the answer to what was typed", "Good.") // until then Escape only cuts it off
 	p.listens()
+	time.Sleep(300 * time.Millisecond) // the picture can be late, and in it the dot can be between two colors
+	p.listens()
 	p.key("Escape")
-	p.rests("Escape did not end voice mode")
+	p.isThread()
 	p.hears(standin.Voice{Words: "nobody"})
 	n = p.count(chat)
 	p.words <- 1
@@ -261,13 +264,19 @@ func (p *person) rounds() (chat string) {
 func (p *person) cutsOff(chat string) {
 	need(p.C.SetModel(bg, chat, slowly(plays(strings.TrimSpace(strings.Repeat(endless, 12))))))
 	for _, how := range []string{"space", "Escape", "click"} {
-		p.hears(standin.Voice{Words: "first second third", Slow: 700 * time.Millisecond})
+		p.hears(standin.Voice{Words: "tell me first second third", Slow: 700 * time.Millisecond})
 		n := p.count(chat)
 		p.pauses()
 		p.words <- 2
 		p.said(chat, n)
 		p.speaksNow()
 		p.hearsOut("the story", "Now I tell you")
+		p.words <- 1 // it would hear the loudspeaker like this
+		if how != "space" {
+			// By then the microphone is off, and a new connection begins with its first word.
+			time.Sleep(2300 * time.Millisecond)
+			p.hears(standin.Voice{Words: "first second third", Slow: 700 * time.Millisecond})
+		}
 		n = need(p.C.Session(bg, chat)).Messages
 		if how == "click" {
 			p.goesOn()
@@ -277,8 +286,11 @@ func (p *person) cutsOff(chat string) {
 		time.Sleep(300 * time.Millisecond) // this loudspeaker first plays all it has, which a real one does not; the service is there much later
 		p.words <- 3
 		m := p.said(chat, n)
-		if m.Text != "first second third" {
-			fail("after %s cut it off, %q was heard", how, m.Text)
+		if m.Text != "first second third" || m.GoesOn {
+			fail("after %s cut it off, %+v was heard", how, m)
+		}
+		if m.CutAt == nil || !strings.Contains(strings.Repeat(endless, 12), *m.CutAt) || len(strings.Fields(*m.CutAt)) < 3 || len(strings.Fields(*m.CutAt)) > 8 {
+			fail("after %s cut it off, the message does not say where: %+v", how, m)
 		}
 		// Or the last picture of listening would pass for the next one.
 		p.until("voice mode still listens after it sent", func() bool { l, _ := p.turn(); return !l })
@@ -289,6 +301,130 @@ func (p *person) cutsOff(chat string) {
 		if got := p.out(); got != "" {
 			fail("after %s cut it off it goes on with %q", how, got)
 		}
+	}
+}
+
+// goesOnSpeaking has a person who had not finished: while Swarm thinks, while the message is on its way, and while the
+// answer comes.
+func (p *person) goesOnSpeaking(chat string) {
+	bar, tone := p.composer(), tones["graphite"]
+	whole := func(what string, words int) {
+		p.until(what+": the words are not the person's again", func() bool {
+			s := p.look()
+			list := p.wordsAt(s, tone, tone[1])
+			return s.isTalk(bar) && !far(s.dot(p.view), personDot) && len(list) == words && !slices.ContainsFunc(list, func(w word) bool { return !w.lit })
+		})
+	}
+	step := func(n int) wire.Message {
+		for _, m := range need(p.C.Messages(bg, chat, n, 1000)) {
+			if m.Role == "assistant" {
+				return m
+			}
+		}
+		return wire.Message{}
+	}
+	// It has written and started something, and none of that is heard: the first sentence is not whole yet.
+	p.set("tasks", wire.Agent{Model: "script/tokens=600&rate=20"})
+	a := startsOne("I have\fa look at everything. It will take long.", "Everything")
+	a.Model += "&hold=20000"
+	need(p.C.SetModel(bg, chat, a))
+	p.hears(standin.Voice{Words: "Listen, why don't you look at the parser first"})
+	p.pauses()
+	n, asked := p.count(chat), len(p.shop.Texts())
+	p.words <- 4
+	first := p.said(chat, n)
+	if first.Text != "Listen, why don't you" || first.GoesOn || first.CutAt != nil {
+		fail("the first half arrived as %+v", first)
+	}
+	p.until("no agent was started", func() bool { return len(need(p.C.Tasks(bg, chat))) > 0 })
+	p.until("it does not think", func() bool { l, s := p.turn(); return !l && !s })
+	time.Sleep(1500 * time.Millisecond)                                // it writes
+	need(p.C.SetModel(bg, chat, wire.Agent{Model: "script/tokens=1"})) // its answer begins with what it got
+	at := time.Now()
+	p.words <- 5
+	p.until("the step was not stopped", func() bool { return need(p.C.Session(bg, chat)).Status == wire.Stopped })
+	Number("the first word after a pause to the step stopped, ms", MS(at), 0)
+	whole("while it thinks", 9)
+	p.modelPicture("words, the person goes on")
+	if l, _ := p.turn(); !l {
+		fail("the turn is not the person's again")
+	}
+	rest := p.said(chat, first.N)
+	if rest.Text != "look at the parser first" || !rest.GoesOn || !rest.Spoken || rest.CutAt != nil {
+		fail("the rest arrived as %+v", rest)
+	}
+	p.until("the rest got no answer", func() bool { return step(rest.N).Text != "" })
+	if got := step(rest.N).Text; !strings.Contains(got, "read the two as one") || !strings.Contains(got, rest.Text) {
+		fail("the model got the rest as %q", got)
+	}
+	knows := false
+	for _, m := range need(p.C.Messages(bg, chat, first.N, 1000)) {
+		knows = knows || m.Role == "tools" && m.N < rest.N && strings.Contains(m.Text, need(p.C.Tasks(bg, chat))[0].ID)
+	}
+	if !knows || need(p.C.Tasks(bg, chat))[0].Status != wire.Running {
+		fail("the agent that was started is stopped, or the model does not know it")
+	}
+	for _, t := range p.shop.Texts()[asked:] {
+		if strings.Contains(t, "I have") {
+			fail("something was spoken although the person went on: %q", t)
+		}
+	}
+	p.speaksNow() // or Escape would only cut that off, below
+	p.key("space")
+	p.listens()
+	need(p.C.StopAll(bg, chat))
+
+	// At each moment around the pause, and up to the first sound, every word arrives, once and in order. What is
+	// said while Swarm speaks does not, but no half of it does either.
+	const all = "one two three four"
+	tried, during := 0, 0
+	for _, wait := range []time.Duration{900, 1000, 1100, 1150, 1200, 1250, 1300, 1400, 1600, 1800, 2000, 2200} {
+		need(p.C.SetModel(bg, chat, plays("Good. "+strings.Repeat(endless, 3))))
+		p.listens()
+		p.hears(standin.Voice{Words: all, Late: 300 * time.Millisecond})
+		p.pauses()
+		n := p.count(chat)
+		p.words <- 2
+		time.Sleep(200*time.Millisecond + wait*time.Millisecond)
+		p.words <- 2
+		at := time.Now()
+		spoke := func() bool { // the loudspeaker holds the first sound back for a while, and the microphone has pieces
+			first := p.played.first()
+			return !first.IsZero() && first.Add(-holds).Before(at.Add(50*time.Millisecond))
+		}
+		var got []string
+		ok := p.eventually(func() bool {
+			got = nil
+			for _, m := range need(p.C.Messages(bg, chat, n, 1000)) {
+				if m.Role == "user" {
+					if len(got) > 0 && !m.GoesOn {
+						fail("%v after the first words the rest is a message of its own: %+v", wait*time.Millisecond, m)
+					}
+					got = append(got, m.Text)
+				}
+			}
+			return strings.Join(got, " ") == all || spoke() && time.Since(at) > 3*time.Second
+		})
+		tried++
+		if ok && spoke() {
+			if during++; len(got) == 1 && got[0] != "one two" {
+				fail("%v after the first words half of the others arrived: %q", wait*time.Millisecond, got)
+			}
+		}
+		if !ok {
+			fail("%v after the first words the others were said, and Swarm got %q", wait*time.Millisecond, got)
+		}
+		if strings.Join(got, " ") == all {
+			p.speaksNow()
+			p.key("space")
+		}
+		p.listens()
+		need(p.C.Stop(bg, chat))
+	}
+	Number("moments at which the person went on", float64(tried), 0)
+	Number("of these while Swarm spoke already", float64(during), 0)
+	if tried-during < 8 {
+		fail("the person went on before the first sound only %d times", tried-during)
 	}
 }
 
@@ -355,7 +491,7 @@ func (p *person) asksAloud(chat string) {
 	p.set("tasks", plays("The door is open.", call("bash", in{"command": "touch " + done + " # RISKY"})))
 	need(p.C.SetModel(bg, chat, startsOne("An agent does it.", "Open the door")))
 	p.set(wire.Hear, wire.VoiceSetting{Provider: "script", Model: "words=yes+allow+it+now"})
-	n := p.count(chat)
+	n, before := p.count(chat), need(p.C.Tasks(bg, chat))
 	p.pauses()
 	p.words <- 2
 	p.said(chat, n)
@@ -371,9 +507,11 @@ func (p *person) asksAloud(chat string) {
 	p.words <- 2
 	p.said(chat, n)
 	p.hearsOut("the second answer", "Only a click does that.")
-	t := need(p.C.Tasks(bg, chat))
+	t := slices.DeleteFunc(need(p.C.Tasks(bg, chat)), func(t wire.Session) bool {
+		return slices.ContainsFunc(before, func(b wire.Session) bool { return b.ID == t.ID })
+	})
 	if _, err := os.Stat(done); err == nil || len(t) != 1 || t[0].Asks == nil {
-		fail("a voice allowed the command")
+		fail("a voice allowed the command: the door is open: %v, and the new agents are %+v", err == nil, t)
 	}
 	p.listens()
 	p.played.clear()

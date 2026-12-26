@@ -132,16 +132,22 @@ impl App {
                 return;
             }
             match told {
-                Told::Sent { .. } | Told::Writes { .. } => {}
+                Told::Sent { .. } | Told::Writes { .. } | Told::Stopped(_) => {}
                 Told::End => a.reading.follow(),
                 Told::Added if !a.inside => a.enter(cx),
                 Told::Added => {}
                 // The person decides whether to send it again. What is typed since stays.
-                Told::Unsent(text) => a.input.update(cx, |i, cx| {
-                    if i.is_empty() {
-                        i.set_text(text.clone(), cx);
-                    }
-                }),
+                Told::Unsent(text) => {
+                    let voiced = a.is_voiced(cx);
+                    a.input.update(cx, |i, cx| {
+                        if i.is_empty() {
+                            i.set_text(text.clone(), cx);
+                        } else if voiced {
+                            // What the person said since then is the rest of it.
+                            i.set_text(format!("{text} {}", i.text().trim_start()), cx);
+                        }
+                    })
+                }
                 Told::Arrived(text) => a.input.update(cx, |i, cx| {
                     if i.text() == *text {
                         i.set_text("", cx);
@@ -222,14 +228,15 @@ impl App {
 
     pub fn send(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let s = self.swarm.read(cx);
-        if !s.can_send() || s.example.is_some() || s.sending.is_some() || self.input.read(cx).text().trim().is_empty() {
+        if !s.can_send() || s.example.is_some() || s.sending.is_some() || self.voice_waits(cx) || self.input.read(cx).text().trim().is_empty() {
             return;
         }
         // Later words would be in the box for the next message.
         self.stop_listening(cx);
-        let spoken = self.voice_sends(cx);
+        let how = self.voice_sends(cx);
         let text = self.input.update(cx, |i, cx| i.take_text(cx));
-        self.swarm.update(cx, |s, cx| s.send(text, spoken, cx));
+        self.voice_took(cx);
+        self.swarm.update(cx, |s, cx| s.send(text, how, cx));
     }
 
     /// Opens a thread or an agent of a computer; nothing for a new thread there.

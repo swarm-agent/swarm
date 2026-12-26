@@ -17,6 +17,7 @@ use crate::heard::word;
 use crate::home::Page;
 use crate::kit::*;
 use crate::state::{Swarm, Told};
+use crate::swarm::Manner;
 use crate::spoken::{BEAT, LINES, Look, NARROW, WORDS, hints};
 use crate::talk::{MOMENTS, bars};
 use crate::turns::{Do, FORGOTTEN, Phase, Turns};
@@ -24,14 +25,18 @@ use crate::voice::{self, Heard, Hearing, Speaking, Spoke, Trouble};
 
 /// In seconds, in place of `FORGOTTEN`: bench/app cannot wait that long.
 const SOONER: &str = "SWARM_APP_FORGOTTEN";
+/// So many words say where an answer was cut off, and in a language without spaces so many letters.
+const LAST: usize = 8;
+const LETTERS: usize = 80;
 
 pub struct Mode {
     pub on: Entity<Swarm>,
     /// Empty for a new thread, until something is said in it.
     id: String,
     turns: Turns,
-    /// Tells what comes too late from what is wanted now.
+    /// Tell what comes too late from what is wanted now, of the microphone and of the voice.
     n: usize,
+    says: usize,
     ear: Option<Hearing>,
     /// The microphone is on.
     hears: bool,
@@ -48,6 +53,14 @@ pub struct Mode {
     /// A message is on its way, and the number of the last one that arrived.
     sending: bool,
     sent: i64,
+    /// The answer to it is not wanted, so it is stopped once it can be, and that goes on now.
+    stop: bool,
+    stopping: bool,
+    /// The guess that the person sent before it was final: it comes again.
+    skip: String,
+    /// Up to where an answer was heard that was cut off, for the next message, and what the last one had.
+    cut_at: Option<String>,
+    cut_sent: Option<String>,
     /// The commands that wait for an OK and were told.
     asks: HashSet<String>,
     /// Why it pauses.
@@ -56,6 +69,7 @@ pub struct Mode {
     typing: bool,
     /// What the person said last, what Swarm says, how far that was heard, and what was said before.
     asked: String,
+    asked_before: String,
     saying: String,
     heard: usize,
     before: String,
@@ -81,9 +95,68 @@ impl Mode {
     /// The person sends this.
     fn asks_for(&mut self, text: String) {
         self.said_all();
-        self.before = text.clone();
-        self.asked = text;
+        self.asked_before = self.asked.clone();
+        self.asked = if self.turns.went_on() { join(&self.asked, &text) } else { text };
+        self.before = self.asked.clone();
     }
+
+    /// What the message is that was just sent.
+    fn manner(&mut self, spoken: bool) -> Manner {
+        self.cut_sent = self.cut_at.take();
+        Manner { spoken, goes_on: self.turns.went_on(), cut_at: self.cut_sent.clone() }
+    }
+
+    /// It did not arrive.
+    fn take_back(&mut self) {
+        self.turns.unsent();
+        self.cut_at = self.cut_at.take().or(self.cut_sent.take());
+        self.asked = std::mem::take(&mut self.asked_before);
+        self.stop = false;
+    }
+
+    /// Keeps up to where the answer was heard.
+    fn cut_off(&mut self) {
+        let Some((mouth, words)) = &self.mouth else { return };
+        self.heard = self.heard.max(mouth.heard().unwrap_or(0));
+        let end = word(&self.saying, self.heard);
+        let all = words.is_none() && self.saying[end..].trim().is_empty();
+        if !all && (end > 0 || !self.turns.goes_on()) {
+            self.cut_at = Some(last_words(&self.saying[..end]));
+        }
+    }
+}
+
+fn last_words(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let last = words[words.len().saturating_sub(LAST)..].join(" ");
+    let from = last.char_indices().rev().nth(LETTERS - 1).map_or(0, |(i, _)| i);
+    last[from..].to_string()
+}
+
+/// In one line, with one space where there are more.
+fn flat(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        let c = if c.is_whitespace() { ' ' } else { c };
+        if c != ' ' || !out.ends_with(' ') {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// What comes after the words that were sent already. Those can be heard a bit differently now. From
+/// U+2E80 on are the languages without spaces.
+fn after(text: &str, sent: &str) -> String {
+    if let Some(rest) = text.trim_start().strip_prefix(sent.trim()).filter(|r| !r.starts_with(char::is_alphanumeric) || r.starts_with(|c| c >= '\u{2e80}')) {
+        return rest.to_string();
+    }
+    let mut rest = text;
+    for _ in sent.split_whitespace() {
+        rest = rest.trim_start();
+        rest = &rest[rest.find(char::is_whitespace).unwrap_or(rest.len())..];
+    }
+    rest.to_string()
 }
 
 impl App {
@@ -120,7 +193,7 @@ impl App {
         let (past, before) = past;
         let forgotten = std::env::var(SOONER).ok().and_then(|s| s.parse().ok()).map_or(FORGOTTEN, Duration::from_secs);
         let (turns, to) = Turns::new(past, forgotten, Instant::now());
-        self.mode = Some(Mode { on: on.clone(), id, turns, n: self.talk.next(), ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, asks: HashSet::new(), why: None, typing: false, asked: String::new(), saying: String::new(), heard: 0, before, more: HashMap::new() });
+        self.mode = Some(Mode { on: on.clone(), id, turns, n: self.talk.next(), says: 0, ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, stop: false, stopping: false, skip: String::new(), cut_at: None, cut_sent: None, asks: HashSet::new(), why: None, typing: false, asked: String::new(), asked_before: String::new(), saying: String::new(), heard: 0, before, more: HashMap::new() });
         self.spoken.update(cx, |s, _| s.begin());
         // Whoever leaves sees all that was said.
         self.reading.follow();
@@ -197,6 +270,7 @@ impl App {
         for x in to {
             let Some(m) = &mut self.mode else { return };
             match x {
+                Do::Listen if m.ear.is_some() => {}
                 Do::Listen => self.open_ear(cx),
                 Do::Deaf => {
                     m.rate = m.ear.take().and_then(|e| e.rate()).or(m.rate);
@@ -209,6 +283,9 @@ impl App {
                 Do::Ready => {}
                 Do::Speak => {
                     m.said_all();
+                    if m.turns.says().is_some() {
+                        m.cut_at = None;
+                    }
                     if m.mouth.is_none() {
                         self.open_mouth(cx);
                     }
@@ -224,10 +301,26 @@ impl App {
                         *words = None;
                     }
                 }
+                Do::Cut => m.cut_off(),
                 Do::Hush => m.mouth = None,
+                // Before it arrived there is nothing to stop.
+                Do::Stop if m.sending => m.stop = true,
+                Do::Stop => self.stop_answer(cx),
                 Do::Forgotten => m.why = Some("Nobody has said anything for 5 minutes, so voice mode pauses and the microphone is off".into()),
             }
         }
+    }
+
+    fn stop_answer(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = &mut self.mode else { return };
+        (m.stop, m.stopping) = (false, true);
+        let id = m.id.clone();
+        m.on.clone().update(cx, |s, cx| s.wait_for_more(id, cx));
+    }
+
+    /// The next message has to wait: a stop that comes after it would stop the answer to it.
+    pub fn voice_waits(&self, cx: &Context<Self>) -> bool {
+        self.mode.as_ref().is_some_and(|m| (m.sending || m.stopping) && self.is_voiced(cx))
     }
 
     fn open_ear(&mut self, cx: &mut Context<Self>) {
@@ -236,6 +329,10 @@ impl App {
         let Some(m) = &mut self.mode else { return };
         let (tell, mut news) = unbounded();
         (m.n, m.hears, m.ear) = (n, false, Some(voice::hear(on, m.rate, tell)));
+        if let (Some((mouth, _)), Some(ear)) = (&m.mouth, &m.ear) {
+            mouth.minds(ear);
+        }
+        m.skip.clear();
         m.loud = VecDeque::from([0.; MOMENTS]);
         if m.here {
             m.seen = self.input.update(cx, |i, cx| {
@@ -260,6 +357,8 @@ impl App {
         match news {
             Heard::Begun => m.hears = true,
             Heard::Words { text, last } => {
+                let sent = if last { std::mem::take(&mut m.skip) } else { m.skip.clone() };
+                let text = if sent.is_empty() { text } else { after(&text, &sent) };
                 // They are sent soon.
                 if let Some(api) = m.on.read(cx).api() {
                     api.knock();
@@ -275,7 +374,7 @@ impl App {
                 } else {
                     m.away.1 = text.clone();
                 }
-                m.turns.words(&text, last, Instant::now());
+                let to = m.turns.words(&text, last, Instant::now());
                 m.turns.quiet(m.ear.as_ref().and_then(Hearing::quiet));
                 if let Some(due) = m.turns.due() {
                     // At that time, and not with the next look at the clock.
@@ -285,11 +384,18 @@ impl App {
                     })
                     .detach();
                 }
+                self.do_voice(to, cx);
             }
             Heard::Silence => {}
             Heard::Ended(Ok(())) => {
                 m.rate = m.ear.take().and_then(|e| e.rate()).or(m.rate);
                 self.turn(cx, |t, _| t.silence());
+            }
+            // If it is still broken when it is the person's turn, that says so.
+            Heard::Ended(Err(_)) if m.turns.phase != Phase::Listening => {
+                m.ear = None;
+                m.turns.is_deaf();
+                self.input.update(cx, |i, cx| i.end_hearing(cx));
             }
             Heard::Ended(Err(why)) => self.fail_voice(why, cx),
         }
@@ -311,8 +417,11 @@ impl App {
 
     fn voice_tick(&mut self, cx: &mut Context<Self>) {
         self.look_at_box(cx);
-        let quiet = self.mode.as_ref().and_then(|m| m.ear.as_ref()).and_then(Hearing::quiet);
+        let Some(m) = &self.mode else { return };
+        let quiet = m.ear.as_ref().and_then(Hearing::quiet);
+        let waits = m.sending || m.stopping || m.on.read(cx).sending.is_some();
         self.turn(cx, |t, now| {
+            t.waits(waits);
             t.quiet(quiet);
             t.tick(now)
         });
@@ -356,16 +465,23 @@ impl App {
                 m.heard = m.heard.max(mouth.heard().unwrap_or(0));
             }
             let input = self.input.read(cx);
+            let goes_on = m.turns.goes_on();
             let (swarms, text, guess) = match phase {
                 Phase::Speaking => (true, m.saying.clone(), 0..0),
                 Phase::Thinking => (false, m.asked.clone(), 0..0),
                 Phase::Paused if input.is_empty() => (true, m.saying.clone(), 0..0),
-                _ => (false, input.text(), input.guess()),
+                // Both messages are one for the person too.
+                _ => {
+                    let (all, guess) = (if goes_on { join(&m.asked, &input.text()) } else { input.text() }, input.guess());
+                    let from = all.len() - input.text().len();
+                    (false, all, from + guess.start..from + guess.end)
+                }
             };
-            let before = if phase == Phase::Thinking { "" } else { &m.before };
+            let guess = flat(&text[..guess.start]).len()..flat(&text[..guess.end]).len();
+            let before = if phase == Phase::Thinking || goes_on { "" } else { &m.before };
             // Before the microphone is on nobody should think that they are heard.
             let phase = if phase == Phase::Listening && !m.hears { Phase::Paused } else { phase };
-            Look { theme: theme.id, phase, swarms, text: text.replace('\n', " ").into(), guess, heard: word(&m.saying, m.heard), before: before.replace('\n', " ").into(), more: swarms && m.turns.says().is_some_and(|n| m.more.get(&n) == Some(&true)), lines: if crowded { 2 } else { LINES } }
+            Look { theme: theme.id, phase, swarms, text: flat(&text).into(), guess, heard: flat(&m.saying[..word(&m.saying, m.heard)]).len(), before: flat(before).into(), more: swarms && m.turns.says().is_some_and(|n| m.more.get(&n) == Some(&true)), lines: if crowded { 2 } else { LINES } }
         });
         self.spoken.update(cx, |s, cx| {
             if let Some(look) = look {
@@ -394,6 +510,8 @@ impl App {
                     if phase == Phase::Listening {
                         m.loud.pop_front();
                         m.loud.push_back(m.ear.as_ref().map_or(0., Hearing::level));
+                    }
+                    if phase != Phase::Paused {
                         a.voice_tick(cx);
                     }
                     if a.is_spoken(cx) {
@@ -414,17 +532,31 @@ impl App {
         .detach();
     }
 
-    /// The person sends what is in the box. True if some of it was spoken.
-    pub fn voice_sends(&mut self, cx: &mut Context<Self>) -> bool {
+    /// The person sends what is in the box. Says what of a talk it is.
+    pub fn voice_sends(&mut self, cx: &mut Context<Self>) -> Manner {
         if !self.is_voiced(cx) {
-            return false;
+            return Manner::default();
         }
-        let Some(m) = &mut self.mode else { return false };
+        let Some(m) = &mut self.mode else { return Manner::default() };
         let spoken = m.turns.heard();
         m.sending = true;
-        m.asks_for(self.input.read(cx).text());
+        let (text, guess) = (self.input.read(cx).text(), self.input.read(cx).guess());
+        m.skip = text[guess].to_string();
         self.turn(cx, |t, now| t.sent(now));
-        spoken
+        let Some(m) = &mut self.mode else { return Manner::default() };
+        m.asks_for(text);
+        let how = m.manner(spoken);
+        self.show_voice(cx);
+        how
+    }
+
+    /// What was in the box is on its way, and the next words come there.
+    pub fn voice_took(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = self.mode.as_mut().filter(|m| m.here) else { return };
+        m.seen.clear();
+        if m.ear.is_some() {
+            self.input.update(cx, |i, cx| i.begin_hearing(cx));
+        }
     }
 
     /// The person has finished.
@@ -441,7 +573,9 @@ impl App {
         m.sending = true;
         let text = if m.here { self.input.update(cx, |i, cx| i.take_text(cx)) } else { std::mem::take(&mut m.away.0) };
         m.asks_for(text.clone());
-        on.update(cx, |s, cx| s.send_to(id, text, true, cx));
+        let how = m.manner(true);
+        self.voice_took(cx);
+        on.update(cx, |s, cx| s.send_to(id, text, how, cx));
     }
 
     fn open_mouth(&mut self, cx: &mut Context<Self>) {
@@ -449,13 +583,17 @@ impl App {
         let Some(on) = self.mode.as_ref().map(|m| self.who_can_from(&m.on, cx)) else { return };
         let Some(m) = &mut self.mode else { return };
         let ((words, text), (tell, mut news)) = (channel(), unbounded());
-        (m.n, m.mouth) = (n, Some((voice::speak(on, text, tell), Some(words))));
+        let mouth = voice::speak(on, text, tell);
+        if let Some(ear) = &m.ear {
+            mouth.minds(ear);
+        }
+        (m.says, m.mouth) = (n, Some((mouth, Some(words))));
         cx.spawn(async move |this, cx| {
             while let Some(x) = news.next().await {
                 let go_on = this.update(cx, |a, cx| {
-                    let Some(m) = a.mode.as_mut().filter(|m| m.n == n && m.mouth.is_some()) else { return false };
+                    let Some(m) = a.mode.as_mut().filter(|m| m.says == n && m.mouth.is_some()) else { return false };
                     match x {
-                        Spoke::Begun => {}
+                        Spoke::Begun => m.turns.sounds(Instant::now()),
                         Spoke::Ended(Ok(())) => {
                             m.mouth = None;
                             a.turn(cx, |t, now| t.spoke(now));
@@ -490,14 +628,22 @@ impl App {
                     });
                 }
                 match n {
-                    Some(n) => m.sent = *n,
+                    Some((n, step)) => {
+                        m.sent = *n;
+                        let stop = m.stop;
+                        self.turn(cx, |t, now| t.arrived(*step, now));
+                        if stop {
+                            self.stop_answer(cx);
+                        }
+                    }
                     None => {
-                        m.turns.unsent();
+                        m.take_back();
                         self.fail_voice("What you said did not arrive. It is in the box again: Enter sends it".into(), cx);
                     }
                 }
                 self.voice_changed(on, cx);
             }
+            Told::Stopped(id) if *id == m.id => m.stopping = false,
             _ => {}
         }
     }
@@ -578,7 +724,7 @@ impl App {
         match m.turns.phase {
             Phase::Listening if !m.hears => (busy(&t, "voice-ear"), "Turning the microphone on", ""),
             Phase::Listening => (bars(&t, &m.loud).into_any_element(), "Listening", if m.turns.is_held() { "Enter sends it" } else { "A pause sends what you say" }),
-            Phase::Thinking => (busy(&t, "voice-thinks"), "Thinking", if empty { "Space to say more" } else { "A click to say more" }),
+            Phase::Thinking => (busy(&t, "voice-thinks"), "Thinking", "Just go on if there is more"),
             Phase::Speaking => (wave(t.accent).into_any_element(), "Speaking", if empty { "Space to speak yourself" } else { "Escape to speak yourself" }),
             Phase::Paused => (div().flex_none().size(px(9.)).rounded(px(2.)).bg(t.muted).into_any_element(), "Paused", if empty { "Space goes on" } else { "Enter sends it, a click goes on" }),
         }
@@ -596,7 +742,7 @@ impl App {
         let (state, can): (_, &[&str]) = match m.turns.phase {
             Phase::Listening if !m.hears => ("Turning the microphone on", &["[Esc] leaves"]),
             Phase::Listening => ("Listening", &["A pause sends what you say", "[Esc] leaves"]),
-            Phase::Thinking => ("Thinking", &["[Space] to say more", "[Esc] leaves"]),
+            Phase::Thinking => ("Thinking", &["Just go on if there is more", "[Esc] leaves"]),
             Phase::Speaking => ("Speaking", &["[Space] or [Esc] to cut in"]),
             Phase::Paused if empty => ("Paused", &["[Space] goes on", "[Esc] leaves"]),
             Phase::Paused => ("Paused", &["[Enter] sends it", "A click goes on", "[Esc] leaves"]),

@@ -18,7 +18,7 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | `GET /v1/sessions/{id}` | one session |
 | `PUT /v1/sessions/{id}/model` `{model, effort}` | chooses the model for a chat or task, idle or running, and returns the session. The step that runs now ends with the old model, and the next one uses the new one, also after tool calls or a restart. A session that waits for a limit goes on at once. The conversation stays whole, and clients get a `session` event. Only the person can do it, not a command of an agent |
 | `GET /v1/sessions/{id}/messages?after=0&limit=200` | messages with a number above `after` |
-| `POST /v1/sessions/{id}/messages` `{key, text, spoken}` | sends a message and starts the agent. A busy agent sees it at its next step. If it had ended, it gets its copy back with all its work. `spoken` is for a chat; see [Messages that are spoken](#messages-that-are-spoken) |
+| `POST /v1/sessions/{id}/messages` `{key, text, spoken, goes_on, cut_at}` | sends a message and starts the agent. A busy agent sees it at its next step. If it had ended, it gets its copy back with all its work. The last three are for a chat; see [Messages that are spoken](#messages-that-are-spoken) |
 | `POST /v1/sessions/{id}/stop` | stops the agent and what it runs, and keeps its text and work so far |
 | `POST /v1/stop` `{chat}` | stops a chat with all of its tasks, or without `chat` everything that works, and says how many it `stopped`. Without `chat` the automations are paused too, if there are any, until the setting `automations` is `{"paused": false}`. Finished work that only waits to go in still does |
 | `POST /v1/sessions/{id}/answer` `{call, allow}` | the person's answer to the risky command that the session waits with; `call` is from its `asks` |
@@ -150,6 +150,18 @@ agents or offers to write them down later. That holds for all it writes until th
 which is answered as usual, so also for what it writes when a task ends. The `text` stays as it was sent, and the message has `spoken` when it is read.
 For a session that is no chat the mark is refused. Nothing is read aloud by itself: for that send the answer to `POST /v1/speak` while it is
 written, from its first finished sentence on.
+
+**When the person had not finished.** Somebody can go on speaking after their message was sent and before they hear an answer. Then say nothing,
+stop the step with `POST /v1/sessions/{id}/stop`, wait until that has answered, and send the rest as the next message with `"goes_on": true`. The model is told to
+read it and the person's message before it as one, and that nothing it wrote in between was heard. What it had started, such as an agent, goes on, and it still
+knows of it. A stop that comes after the message would stop the answer to it, so keep that order.
+
+**When the person cuts an answer off** while it is read aloud, send `cut_at` with their next message: the last few words of the answer that they heard, such as
+`"cut_at": "one agent is on it, and a"`, or `""` if they heard none. It can have at most 500 bytes. The model is told that nothing after these words was heard. Leave it out if nothing was
+cut off or all of it was heard. A message that is typed can have it too, and one with `goes_on` if some of the answer was heard after all.
+
+Both are told with the new message only, so nothing that was written before changes and what a provider has cached stays valid. They are not in the `text`: a
+message has `goes_on` and `cut_at` when it is read, and a client does not have to show them.
 
 ## The live stream
 

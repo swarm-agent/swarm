@@ -315,6 +315,18 @@ pub struct Usage {
     pub unpriced: i64,
 }
 
+/// What a message was in a talk, see "Messages that are spoken" in docs/api.md.
+#[derive(Clone, Default, Serialize)]
+pub struct Manner {
+    /// The person said it, and wants to hear the answer to it.
+    pub spoken: bool,
+    /// It is the rest of the message before it.
+    pub goes_on: bool,
+    /// What was heard last of an answer that was cut off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut_at: Option<String>,
+}
+
 #[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Message {
@@ -603,18 +615,15 @@ impl Api {
         self.call("PUT", &format!("/sessions/{session}/model"), Some(json!(to)))
     }
 
-    /// Gives the number of the message. `spoken` is one that the person said, and wants to hear the
-    /// answer to.
-    pub fn send(&self, key: &str, session: &str, text: &str, spoken: bool) -> Result<i64, String> {
-        let mut body = json!({"key": key, "text": text});
-        if spoken {
-            body["spoken"] = true.into();
-        }
+    /// Gives the number of the message, and the step that answers it.
+    pub fn send(&self, key: &str, session: &str, text: &str, how: &Manner) -> Result<(i64, i64), String> {
+        let mut body = json!(how);
+        (body["key"], body["text"]) = (key.into(), text.into());
         let path = format!("/sessions/{session}/messages");
         let open = self.open.lock().unwrap_or_else(PoisonError::into_inner).take().filter(|(_, at)| at.elapsed() < STALE);
         // If that one was cut, asking again does no harm: the same key is the same message.
         let got = open.and_then(|(s, _)| Api::ask_on(s, "POST", &path, Some(&body)).ok());
-        got.map_or_else(|| self.call("POST", &path, Some(body)), |a| Api::read(a, &path)).map(|m: Message| m.n)
+        got.map_or_else(|| self.call("POST", &path, Some(body)), |a| Api::read(a, &path)).map(|m: Message| (m.n, m.step))
     }
 
     pub fn stop(&self, session: &str) -> Result<(), String> {

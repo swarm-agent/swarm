@@ -444,20 +444,55 @@ func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed err
 const toHear = `[Swarm: the person said this and does not look at the screen. Until a message from them that is not marked as spoken, what you write is read aloud, also after a task ended. So answer in a few short sentences that are easy to follow by ear, the most important one first. No lists, tables, code, links, paths or IDs. What needs more than that is work for a task, or something you offer to write down here later. Words can have been heard wrong: if it matters, ask.]
 `
 
+// mostHeard is how many bytes of what was heard a message can have.
+const mostHeard = 500
+
+// marks is what else is known of a message of the person.
+type marks struct {
+	spoken, goesOn bool
+	cutAt          *string
+}
+
+// toRead stands above a message as toHear does. Only this message has it: what the model wrote before stays as it is.
+func (k marks) toRead() string {
+	text := ""
+	if k.goesOn {
+		text = "[Swarm: the person had not finished when you got their message before this one. This is the rest of it, so read the two as one and answer them together. "
+		if k.cutAt == nil {
+			text += "They heard nothing of what you wrote since then. "
+		}
+		text += "What you had started since then is not undone, unless its answer says so.]\n"
+	}
+	switch {
+	case k.cutAt == nil:
+	case *k.cutAt == "":
+		text += "[Swarm: your answer before this was cut off before the person heard any of it.]\n"
+	default:
+		text += fmt.Sprintf("[Swarm: your answer before this was cut off while it was read aloud. The person heard it up to these words, and nothing after them: %q]\n", *k.cutAt)
+	}
+	if k.spoken {
+		text += toHear
+	}
+	return text
+}
+
 // dated is a message with the time and who it is from.
-func dated(role provider.Role, text string, at int64, spoken bool) string {
+func dated(role provider.Role, text string, at int64, k marks) string {
 	from := "the person"
 	if role == update {
 		from = "Swarm, not the person"
-	} else if spoken {
+	} else if k.spoken {
 		from += ", spoken"
+	}
+	if k.goesOn {
+		from += ", goes on from their message before"
 	}
 	return fmt.Sprintf("[%s, from %s]\n%s", time.UnixMilli(at).Format("Monday 2006-01-02 15:04"), from, text)
 }
 
 // told reads the messages of some steps in the order the model should see them.
 func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, error) {
-	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,model,state,calls,at,step,spoken from messages where session=? and step between ? and ? order by step,role<>'tools',n", s.ID, from, to)
+	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,model,state,calls,at,step,spoken,goes_on,cut_at from messages where session=? and step between ? and ? order by step,role<>'tools',n", s.ID, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -469,18 +504,15 @@ func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, 
 		var state []byte
 		var asked string
 		var at int64
-		var spoken bool
-		if err := rows.Scan(&m.Role, &m.Text, &by, &state, &asked, &at, &m.step, &spoken); err != nil {
+		var k marks
+		if err := rows.Scan(&m.Role, &m.Text, &by, &state, &asked, &at, &m.step, &k.spoken, &k.goesOn, &k.cutAt); err != nil {
 			return nil, err
 		}
 		m.by = m.Role
 		if m.Role == update || m.Role == provider.User && s.Kind == wire.Chat {
 			// A chat plans by the clock. The time is part of the message, not of the
 			// system prompt, so what the provider has cached stays valid.
-			if spoken {
-				m.Text = toHear + m.Text
-			}
-			m.Role, m.Text = provider.User, dated(m.Role, m.Text, at, spoken)
+			m.Role, m.Text = provider.User, dated(m.Role, k.toRead()+m.Text, at, k)
 		}
 		var calls []wire.Call
 		if asked != "" {

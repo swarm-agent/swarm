@@ -211,8 +211,23 @@ type Message struct {
 	Calls []Call `json:"calls,omitempty"`
 	Cut   bool   `json:"cut,omitempty"` // stopped or failed before the end
 	// Spoken is a message that the person said and did not type, so the answer is read aloud.
-	Spoken bool  `json:"spoken,omitempty"`
-	At     int64 `json:"at"`
+	Spoken bool `json:"spoken,omitempty"`
+	// GoesOn and CutAt are as they were sent, see NewMessage.
+	GoesOn bool    `json:"goes_on,omitempty"`
+	CutAt  *string `json:"cut_at,omitempty"`
+	At     int64   `json:"at"`
+}
+
+// NewMessage is what the person says to a session. All but the first two are for a chat.
+type NewMessage struct {
+	Key    string `json:"key,omitempty"`
+	Text   string `json:"text"`
+	Spoken bool   `json:"spoken,omitempty"`
+	// GoesOn says that the person had not finished with their message before: both are one.
+	GoesOn bool `json:"goes_on,omitempty"`
+	// CutAt has the last few words that the person heard of an answer that was cut off while it was read
+	// aloud. It is empty if they heard none, and nil if nothing was cut off.
+	CutAt *string `json:"cut_at,omitempty"`
 }
 
 // Call is one use of a tool. In an event, a long Input is left out.

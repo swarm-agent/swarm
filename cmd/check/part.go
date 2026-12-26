@@ -14,7 +14,7 @@ import (
 // are left to the whole check: see long.
 var covers = map[string][]string{
 	"app/":                          {"app"},
-	"app/src/finished/":             {"finished"}, // the app itself does not use it yet
+	"app/src/finished/":             {"finished", "app"},
 	"app/examples/":                 {"finished"},
 	"internal/work/":                {"work"},
 	"internal/run/":                 {"work"},

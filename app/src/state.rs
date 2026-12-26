@@ -207,8 +207,10 @@ pub enum Told {
     Unsent(String),
     /// It had arrived.
     Arrived(String),
-    /// A message for the thread `from` is in the thread `to`, with this number, or it is not.
-    Sent { from: String, to: String, n: Option<i64> },
+    /// A message for the thread `from` is in the thread `to`, with this number and the step that answers it, or it is not.
+    Sent { from: String, to: String, n: Option<(i64, i64)> },
+    /// Nobody answers in this thread any more, or it could not be stopped.
+    Stopped(String),
     /// An answer in the thread in voice mode, by its step. It can still grow.
     Writes { step: i64, text: String, whole: bool },
 }
@@ -1198,12 +1200,12 @@ impl Swarm {
         self.folders.iter().flatten().filter(|f| !used.contains(&f.path) && !used.contains(&f.name)).cloned().collect()
     }
 
-    pub fn send(&mut self, text: String, spoken: bool, cx: &mut Context<Self>) {
-        self.send_to(self.open.clone(), text, spoken, cx);
+    pub fn send(&mut self, text: String, how: Manner, cx: &mut Context<Self>) {
+        self.send_to(self.open.clone(), text, how, cx);
     }
 
     /// Also to a thread that is not open.
-    pub fn send_to(&mut self, open: String, text: String, spoken: bool, cx: &mut Context<Self>) {
+    pub fn send_to(&mut self, open: String, text: String, how: Manner, cx: &mut Context<Self>) {
         let text = text.trim().to_string();
         let here = self.open == open;
         if text.is_empty() || here && self.sending.is_some() || self.example.is_some() {
@@ -1228,7 +1230,7 @@ impl Swarm {
             cx,
             move |api| {
                 let to = if to.is_empty() { api.new_chat(&same, title)?.id } else { to };
-                Ok((to.clone(), api.send(&same, &to, &words, spoken)))
+                Ok((to.clone(), api.send(&same, &to, &words, &how)))
             },
             move |s, got, cx| {
                 let (to, sent) = got.unwrap_or_else(|e| (open.clone(), Err(e)));
@@ -1241,9 +1243,9 @@ impl Swarm {
                     }
                 }
                 let mut n = sent.as_ref().ok().copied();
-                let arrived = s.open == to && s.messages.iter().any(|m| m.role == "user" && m.n > after && m.text.trim() == text);
-                if arrived {
-                    n = n.or(Some(after));
+                let arrived = s.messages.iter().find(|m| s.open == to && m.role == "user" && m.n > after && m.text.trim() == text);
+                if let Some(m) = arrived {
+                    n = n.or(Some((after, m.step)));
                 } else if let Err(e) = sent {
                     if waits {
                         (s.sending, s.running, s.problem) = (None, false, e);
@@ -1279,6 +1281,12 @@ impl Swarm {
         self.ask(cx, move |api| if alone { api.stop(&id) } else { api.stop_all(&id) }, |s, got, _| {
             s.fail(got);
         });
+    }
+
+    /// The person had not finished: stops what answers in a thread. Its agents go on.
+    pub fn wait_for_more(&mut self, id: String, cx: &mut Context<Self>) {
+        let asked = id.clone();
+        self.ask(cx, move |api| api.stop(&asked), |_, _, cx| cx.emit(Told::Stopped(id)));
     }
 
     /// Puts a repository on a card of its own.

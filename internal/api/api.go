@@ -107,17 +107,14 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		return map[string]any{"messages": list}, err
 	})
 	on("POST /v1/sessions/{id}/messages", func(r *http.Request) (any, error) {
-		var in struct {
-			Key, Text string
-			Spoken    bool
-		}
+		var in wire.NewMessage
 		if err := body(r, &in); err != nil {
 			return nil, err
 		}
 		if strings.TrimSpace(in.Text) == "" {
 			return nil, bad{errors.New("the message has no text")}
 		}
-		return c.Send(r.Context(), r.PathValue("id"), in.Key, in.Text, in.Spoken)
+		return c.Send(r.Context(), r.PathValue("id"), in)
 	})
 	on("POST /v1/sessions/{id}/stop", func(r *http.Request) (any, error) {
 		if err := c.Stop(r.Context(), r.PathValue("id")); err != nil {

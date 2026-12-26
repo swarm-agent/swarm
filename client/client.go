@@ -156,15 +156,16 @@ func (c *Client) SetModel(ctx context.Context, id string, in wire.Agent) (s wire
 }
 
 func (c *Client) Send(ctx context.Context, session, key, text string) (m wire.Message, err error) {
-	return c.send(ctx, session, map[string]any{"key": key, "text": text})
+	return c.Tell(ctx, session, wire.NewMessage{Key: key, Text: text})
 }
 
 // Say is Send for what the person said to a chat, and hears the answer to.
 func (c *Client) Say(ctx context.Context, session, key, text string) (m wire.Message, err error) {
-	return c.send(ctx, session, map[string]any{"key": key, "text": text, "spoken": true})
+	return c.Tell(ctx, session, wire.NewMessage{Key: key, Text: text, Spoken: true})
 }
 
-func (c *Client) send(ctx context.Context, session string, body map[string]any) (m wire.Message, err error) {
+// Tell is Send with all that there is to say about a message.
+func (c *Client) Tell(ctx context.Context, session string, body wire.NewMessage) (m wire.Message, err error) {
 	err = c.call(ctx, "POST", "/sessions/"+url.PathEscape(session)+"/messages", body, &m)
 	return
 }

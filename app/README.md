@@ -132,8 +132,12 @@ you leave it, with Escape while nothing is read aloud. It can only be on in one 
 - **It gets ready early**, because a Swarm on another computer is some tenths of a second away for each way. While you speak, a connection for the message is opened, and
   once that is sent, `/v1/speak`. That costs nothing without a text. If no answer comes it is closed, after a minute too, and if it broke nobody hears of it: the first
   sentence opens another one. The loudspeaker begins with the first 0.08 seconds of sound.
-- **To interrupt**, press Space while the box is empty, press Escape, or click what it says at the bottom. The rest of that answer is not read. The microphone is on at once, and what is said before
-  the service is there is kept for it. While something is read the microphone is off, because it would hear the loudspeaker.
+- **You can go on** as long as nothing of the answer was heard: the microphone stays on while Swarm thinks. With your next word nothing is said, what the model does is stopped, your words are
+  there again, and what follows them goes as the next message, which the model [reads as one](../docs/api.md#messages-that-are-spoken) with the one before. An agent that it had started
+  goes on, and it knows of it. If you speak just before the answer begins, that waits up to 1.2 seconds for your words. A fan or a keyboard holds no answer back. What you said before the first sound still counts for 2 seconds after it.
+  After 5 minutes of thinking without a word the microphone goes off, and Space turns it on.
+- **To interrupt**, press Space while the box is empty, press Escape, or click what it says at the bottom. The rest of that answer is not read, and the model is told with your next message up to where you heard it. The microphone is on at once, and what is said before
+  the service is there is kept for it. While something is read nothing is heard, because that would be the loudspeaker: the microphone gives silence from the first sound on, and is off 2 seconds later.
 - **30 seconds of silence** change nothing. After 5 minutes with the microphone on and without a word it pauses, says so, and Space goes on. What came meanwhile is read first.
 - **When a service fails** it pauses and says why. What was heard is still there: Enter sends it, and a click on "Paused" listens on. An answer that was not read to its end is in the thread.
 - **Something else can be looked at** meanwhile. A line at the bottom of the window says where voice mode is on, whose turn it is and what it hears, and a click leads back. The
@@ -142,7 +146,7 @@ you leave it, with Escape while nothing is read aloud. It can only be on in one 
 
 ### Whether somebody has finished
 
-`src/finished` says how sure it is that the person has finished speaking, and whether a sound is a voice. **Voice mode does not use it yet.** It runs in the
+`src/finished` says how sure it is that the person has finished speaking, and whether a sound is a voice. **Voice mode only uses the second yet**, to let somebody speak who begins just before an answer. It runs in the
 app, on the processor and without a network, and nothing has to be installed.
 
 - **To ask**: keep one `Finished::new(tell)`. When a pause has lasted 0.2 seconds, call `ask(n, turn, words)` once, with all sound of the turn at 16 kHz and the words
@@ -226,12 +230,12 @@ or FAIL and the reason.
   aloud word for word. It also takes the microphone away.
 - What voice mode looks like is measured in each theme: where the words, the sound and the hints are, how large, and in which color. The voice there has loud and soft words and pauses: the bars have to show them in Swarm's color, and no word may be half lit. It compares the words that are lit with what came out of the loudspeaker, and says how far they are
   apart, and how much of a core the app takes while it listens to silence, thinks and speaks. Without a graphics card Mesa draws the whole window for each picture, so moving costs far more there than on a PC.
-- Voice mode has a window of its own beside all other steps, with a Swarm, a home and a screen of its own. It talks in rounds, is cut off in each way, has a service that breaks, a command that waits, another page in sight, and 30 seconds of silence while an agent works. `SWARM_APP_FORGOTTEN` lets it
+- Voice mode has a window of its own beside all other steps, with a Swarm, a home and a screen of its own. It talks in rounds, is cut off in each way, goes on speaking while Swarm thinks and at 12 moments between the pause and the first sound, has a service that breaks, a command that waits, another page in sight, and 30 seconds of silence while an agent works. `SWARM_APP_FORGOTTEN` lets it
   pause after 40 seconds in place of 5 minutes. It also says what the app and Swarm add themselves: from the end of the pause to the message, and from the
   first finished sentence to the request to speak.
 - A third window talks with a Swarm that is far away: 0.2 seconds for each way, and a whole way there and back for a new connection, as with `ssh`. The service and the model take as long as
   real ones did. It says when the message, the first words, the first sentence and the first sound came after the last sound of the person, with Google and both ways of ElevenLabs. It also
-  breathes for 0.8 seconds, has steady noise, and answers that take a minute or never come. `go run ./bench/app far` does only this, and there the first sound has a limit of 4.5 seconds.
+  breathes for 0.8 seconds, has steady noise, which must not hold an answer back, and answers that take a minute or never come. `go run ./bench/app far` does only this, and there the first sound has a limit of 4.5 seconds.
   What the loudspeaker holds back is not in it: the made-up one takes everything at once.
 - After a FAIL the screen before the step and at its end are kept, with the logs, and it says where.
 - Nothing goes on running afterwards, also when it is interrupted or killed. Several can run at once.
@@ -289,7 +293,7 @@ environment for agents that work on Swarm has
 | `src/heard.rs` | which letter of a text that is read aloud is heard now, and how loud it is |
 | `src/spoken.rs` | what a talk looks like. It is given the words, how loud it is and whose turn it is, and knows no thread |
 | `src/turns.rs` | voice mode: whose turn it is, and when it goes on. It knows no window, no thread and no sound |
-| `src/finished` | how sure it is that somebody has finished speaking, and whether a sound is a voice. Voice mode does not use it yet |
+| `src/finished` | how sure it is that somebody has finished speaking, and whether a sound is a voice. Voice mode only uses the second yet |
 | `examples/finished.rs` | asks that for `bench/finished`; not part of the app |
 | `src/mode.rs` | voice mode in the window: the thread, the box, the microphone and the voice do what `src/turns.rs` says |
 | `src/talk.rs` | the microphone in the box, reading an answer aloud, and what is wrong with them |

@@ -297,8 +297,8 @@ func (t *Tx) addMessage(m *wire.Message, key string, state []byte) error {
 		}
 		calls = string(b)
 	}
-	if _, err := t.exec("insert into messages(session,n,step,try,role,model,text,think,calls,cut,spoken,at,key,state) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-		m.Session, m.N, m.Step, m.Try, m.Role, m.Model, m.Text, m.Think, calls, m.Cut, m.Spoken, m.At, nullable(key), state); err != nil {
+	if _, err := t.exec("insert into messages(session,n,step,try,role,model,text,think,calls,cut,spoken,goes_on,cut_at,at,key,state) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		m.Session, m.N, m.Step, m.Try, m.Role, m.Model, m.Text, m.Think, calls, m.Cut, m.Spoken, m.GoesOn, m.CutAt, m.At, nullable(key), state); err != nil {
 		return err
 	}
 	e := *m
@@ -375,25 +375,31 @@ func (c *Core) create(ctx context.Context, in wire.NewSession, automation string
 }
 
 // Send adds a message from the person and starts the agent if it is not
-// working. The same key gives back the same message. spoken says that the person said it to a chat,
-// and hears the answer.
-func (c *Core) Send(ctx context.Context, session, key, text string, spoken bool) (m wire.Message, err error) {
+// working. The same key gives back the same message.
+func (c *Core) Send(ctx context.Context, session string, in wire.NewMessage) (m wire.Message, err error) {
+	if in.CutAt != nil {
+		if len(*in.CutAt) > mostHeard {
+			return m, refuse("cut_at is only the last few words that were heard, at most %d bytes", mostHeard)
+		}
+		at := strings.Join(strings.Fields(*in.CutAt), " ")
+		in.CutAt = &at
+	}
 	err = c.write(ctx, nil, func(t *Tx) error {
-		if key != "" {
-			old, err := scanMessage(t.row(messageCols+" where session=? and key=?", session, key))
+		if in.Key != "" {
+			old, err := scanMessage(t.row(messageCols+" where session=? and key=?", session, in.Key))
 			if err != ErrNotFound {
 				m = old
 				return err
 			}
 		}
-		if spoken {
+		if in.Spoken || in.GoesOn || in.CutAt != nil {
 			if s, err := scanSession(t.row(sessionCols+" where id=?", session)); err != nil {
 				return err
 			} else if s.Kind != wire.Chat {
 				return refuse("only a chat can be spoken to")
 			}
 		}
-		m, err = t.hearAs(wire.Message{Session: session, Role: string(provider.User), Text: text, Spoken: spoken}, key, true)
+		m, err = t.hearAs(wire.Message{Session: session, Role: string(provider.User), Text: in.Text, Spoken: in.Spoken, GoesOn: in.GoesOn, CutAt: in.CutAt}, in.Key, true)
 		return err
 	})
 	return m, err

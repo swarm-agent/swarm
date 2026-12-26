@@ -288,7 +288,7 @@ func (c *Core) plan(ctx context.Context, s wire.Session, set provider.Setup, h d
 // words is what was asked up to a step, as it was written: by the person, by the chat of a task,
 // and what began it all. If that is too much, the first and the newest stay, and the notes have the others.
 func (c *Core) words(ctx context.Context, s wire.Session, to, most int) (string, error) {
-	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,at,spoken from messages where session=? and step<=? and role in ('user',?) order by step,n", s.ID, to, update)
+	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,at,spoken,goes_on from messages where session=? and step<=? and role in ('user',?) order by step,n", s.ID, to, update)
 	if err != nil {
 		return "", err
 	}
@@ -298,13 +298,13 @@ func (c *Core) words(ctx context.Context, s wire.Session, to, most int) (string,
 		var role provider.Role
 		var text string
 		var at int64
-		var spoken bool
-		if err := rows.Scan(&role, &text, &at, &spoken); err != nil {
+		var k marks
+		if err := rows.Scan(&role, &text, &at, &k.spoken, &k.goesOn); err != nil {
 			return "", err
 		}
 		if role == provider.User || len(list) == 0 {
 			if s.Kind == wire.Chat || role == update {
-				text = dated(role, text, at, spoken)
+				text = dated(role, text, at, k)
 			}
 			list = append(list, text)
 		}

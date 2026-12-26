@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -795,6 +796,66 @@ func many() {
 	Number("many: Swarm's memory, MB", Field(w.Proc("status"), "VmRSS")/1024, 300)
 }
 
+// speaksOn has a person who had not finished: the step is stopped, and the model gets both messages as one, and knows
+// the agent that it had started. Then an answer is cut off, and what the model got before stays as it was.
+func (w *world) speaksOn() {
+	start := script.Calls([]provider.Call{call("start_task", in{"project": "One", "title": "Look", "brief": "x"})})
+	c := Must(w.C.Create(bg, wire.NewSession{Kind: wire.Chat, Title: "goes on", Model: "script/" + url.Values{"do": {start}, "say": {"Too early.\fNobody hears this."}, "hold": {"60000"}}.Encode()})).ID
+	Must(w.C.Say(bg, c, "", "listen"))
+	for end := time.Now().Add(time.Minute); len(Must(w.C.Tasks(bg, c))) == 0; time.Sleep(3 * time.Millisecond) {
+		if time.Now().After(end) {
+			Wrong("no agent was started: %+v", Must(w.C.Messages(bg, c, 0, 1000)))
+			return
+		}
+	}
+	Must(w.C.Stop(bg, c))
+	before := w.thread(c)
+	const echoes = "script/tokens=1"
+	Must(w.C.SetModel(bg, c, wire.Agent{Model: echoes}))
+	first := Must(w.C.Tell(bg, c, wire.NewMessage{Text: "look at the parser", Spoken: true, GoesOn: true}))
+	w.wait(c)
+	last := func() string { return Must(w.C.Messages(bg, c, w.wait(c).Messages-1, 1))[0].Text }
+	if a := last(); !strings.Contains(a, "goes on from their message before]") || !strings.Contains(a, "read the two as one") || !strings.Contains(a, "They heard nothing") || !strings.Contains(a, "\nlook at the parser") {
+		Wrong("the model got the rest of a message as %q", a)
+	}
+	knows := false
+	for _, m := range before {
+		knows = knows || m.Role == "tools" && strings.Contains(m.Text, Must(w.C.Tasks(bg, c))[0].ID)
+	}
+	if !knows {
+		Wrong("the model does not know the agent that it had started: %+v", before)
+	}
+	at := "the last  words\nit heard"
+	cut := Must(w.C.Tell(bg, c, wire.NewMessage{Text: "stop there", Spoken: true, CutAt: &at}))
+	if a := last(); strings.Contains(a, "goes on from") || !strings.Contains(a, `nothing after them: "the last words it heard"]`) {
+		Wrong("the model got what was heard as %q", a)
+	}
+	none := ""
+	Must(w.C.Tell(bg, c, wire.NewMessage{Text: "typed", CutAt: &none}))
+	if a := last(); !strings.Contains(a, "before the person heard any of it") || strings.Contains(a, "spoken") {
+		Wrong("the model got that nothing was heard as %q", a)
+	}
+	after := w.thread(c)
+	if len(after) < len(before) || !reflect.DeepEqual(after[:len(before)], before) {
+		Wrong("what was written before is not what it was: %+v, then %+v", before, after)
+	}
+	for _, m := range after {
+		if m.N == first.N && (!m.GoesOn || m.CutAt != nil || m.Text != "look at the parser") || m.N == cut.N && (m.GoesOn || m.CutAt == nil || *m.CutAt != "the last words it heard" || m.Text != "stop there") {
+			Wrong("the thread shows %+v", m)
+		}
+	}
+	long := strings.Repeat("x", 501)
+	if _, err := w.C.Tell(bg, c, wire.NewMessage{Text: "x", CutAt: &long}); err == nil {
+		Wrong("a whole answer was taken for the last words of it")
+	}
+}
+
+// thread is all of a chat that rests.
+func (w *world) thread(chat string) []wire.Message {
+	w.wait(chat)
+	return Must(w.C.Messages(bg, chat, 0, 1000))
+}
+
 // spoken is what the person said: the model is told that its answer is heard, and not after a typed one.
 func spoken() {
 	fmt.Println("spoken: the model knows what was said and what was typed")
@@ -823,9 +884,14 @@ func spoken() {
 		}
 	}
 	w.project("One", "one")
+	w.speaksOn()
 	t := Must(w.C.StartTask(bg, wire.NewTask{Chat: c, Project: "One", Title: "t", Brief: "x", Model: echoes}))
-	if _, err := w.C.Say(bg, t.ID, "", "hello"); err == nil {
-		Wrong("a task was spoken to")
+	none := ""
+	for what, m := range map[string]wire.NewMessage{"spoken to": {Spoken: true}, "told that it goes on": {GoesOn: true}, "told what was heard": {CutAt: &none}} {
+		m.Text = "hello"
+		if _, err := w.C.Tell(bg, t.ID, m); err == nil {
+			Wrong("a task was %s", what)
+		}
 	}
 	w.wait(t.ID)
 }

@@ -15,6 +15,8 @@ pub const QUIET: Duration = Duration::from_millis(1200);
 pub const FORGOTTEN: Duration = Duration::from_secs(5 * 60);
 /// After something was read aloud the person has at least this long for an answer.
 const ANSWER: Duration = Duration::from_secs(10);
+/// Words that were said just before Swarm began to speak are known this much later at most.
+const LATE: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Phase {
@@ -28,7 +30,7 @@ pub enum Phase {
 
 #[derive(PartialEq, Debug)]
 pub enum Do {
-    /// The microphone on, and off at once. What was heard stays.
+    /// The microphone on, if it is not, and off at once. What was heard stays.
     Listen,
     Deaf,
     /// The words that were heard are a message.
@@ -39,8 +41,12 @@ pub enum Do {
     Speak,
     Words(String),
     Whole,
+    /// The person hears no more of the answer that is said now. `Hush` follows.
+    Cut,
     /// Stop speaking at once.
     Hush,
+    /// The person had not finished: nobody is to work on an answer yet.
+    Stop,
     /// Nobody said a word for long.
     Forgotten,
 }
@@ -79,12 +85,25 @@ pub struct Turns {
     cut: bool,
     /// `Ready` was said, and nothing came of it yet.
     ready: bool,
+    /// The microphone is on, or what it heard last is still on its way.
+    open: bool,
+    /// Since when that is so without a word from the person, while somebody thinks or speaks.
+    idle: Option<Instant>,
+    /// A message of the person was sent, and nothing of an answer to it was heard.
+    asked: bool,
+    /// What is heard now belongs to the message before it, and whether that was so with the last one that was sent.
+    goes_on: bool,
+    went_on: bool,
+    /// Nothing can be sent at the moment.
+    waits: bool,
+    /// Answers to what was said before the last message can still come, and it is not known yet which these are.
+    unsure: bool,
 }
 
 impl Turns {
     /// Begins to listen. Answers up to `past` are old.
     pub fn new(past: i64, forgotten: Duration, now: Instant) -> (Turns, Vec<Do>) {
-        let mut t = Turns { phase: Phase::Paused, heard: false, sure: None, still: None, held: false, quiet: Duration::ZERO, since: None, forgotten, busy: false, sayings: VecDeque::new(), past, cut: false, ready: false };
+        let mut t = Turns { phase: Phase::Paused, heard: false, sure: None, still: None, held: false, quiet: Duration::ZERO, since: None, forgotten, busy: false, sayings: VecDeque::new(), past, cut: false, ready: false, open: false, idle: None, asked: false, goes_on: false, went_on: false, waits: false, unsure: false };
         let to = t.listen(now);
         (t, to)
     }
@@ -96,7 +115,32 @@ impl Turns {
 
     /// They did not arrive, so they are there again.
     pub fn unsent(&mut self) {
-        (self.heard, self.busy) = (true, false);
+        (self.heard, self.busy, self.asked, self.unsure) = (true, false, false, false);
+        self.goes_on = self.went_on;
+    }
+
+    /// They arrived. What is written from this step on is an answer to them.
+    pub fn arrived(&mut self, step: i64, now: Instant) -> Vec<Do> {
+        if std::mem::take(&mut self.unsure) {
+            self.past = self.past.max(step - 1);
+            self.sayings.retain(|s| s.n.is_none_or(|n| n >= step));
+        }
+        self.settle(now)
+    }
+
+    /// The message that is sent next is the rest of the one before.
+    pub fn goes_on(&self) -> bool {
+        self.goes_on
+    }
+
+    /// That was so with the last one that was sent.
+    pub fn went_on(&self) -> bool {
+        self.went_on
+    }
+
+    /// Whether something has to be over before the next message can go.
+    pub fn waits(&mut self, waits: bool) {
+        self.waits = waits;
     }
 
     /// The number of the answer that is said now.
@@ -115,7 +159,7 @@ impl Turns {
 
     /// When the words that were heard are sent, if nothing more is said.
     pub fn due(&self) -> Option<Instant> {
-        let sure = self.sure.filter(|_| !self.held && self.phase == Phase::Listening)?;
+        let sure = self.sure.filter(|_| !self.held && !self.waits && self.phase == Phase::Listening)?;
         let late = sure + PAUSE;
         Some(self.still.map_or(late, |s| late.min(sure.max(s + QUIET))))
     }
@@ -126,7 +170,7 @@ impl Turns {
     }
 
     fn listen(&mut self, now: Instant) -> Vec<Do> {
-        (self.phase, self.since, self.still) = (Phase::Listening, Some(now), None);
+        (self.phase, self.since, self.still, self.open) = (Phase::Listening, Some(now), None, true);
         self.quiet = self.quiet.min(self.forgotten.saturating_sub(ANSWER));
         let mut to = self.not_ready();
         to.push(Do::Listen);
@@ -138,19 +182,61 @@ impl Turns {
         if std::mem::take(&mut self.ready) { vec![Do::Hush] } else { vec![] }
     }
 
-    fn deaf(&mut self, phase: Phase, now: Instant) -> Vec<Do> {
+    /// Nobody listens to the person now, but the microphone stays on: they may not have finished.
+    fn leave(&mut self, phase: Phase, now: Instant) {
         self.quiet += self.since.take().map_or(Duration::ZERO, |s| now - s);
-        let was = std::mem::replace(&mut self.phase, phase);
-        if was == Phase::Listening { vec![Do::Deaf] } else { vec![] }
+        (self.phase, self.idle) = (phase, None);
+    }
+
+    fn deaf(&mut self) -> Vec<Do> {
+        self.idle = None;
+        if std::mem::take(&mut self.open) { vec![Do::Deaf] } else { vec![] }
     }
 
     /// These words take the place of the guess before them, and stay if they are final.
-    pub fn words(&mut self, text: &str, last: bool, now: Instant) {
-        if text.trim().is_empty() {
-            return;
+    pub fn words(&mut self, text: &str, last: bool, now: Instant) -> Vec<Do> {
+        if text.trim().is_empty() || self.phase == Phase::Paused {
+            return vec![];
         }
-        (self.heard, self.quiet, self.since) = (true, Duration::ZERO, self.since.map(|_| now));
+        let to = if self.phase != Phase::Listening || !self.heard && self.asked { self.speaks_on(now) } else { vec![] };
+        (self.heard, self.quiet, self.since) = (true, Duration::ZERO, Some(now));
         self.sure = last.then_some(now);
+        to
+    }
+
+    /// The person says more although it was not their turn any more. If nothing of the answer was heard, it still is.
+    fn speaks_on(&mut self, now: Instant) -> Vec<Do> {
+        let mut to = self.hush();
+        if std::mem::take(&mut self.asked) {
+            self.goes_on = true;
+            if self.phase != Phase::Speaking {
+                self.drop_answers();
+            }
+            self.cut = self.busy;
+            if self.busy {
+                to.push(Do::Stop);
+            }
+        }
+        to.extend(self.listen(now));
+        to
+    }
+
+    /// Whatever is said now is over.
+    fn hush(&mut self) -> Vec<Do> {
+        if self.phase != Phase::Speaking {
+            return vec![];
+        }
+        let answer = self.says().is_some();
+        self.drop_answers();
+        self.cut = self.busy;
+        if answer { vec![Do::Cut, Do::Hush] } else { vec![Do::Hush] }
+    }
+
+    /// The first sound of what is said comes now, and the microphone hears nothing from now on.
+    pub fn sounds(&mut self, now: Instant) {
+        if self.phase == Phase::Speaking {
+            self.idle = Some(now);
+        }
     }
 
     /// The person changes what was heard, or has emptied it.
@@ -163,8 +249,14 @@ impl Turns {
 
     /// Time has passed.
     pub fn tick(&mut self, now: Instant) -> Vec<Do> {
-        if self.phase != Phase::Listening {
-            return vec![];
+        match self.phase {
+            Phase::Listening => {}
+            Phase::Thinking if self.open && now - *self.idle.get_or_insert(now) >= self.forgotten => return self.deaf(),
+            Phase::Speaking if self.idle.is_some_and(|i| now - i >= LATE) => {
+                self.asked &= self.says().is_none();
+                return self.deaf();
+            }
+            _ => return vec![],
         }
         if self.due().is_some_and(|d| d <= now) {
             let mut to = self.sent(now);
@@ -175,7 +267,8 @@ impl Turns {
             return to;
         }
         if self.quiet + self.since.map_or(Duration::ZERO, |s| now - s) >= self.forgotten {
-            let mut to = self.deaf(Phase::Paused, now);
+            self.leave(Phase::Paused, now);
+            let mut to = self.deaf();
             // Whoever goes on has all the time again.
             self.quiet = Duration::ZERO;
             to.push(Do::Forgotten);
@@ -186,13 +279,15 @@ impl Turns {
 
     /// A message is on its way: the one that was heard, or one that was typed.
     pub fn sent(&mut self, now: Instant) -> Vec<Do> {
-        let mut to = vec![];
-        if self.phase == Phase::Speaking {
-            self.drop_answers();
-            to.push(Do::Hush);
-        }
-        to.extend(self.deaf(Phase::Thinking, now));
+        let mut to = self.hush();
+        self.leave(Phase::Thinking, now);
+        // Of what was cut off more can come until it is known where the message is.
+        self.unsure |= self.cut;
         (self.heard, self.sure, self.held, self.busy, self.cut, self.quiet) = (false, None, false, true, false, Duration::ZERO);
+        (self.asked, self.went_on, self.goes_on) = (true, self.goes_on, false);
+        if !std::mem::replace(&mut self.open, true) {
+            to.push(Do::Listen);
+        }
         to.extend(self.get_ready());
         to
     }
@@ -206,13 +301,13 @@ impl Turns {
 
     /// Something went wrong, or the person does something else. What was heard and not sent is kept.
     pub fn pause(&mut self, now: Instant) -> Vec<Do> {
-        let mut to = vec![];
-        if self.phase == Phase::Speaking {
-            self.drop_answers();
-            to.push(Do::Hush);
-        }
+        self.asked &= self.phase != Phase::Speaking;
+        let cut = self.cut;
+        let mut to = self.hush();
+        self.cut = cut;
         to.extend(self.not_ready());
-        to.extend(self.deaf(Phase::Paused, now));
+        self.leave(Phase::Paused, now);
+        to.extend(self.deaf());
         self.sure = None;
         to
     }
@@ -222,9 +317,8 @@ impl Turns {
         match self.phase {
             Phase::Listening => vec![],
             Phase::Speaking => {
-                self.drop_answers();
-                self.cut = self.busy;
-                let mut to = vec![Do::Hush];
+                let mut to = self.hush();
+                self.asked = false;
                 to.extend(self.listen(now));
                 to
             }
@@ -234,7 +328,8 @@ impl Turns {
                 to.extend(self.settle(now));
                 // What came meanwhile is said first.
                 if self.phase == Phase::Speaking {
-                    to.retain(|d| !matches!(d, Do::Listen | Do::Deaf));
+                    to.retain(|d| *d != Do::Listen);
+                    self.open = false;
                 }
                 to
             }
@@ -243,7 +338,16 @@ impl Turns {
 
     /// The microphone was closed because nobody said anything for a while. That is no end.
     pub fn silence(&mut self) -> Vec<Do> {
-        if self.phase == Phase::Listening { vec![Do::Listen] } else { vec![] }
+        match self.phase {
+            Phase::Listening => vec![Do::Listen],
+            Phase::Thinking if self.open => vec![Do::Listen],
+            _ => self.deaf(),
+        }
+    }
+
+    /// The microphone broke while it was not the person's turn. It is tried again when it is.
+    pub fn is_deaf(&mut self) {
+        self.deaf();
     }
 
     /// Whether somebody works on an answer now. When nobody does, all of it was given to `answer`.
@@ -313,10 +417,16 @@ impl Turns {
             return vec![];
         }
         if let Some(n) = self.sayings.pop_front().and_then(|s| s.n) {
-            self.past = self.past.max(n);
+            (self.past, self.asked) = (self.past.max(n), false);
         }
-        self.phase = Phase::Thinking;
-        self.settle(now)
+        self.leave(Phase::Thinking, now);
+        let mut to = self.settle(now);
+        // More of the answer can take long, and the person can speak meanwhile.
+        if self.phase == Phase::Thinking {
+            self.open = true;
+            to.push(Do::Listen);
+        }
+        to
     }
 
     /// Of the answers. The rest waits until it can be said.
@@ -330,7 +440,7 @@ impl Turns {
 
     /// Goes on with what can be done now.
     fn settle(&mut self, now: Instant) -> Vec<Do> {
-        if matches!(self.phase, Phase::Speaking | Phase::Paused) {
+        if matches!(self.phase, Phase::Speaking | Phase::Paused) || self.unsure {
             return vec![];
         }
         // Without a word in it nobody hears it.
@@ -342,11 +452,12 @@ impl Turns {
         if !self.heard && let Some(s) = self.sayings.front_mut().filter(|s| !s.ready.is_empty()) {
             let words = [Do::Speak, Do::Words(std::mem::take(&mut s.ready))].into_iter().chain(s.whole.then_some(Do::Whole));
             let words: Vec<Do> = words.collect();
-            let mut to = self.deaf(Phase::Speaking, now);
+            self.leave(Phase::Speaking, now);
             self.ready = false;
-            to.extend(words);
-            return to;
+            return words;
         }
+        // Then all of the answer was heard, or there was nothing to be heard in it.
+        self.asked &= self.busy || !self.sayings.is_empty();
         if self.phase == Phase::Thinking && !self.busy && self.sayings.is_empty() { self.listen(now) } else { self.get_ready().into_iter().collect() }
     }
 }

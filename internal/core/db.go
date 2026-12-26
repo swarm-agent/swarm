@@ -243,6 +243,9 @@ alter table steps add column characters integer not null default 0;   -- of the 
 alter table steps add column sound_tokens integer not null default 0; -- part of input when hearing, of output when speaking
 `, `
 alter table messages add column spoken integer not null default 0; -- the person said it, and hears the answer
+`, `
+alter table messages add column goes_on integer not null default 0; -- it belongs to the message of the person before it
+alter table messages add column cut_at text;                        -- what they heard last of an answer that was cut off
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
