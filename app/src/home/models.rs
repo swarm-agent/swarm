@@ -21,7 +21,7 @@ const LINE: f32 = 32.;
 /// What the list in the bar leaves free of the window: the bar with a line below it, and the edges.
 const BELOW: f32 = 170.;
 
-/// In a box narrower than this the models have lines of their own, above the microphone and Send.
+/// In a box narrower than this the model has a line of its own, above the microphone and Send.
 pub const NARROW: f32 = 280.;
 
 /// The open list.
@@ -64,6 +64,17 @@ impl Swarm {
         let mut ready: Vec<_> = self.providers.iter().filter(|(_, p)| p.ready && !p.voice_only && !self.signed_out).collect();
         ready.sort_by_key(|(key, _)| if *key == of { 0 } else if **key == used { 1 } else { 2 });
         ready
+    }
+
+    /// The model with how hard it thinks, and whether it cannot work now.
+    fn model_label(&self, target: &ModelFor) -> (String, bool) {
+        let now = self.chosen_model(target);
+        let lost = self.model_unavailable(&now.model);
+        let mut label = if now.model.is_empty() { "Choose a model".into() } else { self.model_name(&now.model) };
+        if !now.effort.is_empty() {
+            label.push_str(&format!(" · {}", now.effort));
+        }
+        (if lost { format!("Not ready · {label}") } else { label }, lost)
     }
 
     /// What a search in the models finds; `only` is one provider.
@@ -158,38 +169,34 @@ impl App {
         self.picking.as_ref().filter(|p| p.on == *on && p.target == *target)
     }
 
-    /// The two buttons in a chat, or just one in an agent.
-    /// They are one below the other where the box is narrow.
-    pub fn model_buttons(&self, width: Pixels, has_computer: bool, cx: &Context<Self>) -> Div {
+    /// The model of the thread or the agent that is open. That of the agents is in its list, and
+    /// only stands here too, below or beside, when it keeps them from working.
+    pub fn model_buttons(&self, width: Pixels, cx: &Context<Self>) -> Div {
         let s = self.swarm.read(cx);
-        let target = s.composer_model();
-        let show_role = width >= px(if has_computer { 600. } else { 500. });
-        let bar = if width < px(NARROW) { col().w_full() } else { row().flex_1() }.min_w_0().gap(px(2.));
+        let (target, next) = (s.composer_model(), ModelFor::NextAgents(s.open.clone()));
+        let narrow = width < px(NARROW);
+        let bar = if narrow { col().w_full() } else { row().flex_1() }.min_w_0().gap(px(2.));
         // In a line of its own a button is as wide as its words.
-        let one = |b: Stateful<Div>| if width < px(NARROW) { row().w_full().min_w_0().child(b).into_any_element() } else { b.into_any_element() };
+        let one = |b: Stateful<Div>| if narrow { row().w_full().min_w_0().child(b).into_any_element() } else { b.into_any_element() };
         if matches!(target, ModelFor::Agent(_)) {
-            bar.child(one(self.model_button("Agent", target, show_role, cx)))
-        } else {
-            bar.child(one(self.model_button("Orchestrator", target, show_role, cx)))
-                .child(one(self.model_button("Agents", ModelFor::NextAgents(s.open.clone()), show_role, cx)))
+            return bar.child(one(self.model_button("Agent", target, width >= px(500.), cx)));
         }
+        let lost = |target| s.model_label(target).1;
+        let warn = lost(&next) && !lost(&target);
+        bar.child(one(self.model_button("Orchestrator", target, false, cx))).when(warn, |d| d.child(one(self.model_button("Agents", next, false, cx))))
     }
 
     fn model_button(&self, role: &'static str, target: ModelFor, show_role: bool, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let on = self.swarm.clone();
         let s = on.read(cx);
-        let now = s.chosen_model(&target);
-        let lost = s.model_unavailable(&now.model);
-        let open = self.picker(&on, &target).is_some();
-        let mut label = if now.model.is_empty() { "Choose a model".into() } else { s.model_name(&now.model) };
-        if !now.effort.is_empty() {
-            label.push_str(&format!(" · {}", now.effort));
-        }
-        if lost {
-            label = format!("Not ready · {label}");
-        }
+        let (mut label, lost) = s.model_label(&target);
+        // The button of a thread opened the list for agents too.
+        let open = self.picking.as_ref().is_some_and(|p| p.on == on && (p.target == target || matches!(target, ModelFor::Lead(_)) && p.target == ModelFor::NextAgents(s.open.clone())));
         let tip = vec![role.into(), label.clone().into()];
+        if matches!(target, ModelFor::NextAgents(_)) {
+            label = "Agents not ready".into();
+        }
         let arrow = if open { "▴" } else { "▾" };
         let [a, b, c] = [&label, arrow, role].map(|text| wide(&t, 13., text, cx));
         let all = a + b + px(5. + 2. * 6.) + if show_role { c + px(5.) } else { px(0.) };
@@ -251,11 +258,41 @@ impl App {
                 a.close_models(window, cx);
                 cx.stop_propagation();
             }))
+            .children(self.whose(p, width, cx))
             .child(self.models(p, width < px(430.), cx).min_h_0())
             .children(self.efforts(&p.on, &p.target, 0, cx));
         Some(div().absolute().top_0().left_0().w_full().child(deferred(
             anchored().anchor(Corner::BottomLeft).snap_to_window().offset(point(px(0.), px(-6.))).child(popup),
         )))
+    }
+
+    /// Above the list of a thread: its model and that of its agents. A click on one changes that one.
+    fn whose(&self, picker: &Picker, width: Pixels, cx: &Context<Self>) -> Option<Div> {
+        let t = self.theme;
+        let s = picker.on.read(cx);
+        let lead = s.composer_model();
+        if matches!(lead, ModelFor::Agent(_)) {
+            return None;
+        }
+        let one = |role: &'static str, target: ModelFor| {
+            let ((label, lost), on, now) = (s.model_label(&target), picker.on.clone(), picker.target == target);
+            col()
+                .id(("whose", target.role() as usize))
+                .min_w_0()
+                .px(px(10.))
+                .py(px(5.))
+                .rounded(t.round(8.))
+                .border_1()
+                .border_color(if now { t.strong } else { t.line })
+                .child(small(&t, role))
+                .child(cut(14., label).w_full().when(lost, |d| d.text_color(t.err)))
+                .map(|d| match now {
+                    true => d.bg(t.pick),
+                    false => d.cursor_pointer().hover(move |s| s.bg(t.hover)).on_click(cx.listener(move |a, _, window, cx| a.ask_model(&on, target.clone(), window, cx))),
+                })
+        };
+        let both = [one("Orchestrator", lead), one("Agents", ModelFor::NextAgents(s.open.clone()))];
+        Some(if width < px(NARROW) { col().gap(px(6.)).children(both) } else { row().gap(px(8.)).children(both.map(|d| d.flex_1())) }.flex_none())
     }
 
     fn efforts(&self, on: &Entity<Swarm>, target: &ModelFor, n: usize, cx: &Context<Self>) -> Option<Div> {

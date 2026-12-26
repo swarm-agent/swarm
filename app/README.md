@@ -71,11 +71,12 @@ name of one belongs into its code.
   searched, also by maker or provider; Enter takes the first one. The provider of the chosen model comes first, then the one in use. Of each provider six are shown until you ask for all, and the
   chosen model is always in sight when the list opens. Prices
   are only there for providers with a key. If the provider of a chosen model is not ready any more, the settings say so.
-- **The same list opens from the box to write in**, whose lower line shows the models on the computer that the words go to. Escape or a click
-  outside closes it, and what was typed is still there. A click on the other button opens that list instead. **Orchestrator** is the model of the open thread: another one counts from its next step
+- **The same list opens from the box to write in**, whose lower line shows one model and how hard it thinks: that of the open thread, on the computer that the words go to. Escape or a click
+  outside closes it, and what was typed is still there. At the top of the list stand both models of a thread, and a click on one shows the list for that one. **Orchestrator** is the model of the open thread: another one counts from its next step
   on, and for new threads too. **Agents** is what agents get that start from now on; while nobody chose one, that follows the thread. In an open agent, **Agent**
-  changes only that one, also while it works or waits for a plan. If the model cannot work now, its button says **Not ready**. If Swarm refuses a
-  change, nothing is changed, and the reason stands above the box. In a narrow box each model has a line of its own.
+  changes only that one, also while it works or waits for a plan. If the model cannot work now, its button says **Not ready**. If only that for agents cannot, the lower line
+  also says **Agents not ready**, and a click there leads right to their list. If Swarm refuses a
+  change, nothing is changed, and the reason stands above the box. In a narrow box the model has a line of its own.
 
 ## Speaking and hearing
 
@@ -150,7 +151,7 @@ the first start with a wrong key at the last provider, a thread, copying text fr
 waits for an OK, another model for an agent that works, stopping it, speaking to Swarm and letting it read aloud, the pages, another theme and back, signing in on a page without
 and then with the use of the plan, connecting with a wrong and a right key, using that provider in place of the first, searching for a model and choosing it and its effort, folding both panels with their
 buttons and with the keys, pulling the edge of the threads, putting the agents on the other side and
-back, choosing models in the box to write in, with a refusal, from one list to the other, with a model that is not ready and in four sizes of the window, and the names of both models in a window 760 wide, closing the window. After each step it checks whether the right thing happened, and looks
+back, choosing models in the box to write in, with a refusal, from the list of the thread to that of the agents, with a model that is not ready and in four sizes of the window, and both models in a window 760 wide, closing the window. After each step it checks whether the right thing happened, and looks
 whether the window shows it. What happened it asks Swarm; how the window looks only the app knows,
 so that it reads in `swarm-app.json`. It takes about 80 seconds after the building, and ends with PASS
 or FAIL and the reason.
@@ -207,7 +208,7 @@ environment for agents that work on Swarm has
 | `src/computers.rs` | all of them together: what is asked over all computers is answered here |
 | `src/theme.rs` | the themes: colors, corners, lines and a font. A new one is one more line there |
 | `src/kit.rs` | small parts |
-| `src/chat.rs` | the conversation, and the box to write in with the models |
+| `src/chat.rs` | the conversation, and the box to write in with the model |
 | `src/reading.rs` | where you are in the conversation: at the end it follows, further up the text stays in place |
 | `src/select.rs` | text that wraps, and in a thread can be selected with the mouse and copied |
 | `src/voice.rs` | hearing and speaking with one Swarm after the other, without any window |

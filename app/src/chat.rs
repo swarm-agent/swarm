@@ -252,7 +252,7 @@ impl App {
             .child(self.reading.show(parts, self.focus.clone()))
     }
 
-    /// The box to write in, with the models and where the words go.
+    /// The box to write in, with the model and where the words go.
     pub fn composer(&self, space: Size<Pixels>, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let s = self.swarm.read(cx);
@@ -262,7 +262,7 @@ impl App {
         let width = space.width.min(px(COMPOSER_MAX));
         let narrow = width < px(NARROW);
         let computer = self.goes_to(if narrow { width - px(18.) } else { (width * 0.27).min(px(220.)) }, cx);
-        let models = self.model_buttons(width, computer.is_some(), cx);
+        let models = self.model_buttons(width, cx);
         let (above, beside) = if narrow { (Some(models.children(computer)), None) } else { (None, Some(row().flex_1().min_w_0().gap(px(6.)).child(models).children(computer))) };
         let foot = row()
             .min_w_0()

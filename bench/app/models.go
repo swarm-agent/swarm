@@ -16,19 +16,23 @@ const (
 	card        = 0x232427 // the Graphite color of both the composer and its popup
 )
 
-const narrow = 280 // from app/src/home/models.rs: a box less wide has a line for each model
+const narrow = 280 // from app/src/home/models.rs: in a box less wide the model has a line of its own
 
 // The box is centered between the panels. Its width stops at 720, as in app/src/chat.rs.
 func (p *person) composer() image.Rectangle {
 	w := min(p.view.Dx()-left.Dx()-right.Dx()-56, 720)
 	x := left.Dx() + (p.view.Dx()-left.Dx()-right.Dx()-w)/2
-	return image.Rect(x, p.view.Max.Y-112, x+w, p.view.Max.Y-20)
+	high := 92
+	if w < narrow {
+		high += 36 // the line for the model
+	}
+	return image.Rect(x, p.view.Max.Y-20-high, x+w, p.view.Max.Y-20)
 }
 
 func (p *person) leadButton() image.Point {
 	bar := p.composer()
-	if bar.Dx() < narrow { // above the other one, which is above the microphone and Send
-		return image.Pt(bar.Min.X+36, bar.Max.Y-99)
+	if bar.Dx() < narrow { // above the microphone and Send
+		return image.Pt(bar.Min.X+36, bar.Max.Y-65)
 	}
 	return image.Pt(bar.Min.X+36, bar.Max.Y-27)
 }
@@ -56,19 +60,40 @@ func (p *person) openModels(bar image.Rectangle, at image.Point) {
 	p.until("the list did not open right above the composer, at its full width", func() bool { return !p.popup(bar, p.look()).Empty() })
 }
 
-// agentsButton is the second one. Where there is little room, each has half of it.
-func (p *person) agentsButton() image.Point {
-	bar := p.composer()
+// whose are the two places at the top of the open list, where the model of the thread and that
+// of agents stand. In a narrow box they are one below the other.
+func (p *person) whose(bar image.Rectangle) (lead, agents image.Rectangle) {
+	list := p.popup(bar, p.look())
+	lead = image.Rect(list.Min.X+14, list.Min.Y+14, list.Min.X+list.Dx()/2-6, list.Min.Y+56)
 	if bar.Dx() < narrow {
-		return image.Pt(bar.Min.X+36, bar.Max.Y-65)
+		lead.Max.X = list.Max.X - 14
+		return lead, lead.Add(image.Pt(0, 57))
 	}
-	if bar.Dx() < 500 {
-		return image.Pt(bar.Min.X+125, p.leadButton().Y)
-	}
-	return image.Pt(bar.Min.X+355, p.leadButton().Y)
+	return lead, lead.Add(image.Pt(list.Dx()/2-8, 0))
 }
 
-const picked = 0x37383b // behind the chosen model, and the button whose list is open
+func center(r image.Rectangle) image.Point { return r.Min.Add(r.Size().Div(2)) }
+
+// showsWhose waits until the open list is that for agents, or that for the thread.
+func (p *person) showsWhose(bar image.Rectangle, agents bool) {
+	p.until("the list does not show whose model it changes", func() bool {
+		if p.popup(bar, p.look()).Empty() {
+			return false
+		}
+		one, two := p.whose(bar)
+		s := p.look()
+		return (s.back(one) == picked) == !agents && (s.back(two) == picked) == agents && s.ink(one) > 60 && s.ink(two) > 60
+	})
+}
+
+// openAgents takes one click more than the list for the thread.
+func (p *person) openAgents(bar image.Rectangle) {
+	p.openModels(bar, p.leadButton())
+	p.showsWhose(bar, false)
+	p.otherModels(bar)
+}
+
+const picked = 0x37383b // behind the chosen model, whose model it is, and the button whose list is open
 
 // showsChosen looks for the chosen model in the open list: a line in its color, with a tick.
 func (p *person) showsChosen(bar image.Rectangle) {
@@ -86,33 +111,41 @@ func (p *person) showsChosen(bar image.Rectangle) {
 	})
 }
 
-// otherModels clicks the button for agents while the list of the first one is open.
+// otherModels clicks the model for agents in the list for the thread.
 func (p *person) otherModels(bar image.Rectangle) {
-	p.click(p.agentsButton())
-	lit := func(s *picture, at image.Point) bool {
-		return s.back(image.Rect(at.X-20, at.Y-14, at.X+20, at.Y+14)) == picked
-	}
-	p.until("a click on the other button did not open its list", func() bool {
-		s := p.look()
-		return lit(s, p.agentsButton()) && !lit(s, p.leadButton()) && !p.popup(bar, s).Empty()
-	})
+	_, agents := p.whose(bar)
+	p.click(center(agents))
+	p.showsWhose(bar, true)
 }
 
-// notReady takes the key away from the provider of the model for agents. Its button says so, and
-// its list is the way out.
+// notReady takes the key away from the provider of the model for agents. The bar says so, and so
+// does the list, which is the way out.
 func (p *person) notReady(bar image.Rectangle) {
-	at := p.agentsButton()
-	reds := func() int { return p.look().reds(image.Rect(at.X-40, at.Y-14, at.X+40, at.Y+14)) }
+	line := image.Rect(bar.Min.X+10, bar.Max.Y-41, bar.Max.X-10, bar.Max.Y-13)
+	reds := func() int { return p.look().reds(line) }
+	if reds() > 0 {
+		fail("the bar warns while every model is ready")
+	}
 	need(p.C.SetKey(bg, service, ""))
 	p.openModels(bar, p.leadButton()) // looks at the providers again
 	p.key("Escape")
 	p.shutModels(bar)
-	p.until("the button does not say that its model is not ready", func() bool { return reds() > 40 })
+	p.until("the bar does not say that the model for agents is not ready", func() bool { return reds() > 40 })
+	p.still()
 	p.modelPicture("composer not ready")
-	p.openModels(bar, at)
+	s, at := p.look(), line.Min
+	for s.reds(image.Rect(line.Min.X, line.Min.Y, at.X, line.Max.Y)) < 20 {
+		at.X++
+	}
+	p.openModels(bar, image.Pt(at.X, p.leadButton().Y)) // goes right to the agents
+	p.showsWhose(bar, true)
+	p.still()
 	p.modelPicture("composer not ready, the list")
+	if lead, agents := p.whose(bar); p.look().reds(agents) < 20 || p.look().reds(lead) > 0 {
+		fail("the list does not show which model is not ready")
+	}
 	p.takeModel(bar, scriptWords)
-	p.until("the button still says that its model is not ready", func() bool { return reds() == 0 })
+	p.until("the bar still says that a model is not ready", func() bool { return reds() == 0 })
 	need(p.C.SetKey(bg, service, p.good))
 }
 
@@ -153,35 +186,46 @@ func (p *person) takeModel(bar image.Rectangle, words string, before ...func()) 
 	p.shutModels(bar)
 }
 
-// narrowBar looks whether both models can be read and clicked in a small window between both sides.
+// narrowBar looks whether the model can be read and clicked in a small window between both sides,
+// and that of the agents in its list.
 func (p *person) narrowBar() {
 	p.tile(760)
 	p.modelPicture("composer at 760 wide")
-	for _, b := range []struct {
-		name string
-		at   image.Point
-	}{{"the thread", p.leadButton()}, {"agents", p.agentsButton()}} {
-		s, first, last := p.look(), 0, 0
-		for x := b.at.X - 26; x < p.composer().Max.X-24; x++ {
-			if s.ink(image.Rect(x, b.at.Y-9, x+1, b.at.Y+9)) > 0 {
-				if last = x; first == 0 {
-					first = x
-				}
+	bar, at := p.composer(), p.leadButton()
+	button := image.Rect(at.X-20, at.Y-14, at.X+20, at.Y+14)
+	p.readable("the model of the thread", image.Rect(at.X-26, at.Y-9, bar.Max.X-24, at.Y+9))
+	p.click(at)
+	p.until("the button does not open its list at 760 wide", func() bool { return p.look().back(button) == picked })
+	p.showsWhose(bar, false)
+	p.still()
+	p.modelPicture("composer at 760 wide, the list for the thread")
+	lead, agents := p.whose(bar)
+	for name, r := range map[string]image.Rectangle{"the model of the thread in the list": lead, "the model of agents in the list": agents} {
+		p.readable(name, image.Rect(r.Min.X, r.Max.Y-21, r.Max.X, r.Max.Y-2))
+	}
+	p.otherModels(bar)
+	p.still()
+	p.modelPicture("composer at 760 wide, the list for agents")
+	if p.look().back(button) != picked {
+		fail("the button does not show that its list is open, for agents")
+	}
+	p.click(at) // closes it, also from there
+	p.shutModels(bar)
+	p.until("the button is still lit at 760 wide", func() bool { return p.look().back(button) != picked })
+}
+
+// readable looks how wide the words in a line are.
+func (p *person) readable(name string, line image.Rectangle) {
+	s, first, last := p.look(), 0, 0
+	for x := line.Min.X; x < line.Max.X; x++ {
+		if s.ink(image.Rect(x, line.Min.Y, x+1, line.Max.Y)) > 0 {
+			if last = x; first == 0 {
+				first = x
 			}
 		}
-		if last-first < 80 { // "…" and the arrow are 25
-			fail("the model of %s has only %d dots of the bar at 760 wide", b.name, last-first)
-		}
-		p.click(b.at)
-		p.until("the button for the model of "+b.name+" does not open its list at 760 wide", func() bool {
-			return p.look().back(image.Rect(b.at.X-20, b.at.Y-14, b.at.X+20, b.at.Y+14)) == picked
-		})
-		p.still()
-		p.modelPicture("composer at 760 wide, the list for " + b.name)
-		p.key("Escape")
-		p.until("the list did not close at 760 wide", func() bool {
-			return p.look().back(image.Rect(b.at.X-20, b.at.Y-14, b.at.X+20, b.at.Y+14)) != picked
-		})
+	}
+	if last-first < 80 { // "…" and the arrow are 25
+		fail("%s has only %d dots at 760 wide", name, last-first)
 	}
 }
 
@@ -319,7 +363,7 @@ func (p *person) composerModels() {
 	p.key("Escape")
 	p.shutModels(bar)
 
-	p.openModels(bar, p.agentsButton())
+	p.openAgents(bar)
 	p.takeModel(bar, scriptWords)
 	p.until("the default for agents did not change", func() bool { return p.modelSetting("tasks").Model == scriptModel })
 	if p.sessionModel(chat.ID).Model != flashModel || p.modelSetting("orchestrator").Model != flashModel {
