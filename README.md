@@ -83,7 +83,8 @@ Agents that work on Swarm itself build it quickly with the environment in
 1. Text from a model goes into memory and to clients once per screen refresh
    (16 ms). It never waits for the disk.
 2. One writer makes every change to the database. It saves whatever is waiting
-   together, with one disk sync, and only then answers and tells clients.
+   together, with one disk sync, and only then answers and tells clients. The end of
+   a step waits up to 8 ms for others, unless something else is saved.
 3. New text of all running steps is saved five times a second in one change, so
    a crash loses at most about 0.2 seconds of it.
 4. A finished step is saved as one unit: its message, the session's state and

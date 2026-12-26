@@ -133,6 +133,11 @@ func (c *Core) write(ctx context.Context, live *Live, do func(*Tx) error) error 
 	}
 }
 
+// stepsWait is how long the end of a step waits for others, so that many agents write
+// less. Any other change is saved at once and takes the steps along. The text that is saved
+// every saveEvery does too, so a crash loses no more. A longer wait makes settings slower.
+const stepsWait = 8 * time.Millisecond
+
 // writer is the only code that changes the database. It saves everything that
 // is waiting in one go, with one disk sync.
 func (c *Core) writer() {
@@ -156,13 +161,31 @@ func (c *Core) writer() {
 				return
 			}
 		}
+		var over <-chan time.Time // while there are only ends of steps
+		if batch[0].live != nil {
+			over = time.After(stepsWait)
+		}
 	more:
 		for len(batch) < 1000 {
-			select {
-			case o := <-c.ops:
+			var o *op
+			if over != nil {
+				select {
+				case o = <-c.ops:
+				case <-over:
+				case <-c.quit:
+				}
+			} else {
+				select {
+				case o = <-c.ops:
+				default:
+					break more
+				}
+			}
+			if o != nil {
 				batch = append(batch, o)
-			default:
-				break more
+			}
+			if o == nil || o.live == nil {
+				over = nil
 			}
 		}
 		tx := &Tx{conn: c.w, st: st, now: time.Now().UnixMilli()}

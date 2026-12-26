@@ -250,8 +250,10 @@ alter table messages add column cut_at text;                        -- what they
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
 	// synchronous=FULL and fullfsync: a write is confirmed only when the disk has it.
+	// wal_autocheckpoint: up to 16 MB wait in the log, as most pages change again soon and are
+	// then copied into the database only once. After a crash they are read from the log.
 	dsn := "file:" + filepath.Join(dir, "swarm.db") +
-		"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=fullfsync(1)&_pragma=busy_timeout(5000)&_pragma=journal_size_limit(67108864)"
+		"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=fullfsync(1)&_pragma=busy_timeout(5000)&_pragma=journal_size_limit(67108864)&_pragma=wal_autocheckpoint(4000)"
 	if wdb, err = sql.Open("sqlite", dsn); err != nil {
 		return
 	}
