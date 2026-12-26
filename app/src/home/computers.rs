@@ -182,14 +182,14 @@ impl App {
     }
 
     /// In the box to write in: which computer a new thread goes to.
-    pub fn goes_to(&self, cx: &Context<Self>) -> Option<Div> {
+    pub fn goes_to(&self, width: gpui::Pixels, cx: &Context<Self>) -> Option<Div> {
         let t = self.theme;
         let s = self.swarm.read(cx);
         if self.all.servers().is_empty() || !s.open.is_empty() || s.sending.is_some() {
             return None;
         }
         let open = self.menu == Menu::Where;
-        let chosen = link(&t, "where", format!("on {}  ▾", self.all.there(&self.swarm, cx))).max_w(px(220.)).truncate().when(!open, |d| {
+        let chosen = link(&t, "where", format!("on {}  ▾", self.all.there(&self.swarm, cx))).max_w(width).truncate().when(!open, |d| {
             // While it is open, a click anywhere closes it.
             d.on_click(cx.listener(|a, _, _, cx| {
                 a.menu = Menu::Where;

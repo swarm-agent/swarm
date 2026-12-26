@@ -1,7 +1,7 @@
 //! The conversation with the Orchestrator, as every screen shows it.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, EntityInputHandler, Focusable, KeyDownEvent, div, px};
+use gpui::{AnyElement, Context, Div, EntityInputHandler, Focusable, KeyDownEvent, Pixels, Size, div, px};
 
 use crate::app::App;
 use crate::kit::*;
@@ -10,6 +10,8 @@ use crate::select::{BUBBLE, Kind, words};
 use crate::state::{Live, Swarm};
 use crate::swarm::{Call, Message};
 use crate::text_input::{Copy, Paste, SelectAll};
+
+pub const COMPOSER_MAX: f32 = 720.;
 
 /// The name of a file. Swarm leaves long inputs out of its live news, so it can be missing.
 fn file(path: &str) -> &str {
@@ -248,34 +250,40 @@ impl App {
             .child(self.reading.show(parts, self.focus.clone()))
     }
 
-    /// The box to write in. `on` is false while there is nobody to write to.
-    pub fn composer(&self, on: bool, cx: &Context<Self>) -> Div {
+    /// The box to write in, with the models and where the words go.
+    pub fn composer(&self, space: Size<Pixels>, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        // Something can also be said while it works.
         let s = self.swarm.read(cx);
+        // Something can also be said while it works.
+        let send = s.can_send() && s.example.is_none();
         let (stop, open, there) = (s.running && s.is_up() && self.input.read(cx).is_empty(), s.open.clone(), self.swarm.clone());
-        row()
-            .w_full()
-            .key_context("Composer")
-            .on_action(cx.listener(|a, _: &crate::app::Send, window, cx| a.send(window, cx)))
-            .on_action(cx.listener(|a, _: &Copy, _, cx| a.reading.select.copy(cx)))
-            .items_end()
-            .gap(px(10.))
-            .p(px(10.))
-            .pl(px(16.))
-            .rounded(t.round(14.))
-            .bg(t.card)
-            .border_1()
-            .border_color(t.frame)
-            .when(!on, |d| d.opacity(0.45))
-            .child(div().flex_1().min_w_0().py(px(7.)).text_size(px(15.)).text_color(t.text).child(self.input.clone()))
-            .children(self.goes_to(cx))
+        let width = space.width.min(px(COMPOSER_MAX));
+        let computer = self.goes_to((width * 0.27).min(px(220.)), cx);
+        let foot = row()
+            .min_w_0()
+            .gap(px(6.))
+            .child(self.model_buttons(width, computer.is_some(), cx))
+            .children(computer)
             .map(|d| {
                 if stop {
                     d.child(button(&t, "stop", "Stop", false, true).on_click(cx.listener(move |_, _, _, cx| there.update(cx, |s, cx| s.halt(&open, false, cx)))))
                 } else {
-                    d.child(button(&t, "send", "Send", false, on).when(on, |d| d.on_click(cx.listener(|a, _, window, cx| a.send(window, cx)))))
+                    d.child(button(&t, "send", "Send", false, send).when(send, |d| d.on_click(cx.listener(|a, _, window, cx| a.send(window, cx)))))
                 }
-            })
+            });
+        let bar = col()
+            .w_full()
+            .key_context("Composer")
+            .on_action(cx.listener(|a, _: &crate::app::Send, window, cx| a.send(window, cx)))
+            .on_action(cx.listener(|a, _: &Copy, _, cx| a.reading.select.copy(cx)))
+            .gap(px(4.))
+            .p(px(8.))
+            .rounded(t.round(14.))
+            .bg(t.card)
+            .border_1()
+            .border_color(t.frame)
+            .child(div().w_full().min_w_0().px(px(7.)).py(px(5.)).text_size(px(15.)).text_color(t.text).when(!s.is_up(), |d| d.opacity(0.45)).child(self.input.clone()))
+            .child(foot);
+        div().relative().w_full().child(bar).children(self.model_popup(width, space.height, cx))
     }
 }

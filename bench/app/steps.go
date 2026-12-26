@@ -30,6 +30,7 @@ var steps = []struct {
 	{"new thread", (*person).newThread},
 	{"copy text", (*person).copies},
 	{"task goes in", (*person).task},
+	{"change an agent model", (*person).agentModel},
 	{"command waits for an OK", (*person).asks},
 	{"stop an agent", (*person).stops},
 	{"automations", (*person).automations},
@@ -41,6 +42,7 @@ var steps = []struct {
 	{"fold both sides", (*person).folds},
 	{"pull an edge", (*person).widens},
 	{"move a panel", (*person).moves},
+	{"choose models in the composer", (*person).composerModels},
 	{"close the window", (*person).closes},
 }
 
@@ -50,11 +52,11 @@ var (
 	window = image.Rect(0, 0, width, height)
 	left   = image.Rect(0, 0, 250, height)
 	right  = image.Rect(width-290, 0, width, height)
-	middle = image.Rect(left.Max.X, 52, right.Min.X, height-90)  // what is said, without the head and the box to write in
+	middle = image.Rect(left.Max.X, 52, right.Min.X, height-126) // what is said, without the head and the box to write in
 	page   = image.Rect(left.Max.X, 52, width, height)           // a page goes on where the agents are in a thread
 	reply  = image.Rect(left.Max.X+28, 125, left.Max.X+328, 165) // the first answer; what the person said is above it, at the right
 
-	box           = image.Pt(500, height-49)
+	box           = image.Pt(500, height-84)
 	stopIt        = image.Pt(right.Min.X-72, height-49) // at the end of the box, while something works
 	agent         = image.Pt(right.Min.X+110, 112)      // the first agent at the right
 	agentRow      = image.Rect(right.Min.X+10, agent.Y-16, width-10, agent.Y+16)
@@ -69,14 +71,14 @@ var (
 	pauseAll      = image.Pt(width-93, 95)
 	graphite      = image.Pt(420, 149) // the first and the last theme, at the top of the settings
 	sand          = image.Pt(996, 149)
-	signIn        = image.Pt(960, 435)                 // of the first provider in the settings
-	allow         = image.Pt(960, 475)                 // the same button once somebody is signed in
-	talk          = image.Rect(220, 0, 980, height-90) // the first conversation, above the box to write in
-	another       = image.Pt(270, 355)                 // below the provider there that is ready
-	lastKey       = image.Pt(876, 670)                 // of the last service there that takes a key
-	pasteKey      = image.Pt(984, 445)                 // of the service, after five turns of the wheel
-	modelOf       = image.Pt(900, 708)                 // of the Orchestrator below it, once that has its key
-	lowest        = image.Pt(440, 302)                 // the first effort of that, once the list of models was open
+	signIn        = image.Pt(960, 435)                  // of the first provider in the settings
+	allow         = image.Pt(960, 475)                  // the same button once somebody is signed in
+	talk          = image.Rect(220, 0, 980, height-126) // the first conversation, above the box to write in
+	another       = image.Pt(270, 355)                  // below the provider there that is ready
+	lastKey       = image.Pt(876, 658)                  // of the last service there that takes a key
+	pasteKey      = image.Pt(984, 445)                  // of the service, after five turns of the wheel
+	modelOf       = image.Pt(900, 708)                  // of the Orchestrator below it, once that has its key
+	lowest        = image.Pt(440, 302)                  // the first effort of that, once the list of models was open
 )
 
 const strip = 46 // the width of a folded panel
@@ -177,7 +179,7 @@ func (p *person) still() {
 	p.until("the window does not come to rest", func() bool {
 		was := p.look()
 		time.Sleep(200 * time.Millisecond)
-		return p.look().changed(was, window) < 100
+		return p.look().changed(was, p.view) < 100
 	})
 }
 
@@ -440,6 +442,7 @@ func (p *person) stops() {
 	p.shows("the page of the agent", middle, was)
 	was = p.look()
 	p.shows("how the agent goes on writing", middle, was)
+	p.workingModel(chat.ID)
 	p.click(stopIt)
 	p.agentOf(chat.ID, "was not stopped", func(t wire.Session) bool { return t.Status == wire.Stopped })
 	// The Orchestrator hears of the stop, and has nothing more to do.
@@ -658,7 +661,6 @@ func (p *person) connects() {
 
 // chooses searches in the models of all providers, takes one with Enter, and then another effort.
 func (p *person) chooses() {
-	const words, model = "flash 1214 v4.1", service + "/deepseek/deepseek-v4.1-flash-1214"
 	p.still()
 	now := func() (a wire.Agent) { p.setting("orchestrator", &a); return }
 	was := p.look()
@@ -667,17 +669,17 @@ func (p *person) chooses() {
 	p.until("the end of the list of models, with the effort below it, is not in view", func() bool {
 		return p.look().accents(image.Rect(page.Min.X, 500, page.Max.X, height)) > 500
 	})
-	p.write(words)
+	p.write(flashWords)
 	p.still()
 	if p.all != "" {
 		p.keep(p.all, "models")
 	}
 	p.key("Return")
-	p.until("the model was not chosen", func() bool { return now().Model == model })
+	p.until("the model was not chosen", func() bool { return now().Model == flashModel })
 	p.still()
 	effort := now().Effort
 	p.click(lowest)
-	p.until("the effort was not chosen", func() bool { a := now(); return a.Model == model && a.Effort != effort && a.Effort != "" })
+	p.until("the effort was not chosen", func() bool { a := now(); return a.Model == flashModel && a.Effort != effort && a.Effort != "" })
 }
 
 // folds folds both panels away and brings them back: with the buttons, and with the keys.

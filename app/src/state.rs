@@ -83,6 +83,36 @@ impl Role {
     }
 }
 
+/// Where a choice goes. An empty thread ID means the next new thread.
+#[derive(Clone, PartialEq)]
+pub enum ModelFor {
+    Setting(Role),
+    Lead(String),
+    NextAgents(String),
+    Agent(String),
+}
+
+impl ModelFor {
+    pub fn role(&self) -> Role {
+        match self {
+            Self::Setting(role) => *role,
+            Self::Lead(_) => Role::Orchestrator,
+            Self::NextAgents(_) | Self::Agent(_) => Role::Agents,
+        }
+    }
+
+    fn session(&self) -> Option<&str> {
+        match self {
+            Self::Lead(id) | Self::Agent(id) if !id.is_empty() => Some(id),
+            _ => None,
+        }
+    }
+
+    fn setting(&self) -> Option<&'static str> {
+        (!matches!(self, Self::Agent(_))).then(|| self.role().key())
+    }
+}
+
 /// What leads to Swarm, and ends when it is dropped.
 enum Way {
     Here(Daemon),
@@ -117,6 +147,9 @@ pub struct Swarm {
     pub problem: String,
     /// Why something in the settings could not be changed.
     pub refused: String,
+    /// A choice in the bar that Swarm said no to, and whether one is on its way.
+    pub model_problem: String,
+    pub changing_model: bool,
     pub providers: BTreeMap<String, Provider>,
     /// Only while trying things out: show the providers as if nobody had signed in.
     pub signed_out: bool,
@@ -208,6 +241,8 @@ impl Swarm {
             stop: Default::default(),
             problem: String::new(),
             refused: String::new(),
+            model_problem: String::new(),
+            changing_model: false,
             providers: Default::default(),
             signed_out: false,
             connecting: Connecting::default(),
@@ -472,6 +507,7 @@ impl Swarm {
 
     fn go_to(&mut self, id: &str, cx: &mut Context<Self>) {
         self.open = id.to_string();
+        self.model_problem.clear();
         self.running = self.world().session(id).is_some_and(|s| s.runs());
         self.problem = self.world().session(id).map(|s| s.problem()).unwrap_or_default();
         (self.messages, self.written, self.sending) = (vec![], vec![], None);
@@ -885,16 +921,55 @@ impl Swarm {
         }
         if role == Role::Agents {
             let lead = self.agent(Role::Orchestrator).0;
-            // Of another provider too, its recommended models belong together.
-            let pair = self.provider_of(&lead.model).filter(|p| p.recommended.get(Role::Orchestrator.key()) == Some(&lead));
-            if let Some(work) = pair.and_then(|p| p.recommended.get(role.key())) {
-                return (work.clone(), "Recommended");
-            }
-            if lead != self.recommended(Role::Orchestrator) {
-                return (lead, "Same as the Orchestrator");
+            if !lead.model.is_empty() {
+                return self.agents_of(lead);
             }
         }
         (best, "Recommended")
+    }
+
+    /// Like taskModel in the service: if nobody chose tasks, use the model of their
+    /// thread, or the matching recommended pair, even on another provider.
+    fn agents_of(&self, lead: Agent) -> (Agent, &'static str) {
+        let pair = self.providers.values().find_map(|p| {
+            (p.recommended.get(Role::Orchestrator.key()) == Some(&lead)).then(|| p.recommended.get(Role::Agents.key())).flatten()
+        });
+        pair.map_or((lead, "Same as the Orchestrator"), |work| (work.clone(), "Recommended"))
+    }
+
+    pub fn composer_model(&self) -> ModelFor {
+        if self.world().session(&self.open).is_some_and(Session::is_agent) {
+            ModelFor::Agent(self.open.clone())
+        } else {
+            ModelFor::Lead(self.open.clone())
+        }
+    }
+
+    pub fn chosen_model(&self, target: &ModelFor) -> Agent {
+        // The threads of the example have no model of their own.
+        let session = |id: &str| self.world().session(id).filter(|s| !s.model.is_empty());
+        if let Some(s) = target.session().and_then(session) {
+            return s.agent();
+        }
+        if let ModelFor::NextAgents(id) = target
+            && let Some(s) = session(id)
+        {
+            let own: Agent = self.setting(Role::Agents.key());
+            return if own.model.is_empty() { self.agents_of(s.agent()).0 } else { own };
+        }
+        self.agent(target.role()).0
+    }
+
+    pub fn model_unavailable(&self, model: &str) -> bool {
+        !model.is_empty() && self.example.is_none() && (self.signed_out || self.provider_of(model).is_none_or(|p| !p.ready))
+    }
+
+    pub fn can_send(&self) -> bool {
+        self.is_up() && !self.changing_model && if let Some(s) = self.world().session(&self.open) {
+            !self.model_unavailable(&s.model)
+        } else {
+            self.is_ready()
+        }
     }
 
     pub fn model(&self, id: &str) -> Option<&Model> {
@@ -911,22 +986,74 @@ impl Swarm {
     }
 
     /// Keeps the thinking level if the model has it.
-    pub fn choose_model(&mut self, role: Role, id: &str, cx: &mut Context<Self>) {
-        let (now, best) = (self.agent(role).0, self.recommended(role));
-        let efforts = self.model(id).map(|m| m.efforts.clone()).unwrap_or_default();
-        let has = |e: &str| efforts.iter().any(|x| x == e);
+    pub fn choose_model(&mut self, target: &ModelFor, id: &str, cx: &mut Context<Self>) {
+        let (now, best) = (self.chosen_model(target), self.recommended(target.role()));
+        let has = |effort: &str| self.model(id).is_some_and(|m| m.efforts.iter().any(|e| e == effort));
         let effort = match () {
+            _ if id == now.model => now.effort,
             _ if id == best.model => best.effort,
             _ if has(&now.effort) => now.effort,
             _ if has("medium") => "medium".into(),
             _ => String::new(),
         };
-        self.set(role.key(), json!(Agent { model: id.into(), effort }), cx);
+        self.change_model(target, Agent { model: id.into(), effort }, cx);
     }
 
-    pub fn choose_effort(&mut self, role: Role, effort: &str, cx: &mut Context<Self>) {
-        let model = self.agent(role).0.model;
-        self.set(role.key(), json!(Agent { model, effort: effort.into() }), cx);
+    pub fn choose_effort(&mut self, target: &ModelFor, effort: &str, cx: &mut Context<Self>) {
+        let model = self.chosen_model(target).model;
+        self.change_model(target, Agent { model, effort: effort.into() }, cx);
+    }
+
+    fn change_model(&mut self, target: &ModelFor, to: Agent, cx: &mut Context<Self>) {
+        if self.changing_model || !self.is_up() || self.example.is_some() || to.model.is_empty() {
+            return;
+        }
+        let (session, setting) = (target.session().map(str::to_string), target.setting());
+        let (old, old_setting) = (self.chosen_model(target), setting.and_then(|k| self.settings.get(k).cloned()));
+        let (open, in_settings) = (self.open.clone(), matches!(target, ModelFor::Setting(_)));
+        self.changing_model = true;
+        self.model_problem.clear();
+        self.refused.clear();
+        cx.notify();
+        // First ask about the live thread. If it is refused, leave the default alone too.
+        let choice = to.clone();
+        self.ask(cx, move |api| {
+            let now = session.map(|id| api.change_model(&id, &to)).transpose()?;
+            let saved = setting.map_or(Ok(()), |key| api.set(key, json!(to)));
+            Ok((now, saved))
+        }, move |s, got, cx| {
+            s.changing_model = false;
+            if got.is_err() {
+                // Its provider may not be ready any more.
+                s.look_at_providers(cx).detach();
+            }
+            let problem = match got {
+                Ok((now, saved)) => {
+                    let changed_thread = now.is_some();
+                    if let Some(now) = now
+                        && let Some(x) = s.world.sessions.iter_mut().find(|x| x.id == now.id && x.agent() == old)
+                    {
+                        (x.model, x.effort) = (now.model, now.effort);
+                    }
+                    match saved {
+                        Ok(()) => {
+                            if let Some(key) = setting && s.settings.get(key) == old_setting.as_ref() {
+                                s.settings.insert(key.into(), json!(choice));
+                            }
+                            String::new()
+                        }
+                        Err(e) if changed_thread => format!("The thread changed, but not the default for new threads: {e}"),
+                        Err(e) => e,
+                    }
+                }
+                Err(e) => e,
+            };
+            if in_settings {
+                s.refused = problem;
+            } else if s.open == open {
+                s.model_problem = problem;
+            }
+        });
     }
 
     /// Whether Swarm keeps itself at the newest commit of its branch dev.

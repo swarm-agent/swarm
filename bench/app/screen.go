@@ -18,6 +18,7 @@ import (
 )
 
 const width, height = 1180, 800 // the size that the app opens with
+const screenWidth, screenHeight = 1440, 960
 
 // person sits at a screen that nobody sees, with a home folder, a Swarm and an app of
 // their own.
@@ -35,6 +36,7 @@ type person struct {
 	shop   *standin.Server
 	good   string // the key that it takes
 	all    string // a folder for pictures of every step, if they are wanted
+	view   image.Rectangle
 }
 
 func (p *person) path(name ...string) string {
@@ -44,7 +46,7 @@ func (p *person) path(name ...string) string {
 // sit makes the home and the screen. Nothing of the person who runs this benchmark is in
 // the environment: no login, no keys, no desktop.
 func (r *run) sit() *person {
-	p := &person{run: r, home: r.dir + "/home", swarm: r.dir + "/swarm"}
+	p := &person{run: r, view: window, home: r.dir + "/home", swarm: r.dir + "/swarm"}
 	p.C = client.New(p.swarm)
 	for _, d := range []string{"home", "swarm", "bin", "tmp", "runtime"} {
 		Must(0, os.Mkdir(p.path(d), 0o700))
@@ -75,7 +77,7 @@ exit 1`)
 	// Xvfb says which number it found free, so many can run at once.
 	from, to, err := os.Pipe()
 	Must(0, err)
-	screen := p.command("Xvfb", "-displayfd", "3", "-screen", "0", fmt.Sprintf("%dx%dx24", width, height), "-nolisten", "tcp", "-nocursor", "-fbdir", p.dir)
+	screen := p.command("Xvfb", "-displayfd", "3", "-screen", "0", fmt.Sprintf("%dx%dx24", screenWidth, screenHeight), "-nolisten", "tcp", "-nocursor", "-fbdir", p.dir)
 	screen.ExtraFiles = []*os.File{to}
 	Must(0, p.start(screen, "screen.log"))
 	to.Close()
@@ -91,6 +93,7 @@ font pango:monospace 8
 default_border none
 default_floating_border none
 focus_follows_mouse no
+for_window [class="^swarm$"] floating enable, resize set 1180 800, move position 0 0
 ipc-socket `+p.path("i3.sock")+`
 bindsym Mod1+F4 kill
 `), 0o600))
@@ -172,6 +175,20 @@ func (p *person) pull(from, to image.Point) {
 	p.xdo("mousemove", fmt.Sprint(from.X), fmt.Sprint(from.Y), "sleep", "0.05", "mousedown", "1", "sleep", "0.05",
 		"mousemove", fmt.Sprint(half.X), fmt.Sprint(half.Y), "sleep", "0.05", "mousemove", fmt.Sprint(to.X), fmt.Sprint(to.Y), "sleep", "0.05",
 		"mouseup", "1", "sleep", "0.05", "mousemove", fmt.Sprint(width/2), "2")
+}
+
+// resize pulls the window to a different size without moving the panels or their edges.
+func (p *person) resize(w, h int) {
+	command := fmt.Sprintf("resize set %d %d, move position 0 0", w, h)
+	if out, err := p.command("i3-msg", "-s", p.path("i3.sock"), command).CombinedOutput(); err != nil {
+		fail("resize: %v %s", err, out)
+	}
+	p.view = image.Rect(0, 0, w, h)
+	p.until("the window was not resized", func() bool {
+		out, err := p.command("xdotool", "getactivewindow", "getwindowgeometry", "--shell").Output()
+		return err == nil && strings.Contains(string(out), fmt.Sprintf("WIDTH=%d\nHEIGHT=%d\n", w, h))
+	})
+	p.still()
 }
 
 func (p *person) write(text string) { p.xdo("type", "--delay", "8", text) }

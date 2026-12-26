@@ -110,6 +110,7 @@ pub struct Project {
 pub struct Session {
     pub id: String,
     pub model: String,
+    pub effort: String,
     pub kind: String,
     pub chat: String,
     pub project: String,
@@ -138,6 +139,12 @@ pub struct Session {
     /// When it came into its status.
     pub since: i64,
     pub updated: i64,
+}
+
+impl Session {
+    pub fn agent(&self) -> Agent {
+        Agent { model: self.model.clone(), effort: self.effort.clone() }
+    }
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -503,6 +510,10 @@ impl Api {
     /// title Swarm names it after its first message. The same key again is the same chat.
     pub fn new_chat(&self, key: &str, title: &str) -> Result<Session, String> {
         self.call("POST", "/sessions", Some(json!({"key": key, "kind": "chat", "title": title})))
+    }
+
+    pub fn change_model(&self, session: &str, to: &Agent) -> Result<Session, String> {
+        self.call("PUT", &format!("/sessions/{session}/model"), Some(json!(to)))
     }
 
     pub fn send(&self, key: &str, session: &str, text: &str) -> Result<(), String> {

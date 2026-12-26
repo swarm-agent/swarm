@@ -13,7 +13,7 @@ pub mod sides;
 mod usage;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, FontWeight, div, px};
+use gpui::{AnyElement, Context, Div, FontWeight, Pixels, Size, Window, div, px};
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
@@ -40,7 +40,7 @@ pub enum Page {
 }
 
 impl App {
-    pub fn home(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub fn home(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let s = self.swarm.read(cx);
         let hint = match s.world().session(&s.open) {
             _ if s.example.is_some() => "This is an example. Turn it off to talk to your Orchestrator",
@@ -53,13 +53,15 @@ impl App {
         let s = self.swarm.read(cx);
         // What was just said is shown at once, also where the thread takes a moment to begin.
         let new = s.open.is_empty() && s.sending.is_none();
+        let mut space = window.viewport_size();
+        space.width -= px(self.width(Side::Threads) + self.width(Side::Agents));
         let middle = match self.page {
             Page::Settings => self.settings(cx),
             Page::Usage => self.usage(cx),
             Page::Automations => self.automations(cx),
             Page::Now => self.now_page(cx),
-            Page::Thread if new => self.start(cx),
-            Page::Thread => self.thread(cx),
+            Page::Thread if new => self.start(space, cx),
+            Page::Thread => self.thread(space, cx),
         };
         let plain = self.page == Page::Thread && new;
         let middle = div().flex_1().min_h_0().when(self.page != Page::Thread, |d| d.track_focus(&self.focus)).child(middle);
@@ -112,7 +114,7 @@ impl App {
     }
 
     /// Before anything is said.
-    fn start(&self, cx: &Context<Self>) -> AnyElement {
+    fn start(&self, space: Size<Pixels>, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
         let s = self.swarm.read(cx);
         let page = col().w_full().items_center().gap(px(12.)).px(px(28.)).py(px(20.)).child(mark(42.));
@@ -124,18 +126,18 @@ impl App {
         col()
             .size_full()
             .child(div().id("start").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll).child(col().min_h_full().justify_center().child(page)))
-            .child(self.foot(cx))
+            .child(self.foot(space, cx))
             .into_any_element()
     }
 
     /// The open thread or agent.
-    fn thread(&self, cx: &Context<Self>) -> AnyElement {
+    fn thread(&self, space: Size<Pixels>, cx: &Context<Self>) -> AnyElement {
         col()
             .size_full()
             .child(div().id("chat").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.reading.scroll).on_scroll_wheel(cx.listener(|a, _, _, cx| a.turned(cx))).child(
                 row().justify_center().px(px(28.)).py(px(24.)).child(div().w_full().min_w_0().max_w(px(720.)).child(self.transcript(cx))),
             ))
-            .child(self.foot(cx))
+            .child(self.foot(space, cx))
             .into_any_element()
     }
 

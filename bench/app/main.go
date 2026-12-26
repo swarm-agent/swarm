@@ -100,7 +100,7 @@ func (p *person) try(do func()) (good bool) {
 
 func (p *person) keep(dir, name string) {
 	if s, err := read(p.path("Xvfb_screen0")); err == nil {
-		s.save(filepath.Join(dir, name+".png"))
+		s.save(filepath.Join(dir, name+".png"), p.view)
 	}
 }
 
@@ -108,7 +108,7 @@ func (p *person) keep(dir, name string) {
 func (p *person) keepFailed() {
 	dir := Must(os.MkdirTemp(p.tmp, "swarm-app-failed"))
 	if p.before != nil {
-		p.before.save(filepath.Join(dir, "before.png"))
+		p.before.save(filepath.Join(dir, "before.png"), window)
 	}
 	p.keep(dir, "failed")
 	for from, to := range map[string]string{"app.log": "app.log", "swarm/app-start.log": "swarm.log"} {

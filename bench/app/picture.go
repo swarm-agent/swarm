@@ -40,11 +40,12 @@ func read(file string) (*picture, error) {
 	return p, nil
 }
 
-func (p *picture) save(file string) error {
-	img := image.NewRGBA(image.Rect(0, 0, p.w, p.h))
-	for i, c := range p.dots {
+func (p *picture) save(file string, in image.Rectangle) error {
+	img := image.NewRGBA(in)
+	p.each(in, func(i int) {
+		c := p.dots[i]
 		img.SetRGBA(i%p.w, i/p.w, color.RGBA{uint8(c >> 16), uint8(c >> 8), uint8(c), 255})
-	}
+	})
 	f, err := os.Create(file)
 	if err != nil {
 		return err
@@ -148,7 +149,7 @@ func (p *picture) sides() (l, r int) {
 	for l < p.w && p.at(l, y) == panel {
 		l++
 	}
-	for r < p.w && p.at(p.w-1-r, y) == panel {
+	for r < width && p.at(width-1-r, y) == panel {
 		r++
 	}
 	return

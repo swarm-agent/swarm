@@ -69,6 +69,11 @@ name of one belongs into its code.
 - **Models**: the Orchestrator and the agents each have a model and how hard it thinks, from all providers that are ready. The list can be
   searched, also by maker or provider; Enter takes the first one. Of each provider six are shown until you ask for all. Prices
   are only there for providers with a key. If the provider of a chosen model is not ready any more, the settings say so.
+- **The same list opens from the box to write in**, whose lower line shows the models on the computer that the words go to. Escape or a click
+  outside closes it, and what was typed is still there. **Orchestrator** is the model of the open thread: another one counts from its next step
+  on, and for new threads too. **Agents** is what agents get that start from now on; while nobody chose one, that follows the thread. In an open agent, **Agent**
+  changes only that one, also while it works or waits for a plan. If the model cannot work now, its button says **Not ready**. If Swarm refuses a
+  change, nothing is changed, and the reason stands above the box.
 
 ## Automations
 
@@ -119,13 +124,13 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app pictures    # also keeps a picture of every step
 
 Starts the app on a screen that nobody sees and does with mouse and keyboard what a person does:
-the first start with a wrong key at the last provider, a thread, copying text from it into the box, a task whose work goes in, a command that
-waits for an OK, stopping an agent, the pages, another theme and back, signing in on a page without
+the first start with a wrong key at the last provider, a thread, copying text from it into the box, a task whose work goes in, another model for its agent, a command that
+waits for an OK, another model for an agent that works, stopping it, the pages, another theme and back, signing in on a page without
 and then with the use of the plan, connecting with a wrong and a right key, using that provider in place of the first, searching for a model and choosing it and its effort, folding both panels with their
 buttons and with the keys, pulling the edge of the threads, putting the agents on the other side and
-back, closing the window. After each step it checks whether the right thing happened, and looks
+back, choosing models in the box to write in, with a refusal and in three sizes of the window, closing the window. After each step it checks whether the right thing happened, and looks
 whether the window shows it. What happened it asks Swarm; how the window looks only the app knows,
-so that it reads in `swarm-app.json`. It takes about 25 seconds after the building, and ends with PASS
+so that it reads in `swarm-app.json`. It takes about 50 seconds after the building, and ends with PASS
 or FAIL and the reason.
 
 - The app starts its Swarm by itself, in a new folder with a home and a repository of its own. A script
@@ -177,7 +182,7 @@ environment for agents that work on Swarm has
 | `src/computers.rs` | all of them together: what is asked over all computers is answered here |
 | `src/theme.rs` | the themes: colors, corners, lines and a font. A new one is one more line there |
 | `src/kit.rs` | small parts |
-| `src/chat.rs` | the conversation and the box to write in |
+| `src/chat.rs` | the conversation, and the box to write in with the models |
 | `src/reading.rs` | where you are in the conversation: at the end it follows, further up the text stays in place |
 | `src/select.rs` | text that wraps, and in a thread can be selected with the mouse and copied |
 | `src/onboarding.rs` | the first start: a conversation that ends with your projects |
@@ -188,7 +193,7 @@ environment for agents that work on Swarm has
 | `src/home` | the main screen: threads on the left, the open one in the middle, its agents on the right; automations, usage and settings |
 | `src/home/computers.rs` | the list of computers, adding and removing a server, and where a new thread goes |
 | `src/home/providers.rs` | the list of providers, and the field for a key |
-| `src/home/models.rs` | choosing a model and its effort, with a search |
+| `src/home/models.rs` | choosing a model and its effort, with a search: in the settings, and from the box to write in |
 | `src/home/sides.rs` | the panels beside the middle: folding, moving, widening |
 | `src/world.rs` | projects, threads, agents and what was used, on one computer |
 | `src/example.rs` | the made-up busy day, only for `--try` |

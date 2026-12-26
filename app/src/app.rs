@@ -45,9 +45,8 @@ pub struct App {
     pub picking: Option<Picker>,
     /// The provider that a key is being pasted for.
     pub keying: Option<KeyForm>,
-    /// On the first start: all providers are shown although one is ready, and the models to choose.
+    /// On the first start: all providers are shown although one is ready.
     pub more: bool,
-    pub choosing: bool,
     /// The project that is about to be removed, if the person is sure.
     pub removing: Option<String>,
     /// The project whose delivering is being set up.
@@ -83,7 +82,7 @@ impl App {
         })
         .detach();
         window.focus(&input.focus_handle(cx));
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, choosing: false, removing: None, delivering: None, stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         for name in servers {
             app.join(|cx| Swarm::new(Place::server(name, once), false, cx), cx);
@@ -207,7 +206,7 @@ impl App {
 
     pub fn send(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let s = self.swarm.read(cx);
-        if !s.is_up() || !s.is_ready() || s.example.is_some() || s.sending.is_some() || self.input.read(cx).text().trim().is_empty() {
+        if !s.can_send() || s.example.is_some() || s.sending.is_some() || self.input.read(cx).text().trim().is_empty() {
             return;
         }
         let text = self.input.update(cx, |i, cx| i.take_text(cx));
@@ -295,7 +294,7 @@ impl App {
     fn again(&mut self, cx: &mut Context<Self>) {
         self.show_example(false, cx);
         self.inside = false;
-        (self.keying, self.picking, self.more, self.choosing) = (None, None, false, false);
+        (self.keying, self.picking, self.more) = (None, None, false);
         self.reading = Reading::default();
         self.input.update(cx, |i, cx| i.set_text("", cx));
         self.set_look(|l| l.skipped = false, cx);
@@ -342,12 +341,12 @@ impl App {
 }
 
 impl Render for App {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
         let screen = match () {
-            _ if self.inside => self.home(cx).into_any_element(),
+            _ if self.inside => self.home(window, cx).into_any_element(),
             _ if !self.trial && !self.all.iter().any(|on| on.read(cx).loaded) => self.waiting(cx),
-            _ => self.onboarding(cx).into_any_element(),
+            _ => self.onboarding(window, cx).into_any_element(),
         };
         let trial = self.trial.then(|| self.trial_bar(cx).into_any_element());
         col()

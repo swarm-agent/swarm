@@ -1,10 +1,11 @@
 //! The small parts of the main screen.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, Entity, FontWeight, SharedString, Stateful, div, px};
+use gpui::{AnyElement, Context, Div, Entity, FontWeight, Pixels, SharedString, Size, Stateful, div, px};
 
 use super::Page;
 use crate::app::App;
+use crate::chat::COMPOSER_MAX;
 use crate::computers::key;
 use crate::kit::*;
 use crate::state::{Swarm, now};
@@ -204,13 +205,15 @@ impl App {
     }
 
     /// The box to write in, at the foot of the page.
-    pub fn foot(&self, cx: &Context<Self>) -> Div {
-        row().flex_none().justify_center().px(px(28.)).pb(px(20.)).pt(px(4.)).child(col().w_full().min_w_0().max_w(px(720.)).gap(px(10.)).child(self.asks(cx)).children(self.no_way(&self.swarm, cx)).child(self.write(cx)).children(self.using(cx)))
-    }
-
-    pub fn write(&self, cx: &Context<Self>) -> Div {
+    pub fn foot(&self, mut space: Size<Pixels>, cx: &Context<Self>) -> Div {
         let s = self.swarm.read(cx);
-        self.composer(s.is_ready() && s.is_up() || s.example.is_some(), cx)
+        let pad = px(28.);
+        space.width = (space.width - pad * 2.).max(px(0.));
+        row().flex_none().justify_center().px(pad).pb(px(20.)).pt(px(4.)).child(
+            col().w_full().min_w_0().max_w(px(COMPOSER_MAX)).gap(px(10.)).child(self.asks(cx)).children(self.no_way(&self.swarm, cx))
+                .when(!s.model_problem.is_empty(), |d| d.child(small_words(&self.theme, s.model_problem.clone()).text_color(self.theme.err)))
+                .child(self.composer(space, cx)).children(self.using(cx)),
+        )
     }
 
     /// "3 agents are working."

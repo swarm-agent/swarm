@@ -84,7 +84,7 @@ impl App {
         self.panel_of(side).0.over == (side == Side::Agents)
     }
 
-    fn width(&self, side: Side) -> f32 {
+    pub(super) fn width(&self, side: Side) -> f32 {
         let (panel, open) = self.panel_of(side);
         match self.pull.wide {
             _ if !open => STRIP,
