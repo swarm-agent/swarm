@@ -137,6 +137,7 @@ func (p *person) talks() {
 	if m := p.said(chat, n); m.Spoken || m.Text != "typed" {
 		fail("what was typed arrived as %+v", m)
 	}
+	p.hearsOut("the answer to what was typed", "Good.") // until then Escape only cuts it off
 	p.listens()
 	p.key("Escape")
 	p.rests("Escape did not end voice mode")
@@ -265,6 +266,8 @@ func (p *person) cutsOff(chat string) {
 		if m.Text != "first second third" {
 			fail("after %s cut it off, %q was heard", how, m.Text)
 		}
+		// Or the last picture of listening would pass for the next one.
+		p.until("voice mode still listens after it sent", func() bool { l, _ := p.turn(); return !l })
 		need(p.C.Stop(bg, chat))
 		p.listens()
 		p.played.clear()
@@ -429,6 +432,7 @@ func (p *person) isForgotten(chat string) {
 	n = p.count(chat)
 	p.key("space")
 	p.listens()
+	p.played.clear() // the answer is the same as before
 	p.words <- 1
 	if m := p.said(chat, n); m.Text != "go" {
 		fail("after the pause %q was heard", m.Text)
