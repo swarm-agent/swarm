@@ -17,8 +17,9 @@ import (
 // Voice is what a service hears and how it fails, in no protocol. A protocol asks for it with VoiceOf,
 // listens with Ear and speaks with script.Sound at script.SpeakRate, or the same at its own rate.
 type Voice struct {
-	Words string // one for each script.Tone
-	Fault string // one of package script, or Trouble
+	Words string        // one for each script.Tone
+	Fault string        // one of package script, or Trouble
+	Lasts time.Duration // of one connection to hear, if the service ends it; then the next one hears the words that are left
 }
 
 // Play says what a service does from now on when it is to hear or speak.
@@ -29,6 +30,7 @@ func (s *Server) Play(service string, v Voice) {
 		s.voice = map[string]Voice{}
 	}
 	s.voice[service] = v
+	delete(s.sounds, service)
 }
 
 func (s *Server) VoiceOf(service string) Voice {

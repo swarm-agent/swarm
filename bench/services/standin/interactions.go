@@ -18,6 +18,10 @@ import (
 // google/api/error_reason.proto), what it says when the conversation is too long, and which errors
 // of a stream come before it begins. So some come before it here and some in it.
 func interactions(s *Server, service string, w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/v1beta/") || strings.HasPrefix(r.URL.Path, "/ws/") {
+		gemini(s, service, w, r)
+		return
+	}
 	fail := func(status int, e map[string]any) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)

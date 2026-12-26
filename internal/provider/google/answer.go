@@ -200,8 +200,12 @@ func (a *answer) failed(f failure) error {
 	case "malformed_function_call", "malformed_tool_call", "unexpected_tool_call", "too_many_tool_calls", "missing_thought_signature":
 		return plain.Garbled("the model wrote an answer that cannot be read, several times: " + f.Message)
 	}
+	return f.of(a.Service)
+}
+
+func (f failure) of(s *plain.Service) error {
 	body, _ := json.Marshal(map[string]failure{"error": f})
-	return a.Failure(number(f.Code), http.Header{}, body)
+	return s.Failure(number(f.Code), http.Header{}, body)
 }
 
 // number is the HTTP status that belongs to the code of an error. One that is not in the

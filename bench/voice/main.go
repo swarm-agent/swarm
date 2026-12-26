@@ -1,10 +1,10 @@
 // Command voice checks hearing and speaking: who does it, the two streams, every fault, what it costs,
 // and that nothing of it is kept. It uses Swarm only through its API. The provider "script" does it
-// without a service, "played" over the network with a made-up service of bench/services/standin, and
-// "openai" with the stand-in of a real one.
+// without a service, "played" over the network with a made-up service of bench/services/standin, and the
+// real ones with a stand-in that speaks their protocol.
 //
 //	go run ./bench/voice          every part, about a minute and a half
-//	go run ./bench/voice words    one part: choice, words, sound, faults, silence, cost, time or openai
+//	go run ./bench/voice words    one part: choice, words, longer, sound, faults, silence, cost, time or openai
 package main
 
 import (
@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -35,8 +36,15 @@ import (
 
 var bg = context.Background()
 
+// network are the services that are played over the network, each with its own protocol, and speaking
+// those of them that also speak.
+var (
+	network  = []string{"played", "google", "openai"}
+	speaking = []string{"played", "google"}
+)
+
 func main() {
-	Main("voice", Part{Name: "choice", Run: choice}, Part{Name: "words", Run: words}, Part{Name: "sound", Run: sound}, Part{Name: "faults", Run: faults},
+	Main("voice", Part{Name: "choice", Run: choice}, Part{Name: "words", Run: words}, Part{Name: "longer", Run: longer}, Part{Name: "sound", Run: sound}, Part{Name: "faults", Run: faults},
 		Part{Name: "silence", Run: silence}, Part{Name: "cost", Run: cost}, Part{Name: "time", Run: times}, Part{Name: "openai", Run: openai})
 }
 
@@ -49,7 +57,7 @@ type world struct {
 func begin() *world {
 	w := &world{}
 	keys := map[string]string{}
-	for _, name := range []string{"played", "played-too", "openai"} {
+	for _, name := range []string{"played", "played-too", "google", "openai"} {
 		keys[name] = "made-up-" + strings.ToLower(rand.Text())
 		w.hidden = append(w.hidden, keys[name])
 	}
@@ -266,15 +274,16 @@ func words() {
 	fmt.Println("words: hearing")
 	w := begin()
 	defer w.end()
-	w.connect("played")
-	w.connect("openai")
+	for _, name := range network {
+		w.connect(name)
+	}
 	said := []string{"zebrafish", "umbrellas", "übermorgen", "kaleidoscope"}
 	w.hidden = append(w.hidden, said...)
-	for _, name := range []string{"played", "openai"} {
+	for _, name := range network {
 		w.at.Play(name, standin.Voice{Words: strings.Join(said, " ")})
 	}
 	tone, gap, pause := script.Tone(), script.Pause(60*time.Millisecond), script.Pause(500*time.Millisecond)
-	for _, name := range []string{"played", "openai", "script"} {
+	for _, name := range append(slices.Clone(network), "script") {
 		model := ""
 		if name == "script" { // whose words are its model, so they are in the setting
 			said = []string{"one", "two", "drei", "four"}
@@ -310,16 +319,58 @@ func words() {
 	}
 }
 
+// longer is somebody who speaks for longer than a connection of the service lasts.
+func longer() {
+	fmt.Println("longer: hearing over several connections")
+	w := begin()
+	defer w.end()
+	w.connect("google")
+	w.use(wire.Hear, "google", "")
+	var said []string
+	var all []byte
+	for i := range 40 {
+		said = append(said, fmt.Sprintf("word%d", i))
+		all = append(append(all, script.Tone()...), script.Pause([]time.Duration{150, 150, 150, 150, 600}[i%5]*time.Millisecond)...)
+	}
+	w.at.Play("google", standin.Voice{Words: strings.Join(said, " "), Lasts: 3 * time.Second})
+	began := time.Now()
+	in, out := io.Pipe()
+	var h heard
+	h.err = w.C.Hear(bg, in, func(n wire.VoiceNews) error {
+		if n.Rate > 0 {
+			go func() { // as fast as somebody speaks
+				for at := 0; at < len(all); at += 1000 {
+					time.Sleep(time.Until(began.Add(time.Duration(at) * time.Second / 2 / script.HearRate)))
+					out.Write(all[at:min(at+1000, len(all))])
+				}
+				out.Close()
+			}()
+		}
+		if n.Text != nil && n.Final {
+			h.text += *n.Text
+		}
+		h.end = n.End
+		return nil
+	})
+	got := w.at.Sounds("google")
+	if h.err != nil || h.end != wire.Done || h.text != strings.Join(said, " ") {
+		Wrong("longer: heard %+v", h)
+	}
+	if len(got) < 4 || !bytes.Equal(bytes.Join(got, nil), all) {
+		Wrong("longer: %d connections got %d bytes of sound, and not the %d that were sent", len(got), len(bytes.Join(got, nil)), len(all))
+	}
+}
+
 // hangsUp looks whether the service is hung up on.
-func (w *world) hangsUp(service, what string, at time.Time) {
+func (w *world) hangsUp(name, what string, at time.Time) {
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(2 * time.Millisecond) {
-		if open, ended := w.at.Lines(service); open == 0 {
+		if open, ended := w.at.Lines(name); open == 0 {
 			if took := ended.Sub(at); took > time.Second {
-				Wrong("%s: the service was hung up on after %v", what, took)
+				Wrong("%s, %s: the service was hung up on after %v", name, what, took)
 			}
 			return
 		} else if time.Now().After(end) {
-			Wrong("%s: the service was not hung up on", what)
+			Wrong("%s, %s: the service was not hung up on", name, what)
 			return
 		}
 	}
@@ -330,10 +381,13 @@ func sound() {
 	fmt.Println("sound: speaking")
 	w := begin()
 	defer w.end()
-	w.connect("played")
+	for _, name := range speaking {
+		w.connect(name)
+	}
 	first, rest := "The narwhal swims under the ice, far from here. ", "Then it löst sich auf 🐋 and "+strings.Repeat("nobody saw the narwhal again. ", 30)
 	w.hidden = append(w.hidden, "narwhal")
-	for name, model := range map[string]string{"script": "sound", "played": ""} {
+	for _, name := range append(slices.Clone(speaking), "script") {
+		model := map[string]string{"script": "sound"}[name]
 		w.use(wire.Speak, name, model)
 		in, out := io.Pipe()
 		go io.WriteString(out, first+rest[:12]) // which is in the middle of a letter
@@ -360,22 +414,31 @@ func sound() {
 		}
 	}
 	// Who does not listen on pays only for what was asked until then.
-	asked := len(w.at.Texts())
-	long := strings.Repeat("One more sentence that nobody hears to its end. ", 2000)
-	ctx, stop := context.WithCancel(bg)
-	var hungUp time.Time
-	w.C.Speak(ctx, strings.NewReader(long), func(n wire.VoiceNews) error {
-		if n.Sound != nil {
-			time.Sleep(300 * time.Millisecond)
-			hungUp = time.Now()
-			stop()
+	for _, name := range speaking {
+		w.use(wire.Speak, name, "")
+		asked, counted := len(w.at.Texts()), Must(w.C.Usage(bg, ""))[0].Steps
+		long := strings.Repeat("One more sentence that nobody hears to its end. ", 2000)
+		ctx, stop := context.WithCancel(bg)
+		var hungUp time.Time
+		w.C.Speak(ctx, strings.NewReader(long), func(n wire.VoiceNews) error {
+			if n.Sound != nil {
+				time.Sleep(300 * time.Millisecond)
+				hungUp = time.Now()
+				stop()
+			}
+			return nil
+		})
+		stop()
+		w.hangsUp(name, "speaking", hungUp)
+		if n := len(w.at.Texts()) - asked; n > 20 {
+			Wrong("%s was asked for %d pieces of a text that was stopped at once", name, n)
 		}
-		return nil
-	})
-	stop()
-	w.hangsUp("played", "speaking", hungUp)
-	if n := len(w.at.Texts()) - asked; n > 20 {
-		Wrong("the service was asked for %d pieces of a text that was stopped at once", n)
+		for end := time.Now().Add(5 * time.Second); Must(w.C.Usage(bg, ""))[0].Steps == counted; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) { // it is, a moment after hanging up
+				Wrong("%s: a text that was stopped was not counted", name)
+				break
+			}
+		}
 	}
 	// No words are no sound, and cost nothing.
 	before := Must(w.C.Usage(bg, ""))[0].Steps
@@ -392,8 +455,9 @@ func faults() {
 	fmt.Println("faults: how they end")
 	w := begin()
 	defer w.end()
-	w.connect("played")
-	w.connect("openai")
+	for _, name := range network {
+		w.connect(name)
+	}
 	text := "A sentence that is long enough to be spoken alone. "
 	for _, f := range []struct{ fault, kind, say string }{
 		{script.WrongKey, "sign_in", "does not accept the key"},
@@ -403,13 +467,13 @@ func faults() {
 		{script.Break, "busy", "was cut"},
 		{string(standin.Trouble), "busy", "trouble"},
 	} {
-		for _, name := range []string{"script", "played", "openai"} {
+		for _, name := range append([]string{"script"}, network...) {
 			w.at.Play(name, standin.Voice{Words: "one two", Fault: f.fault})
-			speaks := name != "openai"
+			speaks := name == "script" || slices.Contains(speaking, name)
 			if name == "script" && f.fault == string(standin.Trouble) {
 				continue
 			}
-			model := map[string]string{"script": "words=one+two&fault=" + strings.ReplaceAll(f.fault, " ", "+"), "played": ""}[name]
+			model := map[string]string{"script": "words=one+two&fault=" + strings.ReplaceAll(f.fault, " ", "+")}[name]
 			w.use(wire.Hear, name, model)
 			h := w.hear(bg, 0, script.Tone(), script.Pause(time.Second))
 			ends := map[string]error{wire.Hear: h.err}
@@ -426,7 +490,9 @@ func faults() {
 				var e *client.VoiceFailed
 				if !errors.As(err, &e) || e.Kind != f.kind || !strings.Contains(e.Error(), f.say) || strings.Contains(e.Error(), "made-up") {
 					Wrong("%s, %s, %s: %v (%s)", name, f.fault, what, err, kind(err))
-				} else if left := time.Until(time.UnixMilli(e.Until)); f.fault == script.Limit && (left < 5*time.Second || left > 13*time.Second) {
+				} else if left := time.Until(time.UnixMilli(e.Until)); name == "google" && e.Until != 0 {
+					Wrong("google, %s: it does not say when a limit ends, but Swarm says in %v", what, left)
+				} else if f.fault == script.Limit && name != "google" && (left < 5*time.Second || left > 13*time.Second) {
 					Wrong("%s, %s: the limit ends in %v", name, what, left)
 				}
 			}
@@ -436,7 +502,7 @@ func faults() {
 		}
 	}
 	// It goes on after all of them.
-	for _, name := range []string{"played", "openai"} {
+	for _, name := range network {
 		w.at.Play(name, standin.Voice{Words: "good"})
 		w.use(wire.Hear, name, "")
 		if h := w.hear(bg, 0, script.Tone()); h.err != nil || h.text != "good" {
@@ -448,11 +514,19 @@ func faults() {
 // silence is a microphone that somebody forgot, and services that say nothing.
 func silence() {
 	fmt.Println("silence: 30 seconds without a word")
+	var all sync.WaitGroup
+	for _, name := range speaking { // the part openai has its own
+		all.Go(func() { silent(name) })
+	}
+	all.Wait()
+}
+
+func silent(name string) {
 	w := begin()
 	defer w.end()
-	w.connect("played")
-	w.at.Play("played", standin.Voice{Words: "hello"})
-	w.use(wire.Hear, "played", "")
+	w.connect(name)
+	w.at.Play(name, standin.Voice{Words: "hello"})
+	w.use(wire.Hear, name, "")
 	quiet := make([][]byte, 400) // 40 seconds
 	for i := range quiet {
 		quiet[i] = script.Pause(100 * time.Millisecond)
@@ -460,23 +534,23 @@ func silence() {
 	began := time.Now()
 	h := w.hear(bg, 100*time.Millisecond, append([][]byte{script.Tone()}, quiet...)...)
 	if took := time.Since(began); h.err != nil || h.end != wire.Silence || h.text != "hello" || took < 29*time.Second || took > 35*time.Second {
-		Wrong("after silence it ended in %v with %+v", took, h)
+		Wrong("%s: after silence it ended in %v with %+v", name, took, h)
 	}
-	w.hangsUp("played", "silence", time.Now())
+	w.hangsUp(name, "silence", time.Now())
 	// A service that says nothing at all: after the end of the sound, and of the text.
-	w.at.Play("played", standin.Voice{Fault: script.Silent})
-	w.use(wire.Speak, "played", "")
+	w.at.Play(name, standin.Voice{Fault: script.Silent})
+	w.use(wire.Speak, name, "")
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		began := time.Now()
 		if h := w.hear(bg, 0, script.Tone()); kind(h.err) != "busy" || time.Since(began) > 15*time.Second {
-			Wrong("a silent service when hearing: %+v after %v", h, time.Since(began))
+			Wrong("%s: a silent service when hearing: %+v after %v", name, h, time.Since(began))
 		}
 	})
 	wg.Go(func() {
 		began := time.Now()
 		if err := w.C.Speak(bg, strings.NewReader("Hello there."), func(wire.VoiceNews) error { return nil }); kind(err) != "busy" || time.Since(began) > 35*time.Second {
-			Wrong("a silent service when speaking: %v after %v", err, time.Since(began))
+			Wrong("%s: a silent service when speaking: %v after %v", name, err, time.Since(began))
 		}
 	})
 	// Swarm can end meanwhile.
@@ -548,6 +622,7 @@ func cost() {
 	if len(steps) != 3 || steps[0].Sound != 4000 || steps[1].Characters != int64(n) || steps[2].Sound != 100 || steps[2].Cost != nil || steps[2].Session != "" {
 		Wrong("cost: the steps are %+v", steps)
 	}
+	googles(w)
 	// A price that changes on a day.
 	for day, dollars := range map[string]float64{"2026-12-31": 9.5, "2027-01-01": 19} {
 		if got, ok := prices.VoiceCost(wire.Speak, "google", "gemini-3.8-flash-tts", Must(time.Parse(time.DateOnly, day)), provider.VoiceUsage{TextIn: 1e6, SoundOut: 1e6}); !ok || got != int64(dollars*1e9) {
@@ -570,6 +645,71 @@ func cost() {
 	if got, ok := prices.VoiceCost(wire.Hear, "google", hear.Model, time.Now(), provider.VoiceUsage{Sound: 30 * time.Second}); !ok || got != int64(math.Round(*minute*5e8)) {
 		Wrong("cost: half a minute costs %d", got)
 	}
+}
+
+// googles is what Google counts, and what its page of prices says if somebody hangs up before it does.
+func googles(w *world) {
+	w.connect("google")
+	w.at.Play("google", standin.Voice{Words: "one two three"})
+	w.use(wire.Hear, "google", "")
+	w.use(wire.Speak, "google", "")
+	used := func() (cost int64) {
+		for _, u := range Must(w.C.Usage(bg, "provider")) {
+			if u.Group["provider"] == "google" {
+				if u.Unpriced != 0 {
+					Wrong("cost: google has %d uses without a price", u.Unpriced)
+				}
+				return u.Cost
+			}
+		}
+		return 0
+	}
+	last := int64(0)
+	is := func(what string, least, most float64) { // dollars for a million
+		all := used()
+		for end := time.Now().Add(5 * time.Second); all == last && time.Now().Before(end); all = used() {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if got := float64(all-last) / 1e3; got < least-.01 || got > most+.01 {
+			Wrong("cost: %s of google cost %.2f, not %.2f to %.2f", what, got, least, most)
+		}
+		last = all
+	}
+	in, out := prices.List()["google"].Hear.Models["gemini-transcribe-live-1"].Rates[0], prices.List()["google"].Speak.Models["gemini-3.8-flash-tts"].Rates[0]
+	for _, r := range prices.List()["google"].Speak.Models["gemini-3.8-flash-tts"].Rates {
+		if r.From <= time.Now().UTC().Format(time.DateOnly) {
+			out = r
+		}
+	}
+	// Two turns: 100 ms with a pause of a second, and 100 ms. The first ends 0.4 seconds after its word.
+	w.hear(bg, 0, script.Tone(), script.Pause(time.Second), script.Tone())
+	is("two turns", 28**in.SoundIn+2**in.TextOut, 30**in.SoundIn+2**in.TextOut)
+	text := "Exactly this is what it says."
+	Must(0, w.C.Speak(bg, strings.NewReader(text), func(wire.VoiceNews) error { return nil }))
+	read, spoke := standin.SpeakTokens(text)
+	full := float64(read)**out.TextIn + float64(spoke)**out.SoundOut
+	is("a text", full, full)
+	// Somebody hangs up in the middle, before Google counts: 25 tokens are a second of sound, and 175 the words of a minute.
+	ctx, stop := context.WithCancel(bg)
+	sound, more := io.Pipe()
+	go more.Write(script.Tone())
+	w.C.Hear(ctx, sound, func(n wire.VoiceNews) error {
+		if n.Text != nil && *n.Text == "one" {
+			stop()
+		}
+		return nil
+	})
+	is("hearing that was cut off", 3**in.SoundIn+1**in.TextOut, 3**in.SoundIn+1**in.TextOut)
+	text = strings.Repeat("Nobody hears this, ", 90) + "or that." // one piece
+	read, spoke = standin.SpeakTokens(text)
+	ctx, stop = context.WithCancel(bg)
+	w.C.Speak(ctx, strings.NewReader(text), func(n wire.VoiceNews) error {
+		if n.Sound != nil {
+			stop()
+		}
+		return nil
+	})
+	is("speaking that was cut off", float64(read)**out.TextIn+1**out.SoundOut, float64(read)**out.TextIn+float64(spoke)**out.SoundOut)
 }
 
 // times is how long Swarm takes on the way, with a service that answers at once.

@@ -172,7 +172,7 @@ A provider can also hear and speak: `provider.Hearer` and `provider.Speaker` in 
 (`script.Sound`, `script.Spoken`). Its function `voiced` shows them with a made-up protocol. For a real one, write a file of your own and call it from the place that the service has in `places`; a new service gets a new place, and one with only voice does not belong into `services` of `bench/services`. `Line`
 tells `bench/voice` when Swarm hangs up. If the rate is not that of `package script`, change the sound in your place. Then add the service to `faults`, `words` and `sound` in `bench/voice/main.go`.
 
-`go run ./bench/voice` checks all of this, with the provider `script` too: `{"provider": "script", "model": "words=turn+on+the+light"}` as the setting `hear` hears these words, one in each tone
+`go run ./bench/voice` checks all of this, also with the protocol of each real service and with the provider `script`: `{"provider": "script", "model": "words=turn+on+the+light"}` as the setting `hear` hears these words, one in each tone
 (`script.Tone`; any loud sound of a tenth of a second does it), and `sound` is its model to speak. `&fault=` has the faults of `internal/provider/script/voice.go`. It recommends no model, so a test with only the script begins with nobody who can.
 
 ## Keys
@@ -245,6 +245,32 @@ A message with `Plan(...)` in it says what the model answers, turn by turn, and 
   it says that a conversation is too long. Swarm knows the words "maximum number of tokens allowed"; with others the step ends as `Bad`.
 - The cost is the list price, also for a key of the free tier. From 2027-01-12 Google takes 1.25 times the input price for what Gemini 4 puts into its
   cache. The API does not document a count for that, so the cost will then be too low.
+
+**Hearing and speaking** are in `hear.go` and `speak.go`. **Nothing of it has been tried with the real service**, only with the stand-in, which does
+what the [documentation](https://aistudio.google.com/docs/live-api/live-transcribe) said on 2026-12-26.
+
+- Google has sound only at `v1beta`. If the lists of models or voices fail there, agents still work.
+- Hearing is the Live API, with `gemini-transcribe-live-1` or `gemini-3.5-transcribe-live`. The other models to transcribe take only whole recordings.
+- A connection ends after 10 minutes. After 8:30, or when Google says `goAway`, Swarm opens the next one and changes to it in a pause; the longer none comes, the shorter it may be. After 9:30 it changes
+  in any case, and only then a word can be cut in two. All sound goes to exactly one of them. Google can put a full stop where the change was.
+- Speaking is a streamed interaction, with `gemini-3.8-flash-tts` or `gemini-3.8-flash-lite-tts`. The older models end on 2027-01-30, and for them Google documents no stream of plain sound. There are the 30 voices
+  that Google puts first and those that the person made; without a choice it is Kore. The hundreds in Google's library are not shown.
+- Google takes some words in angle brackets, such as `<laugh>`, as directions and does not read them.
+- The cost is what Google reports: when hearing for each turn, when speaking for each request. If somebody hangs up before that, it is counted as documented: 25 tokens for a second of sound, a token for four
+  letters to speak, and 175 for the words of a minute. If Google reported some turns of a connection, the sound after them is not counted.
+
+What Google does not document, and what Swarm does:
+
+| Not documented | Swarm |
+| --- | --- |
+| Whether the key can be in the head of a connection to hear. The examples with a plain WebSocket have it in the address | puts it into the head, as with every other request, because an address can end up in a log. **If hearing says that the key is wrong while agents work, look here first** |
+| How it shows that all was said after the end of the sound | waits for one second of quiet after the last final words, and for three if none came. A guess that stays open for four seconds counts as final |
+| Whether an error comes before the connection is open or as the reason of its end, and with which words | takes both. In a reason it knows "API key not valid", "prepay credit" and "exceeded your current quota"; with others the code of the end decides |
+| When a limit ends | says no time |
+| Whether `gemini-transcribe-live-1` says `goAway` before its ten minutes | does not need it |
+| Whether the counts of tokens are for each turn, and how many come in one | adds up the turns, as Google describes the price of the Live API, and takes the last count of each |
+| Whether final pieces have the space between them | puts one there, but not between letters of scripts without spaces, such as Chinese |
+| Whether the lists of models have those for sound at `v1beta` | offers only those that are in the list |
 
 ## OpenAI, with a key and with a ChatGPT plan
 

@@ -46,7 +46,7 @@ func (s *Service) Failure(status int, h http.Header, body []byte) *provider.Erro
 	// These come first: with X-Should-Retry they would look like a conversation that is too long.
 	case is("subscription_sharing_usage_limit"):
 		e.Kind, e.Text = provider.Limit, "The limit of your ChatGPT plan, or the one you gave this app, is used up for now. See "+UsagePage
-	case is("insufficient_quota", "credit_balance", "spend_limit", "organization_usage_limit", "billing_not_active"):
+	case is("insufficient_quota", "credit_balance", "spend_limit", "organization_usage_limit", "billing_not_active", "prepay credit"):
 		paying()
 	case is("context_length_exceeded", "token_limit_exceeded", "string_too_long", "payload_too_large") || status == 413 || h.Get("X-Should-Retry") == "false" && status == 429 && !is("slow_down") ||
 		status/100 == 4 && status != 429 && about("context length", "context window", "prompt is too long", "maximum number of tokens allowed"):
@@ -54,14 +54,14 @@ func (s *Service) Failure(status int, h http.Header, body []byte) *provider.Erro
 	case is("policy_violation", "bio_policy", "cyber_policy", "content_filter", "refusal") ||
 		is("safety", "recitation", "language", "prohibited_content", "spii", "blocklist", "content_blocked"): // Google
 		e.Kind, e.Until, e.Text = provider.Refused, time.Time{}, s.Name+" does not want to answer"+why
-	case status == 401 || is("authentication", "invalid_api_key", "unauthenticated", "api_key_invalid"):
+	case status == 401 || is("authentication", "invalid_api_key", "unauthenticated", "api_key_invalid", "api key not valid", "api key expired"):
 		// What it says can have a part of the key in it.
 		e.Kind, e.Until, e.Text = provider.SignIn, time.Time{}, s.Name+" does not accept the key or sign-in. Connect it again in the settings."
 	case status == 412 || source == "openrouter_credits" || source == "openrouter_key_limit":
 		paying()
 	case status == 402 && e.Until.IsZero():
 		paying()
-	case status == 429 || status == 402 || is("rate_limit", "slow_down", "resource_exhausted"):
+	case status == 429 || status == 402 || is("rate_limit", "slow_down", "resource_exhausted", "exceeded your current quota"):
 		e.Kind, e.Text = provider.Limit, "The limit of "+s.Name+" is used up for now"+why
 	case status == 403 || status == 400 && is("failed_precondition"): // such as no billing at Google
 		e.Kind, e.Text = provider.SignIn, s.Name+notAllowed+why
