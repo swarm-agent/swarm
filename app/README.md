@@ -78,12 +78,22 @@ name of one belongs into its code.
   also says **Agents not ready**, and a click there leads right to their list. If Swarm refuses a
   change, nothing is changed, and the reason stands above the box. In a narrow box the model has a line of its own.
 
+## Answers
+
+- **A link** is its name, and a click opens it in the browser, as with an address that stands alone. Its address is shown under the mouse. Only http and
+  https are opened: another link is only its name, with the address under the mouse.
+- **A table** can have lines at its sides or not. Its text wraps where there is little room, and where not even the words fit beside each
+  other, each row is a list with the heads of the columns beside the cells.
+- While an answer is being written, half a link or half a table looks like a whole one already. That link opens once all of its address is there.
+- In code nothing of this counts.
+- **Copy** at an answer gives it as it was written, with all its signs. What is selected with the mouse is copied as it is shown, a table with its lines.
+
 ## Speaking and hearing
 
 - **The microphone** beside **Send** begins to listen with a click. Another click or Escape ends it, and the last words still come. They appear
   in the box at the cursor while you speak, paler while they are only a guess, and what was typed stays. A line at the top of the box
   says that it listens, with bars for how loud it is. Nothing is sent by itself. Sending, or leaving the threads, ends it too.
-- **Read aloud** is below each finished answer, and stops it as well. Only one thing is read at a time. Blocks of code and tables are left out,
+- **Read aloud** is below each finished answer, and stops it as well. Only one thing is read at a time. Blocks of code and what is shown as a table are left out,
   of a link only the name is said, of a bare address the site, and of a path in code the file.
 - The Swarm of the open thread does both if it can, else another connected one that can. The next one is only asked when nobody is connected or chosen there, or it
   does not answer, and not when a limit was reached or something else went wrong.
@@ -151,9 +161,9 @@ the first start with a wrong key at the last provider, a thread, copying text fr
 waits for an OK, another model for an agent that works, stopping it, speaking to Swarm and letting it read aloud, the pages, another theme and back, signing in on a page without
 and then with the use of the plan, connecting with a wrong and a right key, using that provider in place of the first, searching for a model and choosing it and its effort, folding both panels with their
 buttons and with the keys, pulling the edge of the threads, putting the agents on the other side and
-back, choosing models in the box to write in, with a refusal, from the list of the thread to that of the agents, with a model that is not ready and in four sizes of the window, and both models in a window 760 wide, closing the window. After each step it checks whether the right thing happened, and looks
+back, opening links in answers and copying these, tables in a wide and a narrow window and while they are written, choosing models in the box to write in, with a refusal, from the list of the thread to that of the agents, with a model that is not ready and in four sizes of the window, and both models in a window 760 wide, closing the window. After each step it checks whether the right thing happened, and looks
 whether the window shows it. What happened it asks Swarm; how the window looks only the app knows,
-so that it reads in `swarm-app.json`. It takes about 80 seconds after the building, and ends with PASS
+so that it reads in `swarm-app.json`. It takes about 110 seconds after the building, and ends with PASS
 or FAIL and the reason.
 
 - The app starts its Swarm by itself, in a new folder with a home and a repository of its own. A script
@@ -169,8 +179,7 @@ or FAIL and the reason.
   gives it or Sand other colors, they change in `bench/app` too. The other places it clicks are at the top of
   `bench/app/steps.go`: when something moves in the window, they move too, in a commit of their own.
 - It does not read what the window says: a wrong word, or a color that is hard to see, passes.
-- Not tried: the other three themes, the buttons for the place of the panels in the settings, the small
-  **Copy** at a message, the edge of the agents, removing a key, signing out, a real microphone, another Swarm that hears in place of the first, a computer without `libasound.so.2`, and servers.
+- Not tried: the other three themes, the buttons for the place of the panels in the settings, the edge of the agents, removing a key, signing out, a real microphone, another Swarm that hears in place of the first, a computer without `libasound.so.2`, and servers.
 - A window that stays black at the start until the mouse moves is a FAIL too, also with many at once. GPUI
   did that on X11 until it was changed in `patches`.
 - This needs Linux with Xvfb, i3, xdotool and Mesa's software driver for Vulkan, and ALSA's `libasound.so.2`. If that is not the
@@ -213,6 +222,8 @@ environment for agents that work on Swarm has
 | `src/select.rs` | text that wraps, and in a thread can be selected with the mouse and copied |
 | `src/voice.rs` | hearing and speaking with one Swarm after the other, without any window |
 | `src/sound.rs` | the microphone and the loudspeaker: `src/sound_linux.rs` with ALSA, `src/sound_other.rs` says that there is none |
+| `src/written.rs` | what in an answer is a block of code, a table or a link, for showing it and for reading it aloud |
+| `src/table.rs` | a table, as columns or as a list |
 | `src/aloud.rs` | what of an answer is said |
 | `src/talk.rs` | the microphone in the box, reading an answer aloud, and what is wrong with them |
 | `src/onboarding.rs` | the first start: a conversation that ends with your projects |

@@ -132,8 +132,8 @@ func (p *person) bottom(in image.Rectangle) int {
 
 const (
 	heard   = "marzipan" // it is spoken and taken out again, so it must be in no file
-	written = "## Result\nSee [the guide](https://example.com/guide) and `app/src/main.rs`.\n\n```\nrm -rf old\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- **Done** at https://example.com/x/y"
-	said    = "Result. See the guide and main.rs. Done at example.com."
+	written = "## A | B\nSee [the guide](https://example.com/guide) and `app/src/main.rs`.\n\n```\nrm -rf old\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nc | d\n--- | ---\n3 | 4\n\n- **Done** at https://example.com/x/y"
+	said    = "A | B. See the guide and main.rs. Done at example.com."
 )
 
 // speaks talks to Swarm and lets it read aloud, first while nobody is chosen for it.
@@ -274,7 +274,9 @@ func (p *person) speaks() {
 
 // readsAloud has two answers, a short one with much in it that nobody wants to hear, and a long one.
 func (p *person) readsAloud(chat string) {
-	lines := image.Rect(reply.Min.X-8, middle.Min.Y, reply.Min.X+70, middle.Max.Y)
+	p.resize(width, screenHeight) // both have to be in view
+	defer p.resize(width, height)
+	lines := image.Rect(reply.Min.X-8, middle.Min.Y, reply.Min.X+70, screenHeight-126)
 	button := func() image.Rectangle { // the last thing in the thread
 		p.still()
 		y := p.bottom(lines)

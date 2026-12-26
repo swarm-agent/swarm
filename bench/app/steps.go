@@ -43,6 +43,7 @@ var steps = []struct {
 	{"fold both sides", (*person).folds},
 	{"pull an edge", (*person).widens},
 	{"move a panel", (*person).moves},
+	{"links and tables", (*person).linksAndTables},
 	{"choose models in the composer", (*person).composerModels},
 	{"how an agent waits", (*person).waits},
 	{"one model with two names", (*person).twoNames},

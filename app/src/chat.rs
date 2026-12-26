@@ -150,7 +150,11 @@ impl App {
         let t = self.theme;
         let s = self.swarm.read(cx);
         let mut parts: Vec<(Part, AnyElement)> = vec![];
-        let written = |l: &Live| (Part::Text(l.step), prose(&t, l.text.trim()).into_any_element());
+        let select = &self.reading.select;
+        let written = |l: &Live| {
+            select.written(Part::Text(l.step), l.text.trim());
+            (Part::Text(l.step), prose(&t, l.text.trim(), true).into_any_element())
+        };
         let mut lives = s.lives().peekable();
         self.reading.select.of(&s.open, t);
         let bubble = |text: &str| {
@@ -183,12 +187,13 @@ impl App {
                     None => {
                         let quoted: Vec<_> = m.text.lines().filter_map(|l| l.strip_prefix('>')).map(str::trim).collect();
                         let first = m.text.lines().next().unwrap_or("").split(". It started by itself").next().unwrap_or("").to_string();
-                        col().gap(px(4.)).child(small_words(&t, first)).when(!quoted.is_empty(), |d| d.child(prose(&t, &quoted.join("\n")))).into_any_element()
+                        col().gap(px(4.)).child(small_words(&t, first)).when(!quoted.is_empty(), |d| d.child(prose(&t, &quoted.join("\n"), false))).into_any_element()
                     }
                 })),
                 "assistant" => {
                     if !m.text.trim().is_empty() {
-                        parts.push((Part::Text(m.step), div().child(prose(&t, m.text.trim())).children(self.read_button(m.n, &m.text, cx)).into_any_element()));
+                        self.reading.select.written(Part::Text(m.step), m.text.trim());
+                        parts.push((Part::Text(m.step), div().child(prose(&t, m.text.trim(), false)).children(self.read_button(m.n, &m.text, cx)).into_any_element()));
                     }
                     // An agent that was started here is shown as it is now.
                     let (started, other): (Vec<Call>, Vec<Call>) = s.answered(m).into_iter().partition(|c| c.name == "start_task");

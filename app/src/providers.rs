@@ -76,7 +76,7 @@ pub struct Connecting {
 
 /// Only pages: what Swarm on another computer says must not start a program here.
 pub fn open_page(link: &str, cx: &gpui::App) {
-    if link.starts_with("https://") || link.starts_with("http://") {
+    if crate::written::is_page(link) {
         cx.open_url(link);
     }
 }

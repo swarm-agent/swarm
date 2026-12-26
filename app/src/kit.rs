@@ -4,9 +4,11 @@ use std::ops::Range;
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{Animation, AnimationExt, AnyElement, App, canvas, Div, ElementId, FontWeight, HighlightStyle, Hsla, Pixels, SharedString, Stateful, div, font, pulsating_between, px, rgb};
+use gpui::{Animation, AnimationExt, AnyElement, App, canvas, Div, ElementId, FontWeight, HighlightStyle, Hsla, Pixels, SharedString, Stateful, UnderlineStyle, div, font, pulsating_between, px, rgb};
 
 use crate::select::{CODE, Kind, Words, words};
+use crate::table::table;
+use crate::written::{Block, blocks, is_page, link as link_at};
 
 pub use crate::theme::{MONO, Theme};
 
@@ -94,29 +96,38 @@ pub fn busy(t: &Theme, id: impl Into<ElementId>) -> AnyElement {
         .into_any_element()
 }
 
-/// Text of a model: paragraphs, points, **bold**, `code` and blocks of code.
-pub fn prose(t: &Theme, text: &str) -> Div {
+/// Text of a model: paragraphs, points, **bold**, `code`, links, tables and blocks of code.
+/// `live` is text that is still being written.
+pub fn prose(t: &Theme, text: &str, live: bool) -> Div {
     // Not a column of GPUI: that one measures all of its text again and again.
     let mut all = div().text_size(px(15.)).line_height(px(23.)).text_color(t.text);
-    let mut code: Option<Vec<String>> = None;
     let mut apart = false; // an empty line was before this one
     let mut first = true;
     let mut next = |d: Div| if std::mem::take(&mut first) { d } else { d.mt(px(8.)) };
-    let block = |lines: Vec<String>, apart: bool| div().p(px(CODE)).rounded(t.round(8.)).bg(t.card).border_1().border_color(t.frame).font_family(MONO).text_size(px(13.)).line_height(px(20.)).child(words(lines.join("\n")).kind(Kind::Code).after(apart, ""));
-    for whole in text.lines() {
-        let l = whole.trim_end();
-        let inner = l.trim_start();
-        if inner.starts_with("```") {
-            match code.take() {
-                Some(lines) => all = all.child(next(block(lines, std::mem::take(&mut apart)))),
-                None => code = Some(vec![]),
+    let block = |lines: Vec<&str>, apart: bool| div().p(px(CODE)).rounded(t.round(8.)).bg(t.card).border_1().border_color(t.frame).font_family(MONO).text_size(px(13.)).line_height(px(20.)).child(words(lines.join("\n")).kind(Kind::Code).after(apart, ""));
+    let mut parts = blocks(text, live).peekable();
+    while let Some(part) = parts.next() {
+        let live = live && parts.peek().is_none();
+        let l = match part {
+            Block::Code(lines) => {
+                all = all.child(next(block(lines, std::mem::take(&mut apart))));
+                continue;
             }
-            continue;
-        }
-        if let Some(lines) = &mut code {
-            lines.push(whole.to_string());
-            continue;
-        }
+            Block::Table(rows) => {
+                let columns = rows[0].len();
+                let rule = format!(" |\n|{}", "---|".repeat(columns));
+                let last = rows.len() * columns - 1;
+                let cells = rows.iter().flatten().enumerate().map(|(i, c)| {
+                    let tail = if i + 1 == columns { &rule } else if i % columns + 1 == columns { " |" } else { "" };
+                    styled(t, c, i < columns, live && i == last).after(apart && i == 0, "| ").cell(i % columns > 0, tail)
+                });
+                all = all.child(next(div().child(table(cells.collect(), columns, t.line))));
+                apart = false;
+                continue;
+            }
+            Block::Line(l) => l.trim_end(),
+        };
+        let inner = l.trim_start();
         if inner.is_empty() {
             apart = true;
             continue;
@@ -124,23 +135,53 @@ pub fn prose(t: &Theme, text: &str) -> Div {
         let point = inner.strip_prefix("- ").or_else(|| inner.strip_prefix("* "));
         let head = inner.trim_start_matches('#');
         let line = match point {
-            Some(p) => div().flex().gap(px(9.)).child(div().flex_none().text_color(t.faint).child("•")).child(div().flex_1().min_w_0().child(styled(t, p, false).after(apart, &l[..l.len() - p.len()]))),
-            None => div().child(styled(t, head.trim_start(), head.len() < inner.len()).after(apart, "")),
+            Some(p) => div().flex().gap(px(9.)).child(div().flex_none().text_color(t.faint).child("•")).child(div().flex_1().min_w_0().child(styled(t, p, false, live).after(apart, &l[..l.len() - p.len()]))),
+            None => div().child(styled(t, head.trim_start(), head.len() < inner.len(), live).after(apart, "")),
         };
         apart = false;
         all = all.child(next(line));
     }
-    // Still being written.
-    all.children(code.map(|lines| next(block(lines, apart))))
+    all
 }
 
-fn styled(t: &Theme, line: &str, heavy: bool) -> Words {
+fn styled(t: &Theme, line: &str, heavy: bool, live: bool) -> Words {
     let mut out = String::new();
+    let mut links = vec![];
+    // The link that is being written out: where it began, its address, and what comes after it.
+    let mut open: Option<(usize, &str, bool, &str)> = None;
     let mut marks: Vec<(Range<usize>, HighlightStyle)> = vec![];
     // Code keeps its colour inside bold text.
     let mut rest = line;
     let mut strong = false;
-    while !rest.is_empty() {
+    loop {
+        if rest.is_empty() {
+            let Some((from, address, _, after)) = open.take() else { break };
+            if !address.is_empty() {
+                links.push((from..out.len(), SharedString::from(address.to_string())));
+            }
+            rest = after;
+            continue;
+        }
+        if open.is_none() && let Some(l) = link_at(rest, out.ends_with(char::is_alphanumeric), live) {
+            // While it is written it looks like a link already, but leads nowhere yet.
+            let page = is_page(l.address) || !l.whole;
+            if l.name != l.address {
+                open = Some((out.len(), if l.whole { l.address } else { "" }, page, l.rest));
+                rest = l.name;
+                continue;
+            }
+            let from = out.len();
+            out.push_str(l.name);
+            if page {
+                let style = HighlightStyle { font_weight: (strong || heavy).then_some(FontWeight::BOLD), ..linked(t) };
+                marks.push((from..out.len(), style));
+                if l.whole {
+                    links.push((from..out.len(), l.address.to_string().into()));
+                }
+            }
+            rest = l.rest;
+            continue;
+        }
         let name = rest.strip_prefix('`').and_then(|i| i.split_once('`')).filter(|(name, _)| !name.is_empty());
         let after = rest.strip_prefix("**").filter(|r| strong || r.find("**").is_some_and(|e| e > 0));
         let from = out.len();
@@ -159,13 +200,19 @@ fn styled(t: &Theme, line: &str, heavy: bool) -> Words {
             rest = &rest[c.len_utf8()..];
         }
         let style = HighlightStyle { font_weight: (strong || heavy).then_some(FontWeight::BOLD), color, ..Default::default() };
+        let style = if open.is_some_and(|o| o.2) { HighlightStyle { font_weight: style.font_weight, ..linked(t) } } else { style };
         match marks.last_mut() {
             _ if style == HighlightStyle::default() => {}
             Some((r, s)) if r.end == from && *s == style => r.end = out.len(),
             _ => marks.push((from..out.len(), style)),
         }
     }
-    words(out).marks(marks)
+    words(out).marks(marks).links(links, *t)
+}
+
+/// A line below it, because code has the same color.
+fn linked(t: &Theme) -> HighlightStyle {
+    HighlightStyle { color: Some(t.accent), underline: Some(UnderlineStyle { thickness: px(1.), color: Some(t.accent.opacity(0.5)), wavy: false }), ..Default::default() }
 }
 
 pub fn count(n: usize, one: &str) -> String {

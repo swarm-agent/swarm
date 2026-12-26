@@ -2,19 +2,22 @@
 //! at the width it really gets. Inside a thread each piece says where it is, and `Select` does
 //! the rest: what is chosen, across all pieces, and the small "Copy" under the mouse.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, AvailableSpace, Bounds, ClipboardItem, CursorStyle, Element, ElementId, FocusHandle, GlobalElementId, HighlightStyle, Hitbox, HitboxBehavior, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    AnyElement, AnyTooltip, App, AvailableSpace, Bounds, ClipboardItem, CursorStyle, Element, ElementId, FocusHandle, GlobalElementId, HighlightStyle, Hitbox, HitboxBehavior, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Pixels, Point, ScrollHandle, SharedString, Size, Style, TextRun, Window, WrappedLine, div, fill, point, px, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::home::Tip;
 use crate::kit::Theme;
+use crate::providers::open_page;
 use crate::reading::Part;
+use crate::written::is_page;
 
 /// Text as it is laid out: one line for each line break in it, each wrapped into rows.
 pub struct Laid {
@@ -158,11 +161,16 @@ pub struct Words {
     lead: SharedString,
     /// An empty line is before it.
     apart: bool,
+    /// In copied text it is in the line of the piece before it, and this comes after it.
+    beside: bool,
+    tail: SharedString,
     kind: Kind,
+    links: Vec<(Range<usize>, SharedString)>,
+    theme: Option<Theme>,
 }
 
 pub fn words(text: impl Into<SharedString>) -> Words {
-    Words { text: text.into(), marks: vec![], lead: "".into(), apart: false, kind: Kind::Plain }
+    Words { text: text.into(), marks: vec![], lead: "".into(), apart: false, beside: false, tail: "".into(), kind: Kind::Plain, links: vec![], theme: None }
 }
 
 impl Words {
@@ -173,6 +181,18 @@ impl Words {
 
     pub fn after(mut self, apart: bool, lead: &str) -> Self {
         (self.apart, self.lead) = (apart, lead.to_string().into());
+        self
+    }
+
+    /// A cell of a table.
+    pub fn cell(mut self, beside: bool, tail: &str) -> Self {
+        (self.beside, self.tail) = (beside, tail.to_string().into());
+        self
+    }
+
+    /// Where a click leads. The address is shown under the mouse, and only pages are opened.
+    pub fn links(mut self, links: Vec<(Range<usize>, SharedString)>, theme: Theme) -> Self {
+        (self.links, self.theme) = (links, Some(theme));
         self
     }
 
@@ -189,6 +209,8 @@ pub struct Shape {
     line_height: Pixels,
     /// What it needs at a width.
     sizes: RefCell<Vec<(Option<Pixels>, Size<Pixels>)>>,
+    /// How wide its longest word is.
+    word: Cell<Option<Pixels>>,
 }
 
 impl Shape {
@@ -197,7 +219,25 @@ impl Shape {
         Laid { lines, line_height: self.line_height }
     }
 
-    fn size(&self, width: Option<Pixels>, window: &Window) -> Size<Pixels> {
+    pub fn word(&self, window: &Window) -> Pixels {
+        if self.word.get().is_none() {
+            let mut most = px(0.);
+            for l in self.at(None, window).lines {
+                let mut from = px(0.);
+                for g in l.runs().iter().flat_map(|r| &r.glyphs) {
+                    if l.text[g.index..].starts_with(' ') {
+                        most = most.max(g.position.x - from);
+                        from = g.position.x;
+                    }
+                }
+                most = most.max(l.unwrapped_layout.width - from);
+            }
+            self.word.set(Some(most.ceil()));
+        }
+        self.word.get().unwrap_or_default()
+    }
+
+    pub fn size(&self, width: Option<Pixels>, window: &Window) -> Size<Pixels> {
         if let Some((_, size)) = self.sizes.borrow().iter().find(|s| s.0 == width) {
             return *size;
         }
@@ -209,6 +249,9 @@ impl Shape {
     /// The same text needs the same room as in the last frame.
     fn like(&self, old: &Shape) {
         let same = (&self.text, &self.runs, self.size, self.line_height) == (&old.text, &old.runs, old.size, old.line_height);
+        if same {
+            self.word.set(old.word.get());
+        }
         if same && old.sizes.borrow().len() < 8 {
             *self.sizes.borrow_mut() = old.sizes.borrow().clone();
         }
@@ -220,6 +263,121 @@ pub struct Placed {
     of: Option<(Select, usize)>,
     /// None out of view.
     seen: Option<(Rc<Laid>, Hitbox)>,
+    /// The number of the link under the mouse.
+    link: Option<usize>,
+}
+
+thread_local! {
+    /// The link on which the button went down, and where.
+    static DOWN: RefCell<Option<(SharedString, Point<Pixels>)>> = const { RefCell::new(None) };
+}
+
+impl Words {
+    pub fn shape(&mut self, window: &Window) -> Rc<Shape> {
+        let style = window.text_style();
+        let size_ = style.font_size.to_pixels(window.rem_size());
+        let mut runs = vec![];
+        let mut at = 0;
+        for (r, mark) in self.marks.drain(..) {
+            if at < r.start {
+                runs.push(style.to_run(r.start - at));
+            }
+            at = r.end;
+            runs.push(style.clone().highlight(mark).to_run(r.len()));
+        }
+        if at < self.text.len() {
+            runs.push(style.to_run(self.text.len() - at));
+        }
+        let shape = Rc::new(Shape { text: self.text.clone(), runs, size: size_, line_height: window.line_height(), sizes: RefCell::default(), word: Cell::default() });
+        if let Some(s) = here() {
+            s.measure(&shape);
+        }
+        shape
+    }
+
+    /// `own` is false for what is shown once more, and cannot be selected there.
+    pub fn place(&self, bounds: Bounds<Pixels>, shape: &Rc<Shape>, own: bool, window: &mut Window, cx: &mut App) -> Placed {
+        // Without a height it is not shown, only copied.
+        let seen = (bounds.size.height > px(0.) && window.content_mask().bounds.intersects(&bounds)).then(|| {
+            let fits = |s: Size<Pixels>| (s.height - bounds.size.height).abs() < px(1.) && s.width <= bounds.size.width + px(1.);
+            let width = shape.sizes.borrow().iter().find(|s| fits(s.1)).map_or(Some(bounds.size.width), |s| s.0);
+            (Rc::new(shape.at(width, window)), window.insert_hitbox(bounds, HitboxBehavior::Normal))
+        });
+        let of = here().filter(|_| own).map(|s| {
+            let laid = seen.as_ref().map(|s| s.0.clone());
+            let n = s.add(Piece { at: (Part::Passing, 0), text: self.text.clone(), lead: self.lead.clone(), apart: self.apart, beside: self.beside, tail: self.tail.clone(), kind: self.kind, laid, bounds });
+            (s, n)
+        });
+        let mouse = window.mouse_position();
+        let free = window.content_mask().bounds.contains(&mouse) && !of.as_ref().is_some_and(|(s, _)| s.is_busy(mouse));
+        let found = seen.as_ref().filter(|_| free).and_then(|(laid, _)| under(&self.links, laid, mouse - bounds.origin));
+        if let Some(((n, b), t)) = found.zip(self.theme) {
+            let address = self.links[n].1.clone();
+            window.set_tooltip(AnyTooltip { view: cx.new(|_| Tip(t, vec![address])).into(), mouse_position: bounds.origin + b.bottom_left(), check_visible_and_update: Rc::new(|_, _, _| true) });
+        }
+        Placed { of, seen, link: found.map(|f| f.0) }
+    }
+
+    pub fn draw(&self, bounds: Bounds<Pixels>, placed: &Placed, window: &mut Window, cx: &mut App) {
+        let Some((laid, hitbox)) = &placed.seen else { return };
+        if placed.link.is_some_and(|n| is_page(&self.links[n].1)) {
+            window.set_cursor_style(CursorStyle::PointingHand, hitbox);
+        } else if placed.of.is_some() {
+            window.set_cursor_style(CursorStyle::IBeam, hitbox);
+        }
+        if let Some((select, n)) = &placed.of
+            && let Some((part, color)) = select.chosen(*n)
+        {
+            for m in laid.marks(&part) {
+                window.paint_quad(fill(Bounds::new(bounds.origin + m.origin, m.size), color));
+            }
+        }
+        laid.paint(bounds.origin, window, cx);
+        if !self.links.is_empty() {
+            self.listen(bounds.origin, laid.clone(), hitbox.clone(), placed, window);
+        }
+    }
+
+    fn listen(&self, origin: Point<Pixels>, laid: Rc<Laid>, hitbox: Hitbox, placed: &Placed, window: &mut Window) {
+        let (links, select, shown) = (self.links.clone(), placed.of.as_ref().map(|o| o.0.clone()), placed.link);
+        let find = Rc::new(move |at: Point<Pixels>, window: &Window| {
+            let free = hitbox.is_hovered(window) && !select.as_ref().is_some_and(|s| s.is_busy(at));
+            under(&links, &laid, at - origin).filter(|_| free).map(|(n, _)| (n, links[n].1.clone()))
+        });
+        let at = find.clone();
+        window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, _| {
+            if phase.bubble() && at(e.position, window).map(|l| l.0) != shown {
+                window.refresh();
+            }
+        });
+        let at = find.clone();
+        // Before the thread hears of it, which then begins to select.
+        window.on_mouse_event(move |e: &MouseDownEvent, phase, window, _| {
+            if phase.capture() && let Some((_, address)) = at(e.position, window) {
+                let one = e.button == MouseButton::Left && e.click_count == 1 && !e.modifiers.shift;
+                DOWN.set(one.then_some((address, e.position)));
+            }
+        });
+        window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
+            if !phase.capture() || e.button != MouseButton::Left {
+                return;
+            }
+            let Some((_, address)) = pressed(e.position).and_then(|down| find(e.position, window).filter(|l| l.1 == down)) else { return };
+            DOWN.set(None);
+            open_page(&address, cx);
+        });
+    }
+}
+
+/// The link on which the button went down, if the mouse did not go away from there: whoever pulls
+/// selects.
+fn pressed(at: Point<Pixels>) -> Option<SharedString> {
+    DOWN.with_borrow(|d| d.as_ref().filter(|(_, from)| (at.x - from.x).abs() + (at.y - from.y).abs() <= px(3.)).map(|d| d.0.clone()))
+}
+
+/// The number of the link at a point, and its row there.
+fn under(links: &[(Range<usize>, SharedString)], laid: &Laid, at: Point<Pixels>) -> Option<(usize, Bounds<Pixels>)> {
+    links.iter().enumerate().find_map(|(n, (r, _))| Some((n, laid.marks(r).into_iter().find(|b| b.contains(&at))?)))
 }
 
 impl IntoElement for Words {
@@ -243,24 +401,7 @@ impl Element for Words {
     }
 
     fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, _: &mut App) -> (LayoutId, Rc<Shape>) {
-        let style = window.text_style();
-        let size_ = style.font_size.to_pixels(window.rem_size());
-        let mut runs = vec![];
-        let mut at = 0;
-        for (r, mark) in self.marks.drain(..) {
-            if at < r.start {
-                runs.push(style.to_run(r.start - at));
-            }
-            at = r.end;
-            runs.push(style.clone().highlight(mark).to_run(r.len()));
-        }
-        if at < self.text.len() {
-            runs.push(style.to_run(self.text.len() - at));
-        }
-        let shape = Rc::new(Shape { text: self.text.clone(), runs, size: size_, line_height: window.line_height(), sizes: RefCell::default() });
-        if let Some(s) = here() {
-            s.measure(&shape);
-        }
+        let shape = self.shape(window);
         let own = shape.clone();
         let id = window.request_measured_layout(Style::default(), move |known, available, window, _| match (known.width, available.width) {
             (Some(w), _) | (None, AvailableSpace::Definite(w)) => shape.size(Some(w), window),
@@ -271,30 +412,12 @@ impl Element for Words {
         (id, own)
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, shape: &mut Rc<Shape>, window: &mut Window, _: &mut App) -> Placed {
-        let seen = window.content_mask().bounds.intersects(&bounds).then(|| {
-            let fits = |s: Size<Pixels>| (s.height - bounds.size.height).abs() < px(1.) && s.width <= bounds.size.width + px(1.);
-            let width = shape.sizes.borrow().iter().find(|s| fits(s.1)).map_or(Some(bounds.size.width), |s| s.0);
-            (Rc::new(shape.at(width, window)), window.insert_hitbox(bounds, HitboxBehavior::Normal))
-        });
-        let of = here().map(|s| {
-            let n = s.add(Piece { at: (Part::Passing, 0), text: self.text.clone(), lead: self.lead.clone(), apart: self.apart, kind: self.kind, laid: seen.as_ref().map(|s| s.0.clone()), bounds });
-            (s, n)
-        });
-        Placed { of, seen }
+    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, shape: &mut Rc<Shape>, window: &mut Window, cx: &mut App) -> Placed {
+        self.place(bounds, shape, true, window, cx)
     }
 
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut Rc<Shape>, placed: &mut Placed, window: &mut Window, cx: &mut App) {
-        let Some((laid, hitbox)) = &placed.seen else { return };
-        if let Some((select, n)) = &placed.of {
-            window.set_cursor_style(CursorStyle::IBeam, hitbox);
-            if let Some((part, color)) = select.chosen(*n) {
-                for m in laid.marks(&part) {
-                    window.paint_quad(fill(Bounds::new(bounds.origin + m.origin, m.size), color));
-                }
-            }
-        }
-        laid.paint(bounds.origin, window, cx);
+        self.draw(bounds, placed, window, cx);
     }
 }
 
@@ -319,6 +442,8 @@ struct Piece {
     /// None out of view.
     laid: Option<Rc<Laid>>,
     bounds: Bounds<Pixels>,
+    beside: bool,
+    tail: SharedString,
 }
 
 /// From where to where: where the button went down, and where the mouse is now.
@@ -357,6 +482,8 @@ struct State {
     drag: Option<Drag>,
     over: Option<Over>,
     copied: bool,
+    /// What was written in the message under the mouse, as it came.
+    written: Option<(Part, String)>,
     button: Option<Bounds<Pixels>>,
 }
 
@@ -372,9 +499,13 @@ impl State {
             n if n == self.pieces.len() || p.y - self.pieces[n - 1].bounds.bottom() < self.pieces[n].bounds.top() - p.y => n - 1,
             n => n,
         };
+        let last = near + 1 == self.pieces.len();
+        // Of the cells in a row it is the one at this place.
+        let side = |i: &usize| self.pieces.get(*i).is_some_and(|x| x.beside && x.bounds.top() == self.pieces[near].bounds.top());
+        let from = (1..=near).rev().take_while(side).last().map_or(near, |i| i - 1);
+        let near = if last && p.y >= self.pieces[near].bounds.bottom() { near } else { (from + 1..self.pieces.len()).take_while(side).take_while(|i| self.pieces[*i].bounds.left() <= p.x).last().unwrap_or(from) };
         let x = self.pieces.get(near)?;
         let b = x.bounds;
-        let last = near + 1 == self.pieces.len();
         let i = match () {
             _ if near == 0 && p.y < b.top() => 0,
             _ if last && p.y >= b.bottom() => x.text.len(),
@@ -418,16 +549,21 @@ impl State {
         for i in from.0..=to.0 {
             let p = &self.pieces[i];
             let part = if i == from.0 { from.1 } else { 0 }..if i == to.0 { to.1 } else { p.text.len() };
-            if part.is_empty() && from.0 != to.0 {
+            let cell = !p.lead.is_empty() && p.text.is_empty();
+            if part.is_empty() && from.0 != to.0 && !cell {
                 continue;
             }
             if !all.is_empty() {
-                all += if p.apart || p.at.1 == 0 { "\n\n" } else { "\n" };
+                all += if p.beside { " " } else if p.apart || p.at.1 == 0 { "\n\n" } else { "\n" };
             }
             if part.start == 0 && from.0 != to.0 {
                 all += &p.lead;
             }
+            let end = part.end == p.text.len();
             all += &p.text[part];
+            if end && i != to.0 || end && from.0 != to.0 && !p.tail.contains('\n') {
+                all += &p.tail;
+            }
         }
         all
     }
@@ -469,7 +605,14 @@ impl State {
             Kind::Code if a == b => CODE,
             _ => 0.,
         });
-        Some((self.text((a, 0), (b, last.text.len())), bounds))
+        let whole = self.written.as_ref().filter(|w| self.over == Some(Over::Message(w.0))).map(|w| w.1.clone());
+        // A cell at the end does not reach to the right edge.
+        if let (Over::Message(part), Kind::Plain | Kind::Code) = (self.over?, first.kind)
+            && let Some((_, all)) = self.parts.iter().find(|p| p.0 == part)
+        {
+            bounds.size.width = all.right() - bounds.left();
+        }
+        Some((whole.unwrap_or_else(|| self.text((a, 0), (b, last.text.len()))), bounds))
     }
 }
 
@@ -481,6 +624,21 @@ impl Select {
             *s = State { who: who.into(), ..Default::default() };
         }
         s.theme = Some(theme);
+    }
+
+    /// What the small button copies of a message: all of it, as it was written. For each frame, and
+    /// kept only of the message under the mouse.
+    pub fn written(&self, part: Part, text: &str) {
+        let mut s = self.0.borrow_mut();
+        if s.over == Some(Over::Message(part)) {
+            s.written = Some((part, text.to_string()));
+        }
+    }
+
+    /// Something else than a link is meant at this point.
+    fn is_busy(&self, at: Point<Pixels>) -> bool {
+        let s = self.0.borrow();
+        s.drag.as_ref().is_some_and(|d| d.moved) || s.button.is_some_and(|b| b.contains(&at))
     }
 
     /// What `parts` lays out belongs to this thread.

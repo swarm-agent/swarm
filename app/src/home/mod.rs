@@ -25,7 +25,8 @@ pub use deliver::Form;
 pub use models::{NARROW, Picker};
 pub use now::Thread;
 pub use providers::KeyForm;
-use parts::{Tip, heading};
+pub use parts::Tip;
+use parts::heading;
 use sides::Side;
 
 /// What the middle shows.

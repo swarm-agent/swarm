@@ -34,6 +34,7 @@ type Plan struct {
 	// One for each message, and the last one for all after it: calls like those that
 	// Calls makes, and the text to end with.
 	Do, Say []string
+	Hold    int    // milliseconds that it waits at each \f in what it says, which it leaves out
 	Judge   string // a word that is risky: it answers like a check of commands, see package permit
 	// As is a seller and one of its models, such as anthropic/claude-haiku-5-5. Each
 	// step then says it used Used, so what Swarm makes of it can be checked.
@@ -52,7 +53,7 @@ func Parse(model string) (Plan, error) {
 		}
 		return def
 	}
-	p := Plan{num("tokens", 20), num("think", 0), num("rate", 50), num("steps", 1), num("fail", 0), num("redo", 0), num("wait", 0), num("calls", 0), int64(num("full", 0)), int64(num("busy", 0)), v["do"], v["say"], v.Get("judge"), v.Get("as"), v.Get("paid"),
+	p := Plan{num("tokens", 20), num("think", 0), num("rate", 50), num("steps", 1), num("fail", 0), num("redo", 0), num("wait", 0), num("calls", 0), int64(num("full", 0)), int64(num("busy", 0)), v["do"], v["say"], num("hold", 0), v.Get("judge"), v.Get("as"), v.Get("paid"),
 		provider.Usage{Input: int64(num("in", 0)), CacheRead: int64(num("cached", 0)), CacheWrite: int64(num("stored", 0)), CacheWriteLong: int64(num("long", 0)), Output: int64(num("out", 0))}}
 	if p.Rate == 0 {
 		return p, errors.New("the script's rate must be above 0")
@@ -205,7 +206,16 @@ func (c *chat) Step(ctx context.Context, news []provider.Message, out provider.O
 		case <-ctx.Done():
 			return provider.Reply{}, context.Cause(ctx)
 		}
-		out.Text(p.Say[min(max(c.asked, 1), len(p.Say))-1])
+		for i, part := range strings.Split(p.Say[min(max(c.asked, 1), len(p.Say))-1], "\f") {
+			if i > 0 {
+				select {
+				case <-time.After(time.Duration(p.Hold) * time.Millisecond):
+				case <-ctx.Done():
+					return provider.Reply{}, context.Cause(ctx)
+				}
+			}
+			out.Text(part)
+		}
 	}
 	if p.Judge != "" {
 		if _, line, _ := strings.Cut(c.to, "The command:\n"); strings.Contains(line, p.Judge) {

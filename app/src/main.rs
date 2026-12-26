@@ -19,12 +19,14 @@ mod signin;
 mod sound;
 mod state;
 mod swarm;
+mod table;
 mod talk;
 mod text_input;
 mod theme;
 mod update;
 mod voice;
 mod world;
+mod written;
 
 use std::path::PathBuf;
 

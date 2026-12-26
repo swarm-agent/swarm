@@ -303,7 +303,7 @@ impl App {
                     .gap(px(8.))
                     .child(small(&t, a.note.clone()).text_color(t.muted))
                     .when(!a.after.is_empty(), |d| d.child(small(&t, format!("A run begins when no more work went in for {}, and at the latest {} after the first.", span(a.wait), span(5 * a.wait)))))
-                    .when(a.said.trim().chars().count() > 90 || a.said.trim().contains('\n'), |d| d.child(prose(&t, &a.said)))
+                    .when(a.said.trim().chars().count() > 90 || a.said.trim().contains('\n'), |d| d.child(prose(&t, &a.said, false)))
                     .children(w.automated.iter().find(|u| u.group.get("automation") == Some(&a.id)).map(|u| small(&t, format!("{} at list price in the last 30 days", dollars(u.cost_nanos)))))
                     .child(match runs.is_empty() {
                         true => small(&t, if a.same { "It goes on in its thread, so its runs are there." } else { "No runs to show." }),
