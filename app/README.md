@@ -273,9 +273,21 @@ The second needs no sound: it gives `src/own.rs` Swarm's words with mistakes, an
 `examples/over` is **not part of the app and does not work well enough for it**. It has Swarm speak for five minutes into a made-up room, with a microphone that is late, uneven and has another clock, and somebody who
 says "wait, stop", "okay" and coughs. `ears.rs` notices a voice over Swarm's, `reel.rs` makes Swarm quiet and lets it begin again at the last comma, and `over.rs` decides from the words.
 
-- With all steps of AEC3 it became quiet for nothing 1 to 3 times in five minutes and never stopped for its own voice, but it missed 25 or 26 of 27 people who wanted to stop it. The last step of AEC3
-  takes away much of a voice that speaks at the same time.
-- Before that last step (`PLAIN` in `ears.rs`) it became quiet for nothing 3.5 to 72 times, and still missed 23 to 27 of 27. So few are noticed even with a good echo path that the rules here can be wrong too, and not only the echo.
+Each case has four different runs of five minutes in which nobody says anything, and four in which somebody does. The seconds are from the beginning of the voice, the middle one and the longest. Nobody spoke when it
+became quiet or stopped for nothing:
+
+| | missed | quiet for nothing in 5 minutes | stopped for nothing | quiet after | stopped after "wait, stop" | after other words |
+| --- | --- | --- | --- | --- | --- | --- |
+| headphones | 4 of 55 | 0 | 0 | 1.3 (2.9) | 1.9 (2.9) | 1.8 (2.2) |
+| good, as loud | 5 of 55 | 37.5 | 0 | 1.0 (3.2) | 1.0 (1.9) | 1.4 (3.2) |
+| good, 10 dB louder | 10 of 55 | 85.2 | 0 | 1.0 (3.2) | 1.0 (2.0) | 1.3 (3.2) |
+| network, as loud | 13 of 55 | 3.8 | 0 | 1.4 (3.5) | 2.0 (3.1) | 1.9 (3.5) |
+| network, 6 dB louder | 21 of 55 | 7.2 | 0 | 1.4 (3.3) | 2.0 (3.1) | 1.7 (3.3) |
+| network, 12 dB louder | 29 of 55 | 8.2 | 0 | 1.1 (3.0) | 1.3 (3.0) | 1.5 (2.3) |
+
+- Good and as loud, three of the four runs became quiet for nothing 6 to 11 times, and one 126 times: it goes back to the last comma, becomes quiet at the same place again, and does not get past it.
+- This looks for a voice before the last step of AEC3 (`PLAIN` in `ears.rs`). With all steps it became quiet for nothing only 1.0 to 4.2 times where there is an echo, but it missed 15 to 31 of 55 there, and 3 with headphones.
+- A word is looked at once, right after its end. If its beginning was held back and is sent later, the made-up recognizer does not get it, but a real one would. So a few are missed here that would not be.
 - What tells Swarm's voice from the person's best was to compare the waves of what is left with what was played: mostly above 0.3 for Swarm and below it for the person. How loud it is over time tells nothing.
 
 ## In a fresh copy

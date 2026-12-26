@@ -56,7 +56,9 @@ struct Way {
     louder: f64,
 }
 
-const WAYS: [Way; 5] = [
+const WAYS: [Way; 6] = [
+    // Nothing of Swarm gets into the microphone.
+    Way { name: "headphones", late: 0.15, uneven: 0., clock: 0., jumps: None, louder: f64::NEG_INFINITY },
     Way { name: "good: 150 ms late, as loud", late: 0.15, uneven: 0., clock: 0., jumps: None, louder: 0. },
     Way { name: "good, 10 dB louder", late: 0.15, uneven: 0., clock: 0., jumps: None, louder: 10. },
     Way { name: "over the network, as loud", late: 0.25, uneven: 0.2, clock: -2e-4, jumps: Some((60., 0.06)), louder: 0. },
@@ -336,7 +338,8 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
             let (out, news) = ears.heard(&piece, when(t));
             f.took += begun.elapsed().as_secs_f64();
             trusted += usize::from(ears.is_trusted());
-            let from = end.saturating_sub(out.len());
+            // Only whole blocks of 64 samples come back.
+            let from = (end / 64 * 64).saturating_sub(out.len());
             for (i, s) in out.iter().enumerate() {
                 sent[from + i] = *s as f32 / 32768.;
             }
@@ -517,7 +520,7 @@ fn main() {
     ];
     println!("Swarm speaks for 5 minutes. For nothing: how often it became quiet, and stopped, while nobody said anything.\nIn seconds, the middle one and the longest.\n");
     let only = std::env::var("ONLY").ok().and_then(|o| o.parse::<usize>().ok());
-    let seeds = if only.is_some() { 1 } else { 2 };
+    let seeds = if only.is_some() { 1 } else { 4 };
     for (_, way) in WAYS.iter().enumerate().filter(|(i, _)| only.is_none_or(|o| o == *i)) {
         let runs: Vec<(Found, Found)> = std::thread::scope(|s| {
             let all: Vec<_> = (0..seeds).map(|n| { let (swarm, events) = (&swarm, &events); s.spawn(move || (run(way, &swarm[n * 7..], &[], events, 77 + n as u64), run(way, &swarm[n * 7..], events, events, 99 + n as u64))) }).collect();
