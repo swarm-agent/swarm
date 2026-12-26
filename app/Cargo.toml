@@ -10,6 +10,15 @@ libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 unicode-segmentation = "1.12"
+# For src/finished: runs the model for the end of a turn, and tells a voice from a noise. Both only Rust.
+# The exact versions, because the numbers of bench/finished are theirs.
+rten = { version = "=0.28.0", default-features = false, features = ["onnx_format"] }
+rten-tensor = "=0.28.0"
+earshot = "=1.2.2"
+
+[dev-dependencies]
+# Reads the clips of bench/finished.
+claxon = "0.4"
 
 # gpui 0.2.2 pulls xattr 0.2.3, which uses libc::ENOATTR; libc 0.2.191 removed
 # it on Linux. The vendored copy maps it to ENODATA (the same value there).

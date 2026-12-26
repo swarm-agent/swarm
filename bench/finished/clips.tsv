@@ -1,0 +1,171 @@
+# MADE, NOT REAL SPEECH. Every clip was spoken by a computer voice (Google, gemini-3.8-flash-tts) from a text written for this,
+# on 2026-12-26. Real people hesitate in other ways, so these numbers say less than a real microphone does.
+# Each line is one pause in one file: the model gets the file up to that millisecond, and must say whether the person
+# is finished. Pauses in a file were made as long as it says here, in seconds. The words are what another model of
+# Google (gemini-3.1-flash-lite) heard in just that part, with its mistakes and its full stops.
+# t: these were seen while the numbers and lists in src/finished were made. k: these were only made and judged after that.
+# set	file	until ms	is	kind	language	voice	pause	words
+t	a00.flac	1240	open	half	en	Kore	0.3	Can you look at the parser?
+t	a01.flac	990	open	half	en	Puck	0.6	I think we should
+t	a02.flac	1310	open	half	en	Charon	1	Start a new agent because
+t	a03.flac	1970	open	list	en	Leda	1.5	We need a login page.
+t	a03.flac	4980	open	list	en	Leda	2.2	We need a login page, a page for the settings.
+t	a03.flac	8870	finished	list	en	Leda	2.2	We need a login page, a page for the settings, and a page for the costs.
+t	a04.flac	1130	open	question	en	Orus	3.0	Does the build work now?
+t	a04.flac	5210	finished	question	en	Orus	3.0	Does the build work now? Or is it still broken?
+t	a05.flac	980	open	um	en	Zephyr	0.3	Could you um
+t	a05.flac	2540	finished	um	en	Zephyr	0.3	Could you um open the last poll request?
+t	a06.flac	1190	open	open	en	Fenrir	0.6	Listen, why don't you
+t	a07.flac	2890	open	open	en	Aoede	1	So what I actually wanted was uh
+t	a08.flac	1300	open	open	en	Umbriel	1.5	Please rename the
+t	a09.flac	1760	finished	whole	en	Iapetus	0	run all the tests again.
+t	a10.flac	2130	finished	whole	en	Despina	0	What did the last agent change?
+t	a11.flac	810	finished	whole	en	Algenib	0	That looks good to me.
+t	a12.flac	1260	finished	whole	en	Gacrux	0	Push it to the branch.
+t	a13.flac	640	finished	word	en	Sulafat	0	Yes.
+t	a14.flac	670	finished	word	en	Schedar	0	Stop.
+t	a15.flac	580	finished	word	en	Kore	0	Thanks.
+t	a16.flac	1680	open	half	de	Puck	2.2	Kannst du bitte den Fehler suchen?
+t	a16.flac	5300	finished	half	de	Puck	2.2	Kannst du bitte den Fehler suchen, der seit gestern da ist?
+t	a17.flac	1050	open	open	de	Leda	3.0	Ich möchte, dass du die
+t	a18.flac	1120	finished	whole	de	Orus	0	Mach das bitte noch einmal.
+t	a19.flac	1780	open	half	fr	Zephyr	0.3	Je voudrais que tu um
+t	a19.flac	3110	finished	half	fr	Zephyr	0.3	Je voudrais que tu euh regarde ce fichier.
+t	a20.flac	1020	open	half	en	Achernar	0.6	Take the first task.
+t	a21.flac	1650	open	half	en	Achird	1	Can you show me the costs?
+t	a22.flac	1470	open	half	en	Algieba	1.5	When the tests are green,
+t	a23.flac	1700	open	half	en	Alnilam	2.2	The button should be blue, but
+t	a24.flac	1930	open	half	en	Autonoe	3.0	If the server does not answer,
+t	a25.flac	2130	open	half	en	Callirrhoe	0.3	I want you to write a
+t	a26.flac	2150	open	half	en	Enceladus	0.6	go through every file and
+t	a27.flac	1850	open	half	en	Erinome	1	Maybe it would be better to
+t	a28.flac	1880	open	half	en	Laomedeia	1.5	The problem with this idea is
+t	a29.flac	970	open	half	en	Rasalgethi	2.2	Open the settings.
+t	a30.flac	990	open	list	en	Sadachbia	3.0	Check the windows.
+t	a30.flac	4800	open	list	en	Sadachbia	0.3	Check the windows, the menus.
+t	a30.flac	6380	finished	list	en	Sadachbia	0.3	check the windows, the menus, and all of the icons.
+t	a31.flac	1410	open	list	en	Sadaltager	0.6	The colors are red,
+t	a31.flac	2620	open	list	en	Sadaltager	1	The colors are red, green,
+t	a31.flac	4180	finished	list	en	Sadaltager	1	The colors are red, green, and yellow.
+t	a32.flac	1590	open	list	en	Vindemiatrix	1.5	First, update the docs.
+t	a32.flac	3930	open	list	en	Vindemiatrix	2.2	First, update the docs. Then build the app.
+t	a32.flac	7200	finished	list	en	Vindemiatrix	2.2	First, update the docs. Then build the app, and then send me a picture.
+t	a33.flac	1760	open	question	en	Zubenelgenubi	3.0	Is that a bug in our code?
+t	a33.flac	5820	finished	question	en	Zubenelgenubi	3.0	Is that a bug in our code or in the library?
+t	a34.flac	1500	open	question	en	Pulcherrima	0.3	Did you change the API?
+t	a34.flac	3350	finished	question	en	Pulcherrima	0.3	Did you change the API? And does the old client still work?
+t	a35.flac	1590	open	question	en	Achird	0.6	What happens if I close the window?
+t	a35.flac	3640	finished	question	en	Achird	0.6	What happens if I close the window while an agent is still working?
+t	a36.flac	1970	open	um	en	Algieba	1	I would like to um
+t	a36.flac	4490	finished	um	en	Algieba	1	I would like to um see the numbers from yesterday.
+t	a37.flac	1140	open	um	en	Alnilam	1.5	Let's use uh
+t	a37.flac	3990	finished	um	en	Alnilam	1.5	Let's use uh the second version of the design.
+t	a38.flac	1450	open	um	en	Autonoe	2.2	thing is, um
+t	a39.flac	1160	open	open	en	Achernar	3.0	Listen, why don't you
+t	a40.flac	1100	open	open	en	Callirrhoe	0.3	Could you maybe
+t	a41.flac	1280	open	open	en	Enceladus	0.6	I was thinking about the um
+t	a42.flac	1620	open	open	en	Erinome	1	Hey, how about we
+t	a43.flac	2110	open	open	en	Laomedeia	1.5	It works on my computer, but
+t	a44.flac	1170	open	open	en	Rasalgethi	2.2	Tell the other agent that
+t	a45.flac	2280	finished	whole	en	Sadachbia	0	Why don't you start with the smallest one?
+t	a46.flac	1720	finished	whole	en	Sadaltager	0	Make the text a little bigger?
+t	a47.flac	1710	finished	whole	en	Vindemiatrix	0	How many agents are working right now?
+t	a48.flac	1870	finished	whole	en	Zubenelgenubi	0	I don't know what that is for.
+t	a49.flac	1740	finished	whole	en	Pulcherrima	0	Delete the old branch and start over.
+t	a50.flac	1400	finished	whole	en	Achernar	0	What are you waiting for?
+t	a51.flac	1620	finished	whole	en	Achird	0	No, that is not what I meant.
+t	a52.flac	1790	finished	whole	en	Algieba	0	Never mind, leave it as it is.
+t	a53.flac	1730	finished	whole	en	Callirrhoe	0	This is the file I was looking for.
+t	a54.flac	1410	finished	whole	en	Enceladus	0	Which one do you want me to log in with?
+t	a55.flac	840	finished	whole	en	Erinome	0	Let's go with that.
+t	a56.flac	2270	finished	whole	en	Laomedeia	0	Is there anything that you still need from me?
+t	a57.flac	330	finished	word	en	Alnilam	0	Okay.
+t	a58.flac	640	finished	word	en	Autonoe	0	No.
+t	a59.flac	620	finished	word	en	Rasalgethi	0	continue
+t	a60.flac	410	finished	word	en	Sadachbia	0	Why?
+t	a61.flac	710	finished	word	en	Vindemiatrix	0	Exactly.
+t	a62.flac	1010	open	half	de	Sadaltager	3.0	Schau dir mal die Tests an.
+t	a62.flac	5210	finished	half	de	Sadaltager	3.0	Schau dir mal die Tests an. Und sag mir, welche nicht gehen.
+t	a63.flac	1780	open	half	de	Pulcherrima	0.3	Ich glaube, wir sollten
+t	a63.flac	3290	finished	half	de	Pulcherrima	0.3	Ich glaube, wir sollten das ganz anders machen.
+t	a64.flac	1460	open	open	de	Zubenelgenubi	0.6	Kannst du vielleicht noch das
+t	a65.flac	1560	finished	whole	de	Achernar	0	Wie viel hat das gestern gekostet?
+t	a66.flac	1870	finished	whole	de	Algieba	0	Nein, das war schon richtig so.
+t	a67.flac	1430	open	half	fr	Achird	1	Est-ce que tu peux ouvrir la page ?
+t	a67.flac	3400	finished	half	fr	Achird	1	Est-ce que tu peux ouvrir la page et changer la couleur ?
+t	a68.flac	1330	finished	whole	fr	Erinome	0	Montre-moi les derniers changements.
+t	a69.flac	1450	open	half	es	Alnilam	1.5	Quiero que mires el código
+t	a69.flac	4290	finished	half	es	Alnilam	1.5	Quiero que mires el código y que me digas qué falla.
+t	a70.flac	2350	finished	whole	es	Autonoe	0	Empieza otra vez desde el principio.
+k	b00.flac	1300	open	half	en	Puck	0.3	Look into the log files.
+k	b00.flac	2830	finished	half	en	Puck	0.3	Look into the log files and find out when it crashed.
+k	b01.flac	990	open	half	en	Kore	0.6	We could also
+k	b02.flac	1410	open	half	en	Charon	1	Once the download is finished,
+k	b03.flac	2340	open	half	en	Leda	1.5	I don't like the font because
+k	b04.flac	1000	open	half	en	Orus	2.2	Please send me the
+k	b05.flac	2380	open	half	en	Zephyr	3.0	Write a test for the login, but
+k	b06.flac	1550	open	half	en	Fenrir	0.3	My idea was that uh
+k	b07.flac	790	open	half	en	Aoede	0.6	Let me know
+k	b08.flac	1910	open	half	en	Umbriel	1	The search should also find
+k	b09.flac	2270	open	half	en	Iapetus	1.5	Add a new column to uh
+k	b10.flac	1590	open	half	en	Despina	2.2	If you have time later,
+k	b11.flac	1640	open	list	en	Algenib	3.0	I want to see the name
+k	b11.flac	5220	open	list	en	Algenib	0.3	I want to see the name, the date.
+k	b11.flac	6400	finished	list	en	Algenib	0.3	I want to see the name, the date, and the size.
+k	b12.flac	1860	open	list	en	Gacrux	0.6	It needs to run on Linux.
+k	b12.flac	3340	open	list	en	Gacrux	1	It needs to run on Linux, on Windows,
+k	b12.flac	5230	finished	list	en	Gacrux	1	It needs to run on Linux, on Windows, and on a Mac.
+k	b13.flac	870	open	list	en	Sulafat	1.5	Ask Anna
+k	b13.flac	2860	open	list	en	Sulafat	2.2	ask Anna Peter
+k	b13.flac	6140	finished	list	en	Sulafat	2.2	ask Anna, Peter, and maybe Tom.
+k	b14.flac	1250	open	question	en	Schedar	3.0	Should we do it today?
+k	b14.flac	5730	finished	question	en	Schedar	3.0	Should we do it today or wait until Monday?
+k	b15.flac	1580	open	question	en	Kore	0.3	Can you explain that error?
+k	b15.flac	3410	finished	question	en	Kore	0.3	Can you explain that error and how I could avoid it?
+k	b16.flac	2230	open	question	en	Leda	0.6	Where do you keep the pictures?
+k	b16.flac	4070	finished	question	en	Leda	0.6	Where do you keep the pictures? And who can see them?
+k	b17.flac	870	open	um	en	Puck	1	que mi, uh,
+k	b17.flac	3430	finished	um	en	Puck	1	que mi, uh, go back to what we had before.
+k	b18.flac	1600	open	um	en	Orus	1.5	It should be um
+k	b18.flac	4900	finished	um	en	Orus	1.5	It should be um something like 200 pixels.
+k	b19.flac	2360	open	um	en	Aoede	2.2	I am looking for the uh
+k	b19.flac	6260	finished	um	en	Aoede	2.2	I am looking for the uh the page with the invoices.
+k	b20.flac	1600	open	open	en	Fenrir	3.0	Hmm, why don't we
+k	b21.flac	810	open	open	en	Charon	0.3	Actually, can you
+k	b22.flac	1240	open	open	en	Iapetus	0.6	I need you to look at the
+k	b23.flac	2520	open	open	en	Despina	1	And then there is also the um
+k	b24.flac	2970	open	open	en	Gacrux	1.5	Everything is fine, except for
+k	b25.flac	1980	open	open	en	Sulafat	2.2	What I don't understand is why
+k	b26.flac	1810	finished	whole	en	Zephyr	0	Why don't we just ask the others?
+k	b27.flac	1390	finished	whole	en	Umbriel	0	Put the logo on the right side.
+k	b28.flac	1780	finished	whole	en	Algenib	0	Did anybody look at this before?
+k	b29.flac	1860	finished	whole	en	Schedar	0	I think that is all for today.
+k	b30.flac	3450	finished	whole	en	Kore	0	close all the windows that I don't need.
+k	b31.flac	1120	finished	whole	en	Puck	0	Who are you talking to?
+k	b32.flac	1930	finished	whole	en	Leda	0	The second one looks much nicer.
+k	b33.flac	1120	finished	whole	en	Orus	0	Can you say that again?
+k	b34.flac	1090	finished	whole	en	Aoede	0	Forget what I just said.
+k	b35.flac	2070	finished	whole	en	Fenrir	0	That is exactly what I was thinking of.
+k	b36.flac	1470	finished	whole	en	Charon	0	Please don't change anything else.
+k	b37.flac	1160	finished	whole	en	Iapetus	0	How long is this going to take?
+k	b38.flac	1380	finished	whole	en	Despina	0	Try it with the bigger model.
+k	b39.flac	990	finished	word	en	Gacrux	0	Yeah.
+k	b40.flac	490	finished	word	en	Sulafat	0	Wait.
+k	b41.flac	810	finished	word	en	Zephyr	0	Perfect.
+k	b42.flac	500	finished	word	en	Umbriel	0	tomorrow
+k	b43.flac	320	finished	word	en	Schedar	0	Really?
+k	b44.flac	1320	open	half	de	Kore	3.0	Wenn der Test fertig ist,
+k	b44.flac	5800	finished	half	de	Kore	3.0	Wenn der Test fertig ist, schick mir bitte das Ergebnis.
+k	b45.flac	1310	open	half	de	Charon	0.3	Ändere die Farbe von dem Knopf.
+k	b45.flac	2740	finished	half	de	Charon	0.3	Ändere die Farbe von dem Knopf und mach ihn etwas größer.
+k	b46.flac	1870	open	open	de	Aoede	0.6	Ich wollte eigentlich nur ähm
+k	b47.flac	1640	finished	whole	de	Fenrir	0	Zeig mir, was du geändert hast.
+k	b48.flac	1680	finished	whole	de	Leda	0	Das gefällt mir schon viel besser.
+k	b49.flac	1790	open	half	fr	Iapetus	1	Il faudrait que tu
+k	b49.flac	4160	finished	half	fr	Iapetus	1	Il faudrait que tu corrige cette erreur.
+k	b50.flac	1520	finished	whole	fr	Sulafat	0	Combien de temps est-ce que ça va prendre ?
+k	b51.flac	1760	open	half	es	Despina	1.5	Abre el archivo
+k	b51.flac	4610	finished	half	es	Despina	1.5	Abre el archivo y borra la última línea.
+k	b52.flac	1200	finished	whole	es	Orus	0	Eso es todo por hoy.
+k	b53.flac	1370	open	open	it	Gacrux	2.2	Vorrei che tu
+k	b54.flac	1480	finished	whole	it	Puck	0	Fammi vedere il risultato.

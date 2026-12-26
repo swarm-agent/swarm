@@ -5,6 +5,9 @@ mod app;
 mod chat;
 mod computers;
 mod example;
+// Voice mode does not use it yet, only bench/finished does.
+#[allow(dead_code)]
+mod finished;
 mod growing;
 mod heard;
 mod home;
@@ -47,6 +50,7 @@ const USAGE: &str = "swarm-app opens Swarm in a window, and starts it if it is n
   --try           a new, empty Swarm that is gone when the window closes, with a bar
                   to begin again or to fill it with a made-up busy day
   --version       say which version this is
+  --licenses      show the licenses of what others made for hearing when somebody has finished
 ";
 
 fn main() {
@@ -77,6 +81,10 @@ fn main() {
             "--take-over" => arrival = update::Arrival::new(),
             "--version" => {
                 println!("swarm-app {}", env!("CARGO_PKG_VERSION"));
+                return;
+            }
+            "--licenses" => {
+                print!("{}", finished::LICENSES);
                 return;
             }
             _ => {

@@ -68,6 +68,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `bench/provider` | checks a provider with real calls; the same checks for every one |
 | `bench/services` | keys, the provider in use, tools, faults and long conversations of the services with a plain API, which a stand-in plays by their documentation |
 | `bench/voice` | hearing and speaking: who does it, both streams, every fault, what it costs, that nothing is kept, and how long a word takes, with a script, a made-up service and the stand-ins of real ones |
+| `bench/finished` | how often the app is wrong about whether somebody has finished speaking and whether a sound is a voice, and how long that takes, with made speech |
 | `bench/claudecode` | breaks the connection of Claude Code on purpose; free |
 | `docs/api.md` | the API for client authors |
 | `docs/merging.md` | how finished work gets into your branch, and when it does not |
@@ -168,4 +169,5 @@ and every benchmark that uses no plan. It ends with a few lines: the commit, **G
 
 ## License
 
-Apache-2.0, see [LICENSE](LICENSE). `app/patches` holds changed copies of two libraries with their own licenses.
+Apache-2.0, see [LICENSE](LICENSE). `app/patches` holds changed copies of two libraries with their own licenses,
+and `app/src/finished` a model of others: see [LICENSES.txt](app/src/finished/LICENSES.txt).

@@ -140,6 +140,24 @@ you leave it, with Escape while nothing is read aloud. It can only be on in one 
   thread has the waves in the list too. **Read aloud** and the microphone elsewhere make it pause.
 - It uses the model of the thread and how hard that thinks as they are. The model knows that a message was spoken from a [mark](../docs/api.md#messages-that-are-spoken); one that is typed has none.
 
+### Whether somebody has finished
+
+`src/finished` says how sure it is that the person has finished speaking, and whether a sound is a voice. **Voice mode does not use it yet.** It runs in the
+app, on the processor and without a network, and nothing has to be installed.
+
+- **To ask**: keep one `Finished::new(tell)`. When a pause has lasted 0.2 seconds, call `ask(n, turn, words)` once, with all sound of the turn at 16 kHz and the words
+  so far. `tell` gets an `Answer` with that `n` on the thread of `Finished`: `sure` is from 0 to 1. If the person went on meanwhile, ask again at the next pause and
+  ignore the old `n`. It can be wrong both ways, so below 0.5 wait longer, but not without end.
+- **The sound** goes to [Smart Turn v3.2](https://github.com/pipecat-ai/smart-turn), run by [rten](https://github.com/robertknight/rten), which is only Rust. Another model
+  takes its place with the trait `Listens` and `Finished::with`.
+- **The words** (`words.rs`) know English and German endings that leave a sentence open, such as "why don't you", "because" and "um". In other languages they say next to nothing, and the
+  sound decides. A new language is one more list there.
+- **A voice or a noise**: `Voiced::hear` takes the next sound at 16 kHz and gives a number for every 16 milliseconds; from `VOICE` on it is a voice. That is
+  [Earshot](https://github.com/pykeio/earshot). A cough, and a noise as loud as the voice, still pass for one.
+- It makes the app 12 MB larger, 9 of them the model, once voice mode uses it. `swarm-app --licenses` shows the licenses.
+- `go run ./bench/finished` counts both kinds of errors, compares the voice detection with loudness, and takes the time. **Its speech is made by a computer voice**, so
+  it says less than a real microphone does. `bench/finished/clips.tsv` has every clip.
+
 ## Automations
 
 The page says for each one what starts it, when it runs next and how the last run went. By the
@@ -271,6 +289,8 @@ environment for agents that work on Swarm has
 | `src/heard.rs` | which letter of a text that is read aloud is heard now, and how loud it is |
 | `src/spoken.rs` | what a talk looks like. It is given the words, how loud it is and whose turn it is, and knows no thread |
 | `src/turns.rs` | voice mode: whose turn it is, and when it goes on. It knows no window, no thread and no sound |
+| `src/finished` | how sure it is that somebody has finished speaking, and whether a sound is a voice. Voice mode does not use it yet |
+| `examples/finished.rs` | asks that for `bench/finished`; not part of the app |
 | `src/mode.rs` | voice mode in the window: the thread, the box, the microphone and the voice do what `src/turns.rs` says |
 | `src/talk.rs` | the microphone in the box, reading an answer aloud, and what is wrong with them |
 | `src/onboarding.rs` | the first start: a conversation that ends with your projects |
