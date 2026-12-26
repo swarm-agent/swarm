@@ -4,6 +4,8 @@ mod aloud;
 mod app;
 mod chat;
 mod computers;
+#[allow(dead_code)] // until voice mode can be talked over
+mod echo;
 mod example;
 // Voice mode only uses `voiced` yet, the rest only bench/finished does.
 #[allow(dead_code)]
@@ -14,6 +16,8 @@ mod home;
 mod kit;
 mod mode;
 mod onboarding;
+#[allow(dead_code)] // the same
+mod own;
 mod permit;
 mod place;
 mod providers;
@@ -50,7 +54,8 @@ const USAGE: &str = "swarm-app opens Swarm in a window, and starts it if it is n
   --try           a new, empty Swarm that is gone when the window closes, with a bar
                   to begin again or to fill it with a made-up busy day
   --version       say which version this is
-  --licenses      show the licenses of what others made for hearing when somebody has finished
+  --licenses      show the licenses of what others made for hearing: when somebody has finished, and
+                  what of a sound is the loudspeaker
 ";
 
 fn main() {

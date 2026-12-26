@@ -249,6 +249,21 @@ or FAIL and the reason.
 - This needs Linux with Xvfb, i3, xdotool and Mesa's software driver for Vulkan, and ALSA's `libasound.so.2`. If that is not the
   `lvp_icd` in `/usr/share/vulkan/icd.d`, name its file in `VK_ICD_FILENAMES`.
 
+## Measuring the echo
+
+    curl -L https://www.openslr.org/resources/31/dev-clean-2.tar.gz | tar xz -C FOLDER    # 126 MB of recorded speech, CC BY 4.0
+    cargo run --release --example echo -- FOLDER [SOUNDS]
+    cargo run --release --example own
+
+The first mixes two people, one of them as Swarm out of a loudspeaker in a room, and says how much of each is left: with a microphone that is late,
+uneven, loses sound, or has another clock, and with Swarm up to 20 decibels louder. It takes some minutes. The room, the delays and the loudspeaker are made up, so a real one can be
+worse. SOUNDS keeps every mix to listen to.
+
+In these mixes the first 1 to 3 seconds of Swarm's first answer, and some seconds after the delay jumps, still have echo in them. While both speak and Swarm is 10 decibels
+louder, a speech recognizer got only about a third of the person's words, so a voice can be noticed there, but not understood: Swarm has to stop first.
+
+The second needs no sound: it gives `src/own.rs` Swarm's words with mistakes, and the person's in between. `cmd/check` runs neither.
+
 ## In a fresh copy
 
 From nothing, Cargo builds the app's libraries for minutes and fills gigabytes, in every copy.
@@ -291,6 +306,8 @@ environment for agents that work on Swarm has
 | `src/aloud.rs` | what of an answer is said |
 | `src/growing.rs` | what of an answer can be said while it is still written |
 | `src/heard.rs` | which letter of a text that is read aloud is heard now, and how loud it is |
+| `src/echo.rs` | takes what the loudspeaker plays out of what the microphone hears, with WebRTC's AEC3 in Rust. Voice mode does not use it yet |
+| `src/own.rs` | which of the words heard while Swarm speaks are the person's. Voice mode does not use it yet |
 | `src/spoken.rs` | what a talk looks like. It is given the words, how loud it is and whose turn it is, and knows no thread |
 | `src/turns.rs` | voice mode: whose turn it is, and when it goes on. It knows no window, no thread and no sound |
 | `src/finished` | how sure it is that somebody has finished speaking, and whether a sound is a voice. Voice mode only uses the second yet |
@@ -313,4 +330,5 @@ environment for agents that work on Swarm has
 | `src/text_input.rs` | the text field |
 | `src/update.rs` | a newer build of the app: seeing it, and going over to it |
 | `libs.sh` | the libraries for a fresh copy, already built |
+| `examples/echo.rs`, `examples/own.rs` | measure `src/echo.rs` and `src/own.rs`; not part of the app |
 | `patches` | GPUI 0.2.2 and two libraries of it, with a small fix each; see `Cargo.toml` |

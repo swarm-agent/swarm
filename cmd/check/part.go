@@ -16,6 +16,8 @@ var covers = map[string][]string{
 	"app/":                          {"app"},
 	"app/src/finished/":             {"finished", "app"},
 	"app/examples/":                 {"finished"},
+	"app/examples/echo.rs":          {}, // needs recorded speech, see app/README.md
+	"app/examples/own.rs":           {},
 	"internal/work/":                {"work"},
 	"internal/run/":                 {"work"},
 	"internal/tools/":               {"work"},

@@ -170,4 +170,4 @@ and every benchmark that uses no plan. It ends with a few lines: the commit, **G
 ## License
 
 Apache-2.0, see [LICENSE](LICENSE). `app/patches` holds changed copies of two libraries with their own licenses,
-and `app/src/finished` a model of others: see [LICENSES.txt](app/src/finished/LICENSES.txt).
+and `app/src/finished` a model of others: see [LICENSES.txt](app/src/finished/LICENSES.txt), which also has the license of what takes the echo out.
