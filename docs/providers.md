@@ -52,7 +52,9 @@ results as the news of the next step.
 - `Setup.History` is enough to continue, also without `State`: Swarm may have been
   killed, or the person may have changed to this provider in the middle.
 - `State` is the provider's own. Swarm saves it and gives it back unchanged, only
-  to the same provider. Keep signed thinking and conversation IDs there.
+  to the same provider. Keep signed thinking and conversation IDs there. Claude Code
+  goes on with its own copy of the conversation, also as another of its models, and is told what
+  others did since. If Swarm made the history shorter (`Setup.Shorter`), it is told that one anew.
 - Errors are a `provider.Error` whose kind says what can be done. Trying again
   inside a step is the provider's job, because only it knows the service.
 - `Reply.Seller` says whose prices count, and `Reply.Paid` whether a plan covers the step.
@@ -88,7 +90,7 @@ The kind of a `provider.Error` decides what happens:
 | `Bad` | asking again gives the same | ends the step |
 
 After each of them the next message goes on with the conversation. `Limit` and `Busy` are no failure: the core closes the
-conversation, waits until `Until`, or a little longer each time, and makes the same step again.
+conversation, waits until `Until`, or a little longer each time, and makes the same step again. If the person chooses another model, it does not wait any longer.
 
 **How full it is.** `Model.Context` is how many tokens a model holds and `Reply.Used` how many of them the conversation
 takes after a step. Both are 0 if that is not known, and `Context` also if the provider makes room by itself, as Claude Code
@@ -97,10 +99,10 @@ does. `Set.Model` gives the first, and `used` in the table `steps` has the secon
 ## A conversation that gets too long
 
 `internal/core/shorter.go` makes it shorter for the model. It is the same for tasks and chats and for every provider that gives `Used` with a
-`Context`, or `Full`. Claude Code gives neither: it does this itself.
+`Context`, or `Full`. Claude Code does this itself. It only gives `Full` if what it is told at once is too much, such as all that another provider did.
 
-- **When.** Before a step that would begin with 80 % of `Context` taken, or when the service says `Full`. The second is enough if one of
-  the numbers is not known or too high.
+- **When.** Before a step that would begin with 80 % of `Context` taken, or when the service says `Full`. Only what the model
+  itself counted says how much is taken. After a change to a model that has counted nothing, Swarm guesses it, at three bytes for a token.
 - **What the model gets then.** One message with what was asked, word for word, and with notes; after it the last steps as they were, up to
   a quarter of the room. The first message and the newest have precedence if what was asked is more than an eighth of the room (at most 60 KB);
   a very long one loses its middle, and older ones are only in the notes. The cut is always before an answer of the model, so its calls keep their results.

@@ -83,6 +83,16 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		return c.Create(r.Context(), in)
 	})
 	on("GET /v1/sessions/{id}", func(r *http.Request) (any, error) { return c.Session(r.Context(), r.PathValue("id")) })
+	on("PUT /v1/sessions/{id}/model", func(r *http.Request) (any, error) {
+		if byAgent(r.Context()) {
+			return nil, core.Refuse("only the person changes the model of a session, not a command of an agent")
+		}
+		var in wire.Agent
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		return c.SetModel(r.Context(), r.PathValue("id"), in)
+	})
 	on("GET /v1/sessions/{id}/messages", func(r *http.Request) (any, error) {
 		after, err := num(r, "after", 0, 1<<31)
 		if err != nil {

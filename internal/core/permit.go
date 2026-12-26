@@ -193,15 +193,8 @@ func (c *Core) ask(id string, a wire.Ask, owes bill) (waits bool, err error) {
 
 // answered waits for the person's answer. It is empty if ctx ended first.
 func (c *Core) answered(ctx context.Context, id string, idle func()) (string, error) {
-	news := make(chan struct{}, 1)
-	c.mu.Lock()
-	c.asked[id] = news
-	c.mu.Unlock()
-	defer func() {
-		c.mu.Lock()
-		delete(c.asked, id)
-		c.mu.Unlock()
-	}()
+	news, done := c.listen(id)
+	defer done()
 	long := time.After(hangUpAfter)
 	for {
 		s, err := c.session(ctx, id)
@@ -225,7 +218,20 @@ func (c *Core) answered(ctx context.Context, id string, idle func()) (string, er
 	}
 }
 
-// nudge makes agents look for their answer.
+// listen gives an agent that waits for the person what nudge sends.
+func (c *Core) listen(id string) (news chan struct{}, done func()) {
+	news = make(chan struct{}, 1)
+	c.mu.Lock()
+	c.asked[id] = news
+	c.mu.Unlock()
+	return news, func() {
+		c.mu.Lock()
+		delete(c.asked, id)
+		c.mu.Unlock()
+	}
+}
+
+// nudge makes agents look for their answer, or for another model while they rest.
 func (c *Core) nudge(ids ...string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

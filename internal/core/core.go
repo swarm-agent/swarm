@@ -56,7 +56,7 @@ type Core struct {
 	runs    map[string]*run
 	lanes   map[string]chan struct{} // for each repository: who lands work there now
 	free    chan struct{}            // see freed
-	asked   map[string]chan struct{} // agents that wait for the person's answer
+	asked   map[string]chan struct{} // agents that wait for the person's answer, or rest
 	closing bool
 	held    chan struct{}    // while no agent may begin; see hold.go
 	later   map[string]*Live // who begins after that
@@ -558,18 +558,49 @@ func (c *Core) checkSetting(ctx context.Context, s wire.Setting) error {
 		if err := into(&a); err != nil || a.Model == "" {
 			return err
 		}
-		if err := c.providers.Check(a.Model); err != nil {
-			return Refused{err}
-		}
-		for _, p := range c.providers.Status(ctx) {
-			for _, m := range p.Models {
-				if m.ID == a.Model && a.Effort != "" && !slices.Contains(m.Efforts, a.Effort) {
-					return refuse("%s does not know the effort %q; it has: %s", m.Name, a.Effort, cmp.Or(strings.Join(m.Efforts, ", "), "none to choose"))
-				}
-			}
-		}
+		return c.checkModel(ctx, a)
 	}
 	return nil
+}
+
+// checkModel is for a model that the person chooses for later.
+func (c *Core) checkModel(ctx context.Context, a wire.Agent) error {
+	if err := c.providers.Check(a.Model); err != nil {
+		return Refused{err}
+	}
+	if m, ok := c.providers.Model(ctx, a.Model); ok && a.Effort != "" && !slices.Contains(m.Efforts, a.Effort) {
+		return refuse("%s does not know the effort %q; it has: %s", m.Name, a.Effort, cmp.Or(strings.Join(m.Efforts, ", "), "none to choose"))
+	}
+	return nil
+}
+
+// SetModel chooses what a session uses from its next step on.
+func (c *Core) SetModel(ctx context.Context, id string, a wire.Agent) (s wire.Session, err error) {
+	if a.Model == "" {
+		return s, refuse("choose a model for the session")
+	}
+	if err := c.checkModel(ctx, a); err != nil {
+		return s, err
+	}
+	name, _, _ := strings.Cut(a.Model, "/")
+	if p := c.providers.One(ctx, name); !p.Ready {
+		return s, refuse("%s cannot be used now: %s", p.Name, p.Problem)
+	}
+	rested := false
+	err = c.write(ctx, nil, func(t *Tx) error {
+		s, err = t.change(id, func(s *sessionRow) error {
+			if rested = s.Model != a.Model && s.Rests > 0; rested { // it waited for the old one
+				s.Rests, s.Error = 0, ""
+			}
+			s.Model, s.Effort = a.Model, a.Effort
+			return nil
+		})
+		return err
+	})
+	if err == nil && rested {
+		c.nudge(id)
+	}
+	return s, err
 }
 
 func (t *Tx) setting(s wire.Setting) error {

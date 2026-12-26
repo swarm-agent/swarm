@@ -106,6 +106,15 @@ func size(list []provider.Message) (n int) {
 	return
 }
 
+// fixed is the size of what comes before every conversation.
+func fixed(set provider.Setup) int {
+	n := len(set.System)
+	for _, k := range set.Tools {
+		n += len(k.Name) + len(k.Description) + len(k.Schema)
+	}
+	return n
+}
+
 func tokens(list []provider.Message) int64 { return int64(float64(size(list)) / usualBytes) }
 
 // middle cuts out the middle of a text that is too long.
@@ -129,6 +138,21 @@ func (c *Core) used(ctx context.Context, s wire.Session, h digest, step int) (n 
 	}
 	since, err := c.talk(ctx, s, h, last+1, step-1)
 	return n + tokens(since), err
+}
+
+// moved says whether another model than that of the session gave the last answer.
+func (c *Core) moved(ctx context.Context, s wire.Session) (yes bool, err error) {
+	err = c.r.QueryRowContext(context.WithoutCancel(ctx), "select model<>? from messages where session=? and role=? order by n desc limit 1", s.Model, s.ID, provider.Assistant).Scan(&yes)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return
+}
+
+// guess is used for a model that has not counted anything of the conversation yet.
+func (c *Core) guess(ctx context.Context, s wire.Session, set provider.Setup, h digest, step int) (int64, error) {
+	list, err := c.talk(ctx, s, h, 0, step-1)
+	return int64(float64(fixed(set))/usualBytes) + tokens(list), err
 }
 
 func isFull(err error) bool {
@@ -210,10 +234,7 @@ func (c *Core) plan(ctx context.Context, s wire.Session, set provider.Setup, h d
 	if err = c.r.QueryRowContext(context.WithoutCancel(ctx), "select count(*) from shorter where session=? and made=?", s.ID, t.step).Scan(&times); err != nil {
 		return
 	}
-	fixed := len(set.System)
-	for _, k := range set.Tools {
-		fixed += len(k.Name) + len(k.Description) + len(k.Schema)
-	}
+	fixed := fixed(set)
 	now := fixed + len(h.text) + size(h.of(all))
 	// All sizes are in bytes. How many make a token, the conversation so far tells best.
 	room := now

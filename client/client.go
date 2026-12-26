@@ -149,6 +149,12 @@ func (c *Client) Session(ctx context.Context, id string) (s wire.Session, err er
 	return
 }
 
+// SetModel chooses the model and effort for a session's next step.
+func (c *Client) SetModel(ctx context.Context, id string, in wire.Agent) (s wire.Session, err error) {
+	err = c.call(ctx, "PUT", "/sessions/"+url.PathEscape(id)+"/model", in, &s)
+	return
+}
+
 func (c *Client) Send(ctx context.Context, session, key, text string) (m wire.Message, err error) {
 	err = c.call(ctx, "POST", "/sessions/"+url.PathEscape(session)+"/messages", map[string]string{"key": key, "text": text}, &m)
 	return

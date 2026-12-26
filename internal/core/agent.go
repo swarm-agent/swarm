@@ -197,7 +197,6 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 	} else if bench != nil {
 		set.System, set.Tools = bench.System(), bench.Tools()
 	}
-	set.Model, set.Effort = s.Model, s.Effort
 	defer func() {
 		hangUp()
 		c.hub.mu.Lock()
@@ -219,34 +218,53 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 	if err != nil {
 		return err
 	}
-	used, err := c.used(ctx, s.Session, h, s.Steps+1)
-	if err != nil {
-		return err
-	}
-	var holds int64 // tokens; 0 while that is not known
-	stuck := false  // it cannot get shorter before the service says that it has to
+	var used, holds int64 // tokens; 0 while that is not known
+	guess := false        // another model answered last, and this one has counted nothing
+	stuck := false        // it cannot get shorter before the service says that it has to
 	for step := s.Steps + 1; ; {
 		failed := noBench
 		if failed == nil {
 			failed = c.rest(ctx, &s)
 		}
+		// The person can have chosen another model since the last step, or during the rest.
+		if err := c.r.QueryRowContext(context.WithoutCancel(ctx), "select model,effort from sessions where id=?", id).Scan(&s.Model, &s.Effort); err != nil {
+			return err
+		}
+		if set.Model != s.Model || set.Effort != s.Effort {
+			hangUp()
+			set.Model, set.Effort = s.Model, s.Effort
+			holds, stuck, rests = 0, false, 0
+			if used, err = c.used(ctx, s.Session, h, step); err != nil {
+				return err
+			}
+			if guess, err = c.moved(ctx, s.Session); err != nil {
+				return err
+			}
+			guess = guess && used == 0
+		}
 		news, err := c.talk(ctx, s.Session, h, step, step)
 		if err != nil {
 			return err
 		}
-		if failed == nil && used > 0 && !stuck {
+		if failed == nil && (used > 0 || guess) && !stuck {
 			if holds == 0 {
 				m, _ := c.providers.Model(ctx, s.Model)
 				holds = m.Context
 			}
-			if holds > 0 && used+tokens(news) >= holds*8/10 {
+			takes := used
+			if guess && holds > 0 {
+				if takes, err = c.guess(ctx, s.Session, set, h, step); err != nil {
+					return err
+				}
+			}
+			if holds > 0 && takes+tokens(news) >= holds*8/10 {
 				next, why, err := c.shorten(ctx, s.Session, set, h, tight{step: step, used: used, holds: holds})
 				if err != nil {
 					return err
 				}
 				if why == nil {
 					hangUp()
-					h, used, rests = next, 0, 0
+					h, used, guess, rests = next, 0, false, 0
 					continue
 				}
 				if stuck = patience(why, rests).IsZero(); !stuck {
@@ -261,7 +279,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			if err != nil {
 				return err
 			}
-			set.History = history
+			set.History, set.Shorter = history, h.n
 			chat, failed = c.providers.Open(ctx, set)
 		}
 		if failed == nil {
@@ -278,7 +296,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			if failed == nil {
 				hangUp()
 				out{&c.hub, l}.Restart()
-				h, used, rests = next, 0, 0
+				h, used, guess, rests = next, 0, false, 0
 				continue
 			}
 		}
@@ -328,6 +346,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		if err != nil {
 			return err
 		}
+		guess = false
 		if used > 0 {
 			used += tokens(news)
 		}
@@ -408,7 +427,7 @@ func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed err
 			if _, err := t.exec("delete from partial where session=? and step<=?", m.Session, m.Step); err != nil {
 				return err
 			}
-			return t.count(wire.Step{Session: m.Session, N: m.Step, Try: m.Try, Model: s.Model, Served: reply.Model, Place: c.place, Result: result, Started: started.UnixMilli()}, reply)
+			return t.count(wire.Step{Session: m.Session, N: m.Step, Try: m.Try, Model: m.Model, Served: reply.Model, Place: c.place, Result: result, Started: started.UnixMilli()}, reply)
 		})
 		return err
 	})

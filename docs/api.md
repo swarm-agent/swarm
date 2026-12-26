@@ -15,6 +15,7 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | `POST`, `PUT`, `DELETE /v1/providers/{name}/signin` | begins a sign-in on a page `{port}`, takes its answer `{address}`, or signs out |
 | `POST /v1/sessions` `{key, title, model, effort, repo}` | makes a session. With `repo`, a folder in a Git repository on this computer, the agent has tools and works in its own copy of it; see [agents.md](agents.md). `model` is an `id` from the list above, such as `claude/opus`; without `effort` the provider decides. A `chat` without a `title` is called after its first message |
 | `GET /v1/sessions/{id}` | one session |
+| `PUT /v1/sessions/{id}/model` `{model, effort}` | chooses the model for a chat or task, idle or running, and returns the session. The step that runs now ends with the old model, and the next one uses the new one, also after tool calls or a restart. A session that waits for a limit goes on at once. The conversation stays whole, and clients get a `session` event. Only the person can do it, not a command of an agent |
 | `GET /v1/sessions/{id}/messages?after=0&limit=200` | messages with a number above `after` |
 | `POST /v1/sessions/{id}/messages` `{key, text}` | sends a message and starts the agent. A busy agent sees it at its next step. If it had ended, it gets its copy back with all its work |
 | `POST /v1/sessions/{id}/stop` | stops the agent and what it runs, and keeps its text and work so far |
@@ -39,6 +40,12 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 
 **Errors** are `{"error": "why"}`: 400 for a bad request, 404 if it does not
 exist, 5xx if Swarm could not do it.
+
+**Choosing a model.** For a session's `model` or the settings `orchestrator` and `tasks`, use a model
+name with its provider in front, such as `claude/opus`. The provider must be known, and for a
+session also ready. An `effort` that the provider does not list for that model is refused; without
+one the provider decides. Changing a session does not change the settings or what was counted for
+earlier steps.
 
 **Keys.** If a request got no answer, nobody knows whether it was done. Send it
 again with the same `key`: Swarm does it once and answers with the session or message that is already

@@ -79,6 +79,7 @@ type Setup struct {
 	// Every call in it has a result in the next message: Swarm fills in those
 	// that a stop or a crash left open.
 	History []Message
+	Shorter int // how often the history was made shorter; 0 if it is whole
 }
 
 type Role string

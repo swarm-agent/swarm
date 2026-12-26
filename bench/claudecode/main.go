@@ -94,6 +94,12 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"type":"error","error":{"type":"invalid_request_error","message":"made up"}}`)
 		return
 	}
+	if name == "toomuch" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(400)
+		io.WriteString(w, `{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 250000 tokens > 200000 maximum"}}`)
+		return
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	out := &stream{w: w}
 	out.event("message_start", object{"message": object{"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-haiku-5-5", "content": []any{},
@@ -163,7 +169,11 @@ func (t *text) Think(string) {}
 func (t *text) Restart()     { t.Reset() }
 
 func open(name, system string, history ...provider.Message) provider.Chat {
-	c, err := provider.Set{"claude": claude}.Open(context.Background(), provider.Setup{Model: "claude/haiku", System: "case:" + name + "; " + system, History: history,
+	return openAs(name, system, "haiku", 0, history...)
+}
+
+func openAs(name, system, model string, shorter int, history ...provider.Message) provider.Chat {
+	c, err := provider.Set{"claude": claude}.Open(context.Background(), provider.Setup{Model: "claude/" + model, System: "case:" + name + "; " + system, History: history, Shorter: shorter,
 		Tools: []provider.Tool{{Name: "stock", Description: "How many there are", Schema: json.RawMessage(`{"type":"object","properties":{"item":{"type":"string"}}}`)}}})
 	if err != nil {
 		say(false, name, "open: %v", err)
@@ -220,7 +230,7 @@ func main() {
 	claude = claudecode.New(filepath.Join(dir, "work"))
 
 	var wg, others sync.WaitGroup
-	others.Add(8)
+	others.Add(10)
 	const closed = 5 // the one of these that measures
 	for i, f := range []func(){
 		func() { // the connection breaks right after a call
@@ -288,6 +298,36 @@ func main() {
 			b := s.bodies("system")
 			last := b[len(b)-1]
 			say(len(b) == 2 && strings.Contains(last, "NEW rule") && strings.Contains(last, "THE END") && !strings.Contains(last, "OLD rule"), "system", "200 KB, and a changed one counts")
+		},
+		func() { // another model or provider while tools are out, and a history that was made shorter
+			const name = "moved"
+			q := person("the first question")
+			c := open(name, "", q, provider.Message{Role: provider.Assistant, Text: "another provider began"})
+			r, _ := step(name, c, person("ask for stock"))
+			time.Sleep(time.Second) // it writes its copy a moment later, and is killed at the close
+			c.Close()
+			call, answer := provider.Message{Role: provider.Assistant, Calls: r.Calls, State: r.State}, result(r, "stock was seven")
+			back := func(what, model string, shorter int, want, not string, history ...provider.Message) provider.Message {
+				c, hi := openAs(name, "", model, shorter, history...), person("PERSON SAYS hi")
+				r, t := step(name, c, hi)
+				c.Close()
+				b := s.bodies(name)
+				last := b[len(b)-1]
+				say(t == "heard the person" && len(call.Calls) == 1 && strings.Contains(last, want) && !strings.Contains(last, not) &&
+					strings.Contains(last, "stock was seven") && strings.Contains(last, `"model":"claude-`+model), name, "%s: the conversation is whole", what)
+				return provider.Message{Role: provider.Assistant, Text: t, State: r.State}
+			}
+			other := provider.Message{Role: provider.Assistant, Text: "another provider went on"}
+			said := back("another model", "sonnet", 0, "another provider began", "<your-tool-call-", q, call, answer)
+			back("another provider and back", "haiku", 0, other.Text, "<your-tool-call-", q, call, answer, person("PERSON SAYS hi"), said, other)
+			back("made shorter", "haiku", 1, "only notes", "ask for stock", person("only notes"), call, answer)
+		},
+		func() { // what another provider did is too much for it
+			c := open("toomuch", "")
+			defer c.Close()
+			_, err := c.Step(context.Background(), []provider.Message{person("go")}, &text{})
+			var e *provider.Error
+			say(errors.As(err, &e) && e.Kind == provider.Full, "toomuch", "%v", err)
 		},
 		func() { // a stop in the middle
 			c := open("stopped", "")

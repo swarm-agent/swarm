@@ -45,6 +45,10 @@ func (c *Core) restUntil(l *Live, s *sessionRow, until time.Time, why error) err
 	s.Rests = until.UnixMilli()
 	return c.insist(l, s.ID, func(t *Tx) error {
 		_, err := t.change(s.ID, func(now *sessionRow) error {
+			if now.Model != s.Model { // the person chose another one in the meantime, which need not wait
+				s.Rests = 0
+				return nil
+			}
 			now.Rests, now.Error = s.Rests, why.Error()
 			return nil
 		})
@@ -53,13 +57,21 @@ func (c *Core) restUntil(l *Live, s *sessionRow, until time.Time, why error) err
 }
 
 // rest waits until the time that is saved, if there is one. It ends early with the reason
-// for which the agent has to end.
+// for which the agent has to end, and without one if the person chose another model.
 func (c *Core) rest(ctx context.Context, s *sessionRow) error {
 	if s.Rests == 0 {
 		return nil
 	}
+	news, done := c.listen(s.ID)
+	defer done()
+	now, err := c.session(context.WithoutCancel(ctx), s.ID) // it can have been before we listened
+	if err != nil {
+		return err
+	}
+	s.Rests = now.Rests
 	c.hush(s.ID)
 	select {
+	case <-news:
 	case <-time.After(time.Until(time.UnixMilli(s.Rests))):
 	case <-ctx.Done():
 	}

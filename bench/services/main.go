@@ -13,7 +13,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,8 +32,6 @@ import (
 	"swarm/client"
 	"swarm/internal/prices"
 	"swarm/wire"
-
-	_ "modernc.org/sqlite"
 )
 
 var bg = context.Background()
@@ -353,43 +350,6 @@ func work() {
 		if !Must(w.C.Providers(bg))[name].Connected {
 			Wrong("%s: a command of an agent removed the key", name)
 		}
-	}
-}
-
-// moves is a conversation that goes from one service to the next, with Swarm started again
-// each time. The thinking of another provider must stay behind, and its own must come back.
-func moves() {
-	fmt.Println("moves: from one provider to another")
-	w := begin(true)
-	defer w.end()
-	repo := Must(os.MkdirTemp("", "swarm-services")) // with it there are tools
-	defer os.RemoveAll(repo)
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"-c", "user.name=Person", "-c", "user.email=person@example.com", "commit", "-q", "--allow-empty", "-m", "first"}} {
-		Must(exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput())
-	}
-	s := Must(w.C.Create(bg, wire.NewSession{Title: "moves", Model: "openrouter/" + services["openrouter"], Effort: "high", Repo: repo}))
-	for i, name := range []string{"openrouter", "google", "openai", plan, "fireworks", "google"} {
-		w.End(syscall.SIGKILL)
-		db := Must(sql.Open("sqlite", filepath.Join(w.Dir, "swarm.db"))) // the API has no way to do it yet
-		Must(db.Exec("update sessions set model=? where id=?", name+"/"+services[name], s.ID))
-		Must(0, db.Close())
-		w.Start()
-		done := fmt.Sprintf("Done with %d.", i)
-		Must(w.C.Send(bg, s.ID, "", Plan(Turn{Think: Think(i), Text: "Two at once.", Calls: []Call{bash("echo one"), bash("echo two")}}, Turn{Think: Think(9), Text: done})))
-		if s, last := w.ended(s.ID); s.Status != wire.Idle || last.Text != done || last.Think != Think(9) {
-			Wrong("over %s it ended as %s, %q, with %q", name, s.Status, s.Error, last.Text)
-		}
-	}
-	seen, _ := w.at.Seen()
-	last := seen[len(seen)-1]
-	thoughts := 0
-	for _, m := range last.Messages {
-		if m.Role == "assistant" && m.Thinking != "" {
-			thoughts++
-		}
-	}
-	if last.Service != "google" || thoughts != 3 { // two from before and one of now
-		Wrong("the last request went to %s and had %d thoughts of its own", last.Service, thoughts)
 	}
 }
 

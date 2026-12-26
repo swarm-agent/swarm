@@ -32,14 +32,15 @@ type chat struct {
 // state finds a finished step in Claude Code's own copy.
 type state struct {
 	Session string `json:"session"`
-	At      string `json:"at"` // its last message of the step
+	At      string `json:"at"`                // its last message of the step
+	Shorter int    `json:"shorter,omitempty"` // see provider.Setup: its copy is not made shorter with Swarm's
 }
 
 func (p *Provider) Open(_ context.Context, s provider.Setup) (provider.Chat, error) {
 	c := &chat{p: p, setup: s}
 	for i := len(s.History) - 1; i >= 0; i-- {
 		var st state
-		if json.Unmarshal(s.History[i].State, &st) == nil && st.At != "" {
+		if json.Unmarshal(s.History[i].State, &st) == nil && st.At != "" && st.Shorter == s.Shorter {
 			return c, c.start(st, s.History[i+1:])
 		}
 	}
@@ -159,7 +160,7 @@ func (c *chat) step(ctx context.Context, news []provider.Message, out provider.O
 				failure = l.Error
 				continue
 			}
-			at = state{l.Session, l.UUID}
+			at = state{l.Session, l.UUID, c.setup.Shorter}
 			var blocks []struct {
 				Type, ID, Name string
 				Input          json.RawMessage
@@ -239,6 +240,10 @@ func (c *chat) failed(kind string, l line) error {
 		e.Kind, e.Until = provider.Limit, c.until
 	case "server_error", "overloaded":
 		e.Kind = provider.Busy
+	}
+	// It makes room by itself, but not in what it is told at once, such as all that another provider did.
+	if strings.Contains(strings.ToLower(e.Text), "prompt is too long") {
+		e.Kind = provider.Full
 	}
 	return e
 }

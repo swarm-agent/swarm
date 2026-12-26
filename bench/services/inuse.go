@@ -14,6 +14,8 @@ import (
 	. "swarm/bench/kit"
 	. "swarm/bench/services/standin"
 	"swarm/wire"
+
+	_ "modernc.org/sqlite"
 )
 
 // inUse is that nothing but the person changes which provider is used.
