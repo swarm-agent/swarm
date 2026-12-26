@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -40,7 +41,7 @@ func main() {
 	if out, err := build.CombinedOutput(); err != nil {
 		Must(0, fmt.Errorf("build of the app: %w\n%s", err, out))
 	}
-	Main("app", Part{Name: "app", Run: func() { r.all(pictures) }})
+	Main("app", Part{Name: "app", Run: func() { r.both(pictures) }})
 	r.end()
 }
 
@@ -48,48 +49,64 @@ func main() {
 // screen that hangs.
 var bg = context.Background()
 
-func (r *run) all(pictures bool) {
+// both goes through all steps in one window, and beside it through voice mode in another, with a
+// Swarm, a home and a screen of its own: for most of its time that waits for somebody to speak.
+func (r *run) both(pictures bool) {
 	limit, cancel := context.WithTimeout(bg, 5*time.Minute)
 	defer cancel()
 	bg = limit
-	p := r.sit()
+	all := ""
 	if pictures {
-		p.all = Must(os.MkdirTemp(r.tmp, "swarm-app-pictures"))
-		fmt.Println("  pictures are in", p.all)
+		all = Must(os.MkdirTemp(r.tmp, "swarm-app-pictures"))
+		fmt.Println("  pictures are in", all)
 	}
+	began := time.Now()
+	var beside sync.WaitGroup
+	beside.Go(func() { newRun(r.tmp).all("voice: ", talking, all) })
+	r.all("", steps, all)
+	beside.Wait()
+	Number("both windows, s", time.Since(began).Seconds(), 0)
+}
+
+// all goes through some steps in one window. name tells them from those of the other one.
+func (r *run) all(name string, steps []doing, pictures string) {
+	defer r.end()
+	p := r.sit()
+	p.all = pictures
 	good, began := true, time.Now()
 	for i, s := range steps {
 		start := time.Now()
-		step = s.name
+		p.step = name + s.name
 		good = p.try(func() { s.do(p) })
 		if p.all != "" {
-			p.keep(p.all, fmt.Sprintf("%d %s", i+1, s.name))
+			p.keep(p.all, fmt.Sprintf("%s%d %s", name, i+1, s.name))
 		}
 		if !good {
 			p.keepFailed()
 			for _, s := range steps[i+1:] {
-				fmt.Printf("  not tried: %s\n", s.name)
+				fmt.Printf("  not tried: %s%s\n", name, s.name)
 			}
 			break
 		}
-		Number(fmt.Sprintf("%d %s, s", i+1, s.name), time.Since(start).Seconds(), 0)
+		Number(fmt.Sprintf("%s%d %s, s", name, i+1, s.name), time.Since(start).Seconds(), 0)
 	}
-	Number("all steps, s", time.Since(began).Seconds(), 0)
-	step = "afterwards"
+	Number(name+"all steps, s", time.Since(began).Seconds(), 0)
+	p.step = name + "afterwards"
 	p.models()
 	if good && !p.try(p.leave) {
 		p.keepFailed()
 	}
-	r.end()
 }
 
 // try does one step and says whether it went well.
 func (p *person) try(do func()) (good bool) {
 	defer func() {
 		if e := recover(); e != nil {
-			if _, ok := e.(stopped); !ok {
+			why, ok := e.(stopped)
+			if !ok {
 				panic(e)
 			}
+			Wrong("%s: %s", p.step, why)
 			good = false
 		}
 	}()
@@ -114,7 +131,7 @@ func (p *person) keepFailed() {
 	for from, to := range map[string]string{"app.log": "app.log", "swarm/app-start.log": "swarm.log"} {
 		os.WriteFile(filepath.Join(dir, to), []byte(p.log(from)+"\n"), 0o600)
 	}
-	fmt.Printf("  the screen before %q and when it failed, and the logs, are in %s\n", step, dir)
+	fmt.Printf("  the screen before %q and when it failed, and the logs, are in %s\n", p.step, dir)
 }
 
 // models looks whether anything tried to use a real model.
@@ -126,7 +143,7 @@ func (p *person) models() {
 	}
 	list, _ := p.C.Usage(bg, "provider") // without an answer there is nothing to see
 	for _, u := range list {
-		if u.Group["provider"] != "script" {
+		if u.Group["provider"] != "script" && u.Group["provider"] != voice { // that one is played too
 			Wrong("another model than the script was used: %+v", u)
 		}
 	}

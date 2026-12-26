@@ -81,26 +81,35 @@ var trySpeak, hearChip, tryHear = image.Pt(605, -72), image.Pt(0, -152), image.P
 
 // played is what came out of the loudspeaker.
 type played struct {
-	mu  sync.Mutex
-	pcm []byte
+	mu    sync.Mutex
+	pcm   []byte
+	over  string // what was said before, each time read alone: the last piece of one is filled up
+	quiet int    // pieces without sound since then
 }
 
 func (s *played) add(b []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pcm = append(s.pcm, b...)
+	if len(b) > 0 && len(s.pcm) == 0 && s.over != "" {
+		s.over += " "
+	}
+	if s.pcm = append(s.pcm, b...); len(b) > 0 {
+		s.quiet = 0
+	} else if s.quiet++; s.quiet == 5 && len(s.pcm) > 0 {
+		s.over, s.pcm = s.over+script.Spoken(s.pcm), nil
+	}
 }
 
 func (s *played) text() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return script.Spoken(s.pcm)
+	return strings.ReplaceAll(s.over+script.Spoken(s.pcm), "\x00", "")
 }
 
 func (s *played) clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pcm = nil
+	s.pcm, s.over = nil, ""
 }
 
 // micButton is next to Send, which has a fixed width.
@@ -223,7 +232,7 @@ func (p *person) speaks() {
 	p.micIs(false)
 	p.until("the bars are still there", func() bool { return p.look().accents(bars) == 0 })
 	time.Sleep(300 * time.Millisecond) // the pipe is full of silence, so it does not keep the next word
-	p.words <- 1 // nobody hears this
+	p.words <- 1                       // nobody hears this
 	time.Sleep(300 * time.Millisecond)
 	if n := len(p.sessions()); n != before {
 		fail("something was sent by itself")

@@ -78,21 +78,22 @@ type Server struct {
 	*httptest.Server
 	Account *Account // who can sign in at chatgpt
 
-	mu     sync.Mutex
-	keys   map[string]string // the good key of each service
-	did    map[string]int    // how often a fault came
-	made   map[string]bool   // the turns that each service answered
-	asked  []Request
-	wrong  []string
-	gave   []string // the answers of Google, that have to come back as they were
-	holds  map[string]int64
-	long   map[string]func(n int) Turn
-	watch  func(r Request)
-	voice  map[string]Voice // see voice.go, as the next ones
-	open   map[string]int
-	ended  map[string]time.Time
-	texts  []string
-	sounds map[string][][]byte
+	mu               sync.Mutex
+	keys             map[string]string // the good key of each service
+	did              map[string]int    // how often a fault came
+	made             map[string]bool   // the turns that each service answered
+	asked            []Request
+	wrong            []string
+	gave             []string // the answers of Google, that have to come back as they were
+	holds            map[string]int64
+	long             map[string]func(n int) Turn
+	watch            func(r Request)
+	voice            map[string]Voice // see voice.go, as the next ones
+	open             map[string]int
+	ended            map[string]time.Time
+	texts            []string
+	finalAt, askedAt time.Time
+	sounds           map[string][][]byte
 }
 
 // places are the services; a new protocol adds its own.

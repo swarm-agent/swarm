@@ -138,6 +138,7 @@ func (l elevenLine) send(m any) {
 }
 
 func elevenHears(s *Server, service string, v Voice, key, lacks string, w http.ResponseWriter, r *http.Request) {
+	time.Sleep(v.Slow)
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		s.Wrong("%s: %v", service, err)
@@ -209,6 +210,7 @@ func elevenHears(s *Server, service string, v Voice, key, lacks string, w http.R
 			kind := "partial_transcript"
 			if h.Final {
 				kind = "committed_transcript"
+				s.final()
 			}
 			line.send(map[string]any{"message_type": kind, "text": strings.TrimSpace(h.Text), "turn_probability": 0.1})
 			switch v.Fault {

@@ -6,7 +6,7 @@ use std::io::{BufRead, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
@@ -18,6 +18,10 @@ use crate::swarm::{Api, CUT, SILENT};
 
 /// So many pieces of sound are in a second.
 const PIECES: usize = 20;
+
+/// Who has the loudspeaker holds this, and the microphone only goes on without it: it would hear
+/// what is read aloud.
+static SOUNDS: Mutex<()> = Mutex::new(());
 
 /// Why it did not work, for the person.
 #[derive(Clone, Default)]
@@ -89,6 +93,8 @@ struct Call {
     finished: AtomicBool,
     /// The bits of an f32 from 0 to 1.
     level: AtomicU32,
+    /// Of the sound that the service wants, once that is known.
+    rate: AtomicU32,
     to: Mutex<Option<UnixStream>>,
 }
 
@@ -174,6 +180,11 @@ impl Hearing {
     pub fn level(&self) -> f32 {
         f32::from_bits(self.0.level.load(Relaxed))
     }
+
+    /// For the next time, see `hear`.
+    pub fn rate(&self) -> Option<u32> {
+        Some(self.0.rate.load(Relaxed)).filter(|r| *r > 0)
+    }
 }
 
 impl Drop for Hearing {
@@ -182,44 +193,78 @@ impl Drop for Hearing {
     }
 }
 
-/// Listens to the microphone, with the first of these Swarms that can.
-pub fn hear(on: Vec<Api>, tell: UnboundedSender<Heard>) -> Hearing {
+/// Listens to the microphone, with the first of these Swarms that can. With the rate of the last time
+/// the microphone is on at once, and what is said until the service is there is not lost.
+pub fn hear(on: Vec<Api>, rate: Option<u32>, tell: UnboundedSender<Heard>) -> Hearing {
     let call = Arc::new(Call::default());
     let own = call.clone();
     thread::spawn(move || {
-        let end = listen(&on, &own, &tell);
+        let end = listen(&on, &own, rate, &tell);
         let _ = tell.unbounded_send(Heard::Ended(end));
         own.hang_up(); // and with it the microphone
     });
     Hearing(call)
 }
 
-fn listen(on: &[Api], call: &Arc<Call>, tell: &UnboundedSender<Heard>) -> Result<(), Trouble> {
-    let Stream { rate, mut out, lines } = begin(on, "/hear", call)?;
+/// Turns the microphone on. The end of what it gives is the end of the sound.
+fn record(rate: u32, call: &Arc<Call>, broken: &Arc<Mutex<Option<String>>>, tell: &UnboundedSender<Heard>) -> Result<Receiver<Vec<i16>>, Trouble> {
+    drop(SOUNDS.lock().unwrap_or_else(PoisonError::into_inner));
     let mut microphone = Microphone::open(rate)?;
     let _ = tell.unbounded_send(Heard::Begun);
-    let broken = Arc::new(Mutex::new(None));
     let (own, why) = (call.clone(), broken.clone());
+    let (to, sound) = channel();
     thread::spawn(move || {
-        let mut sound = vec![0i16; rate as usize / PIECES];
+        let mut piece = vec![0i16; rate as usize / PIECES];
         while !own.is_over() && !own.finished.load(Relaxed) {
-            let n = match microphone.read(&mut sound) {
-                Ok(n) => n,
+            match microphone.read(&mut piece) {
+                Ok(0) => {}
+                Ok(n) => {
+                    own.level.store(loud(&piece[..n]).to_bits(), Relaxed);
+                    if to.send(piece[..n].to_vec()).is_err() {
+                        return;
+                    }
+                }
                 Err(e) => {
                     *why.lock().unwrap_or_else(PoisonError::into_inner) = Some(e);
-                    break;
+                    return;
                 }
-            };
-            if n == 0 {
-                continue;
             }
-            own.level.store(loud(&sound[..n]).to_bits(), Relaxed);
-            let bytes: Vec<u8> = sound[..n].iter().flat_map(|s| s.to_le_bytes()).collect();
+        }
+    });
+    Ok(sound)
+}
+
+/// The same sound at another rate: only for the first words after somebody else was chosen to hear.
+fn at_rate(sound: Vec<i16>, from: u32, to: u32) -> Vec<i16> {
+    if from == to {
+        return sound;
+    }
+    let step = from as f64 / to as f64;
+    (0..(sound.len() as f64 / step) as usize)
+        .map(|i| {
+            let (at, part) = ((i as f64 * step) as usize, (i as f64 * step).fract());
+            let (a, b) = (sound[at] as f64, sound[(at + 1).min(sound.len() - 1)] as f64);
+            (a + (b - a) * part) as i16
+        })
+        .collect()
+}
+
+fn listen(on: &[Api], call: &Arc<Call>, known: Option<u32>, tell: &UnboundedSender<Heard>) -> Result<(), Trouble> {
+    let broken = Arc::new(Mutex::new(None));
+    let early = known.map(|rate| record(rate, call, &broken, tell)).transpose()?;
+    let Stream { rate, mut out, lines } = begin(on, "/hear", call)?;
+    call.rate.store(rate, Relaxed);
+    let (sound, own) = match early {
+        Some(sound) => (sound, known.unwrap_or(rate)),
+        None => (record(rate, call, &broken, tell)?, rate),
+    };
+    thread::spawn(move || {
+        for piece in sound {
+            let bytes: Vec<u8> = at_rate(piece, own, rate).iter().flat_map(|s| s.to_le_bytes()).collect();
             if !pour(&mut out, &bytes) {
                 return;
             }
         }
-        drop(microphone);
         pour(&mut out, b"");
     });
     for l in lines {
@@ -262,6 +307,10 @@ pub fn speak(on: Vec<Api>, text: Receiver<String>, tell: UnboundedSender<Spoke>)
 
 fn play(on: &[Api], call: &Call, text: Receiver<String>, tell: &UnboundedSender<Spoke>) -> Result<(), Trouble> {
     let Stream { rate, mut out, lines } = begin(on, "/speak", call)?;
+    let _alone = SOUNDS.lock().unwrap_or_else(PoisonError::into_inner);
+    if call.is_over() {
+        return Ok(());
+    }
     // Before any text goes out, which costs something.
     let mut speaker = Speaker::open(rate)?;
     thread::spawn(move || {
@@ -281,7 +330,8 @@ fn play(on: &[Api], call: &Call, text: Receiver<String>, tell: &UnboundedSender<
                 let _ = tell.unbounded_send(Spoke::Begun);
             }
             let sound: Vec<i16> = bytes(&sound).chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
-            for piece in sound.chunks(rate as usize / PIECES) {
+            // Short ones: whoever cuts it off waits for the one that is being played.
+            for piece in sound.chunks(rate as usize / PIECES / 5) {
                 if call.is_over() {
                     return Ok(());
                 }

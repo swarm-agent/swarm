@@ -24,8 +24,8 @@ use crate::voice::{self, Heard, Hearing, Speaking, Spoke, Trouble};
 use crate::world::until;
 
 /// So many moments of how loud it was are shown, and how long each is.
-const MOMENTS: usize = 28;
-const MOMENT: Duration = Duration::from_millis(70);
+pub const MOMENTS: usize = 28;
+pub const MOMENT: Duration = Duration::from_millis(70);
 
 /// Where the words go.
 #[derive(Clone, PartialEq)]
@@ -80,10 +80,28 @@ impl Talk {
     }
 
     pub fn trouble(&self) -> Option<String> {
-        let e = self.said.as_ref()?;
-        let when = if e.until > 0 { format!(" It can go on at {}.", until(e.until)) } else { String::new() };
-        Some(sentence(&e.text) + &when)
+        self.said.as_ref().map(told)
     }
+
+    pub fn trouble_is_known(&mut self) {
+        self.said = None;
+    }
+
+    pub fn next(&mut self) -> usize {
+        self.n += 1;
+        self.n
+    }
+}
+
+/// What went wrong, for the person.
+fn told(e: &Trouble) -> String {
+    let when = if e.until > 0 { format!(" It can go on at {}.", until(e.until)) } else { String::new() };
+    sentence(&e.text) + &when
+}
+
+/// How loud it was, the last moment at the right.
+pub fn bars(t: &Theme, loud: &VecDeque<f32>) -> Div {
+    row().flex_none().h(px(24.)).gap(px(2.)).children(loud.iter().map(|v| div().flex_none().w(px(3.)).h(px(3. + 21. * v)).rounded(px(1.5)).bg(t.accent)))
 }
 
 /// A microphone, drawn here as the mark is.
@@ -103,8 +121,12 @@ fn microphone(color: Hsla) -> Div {
 impl App {
     /// The open one first, then the others that answer.
     fn who_can(&self, cx: &Context<Self>) -> Vec<Api> {
-        let others = self.all.iter().filter(|on| **on != self.swarm);
-        [&self.swarm].into_iter().chain(others).map(|on| on.read(cx)).filter(|s| s.is_up()).filter_map(Swarm::api).collect()
+        self.who_can_from(&self.swarm, cx)
+    }
+
+    pub fn who_can_from(&self, first: &Entity<Swarm>, cx: &Context<Self>) -> Vec<Api> {
+        let others = self.all.iter().filter(|on| *on != first);
+        [first].into_iter().chain(others).map(|on| on.read(cx)).filter(|s| s.is_up()).filter_map(Swarm::api).collect()
     }
 
     /// Turns the microphone on, or off if it is on. A click while the last words are awaited does
@@ -119,6 +141,7 @@ impl App {
         }
         self.stop_listening(cx);
         self.stop_speaking(cx);
+        self.pause_voice(cx);
         let on = match &to {
             To::Box => {
                 self.input.update(cx, |i, cx| i.begin_hearing(cx));
@@ -133,7 +156,7 @@ impl App {
         self.talk.n += 1;
         let n = self.talk.n;
         self.talk.said = None;
-        self.talk.ear = Some(Ear { n, hearing: voice::hear(on, tell), to, on: false, ending: false, loud: VecDeque::from([0.; MOMENTS]) });
+        self.talk.ear = Some(Ear { n, hearing: voice::hear(on, None, tell), to, on: false, ending: false, loud: VecDeque::from([0.; MOMENTS]) });
         cx.spawn(async move |this, cx| {
             while let Some(x) = news.next().await {
                 if !this.update(cx, |a, cx| a.heard(n, x, cx)).unwrap_or(false) {
@@ -249,6 +272,7 @@ impl App {
             return;
         }
         self.stop_listening(cx);
+        self.pause_voice(cx);
         let on = only.map_or_else(|| self.who_can(cx), |on| on.read(cx).api().into_iter().collect());
         let (pieces, text_) = channel();
         let _ = pieces.send(aloud(text).collect::<Vec<_>>().join("\n"));
@@ -307,10 +331,7 @@ impl App {
         Some(match () {
             _ if e.ending => line.child(working(&t, "last-words", "Writing the last words")),
             _ if !e.on => line.child(working(&t, "ear", "Turning the microphone on")),
-            _ => {
-                let bars = e.loud.iter().map(|v| div().flex_none().w(px(3.)).h(px(3. + 21. * v)).rounded(px(1.5)).bg(t.accent));
-                line.child(row().flex_none().h(px(24.)).gap(px(2.)).children(bars)).child(cut(13., "Listening. Escape ends it").text_color(t.muted))
-            }
+            _ => line.child(bars(&t, &e.loud)).child(cut(13., "Listening. Escape ends it").text_color(t.muted)),
         })
     }
 
@@ -346,9 +367,9 @@ impl App {
     /// Above the box to write in: what went wrong, and the way to put it right.
     pub fn talk_trouble(&self, cx: &Context<Self>) -> Option<Div> {
         let t = self.theme;
-        let text = self.talk.trouble()?;
-        let kind = self.talk.said.as_ref().map_or("", |e| &e.kind);
-        let label = match kind {
+        let why = self.talk.said.as_ref().or(self.voice_trouble(cx))?;
+        let text = told(why);
+        let label = match why.kind.as_str() {
             // One that is connected and does not work is put right there.
             "connect" if !self.swarm.read(cx).providers.values().any(|p| p.connected && !p.ready && !p.can.is_empty()) => Some("Connect"),
             // On the first start the way leads to the list in the conversation.
@@ -359,6 +380,7 @@ impl App {
         let go = label.map(|l| button(&t, "voice-settings", l, true, true).on_click(cx.listener(|a, _, window, cx| a.voice_settings(window, cx))));
         let done = link(&t, "voice-known", "Close").on_click(cx.listener(|a, _, _, cx| {
             a.talk.said = None;
+            a.voice_trouble_known();
             cx.notify();
         }));
         Some(row().gap(px(10.)).child(small_words(&t, text).text_color(t.text).flex_1().min_w_0()).children(go).child(done))

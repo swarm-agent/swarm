@@ -39,7 +39,7 @@ impl App {
                 Some(n) => format!("I found {} in your home folder. Shall I look at the ones you use and suggest how to set them up? Or tell me yourself, below.", if n == 1 { "one repository".into() } else { format!("{n} repositories") }),
             };
             talk = talk.child(body(&t, next).text_color(t.text)).when(some, |d| {
-                d.child(row().gap(px(10.)).child(button(&t, "look", "Yes, have a look", true, true).on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.send(LOOK.into(), cx))))).child(self.skip("skip", "Skip for now", cx)))
+                d.child(row().gap(px(10.)).child(button(&t, "look", "Yes, have a look", true, true).on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.send(LOOK.into(), false, cx))))).child(self.skip("skip", "Skip for now", cx)))
             });
         }
         talk = talk.child(self.transcript(cx));

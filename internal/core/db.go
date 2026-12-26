@@ -241,6 +241,8 @@ alter table sessions add column tries integer not null default 0;
 alter table steps add column sound integer not null default 0;        -- milliseconds that were heard or spoken
 alter table steps add column characters integer not null default 0;   -- of the text that was spoken
 alter table steps add column sound_tokens integer not null default 0; -- part of input when hearing, of output when speaking
+`, `
+alter table messages add column spoken integer not null default 0; -- the person said it, and hears the answer
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

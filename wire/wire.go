@@ -210,7 +210,9 @@ type Message struct {
 	// holds one: the call that its text answers.
 	Calls []Call `json:"calls,omitempty"`
 	Cut   bool   `json:"cut,omitempty"` // stopped or failed before the end
-	At    int64  `json:"at"`
+	// Spoken is a message that the person said and did not type, so the answer is read aloud.
+	Spoken bool  `json:"spoken,omitempty"`
+	At     int64 `json:"at"`
 }
 
 // Call is one use of a tool. In an event, a long Input is left out.

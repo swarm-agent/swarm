@@ -20,10 +20,20 @@ import (
 	"swarm/wire"
 )
 
-var steps = []struct {
+type doing struct {
 	name string
 	do   func(*person)
-}{
+}
+
+// talking is what goes on in the other window.
+var talking = []doing{
+	{"first start", (*person).firstStart},
+	{"first project", (*person).firstProject},
+	{"voice mode", (*person).talks},
+	{"close the window", (*person).closes},
+}
+
+var steps = []doing{
 	{"first start", (*person).firstStart},
 	{"a key in the first conversation", (*person).firstKey},
 	{"first project", (*person).firstProject},
@@ -778,6 +788,7 @@ func (p *person) moves() {
 }
 
 func (p *person) closes() {
+	had := len(p.sessions())
 	p.key("alt+F4") // i3 then asks the window to close, like the cross in a corner does
 	p.until("the app did not end", func() bool {
 		select {
@@ -793,7 +804,7 @@ func (p *person) closes() {
 	}
 	p.until("the window is still on the screen", func() bool { return p.look().ink(window) == 0 })
 	p.until("Swarm still counts the app as connected", func() bool { return need(p.C.Status(bg)).Clients == 0 })
-	if n := len(p.sessions()); n < 5 {
-		fail("Swarm goes on without the window, but has only %d sessions", n)
+	if n := len(p.sessions()); n != had || n == 0 {
+		fail("Swarm goes on without the window, but has %d sessions and had %d", n, had)
 	}
 }

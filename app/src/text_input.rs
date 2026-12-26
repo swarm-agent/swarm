@@ -203,6 +203,13 @@ impl TextInput {
         taken.to_string()
     }
 
+    /// Empties the field and gives what was in it, with the guess apart.
+    pub fn take_heard(&mut self, cx: &mut Context<Self>) -> (String, String) {
+        let guess = self.heard.as_ref().filter(|h| !h.skip).map_or(0..0, |h| h.guess.clone());
+        let all = self.take_text(cx);
+        (all[..guess.start].to_string() + &all[guess.end..], all[guess].to_string())
+    }
+
     pub fn cursor(&self) -> usize {
         self.cursor_offset()
     }

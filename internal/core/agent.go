@@ -439,18 +439,25 @@ func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed err
 	return more, err
 }
 
+// toHear stands above a message that was spoken. It is part of the message, so it changes nothing for
+// one that is typed, and what the provider has cached stays valid.
+const toHear = `[Swarm: the person said this and does not look at the screen. Until a message from them that is not marked as spoken, what you write is read aloud, also after a task ended. So answer in a few short sentences that are easy to follow by ear, the most important one first. No lists, tables, code, links, paths or IDs. What needs more than that is work for a task, or something you offer to write down here later. Words can have been heard wrong: if it matters, ask.]
+`
+
 // dated is a message with the time and who it is from.
-func dated(role provider.Role, text string, at int64) string {
+func dated(role provider.Role, text string, at int64, spoken bool) string {
 	from := "the person"
 	if role == update {
 		from = "Swarm, not the person"
+	} else if spoken {
+		from += ", spoken"
 	}
 	return fmt.Sprintf("[%s, from %s]\n%s", time.UnixMilli(at).Format("Monday 2006-01-02 15:04"), from, text)
 }
 
 // told reads the messages of some steps in the order the model should see them.
 func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, error) {
-	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,model,state,calls,at,step from messages where session=? and step between ? and ? order by step,role<>'tools',n", s.ID, from, to)
+	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,model,state,calls,at,step,spoken from messages where session=? and step between ? and ? order by step,role<>'tools',n", s.ID, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -462,14 +469,18 @@ func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, 
 		var state []byte
 		var asked string
 		var at int64
-		if err := rows.Scan(&m.Role, &m.Text, &by, &state, &asked, &at, &m.step); err != nil {
+		var spoken bool
+		if err := rows.Scan(&m.Role, &m.Text, &by, &state, &asked, &at, &m.step, &spoken); err != nil {
 			return nil, err
 		}
 		m.by = m.Role
 		if m.Role == update || m.Role == provider.User && s.Kind == wire.Chat {
 			// A chat plans by the clock. The time is part of the message, not of the
 			// system prompt, so what the provider has cached stays valid.
-			m.Role, m.Text = provider.User, dated(m.Role, m.Text, at)
+			if spoken {
+				m.Text = toHear + m.Text
+			}
+			m.Role, m.Text = provider.User, dated(m.Role, m.Text, at, spoken)
 		}
 		var calls []wire.Call
 		if asked != "" {

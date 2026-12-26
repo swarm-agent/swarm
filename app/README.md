@@ -108,6 +108,24 @@ name of one belongs into its code.
   that needs a file beside `src/sound_linux.rs`.
 - Which providers there are comes from the [API](../docs/api.md#hearing-and-speaking), as with models.
 
+## Voice mode
+
+The waves beside the microphone turn it on in a thread of the Orchestrator: talk with it without typing or clicking. It stays on in that thread until
+you leave it, with the same button, or with Escape while nothing is read aloud. It can only be on in one thread; turning it on in another one ends it in the first.
+
+- It goes round by itself. A line at the top of the box always says whose turn it is: **Listening**, with bars for how loud it is, **Thinking**, **Speaking** or **Paused**.
+- **A pause sends** what you said: a second without new words after the last ones became final. Until then they are in the box. If you change them there, they
+  wait for Enter. Nothing is sent when nothing was said.
+- **The answer is read** while it is written, from its first finished sentence on, with the same things left out as with **Read aloud**. So is what the Orchestrator writes
+  by itself when agents end. If a command in the thread waits for your OK, the voice says that and in which task. Only a click allows it.
+- **To interrupt**, press Space while the box is empty, press Escape, or click the line. The rest of that answer is not read. The microphone is on at once, and what is said before
+  the service is there is kept for it. While something is read the microphone is off, because it would hear the loudspeaker.
+- **30 seconds of silence** change nothing. After 5 minutes with the microphone on and without a word it pauses, says so, and Space goes on. What came meanwhile is read first.
+- **When a service fails** it pauses and says why. What was heard is in the box: Enter sends it, and a click on the line listens on. An answer that was not read to its end is in the thread.
+- **Something else can be looked at** meanwhile. A line at the bottom of the window says where voice mode is on, whose turn it is and what it hears, and a click leads back. The
+  thread has the waves in the list too. **Read aloud** and the microphone elsewhere make it pause.
+- It uses the model of the thread and how hard that thinks as they are. The model knows that a message was spoken from a [mark](../docs/api.md#messages-that-are-spoken); one that is typed has none.
+
 ## Automations
 
 The page says for each one what starts it, when it runs next and how the last run went. By the
@@ -158,12 +176,12 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
 
 Starts the app on a screen that nobody sees and does with mouse and keyboard what a person does:
 the first start with a wrong key at the last provider, a thread, copying text from it into the box, a task whose work goes in, another model for its agent, a command that
-waits for an OK, another model for an agent that works, stopping it, speaking to Swarm and letting it read aloud, the pages, another theme and back, signing in on a page without
+waits for an OK, another model for an agent that works, stopping it, speaking to Swarm and letting it read aloud, voice mode, the pages, another theme and back, signing in on a page without
 and then with the use of the plan, connecting with a wrong and a right key, using that provider in place of the first, searching for a model and choosing it and its effort, folding both panels with their
 buttons and with the keys, pulling the edge of the threads, putting the agents on the other side and
 back, opening links in answers and copying these, tables in a wide and a narrow window and while they are written, choosing models in the box to write in, with a refusal, from the list of the thread to that of the agents, with a model that is not ready and in four sizes of the window, and both models in a window 760 wide, closing the window. After each step it checks whether the right thing happened, and looks
 whether the window shows it. What happened it asks Swarm; how the window looks only the app knows,
-so that it reads in `swarm-app.json`. It takes about 110 seconds after the building, and ends with PASS
+so that it reads in `swarm-app.json`. It takes about two minutes after the building, and ends with PASS
 or FAIL and the reason.
 
 - The app starts its Swarm by itself, in a new folder with a home and a repository of its own. A script
@@ -173,6 +191,9 @@ or FAIL and the reason.
 - The microphone and the loudspeaker are made up: ALSA in the app reads and writes pipes, and the script hears words in tones and
   speaks so that the words can be read back. It checks the words at the cursor, that nothing is sent by itself, that a word only spoken is in no file, and what is read
   aloud word for word. It also takes the microphone away.
+- Voice mode has a window of its own beside all other steps, with a Swarm, a home and a screen of its own. It talks in rounds, is cut off in each way, has a service that breaks, a command that waits, another page in sight, and 30 seconds of silence while an agent works. `SWARM_APP_FORGOTTEN` lets it
+  pause after 40 seconds in place of 5 minutes. It also says what the app and Swarm add themselves: from the final words to the message, without the pause of a second, and from the
+  first finished sentence to the request to speak.
 - After a FAIL the screen before the step and at its end are kept, with the logs, and it says where.
 - Nothing goes on running afterwards, also when it is interrupted or killed. Several can run at once.
 - Main buttons are found by their color, and panels by theirs, in the usual theme: when `src/theme.rs`
@@ -225,6 +246,9 @@ environment for agents that work on Swarm has
 | `src/written.rs` | what in an answer is a block of code, a table or a link, for showing it and for reading it aloud |
 | `src/table.rs` | a table, as columns or as a list |
 | `src/aloud.rs` | what of an answer is said |
+| `src/growing.rs` | what of an answer can be said while it is still written |
+| `src/turns.rs` | voice mode: whose turn it is, and when it goes on. It knows no window, no thread and no sound |
+| `src/mode.rs` | voice mode in the window: the thread, the box, the microphone and the voice do what `src/turns.rs` says |
 | `src/talk.rs` | the microphone in the box, reading an answer aloud, and what is wrong with them |
 | `src/onboarding.rs` | the first start: a conversation that ends with your projects |
 | `src/providers.rs` | connecting, changing and removing a provider on one computer |

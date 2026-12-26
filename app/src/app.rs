@@ -7,6 +7,7 @@ use crate::computers::Computers;
 use crate::home::sides::{Pull, Side};
 use crate::home::{Form, KeyForm, Menu, Page, Picker};
 use crate::kit::*;
+use crate::mode::Mode;
 use crate::reading::Reading;
 use crate::shown::Shown;
 use crate::place::{Known, Place};
@@ -17,7 +18,7 @@ use crate::text_input::TextInput;
 use crate::theme::themes;
 use crate::update::Update;
 
-actions!(app, [Send, New, FoldLeft, FoldRight, Settings, Back]);
+actions!(app, [Send, Speak, New, FoldLeft, FoldRight, Settings, Back]);
 
 pub struct App {
     pub all: Computers,
@@ -38,6 +39,8 @@ pub struct App {
     pub scroll: ScrollHandle,
     pub shown: Shown,
     pub talk: Talk,
+    /// Voice mode, while it is on in a thread.
+    pub mode: Option<Mode>,
     /// In the settings: more than a few voices are shown.
     pub all_voices: bool,
     /// Has the keys while there is no box to write in.
@@ -86,7 +89,7 @@ impl App {
         })
         .detach();
         window.focus(&input.focus_handle(cx));
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         for name in servers {
             app.join(|cx| Swarm::new(Place::server(name, once), false, cx), cx);
@@ -119,10 +122,12 @@ impl App {
     fn watch(&self, on: &Entity<Swarm>, cx: &mut Context<Self>) {
         cx.observe(on, |a, on, cx| a.changed(&on, cx)).detach();
         cx.subscribe(on, |a, on, told, cx| {
+            a.voice_told(&on, told, cx);
             if on != a.swarm {
                 return;
             }
             match told {
+                Told::Sent { .. } | Told::Writes { .. } => {}
                 Told::End => a.reading.follow(),
                 Told::Added if !a.inside => a.enter(cx),
                 Told::Added => {}
@@ -164,6 +169,7 @@ impl App {
             self.enter(cx);
         }
         self.aim(cx);
+        self.voice_changed(on, cx);
         cx.notify();
     }
 
@@ -183,7 +189,7 @@ impl App {
     /// where it is: nobody should send a message to another one than the box said.
     fn aim(&mut self, cx: &mut Context<Self>) {
         let s = self.swarm.read(cx);
-        if self.inside && s.open.is_empty() && s.sending.is_none() && self.input.read(cx).is_empty() {
+        if self.inside && self.mode.is_none() && s.open.is_empty() && s.sending.is_none() && self.input.read(cx).is_empty() {
             self.swarm = self.all.best(self.known.threads.as_deref(), cx).clone();
         }
     }
@@ -215,8 +221,9 @@ impl App {
         }
         // Later words would be in the box for the next message.
         self.stop_listening(cx);
+        let spoken = self.voice_sends(cx);
         let text = self.input.update(cx, |i, cx| i.take_text(cx));
-        self.swarm.update(cx, |s, cx| s.send(text, cx));
+        self.swarm.update(cx, |s, cx| s.send(text, spoken, cx));
     }
 
     /// Opens a thread or an agent of a computer; nothing for a new thread there.
@@ -232,6 +239,7 @@ impl App {
             self.swarm = on.clone();
         }
         on.update(cx, |s, cx| s.open(id, cx));
+        self.voice_moved(cx);
     }
 
     pub fn new_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -261,6 +269,7 @@ impl App {
         } else {
             window.focus(&self.focus);
         }
+        self.voice_moved(cx);
         cx.notify();
     }
 
@@ -311,6 +320,7 @@ impl App {
 
     /// A made-up busy day, on this PC and on servers that do not exist.
     fn show_example(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.leave_voice(cx);
         self.page = Page::Thread;
         self.swarm = self.all.here().clone();
         for server in self.all.servers().to_vec() {
@@ -380,7 +390,7 @@ impl Render for App {
                     a.close_key(window, cx);
                 } else if a.picking.is_some() {
                     a.close_models(window, cx);
-                } else if a.hush(cx) {
+                } else if a.hush(cx) || a.escape_voice(cx) {
                 } else if a.page != Page::Thread {
                     a.show(Page::Thread, window, cx);
                 }
@@ -389,6 +399,7 @@ impl Render for App {
             .font_family(t.font())
             .text_color(t.text)
             .child(div().flex_1().min_h_0().child(screen))
+            .children(self.voice_sign(cx))
             .children(self.notice(false, cx))
             .children(trial)
     }

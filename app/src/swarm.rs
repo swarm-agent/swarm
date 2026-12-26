@@ -581,8 +581,14 @@ impl Api {
         self.call("PUT", &format!("/sessions/{session}/model"), Some(json!(to)))
     }
 
-    pub fn send(&self, key: &str, session: &str, text: &str) -> Result<(), String> {
-        self.call::<Value>("POST", &format!("/sessions/{session}/messages"), Some(json!({"key": key, "text": text}))).map(|_| ())
+    /// Gives the number of the message. `spoken` is one that the person said, and wants to hear the
+    /// answer to.
+    pub fn send(&self, key: &str, session: &str, text: &str, spoken: bool) -> Result<i64, String> {
+        let mut body = json!({"key": key, "text": text});
+        if spoken {
+            body["spoken"] = true.into();
+        }
+        self.call::<Message>("POST", &format!("/sessions/{session}/messages"), Some(body)).map(|m| m.n)
     }
 
     pub fn stop(&self, session: &str) -> Result<(), String> {

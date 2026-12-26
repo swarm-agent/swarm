@@ -156,12 +156,19 @@ func (p *person) shutModels(bar image.Rectangle) {
 // takeModel clicks the first search result, and does something before the click if it is
 // given. The first result has a full-width highlight.
 func (p *person) takeModel(bar image.Rectangle, words string, before ...func()) {
+	rests := func() (full *picture) {
+		p.until("the list does not come to rest", func() bool {
+			full = p.look()
+			time.Sleep(200 * time.Millisecond)
+			return p.look().changed(full, p.popup(bar, full)) < 100
+		})
+		return
+	}
+	full := rests() // behind it an agent can be writing
 	p.write(words)
-	p.until("the list does not come to rest", func() bool { // it gets shorter while this is written
-		was := p.look()
-		time.Sleep(200 * time.Millisecond)
-		return p.look().changed(was, p.popup(bar, was)) < 100
-	})
+	// An app that is held up does not move either: then this would be the list from before the search.
+	p.until("the list does not show the search for "+words, func() bool { return p.look().changed(full, p.popup(bar, full)) >= 100 })
+	rests() // it gets shorter while this is written
 	var at image.Point
 	p.until("there is no highlighted search result for "+words, func() bool {
 		s := p.look()
@@ -313,14 +320,14 @@ func (p *person) boxGrows() {
 	}
 	p.modelPicture("composer empty at 900 wide")
 	p.write("These words need more than the one line that there is in a narrow window, and also more than two")
+	// Before the words are drawn nothing moves either.
+	p.until("the box does not grow with its text", func() bool { return high() > one })
 	if h := high(); h < one+40 || (h-one)%20 != 0 {
 		fail("the box is %d higher with three lines or more, of 20 each", h-one)
 	}
 	p.key("ctrl+a")
 	p.key("BackSpace")
-	if h := high(); h != one {
-		fail("the box is %d higher after its text is gone", h-one)
-	}
+	p.until("the box stays higher after its text is gone", func() bool { return high() == one })
 	p.resize(width, height)
 }
 
@@ -372,7 +379,10 @@ func (p *person) composerModels() {
 	p.still()
 	p.openModels(bar, p.leadButton())
 	p.takeModel(bar, scriptWords)
-	p.until("the thread was not changed back to the script", func() bool { return p.sessionModel(chat.ID).Model == scriptModel })
+	// The default comes after the thread, in a request of its own.
+	p.until("the thread and the default were not changed back to the script", func() bool {
+		return p.sessionModel(chat.ID).Model == scriptModel && p.modelSetting("orchestrator").Model == scriptModel
+	})
 
 	p.refusesModel(chat.ID, bar)
 

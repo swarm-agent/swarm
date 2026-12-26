@@ -1,0 +1,519 @@
+//! Voice mode in the window: a thread that somebody talks with, without typing or clicking. Who has
+//! the turn is decided in turns.rs. Here the thread, the box to write in, the microphone and the
+//! loudspeaker do what that says. It is on in one thread at most, whatever else is looked at.
+
+use std::collections::{HashSet, VecDeque};
+use std::sync::mpsc::{Sender, channel};
+use std::time::{Duration, Instant};
+
+use futures::StreamExt;
+use futures::channel::mpsc::unbounded;
+use gpui::prelude::*;
+use gpui::{Context, Div, Entity, Focusable, FontWeight, Hsla, Stateful, Window, div, px};
+
+use crate::app::App;
+use crate::home::Page;
+use crate::kit::*;
+use crate::state::{Swarm, Told};
+use crate::talk::{MOMENT, MOMENTS, bars};
+use crate::turns::{Do, FORGOTTEN, Phase, Turns};
+use crate::voice::{self, Heard, Hearing, Speaking, Spoke, Trouble};
+
+/// In seconds, in place of `FORGOTTEN`: bench/app cannot wait that long.
+const SOONER: &str = "SWARM_APP_FORGOTTEN";
+
+pub struct Mode {
+    pub on: Entity<Swarm>,
+    /// Empty for a new thread, until something is said in it.
+    id: String,
+    turns: Turns,
+    /// Tells what comes too late from what is wanted now.
+    n: usize,
+    ear: Option<Hearing>,
+    /// The microphone is on.
+    hears: bool,
+    loud: VecDeque<f32>,
+    /// Of the sound that who hears wants, from the last time.
+    rate: Option<u32>,
+    mouth: Option<(Speaking, Option<Sender<String>>)>,
+    /// The thread is in sight, so its box has the words.
+    here: bool,
+    /// What the box had after the last words: what is different since then was typed.
+    seen: String,
+    /// What was heard while something else is in sight: what stays, and the guess.
+    away: (String, String),
+    /// A message is on its way, and the number of the last one that arrived.
+    sending: bool,
+    sent: i64,
+    /// The commands that wait for an OK and were told.
+    asks: HashSet<String>,
+    /// Why it pauses.
+    why: Option<Trouble>,
+}
+
+/// Bars like a voice, drawn here as the microphone is.
+fn wave(color: Hsla) -> Div {
+    let bars = [6., 12., 17., 9., 13., 6.].map(|h| div().flex_none().w(px(2.)).h(px(h)).rounded(px(1.)).bg(color));
+    row().flex_none().h(px(18.)).gap(px(2.)).children(bars)
+}
+
+impl App {
+    /// Voice mode is on in what is in sight now.
+    pub fn is_voiced(&self, cx: &Context<Self>) -> bool {
+        self.mode.as_ref().is_some_and(|m| self.page == Page::Thread && self.swarm == m.on && self.swarm.read(cx).open == m.id)
+    }
+
+    /// Space is for voice mode, and not for the box.
+    pub fn has_space(&self, cx: &Context<Self>) -> bool {
+        self.mode.is_some() && self.input.read(cx).is_empty()
+    }
+
+    /// Turns it on in the open thread, or off there.
+    fn toggle_voice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let here = self.is_voiced(cx);
+        self.leave_voice(cx);
+        window.focus(&self.input.focus_handle(cx));
+        if here {
+            return;
+        }
+        self.stop_listening(cx);
+        self.stop_speaking(cx);
+        self.talk.trouble_is_known();
+        let on = self.swarm.clone();
+        let (id, past) = on.update(cx, |s, _| {
+            let id = s.open.clone();
+            let n = s.world().session(&id).map_or(0, |x| x.messages);
+            s.voiced = Some((id.clone(), n));
+            (id, s.messages.iter().filter(|m| m.role == "assistant").map(|m| m.step).max().unwrap_or(0))
+        });
+        let forgotten = std::env::var(SOONER).ok().and_then(|s| s.parse().ok()).map_or(FORGOTTEN, Duration::from_secs);
+        let (turns, to) = Turns::new(past, forgotten, Instant::now());
+        self.mode = Some(Mode { on: on.clone(), id, turns, n: self.talk.next(), ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, asks: HashSet::new(), why: None });
+        self.do_voice(to, cx);
+        self.voice_changed(&on, cx);
+        self.pass_time(cx);
+        cx.notify();
+    }
+
+    /// It ends. What was heard and not sent is in the box.
+    pub fn leave_voice(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = self.mode.take() else { return };
+        m.on.update(cx, |s, _| s.voiced = None);
+        self.input.update(cx, |i, cx| {
+            i.end_hearing(cx);
+            let away = m.away.0 + &m.away.1;
+            if !away.trim().is_empty() {
+                i.set_text(join(&i.text(), &away), cx);
+            }
+        });
+        cx.notify();
+    }
+
+    /// Escape cuts off what is said, or else ends it where it is in sight. True if it did something.
+    pub fn escape_voice(&mut self, cx: &mut Context<Self>) -> bool {
+        match &self.mode {
+            Some(m) if m.turns.phase == Phase::Speaking => self.press_voice(cx),
+            Some(_) if self.is_voiced(cx) => self.leave_voice(cx),
+            _ => return false,
+        }
+        true
+    }
+
+    /// The person wants to speak now, or goes on after a pause.
+    pub fn press_voice(&mut self, cx: &mut Context<Self>) {
+        self.turn(cx, |t, now| t.press(now));
+    }
+
+    /// The microphone or the loudspeaker is for something else now.
+    pub fn pause_voice(&mut self, cx: &mut Context<Self>) {
+        self.turn(cx, |t, now| t.pause(now));
+    }
+
+    fn fail_voice(&mut self, why: Trouble, cx: &mut Context<Self>) {
+        self.pause_voice(cx);
+        if let Some(m) = &mut self.mode {
+            m.why = Some(why);
+            // It can be about a provider that worked when the app last asked.
+            m.on.clone().update(cx, |s, cx| s.look_at_providers(cx)).detach();
+        }
+        cx.notify();
+    }
+
+    fn turn(&mut self, cx: &mut Context<Self>, what: impl FnOnce(&mut Turns, Instant) -> Vec<Do>) {
+        let Some(m) = &mut self.mode else { return };
+        let to = what(&mut m.turns, Instant::now());
+        if m.turns.phase != Phase::Paused {
+            m.why = None;
+        }
+        self.do_voice(to, cx);
+        cx.notify();
+    }
+
+    fn do_voice(&mut self, to: Vec<Do>, cx: &mut Context<Self>) {
+        for x in to {
+            let Some(m) = &mut self.mode else { return };
+            match x {
+                Do::Listen => self.open_ear(cx),
+                Do::Deaf => {
+                    m.rate = m.ear.take().and_then(|e| e.rate()).or(m.rate);
+                    m.hears = false;
+                    self.input.update(cx, |i, cx| i.end_hearing(cx));
+                }
+                Do::Send => self.send_heard(cx),
+                Do::Speak => self.open_mouth(cx),
+                Do::Words(text) => {
+                    if let Some((_, Some(words))) = &m.mouth {
+                        let _ = words.send(text);
+                    }
+                }
+                Do::Whole => {
+                    if let Some((_, words)) = &mut m.mouth {
+                        *words = None;
+                    }
+                }
+                Do::Hush => m.mouth = None,
+                Do::Forgotten => m.why = Some("Nobody has said anything for 5 minutes, so voice mode pauses and the microphone is off".into()),
+            }
+        }
+    }
+
+    fn open_ear(&mut self, cx: &mut Context<Self>) {
+        let n = self.talk.next();
+        let Some(on) = self.mode.as_ref().map(|m| self.who_can_from(&m.on, cx)) else { return };
+        let Some(m) = &mut self.mode else { return };
+        let (tell, mut news) = unbounded();
+        (m.n, m.hears, m.ear) = (n, false, Some(voice::hear(on, m.rate, tell)));
+        m.loud = VecDeque::from([0.; MOMENTS]);
+        if m.here {
+            m.seen = self.input.update(cx, |i, cx| {
+                i.begin_hearing(cx);
+                i.text()
+            });
+        }
+        cx.spawn(async move |this, cx| {
+            while let Some(x) = news.next().await {
+                if !this.update(cx, |a, cx| a.voice_heard(n, x, cx)).unwrap_or(false) {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Whether somebody still wants to know.
+    fn voice_heard(&mut self, n: usize, news: Heard, cx: &mut Context<Self>) -> bool {
+        self.look_at_box(cx);
+        let Some(m) = self.mode.as_mut().filter(|m| m.n == n && m.ear.is_some()) else { return false };
+        match news {
+            Heard::Begun => m.hears = true,
+            Heard::Words { text, last } => {
+                if m.here {
+                    m.seen = self.input.update(cx, |i, cx| {
+                        i.hear(&text, last, cx);
+                        i.text()
+                    });
+                } else if last {
+                    m.away.0 = join(&m.away.0, &text);
+                    m.away.1.clear();
+                } else {
+                    m.away.1 = text.clone();
+                }
+                m.turns.words(&text, last, Instant::now());
+                if let Some(due) = m.turns.due() {
+                    // At that time, and not with the next look at the clock.
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(due.saturating_duration_since(Instant::now())).await;
+                        let _ = this.update(cx, |a, cx| a.voice_tick(cx));
+                    })
+                    .detach();
+                }
+            }
+            Heard::Silence => {}
+            Heard::Ended(Ok(())) => {
+                m.rate = m.ear.take().and_then(|e| e.rate()).or(m.rate);
+                self.turn(cx, |t, _| t.silence());
+            }
+            Heard::Ended(Err(why)) => self.fail_voice(why, cx),
+        }
+        cx.notify();
+        true
+    }
+
+    /// What the person changes in the box they also send themselves.
+    fn look_at_box(&mut self, cx: &mut Context<Self>) {
+        let now = self.input.read(cx).text();
+        let Some(m) = self.mode.as_mut().filter(|m| m.here) else { return };
+        if now.trim().is_empty() {
+            m.turns.held(false, true);
+        } else if now.trim() != m.seen.trim() {
+            m.turns.held(true, false);
+        }
+    }
+
+    fn voice_tick(&mut self, cx: &mut Context<Self>) {
+        self.look_at_box(cx);
+        self.turn(cx, |t, now| t.tick(now));
+    }
+
+    /// Looks at the clock and moves the bars, until voice mode ends or is begun anew.
+    fn pass_time(&self, cx: &mut Context<Self>) {
+        let of = self.mode.as_ref().map(|m| (m.on.clone(), m.id.clone()));
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(MOMENT).await;
+                let go_on = this.update(cx, |a, cx| {
+                    let Some(m) = a.mode.as_mut().filter(|m| of.as_ref().is_some_and(|(on, id)| m.on == *on && (id.is_empty() || m.id == *id))) else { return false };
+                    if m.turns.phase == Phase::Listening {
+                        m.loud.pop_front();
+                        m.loud.push_back(m.ear.as_ref().map_or(0., Hearing::level));
+                        a.voice_tick(cx);
+                    }
+                    true
+                });
+                if !go_on.unwrap_or(false) {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// The person sends what is in the box. True if some of it was spoken.
+    pub fn voice_sends(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.is_voiced(cx) {
+            return false;
+        }
+        let Some(m) = &mut self.mode else { return false };
+        let spoken = m.turns.heard();
+        m.sending = true;
+        self.turn(cx, |t, now| t.sent(now));
+        spoken
+    }
+
+    /// The person has finished.
+    fn send_heard(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = &mut self.mode else { return };
+        let (on, id) = (m.on.clone(), m.id.clone());
+        let s = on.read(cx);
+        let ready = s.is_up() && s.world().session(&id).map_or(s.is_ready(), |x| !s.model_unavailable(&x.model));
+        if !ready || s.changing_model || s.sending.is_some() {
+            m.turns.unsent();
+            self.fail_voice("What you said could not be sent now. It is still there: Enter sends it".into(), cx);
+            return;
+        }
+        m.sending = true;
+        let text = if m.here { self.input.update(cx, |i, cx| i.take_text(cx)) } else { std::mem::take(&mut m.away.0) };
+        on.update(cx, |s, cx| s.send_to(id, text, true, cx));
+    }
+
+    fn open_mouth(&mut self, cx: &mut Context<Self>) {
+        let n = self.talk.next();
+        let Some(on) = self.mode.as_ref().map(|m| self.who_can_from(&m.on, cx)) else { return };
+        let Some(m) = &mut self.mode else { return };
+        let ((words, text), (tell, mut news)) = (channel(), unbounded());
+        (m.n, m.mouth) = (n, Some((voice::speak(on, text, tell), Some(words))));
+        cx.spawn(async move |this, cx| {
+            while let Some(x) = news.next().await {
+                let go_on = this.update(cx, |a, cx| {
+                    let Some(m) = a.mode.as_mut().filter(|m| m.n == n && m.mouth.is_some()) else { return false };
+                    match x {
+                        Spoke::Begun => {}
+                        Spoke::Ended(Ok(())) => {
+                            m.mouth = None;
+                            a.turn(cx, |t, now| t.spoke(now));
+                        }
+                        Spoke::Ended(Err(why)) => a.fail_voice(why, cx),
+                    }
+                    true
+                });
+                if !go_on.unwrap_or(false) {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// News of a thread.
+    pub fn voice_told(&mut self, on: &Entity<Swarm>, told: &Told, cx: &mut Context<Self>) {
+        let Some(m) = self.mode.as_mut().filter(|m| m.on == *on) else { return };
+        match told {
+            Told::Writes { step, text, whole } => self.turn(cx, |t, now| t.answer(*step, text, *whole, now)),
+            Told::Sent { from, to, n } if m.sending && *from == m.id => {
+                m.sending = false;
+                if m.id != *to {
+                    m.id = to.clone();
+                    on.update(cx, |s, cx| {
+                        s.voiced = Some((to.clone(), 0));
+                        s.read_voiced(cx);
+                    });
+                }
+                match n {
+                    Some(n) => m.sent = *n,
+                    None => {
+                        m.turns.unsent();
+                        self.fail_voice("What you said did not arrive. It is in the box again: Enter sends it".into(), cx);
+                    }
+                }
+                self.voice_changed(on, cx);
+            }
+            _ => {}
+        }
+    }
+
+    /// Something is different on a computer: maybe the answer is whole, or a command waits.
+    pub fn voice_changed(&mut self, on: &Entity<Swarm>, cx: &mut Context<Self>) {
+        self.voice_moved(cx);
+        let Some(m) = self.mode.as_mut().filter(|m| m.on == *on) else { return };
+        let s = on.read(cx);
+        let busy = m.sending || !s.voiced_rests(m.sent);
+        let failed = s.world().session(&m.id).map(|x| x.problem()).filter(|p| !p.is_empty() && !busy && m.turns.is_busy());
+        let waits: Vec<(String, String)> = s.world().asking().into_iter().filter(|x| x.chat == m.id && !m.id.is_empty()).filter_map(|x| Some((x.asks.as_ref()?.call.clone(), x.name()))).filter(|(call, _)| m.asks.insert(call.clone())).collect();
+        self.turn(cx, |t, now| t.busy(busy, now));
+        for (_, name) in waits {
+            self.turn(cx, |t, now| t.say(&format!("A command waits for your OK, in the task {name}."), now));
+        }
+        if let Some(why) = failed {
+            self.fail_voice(why.into(), cx);
+        }
+    }
+
+    /// Another thread or page is in sight, or the one with voice mode is again: the words go along.
+    pub fn voice_moved(&mut self, cx: &mut Context<Self>) {
+        let here = self.is_voiced(cx);
+        let Some(m) = self.mode.as_mut().filter(|m| m.here != here) else { return };
+        if !here && m.id.is_empty() && !m.sending {
+            // Nothing was said in the new thread, so nothing leads back to it.
+            return self.leave_voice(cx);
+        }
+        m.here = here;
+        if here {
+            let (sure, guess) = std::mem::take(&mut m.away);
+            let hears = m.ear.is_some();
+            m.seen = self.input.update(cx, |i, cx| {
+                if !sure.trim().is_empty() {
+                    i.set_text(join(&i.text(), &sure), cx);
+                }
+                i.begin_hearing(cx);
+                i.hear(&guess, false, cx);
+                if !hears {
+                    i.end_hearing(cx);
+                }
+                i.text()
+            });
+        } else if m.turns.heard() {
+            m.away = self.input.update(cx, |i, cx| i.take_heard(cx));
+        } else {
+            self.input.update(cx, |i, cx| i.end_hearing(cx));
+        }
+        cx.notify();
+    }
+
+    /// In the bar of a thread of the Orchestrator.
+    pub fn voice_button(&self, size: f32, cx: &Context<Self>) -> Option<Stateful<Div>> {
+        let (t, s) = (self.theme, self.swarm.read(cx));
+        if !self.inside || s.example.is_some() || s.world().session(&s.open).is_some_and(|x| x.is_agent()) {
+            return None;
+        }
+        let on = self.is_voiced(cx);
+        let button = row()
+            .id("voice-mode")
+            .flex_none()
+            .size(px(size))
+            .justify_center()
+            .rounded(t.round(8.))
+            .cursor_pointer()
+            .map(|d| if on { d.bg(t.accent).hover(move |s| s.bg(t.accent.opacity(0.85))) } else { d.hover(move |s| s.bg(t.hover)) })
+            .child(wave(if on { t.on_accent } else { t.muted }))
+            .tooltip(self.tip(if on { "Leave voice mode" } else { "Voice mode: talk without typing" }))
+            .on_click(cx.listener(|a, _, window, cx| a.toggle_voice(window, cx)));
+        Some(button)
+    }
+
+    /// Whose turn it is: a sign, a word, and what the person can do.
+    fn whose_turn(&self, m: &Mode, empty: bool) -> (gpui::AnyElement, &'static str, &'static str) {
+        let t = self.theme;
+        match m.turns.phase {
+            Phase::Listening if !m.hears => (busy(&t, "voice-ear"), "Turning the microphone on", ""),
+            Phase::Listening => (bars(&t, &m.loud).into_any_element(), "Listening", if m.turns.is_held() { "Enter sends it" } else { "A pause sends what you say" }),
+            Phase::Thinking => (busy(&t, "voice-thinks"), "Thinking", if empty { "Space to say more" } else { "A click to say more" }),
+            Phase::Speaking => (wave(t.accent).into_any_element(), "Speaking", if empty { "Space to speak yourself" } else { "Escape to speak yourself" }),
+            Phase::Paused => (div().flex_none().size(px(9.)).rounded(px(2.)).bg(t.muted).into_any_element(), "Paused", if empty { "Space goes on" } else { "Enter sends it, a click goes on" }),
+        }
+    }
+
+    /// At the top of the box, where voice mode is on. A click there is like Space.
+    pub fn voice_line(&self, cx: &Context<Self>) -> Option<Div> {
+        let t = self.theme;
+        let m = self.mode.as_ref().filter(|_| self.is_voiced(cx))?;
+        let (sign, word, hint) = self.whose_turn(m, self.input.read(cx).is_empty());
+        let line = row()
+            .id("voice-turn")
+            .h(px(28.))
+            .px(px(7.))
+            .gap(px(10.))
+            .min_w_0()
+            .rounded(t.round(6.))
+            .child(sign)
+            .child(div().flex_none().text_size(px(13.)).font_weight(FontWeight::BOLD).child(word))
+            .child(cut(13., hint).text_color(t.muted))
+            .when(m.turns.phase != Phase::Listening, |d| d.cursor_pointer().hover(move |s| s.bg(t.hover)).on_click(cx.listener(|a, _, _, cx| a.press_voice(cx))));
+        Some(col().w_full().child(line))
+    }
+
+    /// Why voice mode pauses, if it is in sight.
+    pub fn voice_trouble(&self, cx: &Context<Self>) -> Option<&Trouble> {
+        self.mode.as_ref().filter(|_| self.is_voiced(cx))?.why.as_ref()
+    }
+
+    pub fn voice_trouble_known(&mut self) {
+        if let Some(m) = &mut self.mode {
+            m.why = None;
+        }
+    }
+
+    /// In the list of threads.
+    pub fn voice_mark(&self, on: &Entity<Swarm>, id: &str) -> Option<Div> {
+        self.mode.as_ref().filter(|m| m.on == *on && m.id == id).map(|_| wave(self.theme.accent))
+    }
+
+    /// Below everything, while something else is in sight: where voice mode is on, what it does, and
+    /// what it hears. A click leads back.
+    pub fn voice_sign(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
+        let t = self.theme;
+        let m = self.mode.as_ref().filter(|_| !self.is_voiced(cx))?;
+        let (sign, word, _) = self.whose_turn(m, true);
+        let name = m.on.read(cx).world().session(&m.id).map_or("New thread".into(), |x| x.name());
+        let words = match &m.why {
+            Some(why) => crate::permit::sentence(&why.text),
+            None => join(&m.away.0, &m.away.1),
+        };
+        let line = row()
+            .id("voice-sign")
+            .flex_none()
+            .h(px(38.))
+            .px(px(18.))
+            .gap(px(10.))
+            .bg(t.panel)
+            .border_t_1()
+            .border_color(t.edge)
+            .cursor_pointer()
+            .hover(move |s| s.bg(t.hover))
+            .child(sign)
+            .child(div().flex_none().text_size(px(13.)).font_weight(FontWeight::BOLD).child(word))
+            .child(small(&t, name).flex_none().max_w(px(260.)).truncate())
+            .child(cut(13., words).text_color(t.text))
+            .child(small(&t, "Back to it").flex_none().text_color(t.accent))
+            .on_click(cx.listener(|a, _, window, cx| {
+                if let Some((on, id)) = a.mode.as_ref().map(|m| (m.on.clone(), m.id.clone())) {
+                    a.open(&on, &id, window, cx);
+                }
+            }));
+        Some(line)
+    }
+}
+
+fn join(a: &str, b: &str) -> String {
+    let apart = a.is_empty() || b.is_empty() || a.ends_with(char::is_whitespace) || b.starts_with(char::is_whitespace);
+    format!("{a}{}{b}", if apart { "" } else { " " })
+}

@@ -141,7 +141,7 @@ impl App {
             None => count(about.agents, "agent"),
         };
         self.line(("thread", i), on, x, cx).when(!up, |d| d.opacity(0.55)).child(
-            col().flex_1().min_w_0().child(row().gap(px(10.)).child(cut(14.5, x.name())).child(end)).map(|d| match (runs, about.agents) {
+            col().flex_1().min_w_0().child(row().gap(px(10.)).children(self.voice_mark(on, &x.id)).child(cut(14.5, x.name())).child(end)).map(|d| match (runs, about.agents) {
                 (0, 0) if label.is_none() => d,
                 (0, _) => d.child(line(agents, cost)),
                 _ => d.child(line(agents, self.stop("row", Some(on), &x.id, runs, cx).into_any_element())).child(line(about.lead().into(), cost)),

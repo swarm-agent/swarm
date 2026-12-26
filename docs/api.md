@@ -18,7 +18,7 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | `GET /v1/sessions/{id}` | one session |
 | `PUT /v1/sessions/{id}/model` `{model, effort}` | chooses the model for a chat or task, idle or running, and returns the session. The step that runs now ends with the old model, and the next one uses the new one, also after tool calls or a restart. A session that waits for a limit goes on at once. The conversation stays whole, and clients get a `session` event. Only the person can do it, not a command of an agent |
 | `GET /v1/sessions/{id}/messages?after=0&limit=200` | messages with a number above `after` |
-| `POST /v1/sessions/{id}/messages` `{key, text}` | sends a message and starts the agent. A busy agent sees it at its next step. If it had ended, it gets its copy back with all its work |
+| `POST /v1/sessions/{id}/messages` `{key, text, spoken}` | sends a message and starts the agent. A busy agent sees it at its next step. If it had ended, it gets its copy back with all its work. `spoken` is for a chat; see [Messages that are spoken](#messages-that-are-spoken) |
 | `POST /v1/sessions/{id}/stop` | stops the agent and what it runs, and keeps its text and work so far |
 | `POST /v1/stop` `{chat}` | stops a chat with all of its tasks, or without `chat` everything that works, and says how many it `stopped`. Without `chat` the automations are paused too, if there are any, until the setting `automations` is `{"paused": false}`. Finished work that only waits to go in still does |
 | `POST /v1/sessions/{id}/answer` `{call, allow}` | the person's answer to the risky command that the session waits with; `call` is from its `asks` |
@@ -139,6 +139,15 @@ To try it, with a provider that is connected (`arecord` gives sound at that rate
     $S http://swarm/v1/voice
     arecord -q -t raw -f S16_LE -c 1 -r 16000 | $S -H 'Expect:' -T - -X POST http://swarm/v1/hear
     $S http://swarm/v1/speak -d 'Good morning.'
+
+## Messages that are spoken
+
+`"spoken": true` marks a message to a chat that the person said and did not type, and whose answer they want to hear. The model
+is told so with the message: it answers in a few short sentences without lists, tables, code or links, and gives longer things to
+agents or offers to write them down later. That holds for all it writes until the next message of the person without the mark,
+which is answered as usual, so also for what it writes when a task ends. The `text` stays as it was sent, and the message has `spoken` when it is read.
+For a session that is no chat the mark is refused. Nothing is read aloud by itself: for that send the answer to `POST /v1/speak` while it is
+written, from its first finished sentence on.
 
 ## The live stream
 

@@ -5,8 +5,10 @@ mod app;
 mod chat;
 mod computers;
 mod example;
+mod growing;
 mod home;
 mod kit;
+mod mode;
 mod onboarding;
 mod permit;
 mod place;
@@ -23,6 +25,7 @@ mod table;
 mod talk;
 mod text_input;
 mod theme;
+mod turns;
 mod update;
 mod voice;
 mod world;
@@ -104,6 +107,8 @@ fn main() {
             KeyBinding::new("secondary-,", app::Settings, Some("App")),
             KeyBinding::new("escape", app::Back, Some("App")),
             KeyBinding::new("enter", app::Send, Some("Composer")),
+            // Voice mode, with an empty box.
+            KeyBinding::new("space", app::Speak, Some("Voiced")),
             KeyBinding::new("shift-enter", Newline, field),
             KeyBinding::new("backspace", Backspace, field),
             KeyBinding::new("delete", Delete, field),

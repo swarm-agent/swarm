@@ -33,6 +33,7 @@ func main() {
 	Main("chat",
 		Part{Name: "cards", Run: cards},
 		Part{Name: "private", Run: private},
+		Part{Name: "spoken", Run: spoken},
 		Part{Name: "tasks", Run: tasks},
 		Part{Name: "environment", Run: environment},
 		Part{Name: "automations", Run: automations},
@@ -792,4 +793,39 @@ func many() {
 	w.hears(c, 300)
 	Number("many: turns of the chat", float64(Must(w.C.Session(bg, c)).Steps), 150)
 	Number("many: Swarm's memory, MB", Field(w.Proc("status"), "VmRSS")/1024, 300)
+}
+
+// spoken is what the person said: the model is told that its answer is heard, and not after a typed one.
+func spoken() {
+	fmt.Println("spoken: the model knows what was said and what was typed")
+	w := newWorld("one")
+	defer w.end()
+	const echoes = "script/tokens=1" // its answer begins with the message as it got it
+	c := Must(w.C.Create(bg, wire.NewSession{Kind: wire.Chat, Title: "spoken", Model: echoes})).ID
+	answer := func() string {
+		list := Must(w.C.Messages(bg, c, w.wait(c).Messages-1, 1))
+		return list[0].Text
+	}
+	said := Must(w.C.Say(bg, c, "said", "how is it going"))
+	if a := answer(); !strings.Contains(a, "from the person, spoken]") || !strings.Contains(a, "read aloud") || !strings.Contains(a, "\nhow is it going") {
+		Wrong("the model got what was said as %q", a)
+	}
+	if again := Must(w.C.Say(bg, c, "said", "how is it going")); again.N != said.N || !again.Spoken {
+		Wrong("the same key again gave %+v, not %+v", again, said)
+	}
+	Must(w.C.Send(bg, c, "", "and now"))
+	if a := answer(); strings.Contains(a, "spoken") || strings.Contains(a, "read aloud") || !strings.Contains(a, "and now") {
+		Wrong("the model got what was typed as %q", a)
+	}
+	for i, m := range Must(w.C.Messages(bg, c, 0, 1000)) {
+		if m.Spoken != (i == 0) || i == 0 && m.Text != "how is it going" {
+			Wrong("the thread shows %+v", m)
+		}
+	}
+	w.project("One", "one")
+	t := Must(w.C.StartTask(bg, wire.NewTask{Chat: c, Project: "One", Title: "t", Brief: "x", Model: echoes}))
+	if _, err := w.C.Say(bg, t.ID, "", "hello"); err == nil {
+		Wrong("a task was spoken to")
+	}
+	w.wait(t.ID)
 }

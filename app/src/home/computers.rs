@@ -170,6 +170,9 @@ impl App {
     /// Takes a server out of the list. Swarm there goes on.
     fn forget_server(&mut self, on: &Entity<Swarm>, cx: &mut Context<Self>) {
         self.removing = None;
+        if self.mode.as_ref().is_some_and(|m| m.on == *on) {
+            self.leave_voice(cx);
+        }
         self.all.remove(on);
         let (name, way) = on.update(cx, |s, _| (s.place.server.clone(), s.end()));
         cx.background_executor().spawn(async move { drop(way) }).detach();

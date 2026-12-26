@@ -20,6 +20,7 @@ type Voice struct {
 	Words string        // one for each script.Tone
 	Fault string        // one of package script, or Trouble
 	Lasts time.Duration // of one connection to hear, if the service ends it; then the next one hears the words that are left
+	Slow  time.Duration // before it takes a connection to hear
 	Lacks string        // rights that the key does not have, as the service calls them
 }
 
@@ -70,6 +71,20 @@ func (s *Server) Asked(service, text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.texts = append(s.texts, service+": "+text)
+	s.askedAt = time.Now()
+}
+
+// Times says when the last final words were sent, and when the last text to speak came.
+func (s *Server) Times() (final, asked time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.finalAt, s.askedAt
+}
+
+func (s *Server) final() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.finalAt = time.Now()
 }
 
 func (s *Server) Texts() []string {

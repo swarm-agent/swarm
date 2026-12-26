@@ -231,7 +231,8 @@ impl App {
         }
         // After a click there it has the keys, to copy. Writing goes on in the box.
         div()
-            .key_context("Composer Conversation")
+            .key_context(if self.has_space(cx) { "Composer Conversation Voiced" } else { "Composer Conversation" })
+            .on_action(cx.listener(|a, _: &crate::app::Speak, _, cx| a.press_voice(cx)))
             .track_focus(&self.focus)
             .on_action(cx.listener(|a, _: &crate::app::Send, window, cx| a.send(window, cx)))
             .on_action(cx.listener(|a, _: &Copy, _, cx| a.reading.select.copy(cx)))
@@ -266,6 +267,8 @@ impl App {
         let (stop, open, there) = (s.running && s.is_up() && self.input.read(cx).is_empty(), s.open.clone(), self.swarm.clone());
         let width = space.width.min(px(COMPOSER_MAX));
         let narrow = width < px(NARROW);
+        // Then voice mode is beside the text, and the model keeps its room.
+        let small = width < px(400.);
         let computer = self.goes_to(if narrow { width - px(18.) } else { (width * 0.27).min(px(220.)) }, cx);
         let models = self.model_buttons(width, cx);
         let (above, beside) = if narrow { (Some(models.children(computer)), None) } else { (None, Some(row().flex_1().min_w_0().gap(px(6.)).child(models).children(computer))) };
@@ -274,7 +277,9 @@ impl App {
             .gap(px(6.))
             .when(narrow, |d| d.justify_end())
             .children(beside)
-            .child(self.microphone(cx))
+            .when(!small, |d| d.children(self.voice_button(38., cx)))
+            // Its place stays, so that nothing moves under the mouse.
+            .map(|d| if self.is_voiced(cx) { d.child(div().flex_none().w(px(38.))) } else { d.child(self.microphone(cx)) })
             .map(|d| {
                 if stop {
                     d.child(button(&t, "stop", "Stop", false, true).on_click(cx.listener(move |_, _, _, cx| there.update(cx, |s, cx| s.halt(&open, false, cx)))))
@@ -284,7 +289,8 @@ impl App {
             });
         let bar = col()
             .w_full()
-            .key_context("Composer")
+            .key_context(if self.has_space(cx) { "Composer Voiced" } else { "Composer" })
+            .on_action(cx.listener(|a, _: &crate::app::Speak, _, cx| a.press_voice(cx)))
             .on_action(cx.listener(|a, _: &crate::app::Send, window, cx| a.send(window, cx)))
             .on_action(cx.listener(|a, _: &Copy, _, cx| a.reading.select.copy(cx)))
             .gap(px(4.))
@@ -294,7 +300,14 @@ impl App {
             .border_1()
             .border_color(t.frame)
             .children(self.listening(&To::Box).map(|d| d.px(px(7.))))
-            .child(div().w_full().min_w_0().px(px(7.)).py(px(5.)).text_size(px(15.)).text_color(t.text).when(!s.is_up(), |d| d.opacity(0.45)).child(self.input.clone()))
+            .children(self.voice_line(cx))
+            .child(
+                row()
+                    .w_full()
+                    .items_start()
+                    .child(div().flex_1().min_w_0().px(px(7.)).py(px(5.)).text_size(px(15.)).text_color(t.text).when(!s.is_up(), |d| d.opacity(0.45)).child(self.input.clone()))
+                    .when(small, |d| d.children(self.voice_button(30., cx))),
+            )
             .children(above)
             .child(foot);
         div().relative().w_full().child(bar).children(self.model_popup(width, space.height, cx))

@@ -38,12 +38,7 @@ type run struct {
 // begin makes the folder and starts the keeper. From here on nothing is left behind,
 // however this process ends.
 func begin() *run {
-	r := &run{tmp: os.TempDir()}
-	r.dir = Must(filepath.EvalSymlinks(Must(os.MkdirTemp("", "swarm-app"))))
-	r.keeper = exec.Command("/proc/self/exe", keeps, r.dir)
-	r.keeper.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // Ctrl+C is not for it
-	r.alive = Must(r.keeper.StdinPipe())
-	Must(0, r.keeper.Start())
+	r := newRun(os.TempDir())
 	// All that the kit and the building make goes there too.
 	Must(0, os.Setenv(mark, r.dir))
 	Must(0, os.Setenv("TMPDIR", r.dir))
@@ -65,6 +60,17 @@ func begin() *run {
 		r.end()
 		os.Exit(130)
 	}()
+	return r
+}
+
+// newRun is a run beside the others, with a folder and a keeper of its own.
+func newRun(tmp string) *run {
+	r := &run{tmp: tmp}
+	r.dir = Must(filepath.EvalSymlinks(Must(os.MkdirTemp(tmp, "swarm-app"))))
+	r.keeper = exec.Command("/proc/self/exe", keeps, r.dir)
+	r.keeper.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // Ctrl+C is not for it
+	r.alive = Must(r.keeper.StdinPipe())
+	Must(0, r.keeper.Start())
 	return r
 }
 

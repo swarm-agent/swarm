@@ -183,6 +183,8 @@ pub struct Swarm {
     pub messages: Vec<Message>,
     /// What was sent and is not among the messages yet.
     pub sending: Option<String>,
+    /// The thread in voice mode, also while another one is open, and the newest message that is read there.
+    pub voiced: Option<(String, i64)>,
     lives: HashMap<String, Live>,
     /// Of the open one: text of earlier steps whose messages were not read yet.
     written: Vec<Live>,
@@ -205,6 +207,10 @@ pub enum Told {
     Unsent(String),
     /// It had arrived.
     Arrived(String),
+    /// A message for the thread `from` is in the thread `to`, with this number, or it is not.
+    Sent { from: String, to: String, n: Option<i64> },
+    /// An answer in the thread in voice mode, by its step. It can still grow.
+    Writes { step: i64, text: String, whole: bool },
 }
 
 impl EventEmitter<Told> for Swarm {}
@@ -264,7 +270,7 @@ impl Swarm {
             before: String::new(),
             running: false,
             messages: vec![],
-            sending: None,
+            sending: None, voiced: None,
             lives: Default::default(),
             written: vec![],
             cards: vec![],
@@ -635,6 +641,7 @@ impl Swarm {
                 s.session(x);
             }
             s.read_messages(cx);
+            s.read_voiced(cx);
         });
     }
 
@@ -674,11 +681,13 @@ impl Swarm {
     }
 
     fn apply(&mut self, f: Frame, cx: &mut Context<Self>) {
+        let mut voiced = false;
         for d in f.text {
             if d.think {
                 continue;
             }
             let mine = d.session == self.open;
+            voiced |= self.voiced.as_ref().is_some_and(|(id, _)| *id == d.session);
             let l = self.lives.entry(d.session).or_default();
             if (d.step, d.attempt) != (l.step, l.attempt) {
                 let old = std::mem::replace(l, Live { step: d.step, attempt: d.attempt, text: String::new() });
@@ -692,6 +701,9 @@ impl Swarm {
                 l.text.push_str(&d.text);
             }
         }
+        if voiced && let Some(l) = self.voiced.as_ref().and_then(|(id, _)| self.lives.get(id)) {
+            cx.emit(Told::Writes { step: l.step, text: l.text.clone(), whole: false });
+        }
         for e in f.events {
             self.used |= e.step.is_some();
             if let Some(x) = e.session {
@@ -704,6 +716,9 @@ impl Swarm {
             if let Some(m) = e.message {
                 if let Some(line) = crate::chat::did(&m.calls, false).pop().filter(|_| m.role == "assistant") {
                     self.world.doing.insert(m.session.clone(), line);
+                }
+                if self.voiced.as_ref().is_some_and(|(id, _)| *id == m.session) {
+                    self.read_voiced(cx);
                 }
                 if m.session == self.open {
                     self.read_messages(cx);
@@ -832,6 +847,30 @@ impl Swarm {
             }
             s.find_cards();
         });
+    }
+
+    /// Reads what is new in the thread in voice mode, whatever is open.
+    pub fn read_voiced(&mut self, cx: &mut Context<Self>) {
+        let Some((id, after)) = self.voiced.clone().filter(|(id, _)| !id.is_empty()) else { return };
+        let asked = id.clone();
+        self.ask(cx, move |api| api.messages(&asked, after), move |s, got, cx| {
+            for m in s.fail(got).unwrap_or_default() {
+                let Some((now, n)) = &mut s.voiced else { return };
+                if *now != id || m.n <= *n {
+                    continue;
+                }
+                *n = m.n;
+                if m.role == "assistant" {
+                    cx.emit(Told::Writes { step: m.step, text: m.text, whole: true });
+                }
+            }
+        });
+    }
+
+    /// Whether nobody works in the thread in voice mode, and all that was said there, at least up to
+    /// `least`, is read.
+    pub fn voiced_rests(&self, least: i64) -> bool {
+        self.voiced.as_ref().is_some_and(|(id, n)| *n >= least && self.world.session(id).is_none_or(|x| !x.runs() && x.messages == *n))
     }
 
     /// The answer to a call of a tool, if it is there.
@@ -1159,29 +1198,37 @@ impl Swarm {
         self.folders.iter().flatten().filter(|f| !used.contains(&f.path) && !used.contains(&f.name)).cloned().collect()
     }
 
-    pub fn send(&mut self, text: String, cx: &mut Context<Self>) {
+    pub fn send(&mut self, text: String, spoken: bool, cx: &mut Context<Self>) {
+        self.send_to(self.open.clone(), text, spoken, cx);
+    }
+
+    /// Also to a thread that is not open.
+    pub fn send_to(&mut self, open: String, text: String, spoken: bool, cx: &mut Context<Self>) {
         let text = text.trim().to_string();
-        if text.is_empty() || self.sending.is_some() || self.example.is_some() {
+        let here = self.open == open;
+        if text.is_empty() || here && self.sending.is_some() || self.example.is_some() {
             return;
         }
-        self.problem.clear();
-        self.sending = Some(text.clone());
-        self.running = true;
-        cx.emit(Told::End);
-        cx.notify();
-        let (open, title) = (self.open.clone(), if self.first { "Setting up" } else { "" });
+        if here {
+            self.problem.clear();
+            self.sending = Some(text.clone());
+            self.running = true;
+            cx.emit(Told::End);
+            cx.notify();
+        }
+        let title = if self.first { "Setting up" } else { "" };
         let again = self.unsent.iter().position(|u| u.open == open).map(|i| self.unsent.remove(i));
         let key = match again {
             Some(u) if u.text == text => u.key,
             _ => format!("app-{}-{}", std::process::id(), now()),
         };
-        let after = self.messages.iter().map(|m| m.n).max().unwrap_or(0);
+        let after = if here { self.messages.iter().map(|m| m.n).max().unwrap_or(0) } else { self.world.session(&open).map_or(0, |x| x.messages) };
         let (to, words, same) = (open.clone(), text.clone(), key.clone());
         self.ask(
             cx,
             move |api| {
                 let to = if to.is_empty() { api.new_chat(&same, title)?.id } else { to };
-                Ok((to.clone(), api.send(&same, &to, &words)))
+                Ok((to.clone(), api.send(&same, &to, &words, spoken)))
             },
             move |s, got, cx| {
                 let (to, sent) = got.unwrap_or_else(|e| (open.clone(), Err(e)));
@@ -1193,10 +1240,11 @@ impl Swarm {
                         (s.running, s.problem) = (false, x.problem());
                     }
                 }
+                let mut n = sent.as_ref().ok().copied();
                 let arrived = s.open == to && s.messages.iter().any(|m| m.role == "user" && m.n > after && m.text.trim() == text);
-                if let Err(e) = sent
-                    && !arrived
-                {
+                if arrived {
+                    n = n.or(Some(after));
+                } else if let Err(e) = sent {
                     if waits {
                         (s.sending, s.running, s.problem) = (None, false, e);
                     }
@@ -1205,8 +1253,9 @@ impl Swarm {
                     if told {
                         cx.emit(Told::Unsent(text.clone()));
                     }
-                    s.unsent.push(Unsent { open: to, after, text, key, told });
+                    s.unsent.push(Unsent { open: to.clone(), after, text, key, told });
                 }
+                cx.emit(Told::Sent { from: open, to, n });
                 if waits {
                     s.read_messages(cx);
                 }

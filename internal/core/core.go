@@ -236,14 +236,19 @@ func (t *Tx) newSession(s wire.Session, key, base string) error {
 
 // hear adds a message that an agent did not write itself. With wake, the agent
 // starts if it is not working. A busy one sees it at its next step.
-func (t *Tx) hear(id, role, key, text string, wake bool) (m wire.Message, err error) {
-	_, err = t.change(id, func(s *sessionRow) error {
+func (t *Tx) hear(id, role, key, text string, wake bool) (wire.Message, error) {
+	return t.hearAs(wire.Message{Session: id, Role: role, Text: text}, key, wake)
+}
+
+func (t *Tx) hearAs(m wire.Message, key string, wake bool) (wire.Message, error) {
+	id, role, text := m.Session, m.Role, m.Text
+	_, err := t.change(id, func(s *sessionRow) error {
 		s.Messages++
 		step := s.Steps + 1
 		if s.Status == wire.Running && s.pending == 0 && !s.landing {
 			step++ // the model is writing: it sees this at its next step
 		}
-		m = wire.Message{Session: id, N: s.Messages, Step: step, Role: role, Text: text}
+		m.N, m.Step = s.Messages, step
 		if s.Kind == wire.Chat && s.Title == "" && role == "user" {
 			s.Title = heading(text)
 		}
@@ -292,8 +297,8 @@ func (t *Tx) addMessage(m *wire.Message, key string, state []byte) error {
 		}
 		calls = string(b)
 	}
-	if _, err := t.exec("insert into messages(session,n,step,try,role,model,text,think,calls,cut,at,key,state) values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-		m.Session, m.N, m.Step, m.Try, m.Role, m.Model, m.Text, m.Think, calls, m.Cut, m.At, nullable(key), state); err != nil {
+	if _, err := t.exec("insert into messages(session,n,step,try,role,model,text,think,calls,cut,spoken,at,key,state) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		m.Session, m.N, m.Step, m.Try, m.Role, m.Model, m.Text, m.Think, calls, m.Cut, m.Spoken, m.At, nullable(key), state); err != nil {
 		return err
 	}
 	e := *m
@@ -370,8 +375,9 @@ func (c *Core) create(ctx context.Context, in wire.NewSession, automation string
 }
 
 // Send adds a message from the person and starts the agent if it is not
-// working. The same key gives back the same message.
-func (c *Core) Send(ctx context.Context, session, key, text string) (m wire.Message, err error) {
+// working. The same key gives back the same message. spoken says that the person said it to a chat,
+// and hears the answer.
+func (c *Core) Send(ctx context.Context, session, key, text string, spoken bool) (m wire.Message, err error) {
 	err = c.write(ctx, nil, func(t *Tx) error {
 		if key != "" {
 			old, err := scanMessage(t.row(messageCols+" where session=? and key=?", session, key))
@@ -380,7 +386,14 @@ func (c *Core) Send(ctx context.Context, session, key, text string) (m wire.Mess
 				return err
 			}
 		}
-		m, err = t.hear(session, string(provider.User), key, text, true)
+		if spoken {
+			if s, err := scanSession(t.row(sessionCols+" where id=?", session)); err != nil {
+				return err
+			} else if s.Kind != wire.Chat {
+				return refuse("only a chat can be spoken to")
+			}
+		}
+		m, err = t.hearAs(wire.Message{Session: session, Role: string(provider.User), Text: text, Spoken: spoken}, key, true)
 		return err
 	})
 	return m, err

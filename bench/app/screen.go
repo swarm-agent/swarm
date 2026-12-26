@@ -33,6 +33,7 @@ type person struct {
 	played *played       // what the loudspeaker said
 	ended  chan struct{} // closed when the app has ended
 	appEnd error
+	step   string   // the one that goes on
 	before *picture // the screen when the step began
 	thread string   // the last one that was begun
 	shop   *standin.Server
@@ -59,7 +60,7 @@ func (r *run) sit() *person {
 	// The app starts Swarm by itself, as always, but gets one that also has the script.
 	// The services that take a key are played on this computer, so no real one is asked.
 	p.good = "made-up-" + strings.ToLower(rand.Text())
-	p.shop = standin.Start(map[string]string{service: p.good})
+	p.shop = standin.Start(map[string]string{service: p.good, voice: p.good})
 	program(p.path("bin", "swarm"), `[ "$1" = daemon ] && exec "`+Bin+`" "$@" --script-model --stand-in "`+p.shop.URL+`"
 exec "`+Bin+`" "$@"`)
 	// Swarm finds this Claude Code before any other. It is signed out, and notes who asks. With a
@@ -79,7 +80,7 @@ exit 1`)
 			p.env = append(p.env, k+"="+v)
 		}
 	}
-	p.env = append(p.env, mark+"="+p.dir, "PATH="+p.path("bin")+":"+os.Getenv("PATH"), "HOME="+p.home, "TMPDIR="+p.path("tmp"),
+	p.env = append(p.env, fmt.Sprint("SWARM_APP_FORGOTTEN=", forgotten), mark+"="+p.dir, "PATH="+p.path("bin")+":"+os.Getenv("PATH"), "HOME="+p.home, "TMPDIR="+p.path("tmp"),
 		"XDG_RUNTIME_DIR="+p.path("runtime"), "DBUS_SESSION_BUS_ADDRESS=disabled:", "SWARM_BIN="+p.path("bin", "swarm"), "VK_ICD_FILENAMES="+Must(vulkan()))
 
 	// Xvfb says which number it found free, so many can run at once.
@@ -207,22 +208,27 @@ func (p *person) arrange(command string, w, h int) {
 		out, err := p.command("xdotool", "getactivewindow", "getwindowgeometry", "--shell").Output()
 		return err == nil && strings.Contains(string(out), fmt.Sprintf("WIDTH=%d\nHEIGHT=%d\n", w, h))
 	})
+	// The window has its new size before the app has drawn in it: then nothing moves, and all is old.
+	bar := p.composer()
+	x, y := bar.Max.X-5, bar.Max.Y-4
+	p.until("the box to write in is not where it belongs in the new size", func() bool {
+		s := p.look()
+		return s.at(x, y-46) == card && s.at(x+8, y-46) != card && s.at(bar.Min.X+4, y-46) == card && s.at(bar.Min.X-4, y-46) != card &&
+			s.at(bar.Min.X+100, y) == card && s.at(bar.Min.X+100, y+8) != card
+	})
 	p.still()
 }
 
 func (p *person) write(text string) { p.xdo("type", "--delay", "8", text) }
 
-// stopped ends a step that went wrong.
-type stopped struct{}
-
-var step string // the one that goes on
+// stopped ends a step that went wrong, and says why.
+type stopped string
 
 func fail(f string, a ...any) {
 	if cut.Load() {
 		select {} // the process is about to end
 	}
-	Wrong("%s: %s", step, fmt.Sprintf(f, a...))
-	panic(stopped{})
+	panic(stopped(fmt.Sprintf(f, a...)))
 }
 
 // need is Must for what the app or Swarm has to answer: the step fails, not the benchmark.
