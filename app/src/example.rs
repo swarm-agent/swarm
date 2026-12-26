@@ -119,6 +119,8 @@ fn world(server: bool) -> World {
     let part = |(i, n): (usize, i64)| Usage { group: [("project".to_string(), if i < 5 { format!("p{i}") } else { String::new() })].into(), ..used(n) };
     let month = [810, 95, 140, 60, 420, 230].into_iter().enumerate();
     w.month = month.map(|(i, n)| if i == 5 || SHARED.contains(&i) { (i, share(n)) } else { (i, if server { 0 } else { n }) }).map(part).collect();
+    let voice = [("kind".to_string(), "voice".to_string())].into();
+    w.month.push(Usage { group: voice, steps: 41, input: 96_000, output: 210_000, cost_nanos: 3_400_000_000, ..Default::default() });
     w
 }
 

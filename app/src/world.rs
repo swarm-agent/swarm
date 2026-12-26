@@ -80,6 +80,7 @@ impl Automation {
 
 impl Usage {
     pub fn add(&mut self, u: &Usage) {
+        self.steps += u.steps;
         self.input += u.input;
         self.output += u.output;
         self.cost_nanos += u.cost_nanos;
@@ -110,7 +111,8 @@ pub struct World {
     pub hours: Vec<Hour>,
     /// What each automation used in the last 30 days.
     pub automated: Vec<Usage>,
-    /// What each project used in the last 30 days.
+    /// What each project used in the last 30 days, split by the kind of session. Hearing and
+    /// speaking are the kind `voice`.
     pub month: Vec<Usage>,
     /// What each thread has cost with all of its agents.
     pub spent: HashMap<String, i64>,

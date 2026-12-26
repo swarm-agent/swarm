@@ -95,11 +95,8 @@ impl App {
                     (_, Way::Key) => "Paste a key".into(),
                     _ => format!("Sign in to {}", p.name),
                 };
-                let (on, name, is_key) = (on.clone(), name.clone(), matches!(way, Way::Key));
-                Some(button(&t, ("connect", i), label, false, true).on_click(cx.listener(move |a, _, window, cx| match is_key {
-                    true => a.ask_key(&on, &name, window, cx),
-                    false => on.update(cx, |s, cx| s.sign_in(&name, cx)),
-                })))
+                let (on, name) = (on.clone(), name.clone());
+                Some(button(&t, ("connect", i), label, false, true).on_click(cx.listener(move |a, _, window, cx| a.connect(&on, &name, window, cx))))
             }
         };
 
@@ -260,6 +257,15 @@ impl App {
                     .children(page.map(|l| link(&t, "key-page", "Get a key").text_color(t.accent).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| open_page(&l, cx)))))
                     .child(link(&t, "key-not", "Cancel").on_click(cx.listener(|a, _, window, cx| a.close_key(window, cx)))),
             )
+    }
+
+    /// Asks for a key, or sends the person to where they sign in. It goes on in the list of
+    /// providers, which scrolls there.
+    pub fn connect(&mut self, on: &Entity<Swarm>, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match on.read(cx).providers.get(name).map(Provider::way) {
+            Some(Way::Key) => self.ask_key(on, name, window, cx),
+            _ => on.update(cx, |s, cx| s.sign_in(name, cx)),
+        }
     }
 
     fn ask_key(&mut self, on: &Entity<Swarm>, name: &str, window: &mut Window, cx: &mut Context<Self>) {

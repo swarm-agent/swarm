@@ -1,5 +1,6 @@
 //! Swarm's app: one client of the same API that every other client uses.
 
+mod aloud;
 mod app;
 mod chat;
 mod computers;
@@ -15,11 +16,14 @@ mod remote;
 mod select;
 mod shown;
 mod signin;
+mod sound;
 mod state;
 mod swarm;
+mod talk;
 mod text_input;
 mod theme;
 mod update;
+mod voice;
 mod world;
 
 use std::path::PathBuf;

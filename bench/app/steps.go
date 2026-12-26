@@ -33,6 +33,7 @@ var steps = []struct {
 	{"change an agent model", (*person).agentModel},
 	{"command waits for an OK", (*person).asks},
 	{"stop an agent", (*person).stops},
+	{"speak to Swarm", (*person).speaks},
 	{"automations", (*person).automations},
 	{"usage", (*person).usage},
 	{"settings", (*person).settings},

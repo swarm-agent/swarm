@@ -12,6 +12,7 @@ use crate::shown::Shown;
 use crate::place::{Known, Place};
 use crate::state::{Look, Swarm, Told};
 use crate::swarm::Held;
+use crate::talk::Talk;
 use crate::text_input::TextInput;
 use crate::theme::themes;
 use crate::update::Update;
@@ -36,6 +37,9 @@ pub struct App {
     /// Of the settings, and of the page before anything is said.
     pub scroll: ScrollHandle,
     pub shown: Shown,
+    pub talk: Talk,
+    /// In the settings: more than a few voices are shown.
+    pub all_voices: bool,
     /// Has the keys while there is no box to write in.
     pub focus: FocusHandle,
     pub page: Page,
@@ -82,7 +86,7 @@ impl App {
         })
         .detach();
         window.focus(&input.focus_handle(cx));
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         for name in servers {
             app.join(|cx| Swarm::new(Place::server(name, once), false, cx), cx);
@@ -209,6 +213,8 @@ impl App {
         if !s.can_send() || s.example.is_some() || s.sending.is_some() || self.input.read(cx).text().trim().is_empty() {
             return;
         }
+        // Later words would be in the box for the next message.
+        self.stop_listening(cx);
         let text = self.input.update(cx, |i, cx| i.take_text(cx));
         self.swarm.update(cx, |s, cx| s.send(text, cx));
     }
@@ -220,6 +226,7 @@ impl App {
     }
 
     pub fn go_to(&mut self, on: &Entity<Swarm>, id: &str, cx: &mut Context<Self>) {
+        self.left_talk(Page::Thread, cx);
         if self.swarm != *on {
             self.swarm.update(cx, |s, cx| s.leave(cx));
             self.swarm = on.clone();
@@ -240,6 +247,7 @@ impl App {
     }
 
     pub fn show(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        self.left_talk(page, cx);
         (self.delivering, self.keying, self.scroll) = (None, None, ScrollHandle::new());
         (self.page, self.picking, self.removing, self.stopping, self.tab, self.copied, self.menu) = (page, None, None, None, None, false, Menu::Closed);
         if matches!(page, Page::Automations | Page::Settings) {
@@ -372,6 +380,7 @@ impl Render for App {
                     a.close_key(window, cx);
                 } else if a.picking.is_some() {
                     a.close_models(window, cx);
+                } else if a.hush(cx) {
                 } else if a.page != Page::Thread {
                     a.show(Page::Thread, window, cx);
                 }

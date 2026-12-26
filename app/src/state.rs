@@ -151,6 +151,8 @@ pub struct Swarm {
     pub model_problem: String,
     pub changing_model: bool,
     pub providers: BTreeMap<String, Provider>,
+    /// Who hears and who speaks, or why that is not known. None until it was asked.
+    pub voices: Option<Result<Voices, String>>,
     /// Only while trying things out: show the providers as if nobody had signed in.
     pub signed_out: bool,
     pub connecting: Connecting,
@@ -244,6 +246,7 @@ impl Swarm {
             model_problem: String::new(),
             changing_model: false,
             providers: Default::default(),
+            voices: None,
             signed_out: false,
             connecting: Connecting::default(),
             prices: Default::default(),
@@ -422,7 +425,7 @@ impl Swarm {
         });
     }
 
-    fn api(&self) -> Option<Api> {
+    pub fn api(&self) -> Option<Api> {
         self.way.as_ref().map(|w| match w {
             Way::Here(d) => d.api.clone(),
             Way::There(r) => r.api.clone(),
@@ -552,7 +555,7 @@ impl Swarm {
                         return asked;
                     }
                     let (at, midnight) = (now(), clock(now()).1);
-                    let ask = move |api: Api| Ok((api.usage(midnight, "")?, api.usage(at - 23 * HOUR, "hour")?, api.usage(at - 30 * 24 * HOUR, "project")?, api.usage(at - 30 * 24 * HOUR, "automation")?, api.usage(0, "chat")?));
+                    let ask = move |api: Api| Ok((api.usage(midnight, "")?, api.usage(at - 23 * HOUR, "hour")?, api.usage(at - 30 * 24 * HOUR, "project,kind")?, api.usage(at - 30 * 24 * HOUR, "automation")?, api.usage(0, "chat")?));
                     asked.push(s.asked(cx, ask, move |s, got, _| {
                         let Ok((today, hours, month, automated, chats)) = got else {
                             s.used = true;
@@ -720,6 +723,9 @@ impl Swarm {
                 }
             }
             if let Some(x) = e.setting {
+                if ["hear", "speak"].contains(&x.key.as_str()) {
+                    self.look_at_voices(cx);
+                }
                 self.settings.insert(x.key, x.value);
             }
             if let Some(g) = e.gone {

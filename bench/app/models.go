@@ -55,7 +55,7 @@ func (p *person) openModels(bar image.Rectangle, at image.Point) {
 func (p *person) agentsButton() image.Point {
 	bar := p.composer()
 	if bar.Dx() < 500 {
-		return image.Pt(bar.Min.X+160, p.leadButton().Y)
+		return image.Pt(bar.Min.X+125, p.leadButton().Y)
 	}
 	return image.Pt(bar.Min.X+355, p.leadButton().Y)
 }

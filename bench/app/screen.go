@@ -29,6 +29,8 @@ type person struct {
 	swarm  string // the folder of Swarm
 	env    []string
 	app    *exec.Cmd
+	words  chan int      // so many words the microphone hears next
+	played *played       // what the loudspeaker said
 	ended  chan struct{} // closed when the app has ended
 	appEnd error
 	before *picture // the screen when the step began
@@ -93,6 +95,8 @@ exit 1`)
 		Must(0, fmt.Errorf("Xvfb did not start: %w\n%s", err, p.log("screen.log")))
 	}
 	p.env = append(p.env, "DISPLAY=:"+strings.TrimSpace(number))
+
+	p.sound()
 
 	Must(0, os.WriteFile(p.path("i3"), []byte(`# i3 config file (v4)
 font pango:monospace 8

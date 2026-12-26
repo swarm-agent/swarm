@@ -58,7 +58,7 @@ impl Swarm {
     fn choices(&self, target: &ModelFor) -> Vec<(&String, &Provider)> {
         let (now, used) = (self.chosen_model(target).model, self.in_use());
         let of = now.split('/').next().unwrap_or("");
-        let mut ready: Vec<_> = self.providers.iter().filter(|(_, p)| p.ready && !self.signed_out).collect();
+        let mut ready: Vec<_> = self.providers.iter().filter(|(_, p)| p.ready && !p.voice_only && !self.signed_out).collect();
         ready.sort_by_key(|(key, _)| if *key == of { 0 } else if **key == used { 1 } else { 2 });
         ready
     }
@@ -115,7 +115,7 @@ impl App {
         };
         let target = ModelFor::Setting(role);
         let picker = self.picker(on, &target);
-        let many = s.providers.values().filter(|p| p.ready).count() > 1;
+        let many = s.providers.values().filter(|p| p.ready && !p.voice_only).count() > 1;
         let of = s.provider_of(&now.model);
         let lost = s.model_unavailable(&now.model).then(|| {
             let name = of.map_or("Its provider".to_string(), |p| p.name.clone());

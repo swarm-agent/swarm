@@ -66,6 +66,12 @@ impl World {
 }
 
 impl App {
+    /// For `tooltip`: these words.
+    pub fn tip(&self, words: &str) -> impl Fn(&mut gpui::Window, &mut gpui::App) -> gpui::AnyView + use<> {
+        let (t, words) = (self.theme, SharedString::from(words.to_string()));
+        move |_, cx| cx.new(|_| Tip(t, vec![words.clone()])).into()
+    }
+
     pub fn name(&self) -> Div {
         row().h(px(30.)).px(px(6.)).gap(px(9.)).child(mark(20.)).child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).child("Swarm"))
     }
@@ -212,6 +218,7 @@ impl App {
         row().flex_none().justify_center().px(pad).pb(px(20.)).pt(px(4.)).child(
             col().w_full().min_w_0().max_w(px(COMPOSER_MAX)).gap(px(10.)).child(self.asks(cx)).children(self.no_way(&self.swarm, cx))
                 .when(!s.model_problem.is_empty(), |d| d.child(small_words(&self.theme, s.model_problem.clone()).text_color(self.theme.err)))
+                .children(self.talk_trouble(cx))
                 .child(self.composer(space, cx)).children(self.using(cx)),
         )
     }

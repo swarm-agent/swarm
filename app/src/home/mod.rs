@@ -11,6 +11,7 @@ mod providers;
 mod settings;
 pub mod sides;
 mod usage;
+mod voice;
 
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, FontWeight, Pixels, Size, Window, div, px};

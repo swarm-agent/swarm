@@ -49,6 +49,16 @@ pub struct InputColors {
     pub selection: Hsla,
 }
 
+/// Words that are heard. The guess is drawn paler, and the next one takes its place.
+#[derive(Clone, Default)]
+struct Heard {
+    guess: Range<usize>,
+    /// Nothing is there yet, so nobody took care of the space before it.
+    first: bool,
+    /// The person has changed the guess, so the rest of this piece does not count.
+    skip: bool,
+}
+
 pub struct TextInput {
     focus_handle: FocusHandle,
     colors: InputColors,
@@ -66,6 +76,8 @@ pub struct TextInput {
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
+    /// While somebody speaks: where their words go.
+    heard: Option<Heard>,
     last_laid: Option<Laid>,
     last_bounds: Option<Bounds<Pixels>>,
     /// Clicks of the button that is down: a drag goes on by letters, words or lines.
@@ -92,6 +104,7 @@ impl TextInput {
             selected_range: 0..0,
             selection_reversed: false,
             marked_range: None,
+            heard: None,
             last_laid: None,
             last_bounds: None,
             is_selecting: None,
@@ -110,14 +123,80 @@ impl TextInput {
         let end = self.content.len();
         self.selected_range = end..end;
         self.marked_range = None;
+        if self.heard.is_some() {
+            self.begin_hearing(cx);
+        }
         self.reveal = true;
         cx.notify();
+    }
+
+    /// From now on `hear` puts words where the cursor is. Nothing that is there goes away.
+    pub fn begin_hearing(&mut self, cx: &mut Context<Self>) {
+        let at = self.selected_range.end;
+        self.selected_range = at..at;
+        self.heard = Some(Heard { guess: at..at, first: true, skip: false });
+        cx.notify();
+    }
+
+    /// Words in place of the last guess. The next ones come after them if they are final.
+    pub fn hear(&mut self, text: &str, last: bool, cx: &mut Context<Self>) {
+        let Some(mut h) = self.heard.take() else { return };
+        if h.skip {
+            h.skip = !last;
+            self.heard = Some(h);
+            return;
+        }
+        let (before, after) = (self.content[..h.guess.start].chars().next_back(), self.content[h.guess.end..].chars().next());
+        let apart = before.is_none_or(char::is_whitespace);
+        let mut words = if apart { text.trim_start().to_string() } else { text.to_string() };
+        if !words.is_empty() {
+            if h.first && !apart && !words.starts_with(char::is_whitespace) {
+                words.insert(0, ' ');
+            }
+            if after.is_some_and(char::is_alphanumeric) && !words.ends_with(char::is_whitespace) {
+                words.push(' ');
+            }
+        }
+        let (old, end) = (h.guess.clone(), h.guess.start + words.len());
+        self.content = (self.content[..old.start].to_owned() + &words + &self.content[old.end..]).into();
+        // The cursor goes along behind the words, and stays with its letter further on.
+        let moved = |at: usize| if at < old.start { at } else if at <= old.end { end } else { at - old.end + end };
+        self.selected_range = moved(self.selected_range.start)..moved(self.selected_range.end);
+        self.marked_range = self.marked_range.take().map(|m| moved(m.start)..moved(m.end));
+        if last {
+            h.first &= words.is_empty();
+            h.guess = end..end;
+        } else {
+            h.guess.end = end;
+        }
+        self.heard = Some(h);
+        self.reveal = true;
+        cx.notify();
+    }
+
+    /// Nobody speaks any more. A guess that is still there stays, as text like any other.
+    pub fn end_hearing(&mut self, cx: &mut Context<Self>) {
+        self.heard = None;
+        cx.notify();
+    }
+
+    /// Something was typed or deleted, so the place of the guess is another one.
+    fn typed(&mut self, range: &Range<usize>, len: usize) {
+        let Some(h) = &mut self.heard else { return };
+        let g = h.guess.clone();
+        if range.end <= g.start {
+            h.guess = g.start - range.len() + len..g.end - range.len() + len;
+        } else if range.start < g.end {
+            let end = g.end.max(range.end) - range.len() + len;
+            (h.guess, h.skip) = (end..end, true);
+        }
     }
 
     /// Empties the field and hands over what was typed (a password on its
     /// way to sudo): the field keeps nothing of it.
     pub fn take_text(&mut self, cx: &mut Context<Self>) -> String {
         let taken = std::mem::replace(&mut self.content, "".into());
+        self.heard = None;
         self.selected_range = 0..0;
         self.marked_range = None;
         cx.notify();
@@ -495,6 +574,7 @@ impl EntityInputHandler for TextInput {
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
 
+        self.typed(&range, new_text.len());
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
                 .into();
@@ -521,6 +601,7 @@ impl EntityInputHandler for TextInput {
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
 
+        self.typed(&range, new_text.len());
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
                 .into();
@@ -599,22 +680,22 @@ impl TextElement {
             (content, style.color)
         };
         let run = TextRun { len: display_text.len(), font: style.font(), color: text_color, background_color: None, underline: None, strikethrough: None };
-        let runs = if let Some(marked_range) = input.marked_range.as_ref().filter(|_| !placeholder) {
-            vec![
-                TextRun { len: marked_range.start, ..run.clone() },
-                TextRun {
-                    len: marked_range.end - marked_range.start,
-                    underline: Some(UnderlineStyle { color: Some(run.color), thickness: px(1.0), wavy: false }),
-                    ..run.clone()
-                },
-                TextRun { len: display_text.len() - marked_range.end, ..run },
-            ]
-            .into_iter()
-            .filter(|run| run.len > 0)
-            .collect()
-        } else {
-            vec![run]
+        let (marked, guess) = match placeholder {
+            true => (0..0, 0..0),
+            false => (input.marked_range.clone().unwrap_or_default(), input.heard.as_ref().map(|h| h.guess.clone()).unwrap_or_default()),
         };
+        let mut ends = [marked.start, marked.end, guess.start, guess.end, display_text.len()];
+        ends.sort();
+        let mut at = 0;
+        let mut runs = vec![];
+        for end in ends {
+            if end > at {
+                let color = if guess.contains(&at) { input.colors.placeholder } else { run.color };
+                let underline = marked.contains(&at).then_some(UnderlineStyle { color: Some(color), thickness: px(1.0), wavy: false });
+                runs.push(TextRun { len: end - at, color, underline, ..run.clone() });
+                at = end;
+            }
+        }
         let font_size = style.font_size.to_pixels(window.rem_size());
         let line_height = style.line_height_in_pixels(window.rem_size());
         let lines = window

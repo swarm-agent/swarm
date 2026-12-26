@@ -76,6 +76,23 @@ name of one belongs into its code.
   changes only that one, also while it works or waits for a plan. If the model cannot work now, its button says **Not ready**. If Swarm refuses a
   change, nothing is changed, and the reason stands above the box.
 
+## Speaking and hearing
+
+- **The microphone** beside **Send** begins to listen with a click. Another click or Escape ends it, and the last words still come. They appear
+  in the box at the cursor while you speak, paler while they are only a guess, and what was typed stays. A line at the top of the box
+  says that it listens, with bars for how loud it is. Nothing is sent by itself. Sending, or leaving the threads, ends it too.
+- **Read aloud** is below each finished answer, and stops it as well. Only one thing is read at a time. Blocks of code and tables are left out,
+  of a link only the name is said, of a bare address the site, and of a path in code the file.
+- The Swarm of the open thread does both if it can, else another connected one that can. The next one is only asked when nobody is connected or chosen there, or it
+  does not answer, and not when a limit was reached or something else went wrong.
+- If nobody can do it yet, a click says what to do, with a button that leads to the part **Voice** of the settings. There is who hears, who
+  speaks, with which voice, a button to try each, and one to connect a provider that could. Each computer has its own.
+- What they cost is the line **Voice** on the page Usage.
+- The app keeps no sound and writes neither sound nor words into a log. On Linux it loads `libasound.so.2` only when somebody wants to speak or
+  hear, so it needs no package to build, and starts on a computer without sound. On other systems it says that it cannot use sound yet:
+  that needs a file beside `src/sound_linux.rs`.
+- Which providers there are comes from the [API](../docs/api.md#hearing-and-speaking), as with models.
+
 ## Automations
 
 The page says for each one what starts it, when it runs next and how the last run went. By the
@@ -126,18 +143,21 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
 
 Starts the app on a screen that nobody sees and does with mouse and keyboard what a person does:
 the first start with a wrong key at the last provider, a thread, copying text from it into the box, a task whose work goes in, another model for its agent, a command that
-waits for an OK, another model for an agent that works, stopping it, the pages, another theme and back, signing in on a page without
+waits for an OK, another model for an agent that works, stopping it, speaking to Swarm and letting it read aloud, the pages, another theme and back, signing in on a page without
 and then with the use of the plan, connecting with a wrong and a right key, using that provider in place of the first, searching for a model and choosing it and its effort, folding both panels with their
 buttons and with the keys, pulling the edge of the threads, putting the agents on the other side and
 back, choosing models in the box to write in, with a refusal, from one list to the other, with a model that is not ready and in four sizes of the window, closing the window. After each step it checks whether the right thing happened, and looks
 whether the window shows it. What happened it asks Swarm; how the window looks only the app knows,
-so that it reads in `swarm-app.json`. It takes about 50 seconds after the building, and ends with PASS
+so that it reads in `swarm-app.json`. It takes about 80 seconds after the building, and ends with PASS
 or FAIL and the reason.
 
 - The app starts its Swarm by itself, in a new folder with a home and a repository of its own. A script
   plays every model, and the `claude` that Swarm finds is one that is signed out. The services to connect are the stand-in of
   `bench/services`, and the browser is only a script. Afterwards no file but Swarm's own has the keys or a part of the sign-in. So no plan is used, and
   nothing of yours is seen or changed.
+- The microphone and the loudspeaker are made up: ALSA in the app reads and writes pipes, and the script hears words in tones and
+  speaks so that the words can be read back. It checks the words at the cursor, that nothing is sent by itself, that a word only spoken is in no file, and what is read
+  aloud word for word. It also takes the microphone away.
 - After a FAIL the screen before the step and at its end are kept, with the logs, and it says where.
 - Nothing goes on running afterwards, also when it is interrupted or killed. Several can run at once.
 - Main buttons are found by their color, and panels by theirs, in the usual theme: when `src/theme.rs`
@@ -145,10 +165,10 @@ or FAIL and the reason.
   `bench/app/steps.go`: when something moves in the window, they move too, in a commit of their own.
 - It does not read what the window says: a wrong word, or a color that is hard to see, passes.
 - Not tried: the other three themes, the buttons for the place of the panels in the settings, the small
-  **Copy** at a message, the edge of the agents, removing a key, signing out, and servers.
+  **Copy** at a message, the edge of the agents, removing a key, signing out, a real microphone, another Swarm that hears in place of the first, a computer without `libasound.so.2`, and servers.
 - A window that stays black at the start until the mouse moves is a FAIL too, also with many at once. GPUI
   did that on X11 until it was changed in `patches`.
-- This needs Linux with Xvfb, i3, xdotool and Mesa's software driver for Vulkan. If that is not the
+- This needs Linux with Xvfb, i3, xdotool and Mesa's software driver for Vulkan, and ALSA's `libasound.so.2`. If that is not the
   `lvp_icd` in `/usr/share/vulkan/icd.d`, name its file in `VK_ICD_FILENAMES`.
 
 ## In a fresh copy
@@ -186,6 +206,10 @@ environment for agents that work on Swarm has
 | `src/chat.rs` | the conversation, and the box to write in with the models |
 | `src/reading.rs` | where you are in the conversation: at the end it follows, further up the text stays in place |
 | `src/select.rs` | text that wraps, and in a thread can be selected with the mouse and copied |
+| `src/voice.rs` | hearing and speaking with one Swarm after the other, without any window |
+| `src/sound.rs` | the microphone and the loudspeaker: `src/sound_linux.rs` with ALSA, `src/sound_other.rs` says that there is none |
+| `src/aloud.rs` | what of an answer is said |
+| `src/talk.rs` | the microphone in the box, reading an answer aloud, and what is wrong with them |
 | `src/onboarding.rs` | the first start: a conversation that ends with your projects |
 | `src/providers.rs` | connecting, changing and removing a provider on one computer |
 | `src/shown.rs` | scrolls so that what was opened is in view |
@@ -195,6 +219,7 @@ environment for agents that work on Swarm has
 | `src/home/computers.rs` | the list of computers, adding and removing a server, and where a new thread goes |
 | `src/home/providers.rs` | the list of providers, and the field for a key |
 | `src/home/models.rs` | choosing a model and its effort, with a search: in the settings, and from the box to write in |
+| `src/home/voice.rs` | who hears and who speaks, in the settings |
 | `src/home/sides.rs` | the panels beside the middle: folding, moving, widening |
 | `src/world.rs` | projects, threads, agents and what was used, on one computer |
 | `src/example.rs` | the made-up busy day, only for `--try` |

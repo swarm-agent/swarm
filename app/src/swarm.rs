@@ -34,6 +34,48 @@ pub struct Provider {
     pub in_use: Option<Use>,
     pub recommended: BTreeMap<String, Agent>,
     pub models: Vec<Model>,
+    /// "hear" and "speak", also while it is not connected.
+    pub can: Vec<String>,
+    pub hears: Vec<VoiceModel>,
+    pub speaks: Vec<VoiceModel>,
+    pub voices: Vec<Voice>,
+    /// It has no models for agents.
+    pub voice_only: bool,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct VoiceModel {
+    pub id: String,
+    pub name: String,
+}
+
+/// One that a provider can speak with.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Voice {
+    pub id: String,
+    pub name: String,
+    pub about: String,
+}
+
+/// Who hears and who speaks on this Swarm.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Voices {
+    pub hear: VoiceState,
+    pub speak: VoiceState,
+}
+
+/// Who would do it now, or why nobody can.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct VoiceState {
+    pub ready: bool,
+    pub provider: String,
+    pub model: String,
+    pub voice: String,
+    pub problem: String,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -265,6 +307,7 @@ pub struct NotTaken {
 #[serde(default)]
 pub struct Usage {
     pub group: BTreeMap<String, String>,
+    pub steps: i64,
     pub input: i64,
     pub output: i64,
     pub cost_nanos: i64,
@@ -376,6 +419,20 @@ impl Api {
         let lost = |_| CUT;
         let body = body.map(Value::to_string).unwrap_or_default();
         write!(s, "{method} /v1{path} HTTP/1.0\r\nHost: swarm\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).map_err(lost)?;
+        Api::answer_of(s)
+    }
+
+    /// Begins to send something whose end nobody knows yet, in chunks. The answer can come before
+    /// that; see voice.rs.
+    pub fn pour(&self, path: &str) -> Result<UnixStream, String> {
+        let mut s = UnixStream::connect(&self.socket).map_err(|_| SILENT)?;
+        write!(s, "POST /v1{path} HTTP/1.1\r\nHost: swarm\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n").map_err(|_| CUT)?;
+        Ok(s)
+    }
+
+    /// The status, and what comes after the head.
+    pub fn answer_of(s: UnixStream) -> Result<(u16, BufReader<UnixStream>), String> {
+        let lost = |_| CUT;
         let mut r = BufReader::new(s);
         let mut line = String::new();
         if r.read_line(&mut line).map_err(lost)? == 0 {
@@ -412,6 +469,10 @@ impl Api {
 
     pub fn providers(&self) -> Result<BTreeMap<String, Provider>, String> {
         self.field("/providers", "providers")
+    }
+
+    pub fn voices(&self) -> Result<Voices, String> {
+        self.call("GET", "/voice", None)
     }
 
     /// The normal price of each model: dollars for a million tokens, read and written.

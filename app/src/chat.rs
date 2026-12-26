@@ -9,6 +9,7 @@ use crate::reading::Part;
 use crate::select::{BUBBLE, Kind, words};
 use crate::state::{Live, Swarm};
 use crate::swarm::{Call, Message};
+use crate::talk::To;
 use crate::text_input::{Copy, Paste, SelectAll};
 
 pub const COMPOSER_MAX: f32 = 720.;
@@ -186,7 +187,7 @@ impl App {
                 })),
                 "assistant" => {
                     if !m.text.trim().is_empty() {
-                        parts.push((Part::Text(m.step), prose(&t, m.text.trim()).into_any_element()));
+                        parts.push((Part::Text(m.step), div().child(prose(&t, m.text.trim())).children(self.read_button(m.n, &m.text, cx)).into_any_element()));
                     }
                     // An agent that was started here is shown as it is now.
                     let (started, other): (Vec<Call>, Vec<Call>) = s.answered(m).into_iter().partition(|c| c.name == "start_task");
@@ -264,6 +265,7 @@ impl App {
             .gap(px(6.))
             .child(self.model_buttons(width, computer.is_some(), cx))
             .children(computer)
+            .child(self.microphone(cx))
             .map(|d| {
                 if stop {
                     d.child(button(&t, "stop", "Stop", false, true).on_click(cx.listener(move |_, _, _, cx| there.update(cx, |s, cx| s.halt(&open, false, cx)))))
@@ -282,6 +284,7 @@ impl App {
             .bg(t.card)
             .border_1()
             .border_color(t.frame)
+            .children(self.listening(&To::Box).map(|d| d.px(px(7.))))
             .child(div().w_full().min_w_0().px(px(7.)).py(px(5.)).text_size(px(15.)).text_color(t.text).when(!s.is_up(), |d| d.opacity(0.45)).child(self.input.clone()))
             .child(foot);
         div().relative().w_full().child(bar).children(self.model_popup(width, space.height, cx))

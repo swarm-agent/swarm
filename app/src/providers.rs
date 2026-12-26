@@ -86,7 +86,7 @@ impl Swarm {
     /// person goes over to it.
     pub fn is_ready(&self) -> bool {
         let lead = self.agent(Role::Orchestrator).0.model;
-        !self.signed_out && if lead.is_empty() { self.providers.values().any(|p| p.ready) } else { self.provider_of(&lead).is_some_and(|p| p.ready) }
+        !self.signed_out && if lead.is_empty() { self.providers.values().any(|p| p.ready && !p.voice_only) } else { self.provider_of(&lead).is_some_and(|p| p.ready) }
     }
 
     /// What to say above the list while nothing can begin.
@@ -129,8 +129,13 @@ impl Swarm {
         .detach();
     }
 
+    pub fn look_at_voices(&mut self, cx: &mut Context<Self>) {
+        self.asked(cx, |api| api.voices(), |s, got, _| s.voices = Some(got)).detach();
+    }
+
     pub fn look_at_providers(&mut self, cx: &mut Context<Self>) -> Task<()> {
         let news = self.connecting.news;
+        self.look_at_voices(cx);
         self.asked(cx, |api| api.providers(), move |s, got, _| {
             // A key that was given meanwhile counts more.
             if let Ok(all) = got && news == s.connecting.news {
@@ -150,7 +155,8 @@ impl Swarm {
         self.look_at_providers(cx).detach();
     }
 
-    fn took(&mut self, name: &str, got: Result<Provider, String>) {
+    fn took(&mut self, name: &str, got: Result<Provider, String>, cx: &mut Context<Self>) {
+        self.look_at_voices(cx);
         self.connecting.asking = None;
         self.connecting.news += 1;
         match got {
@@ -172,8 +178,8 @@ impl Swarm {
         (self.connecting.asking, self.connecting.said) = (Some(name.to_string()), None);
         cx.notify();
         let (to, name) = (name.to_string(), name.to_string());
-        self.asked(cx, move |api| api.set_key(&to, &key), move |s, got, _| {
-            s.took(&name, got);
+        self.asked(cx, move |api| api.set_key(&to, &key), move |s, got, cx| {
+            s.took(&name, got, cx);
         })
     }
 
@@ -186,8 +192,8 @@ impl Swarm {
         (self.connecting.asking, self.connecting.said, self.connecting.new) = (Some(name.to_string()), None, None);
         cx.notify();
         let (to, name) = (name.to_string(), name.to_string());
-        self.asked(cx, move |api| api.disconnect(&to, key), move |s, got, _| {
-            s.took(&name, got);
+        self.asked(cx, move |api| api.disconnect(&to, key), move |s, got, cx| {
+            s.took(&name, got, cx);
         })
         .detach();
     }
@@ -261,7 +267,7 @@ impl Swarm {
                     let _ = opens.send(link);
                 })
             },
-            move |s, got, _| {
+            move |s, got, cx| {
                 let current = s.signs_in(&stop);
                 if current {
                     s.connecting.signing = None;
@@ -271,7 +277,7 @@ impl Swarm {
                     Ok(Some(p)) => {
                         // Who only signs in again knows it already.
                         let new = s.providers.get(&name).is_none_or(|p| !p.ready);
-                        s.took(&name, Ok(p));
+                        s.took(&name, Ok(p), cx);
                         s.connecting.new = new.then_some(name);
                     }
                     Err(why) if current => {
