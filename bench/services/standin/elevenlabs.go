@@ -116,6 +116,7 @@ func elevenlabs(s *Server, service string, w http.ResponseWriter, r *http.Reques
 		<-r.Context().Done()
 		return
 	}
+	time.Sleep(v.Late)
 	pcm := script.Sound(in.Text)
 	for i := 0; i < len(pcm) && r.Context().Err() == nil; i += 9601 { // not whole samples
 		w.Write(pcm[i:min(i+9601, len(pcm))])
@@ -240,6 +241,7 @@ func elevenSpeaks(s *Server, service string, v Voice, key, lacks string, w http.
 	defer s.Line(service)()
 	voice, open := "", ""
 	speak := func() bool { // all that is open
+		time.Sleep(v.Late)
 		pcm := script.Sound(open)
 		open = ""
 		for i := 0; i < len(pcm) && r.Context().Err() == nil; i += 9601 { // not whole samples
@@ -253,6 +255,13 @@ func elevenSpeaks(s *Server, service string, v Voice, key, lacks string, w http.
 			}
 		}
 		return true
+	}
+	if v.Tires > 0 {
+		defer time.AfterFunc(v.Tires, func() {
+			if asked := s.VoiceOf(service).Tires; asked > 0 && open == "" {
+				fail("session_time_limit_exceeded", "The session was open for too long.", websocket.StatusPolicyViolation)
+			}
+		}).Stop()
 	}
 	for first := true; ; first = false {
 		b, err := elevenWaits(line)

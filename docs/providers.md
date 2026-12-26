@@ -160,6 +160,7 @@ A provider can also hear and speak: `provider.Hearer` and `provider.Speaker` in 
    Swarm waits ten seconds for the last words. A `Hearing` can have more than one `Socket`, one after the other, and Swarm sets no limit for the whole time. So if a service ends a
    connection after some minutes (Google's `gemini-transcribe-live-1` after 10), open the next one before that and send new sound there, while `Next` still takes the last words of the old one. No sound may get lost or be sent twice.
 3. **Speaking.** If a request takes a whole text, `plain.ReadAloud` does all of it: it cuts at the ends of sentences, and you write one request, with `Service.Stream`, with `Service.Bytes` if the answer is the sound as it is, or with `Dial`.
+   Call `Service.Warm` before it: a client can open the way to speak before there is a text, and this opens the connection to the service without a key or a question. Nothing may cost anything until `Text` is called.
    If the service takes text as it grows, implement `provider.Speaking` over a `Socket`. A provider can do both, by the model: ElevenLabs has `eleven_v4_turbo` over a socket and `eleven_flash_v2_5` with a request.
 4. **Errors** are those [above](#errors), before the first word or in the middle. Nothing is tried again: the person is there and does it. `Dial`
    and `Socket.Read` sort what comes with a status or with the end of a socket. For an error in a message use `Socket.Failed`, which also takes the key out. If a service has words of its own, add them in `failure.go`.
@@ -256,6 +257,7 @@ what the [documentation](https://aistudio.google.com/docs/live-api/live-transcri
   in any case, and only then a word can be cut in two. All sound goes to exactly one of them. Google can put a full stop where the change was.
 - Speaking is a streamed interaction, with `gemini-3.8-flash-tts` or `gemini-3.8-flash-lite-tts`. The older models end on 2027-01-30, and for them Google documents no stream of plain sound. There are the 30 voices
   that Google puts first and those that the person made; without a choice it is Kore. The hundreds in Google's library are not shown.
+- When a client begins to speak, Swarm opens a connection to Google with a `HEAD` for `/` without the key, so the first sentence does not wait for one.
 - Google takes some words in angle brackets, such as `<laugh>`, as directions and does not read them.
 - The cost is what Google reports: when hearing for each turn, when speaking for each request. If somebody hangs up before that, it is counted as documented: 25 tokens for a second of sound, a token for four
   letters to speak, and 175 for the words of a minute. If Google reported some turns of a connection, the sound after them is not counted.
@@ -342,6 +344,7 @@ key. It follows the documentation as it was on 2026-12-26.
   after a pause of 1.5 seconds (`commit_strategy=vad`), or when the person ends it. The service begins after the first two seconds of sound.
 - **Speaking** with the models of v3 and v4 is `/v1/text-to-dialogue/stream-input`, which takes the text while it grows and begins at about 40 letters and 8 words.
   The others, such as `eleven_flash_v2_5`, get a request to `/v1/text-to-speech/VOICE/stream` for each piece of the text.
+  A socket is opened when a client begins to speak, also before there is a text, and gets `keep_alive` every 10 seconds. For the requests a `HEAD` for `/` without the key opens the connection.
 - Text costs money once it is sent. So only about 1000 letters go ahead of the sound, and more as the sound comes.
 - **A key** needs the rights Speech to Text, Text to Speech and Voices (Read). To see what it may do, Swarm lists the voices and opens both sockets for a moment, without
   sound or text. With only some of the rights Swarm does what they allow, and `Problem` names the others. Without Voices (Read) it cannot speak.

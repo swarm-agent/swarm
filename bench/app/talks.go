@@ -20,8 +20,9 @@ import (
 const (
 	voice     = "elevenlabs" // hears and speaks here, played by the stand-in, which knows when it was asked for what
 	voiceTalk = "eleven_flash_v2_5"
-	forgotten = 40 // seconds without a word until voice mode pauses, in place of 5 minutes
-	pause     = time.Second
+	forgotten = 40                      // seconds without a word until voice mode pauses, in place of 5 minutes
+	pause     = time.Second             // after the final words
+	quiet     = 1200 * time.Millisecond // after the last sound: then they are sent sooner
 )
 
 // voiceButton is beside the microphone.
@@ -212,7 +213,14 @@ func (p *person) rounds() (chat string) {
 		if m.Text != want || !m.Spoken {
 			fail("%q was said, and Swarm got %+v", want, m)
 		}
-		took := time.UnixMilli(m.At).Sub(final) - pause
+		due := final.Add(pause)
+		if sooner := p.heardOut().Add(quiet); sooner.Before(due) {
+			due = sooner
+		}
+		if due.Before(final) {
+			due = final
+		}
+		took := time.UnixMilli(m.At).Sub(due)
 		if took < -5*time.Millisecond {
 			fail("it was sent %v too early", -took)
 		}
@@ -237,7 +245,7 @@ func (p *person) rounds() (chat string) {
 	if say == 0 {
 		fail("the time from the first sentence to the request to speak was not seen")
 	}
-	Number("final words to send, without the pause, ms", send, 0)
+	Number("end of the pause to send, ms", send, 0)
 	Number("first sentence to the request to speak, ms", say, 0)
 	p.listens()
 	return chat

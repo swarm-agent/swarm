@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	. "swarm/bench/kit"
@@ -30,9 +31,12 @@ type person struct {
 	env    []string
 	app    *exec.Cmd
 	words  chan int      // so many words the microphone hears next
+	noise  atomic.Int32  // how loud it is where the person is, besides what they say
+	spoke  atomic.Int64  // when the last word was over
 	played *played       // what the loudspeaker said
 	ended  chan struct{} // closed when the app has ended
 	appEnd error
+	alone  bool     // no other window is there
 	step   string   // the one that goes on
 	before *picture // the screen when the step began
 	thread string   // the last one that was begun

@@ -532,6 +532,7 @@ func silence() {
 		all.Go(func() { silent(name) })
 	}
 	all.Go(elevenSilence)
+	all.Go(early)
 	all.Wait()
 }
 
@@ -576,6 +577,62 @@ func silent(name string) {
 		Wrong("Swarm took %v to end while it heard somebody", took)
 	}
 	w.Start()
+}
+
+// early opens every way to speak long before there is a text, and some for nothing.
+func early() {
+	w := begin()
+	defer w.end()
+	var all sync.WaitGroup
+	const text = "Now there is something to say at last."
+	uses := func() int64 { return Must(w.C.Usage(bg, ""))[0].Steps }
+	for _, name := range network {
+		w.connect(name)
+	}
+	w.hear(bg, 0, script.Tone()) // so that there is one use
+	before := uses()
+	for _, by := range speakers {
+		w.use(wire.Speak, by.provider, by.model)
+		ready := make(chan bool, 2)
+		open := func(ctx context.Context, in io.Reader, pcm *[]byte) error {
+			return w.C.Speak(ctx, in, func(n wire.VoiceNews) error {
+				if n.Rate > 0 {
+					ready <- true
+				}
+				*pcm = append(*pcm, n.Sound...)
+				return nil
+			})
+		}
+		ctx, stop := context.WithCancel(bg)
+		nothing, _ := io.Pipe()
+		all.Go(func() { open(ctx, nothing, new([]byte)) })
+		<-ready
+		stop()
+		in, out := io.Pipe()
+		all.Go(func() {
+			var pcm []byte
+			if err := open(bg, in, &pcm); err != nil || strings.TrimSpace(script.Spoken(pcm)) != text {
+				Wrong("%s: a text long after the way to speak was open: %q, %v", by, script.Spoken(pcm), err)
+			}
+		})
+		<-ready
+		all.Go(func() {
+			time.Sleep(32 * time.Second)
+			io.WriteString(out, text)
+			out.Close()
+		})
+	}
+	time.Sleep(30 * time.Second)
+	if got := w.at.Texts(); len(got) > 0 || uses() != before {
+		Wrong("before there was a text, %q was asked for, and %d uses were counted", got, uses()-before)
+	}
+	all.Wait()
+	if got := len(w.at.Texts()); got < len(speakers) || uses() != before+int64(len(speakers)) {
+		Wrong("%d texts were asked for, and %d uses were counted", got, uses()-before)
+	}
+	if w.at.Ready() == 0 {
+		Wrong("no text went over a connection that was open before")
+	}
 }
 
 // endless is a microphone that nobody turns off.

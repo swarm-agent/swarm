@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -68,6 +69,8 @@ func newRun(tmp string) *run {
 	r := &run{tmp: tmp}
 	r.dir = Must(filepath.EvalSymlinks(Must(os.MkdirTemp(tmp, "swarm-app"))))
 	r.keeper = exec.Command("/proc/self/exe", keeps, r.dir)
+	// It outlasts the first window beside which it began, so it is none of what that left.
+	r.keeper.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, mark+"=") })
 	r.keeper.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // Ctrl+C is not for it
 	r.alive = Must(r.keeper.StdinPipe())
 	Must(0, r.keeper.Start())

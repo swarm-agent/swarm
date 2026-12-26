@@ -21,6 +21,9 @@ type Voice struct {
 	Fault string        // one of package script, or Trouble
 	Lasts time.Duration // of one connection to hear, if the service ends it; then the next one hears the words that are left
 	Slow  time.Duration // before it takes a connection to hear
+	Rest  time.Duration // from the end of a word until it is final, if it is not that of script.Ear
+	Late  time.Duration // from a text to its first sound
+	Tires time.Duration // of a dialogue: it hangs up after this long without a text
 	Lacks string        // rights that the key does not have, as the service calls them
 }
 
@@ -41,7 +44,7 @@ func (s *Server) VoiceOf(service string) Voice {
 	return s.voice[service]
 }
 
-func (v Voice) Ear() *script.Ear { return &script.Ear{Words: strings.Fields(v.Words)} }
+func (v Voice) Ear() *script.Ear { return &script.Ear{Words: strings.Fields(v.Words), Rest: v.Rest} }
 
 // Lines says how many connections to hear or speak are open at a service, and when the last one
 // ended. A protocol calls Line for each, and what that gives at its end.

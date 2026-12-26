@@ -25,5 +25,7 @@ impl Speaker {
         Err(NOT_YET.into())
     }
 
+    pub fn begin(&mut self) {}
+
     pub fn finish(&mut self) {}
 }

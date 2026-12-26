@@ -160,6 +160,10 @@ impl App {
                     self.input.update(cx, |i, cx| i.end_hearing(cx));
                 }
                 Do::Send => self.send_heard(cx),
+                // It is not wanted any more if the message could not be sent.
+                Do::Ready if m.turns.phase == Phase::Thinking => self.open_mouth(cx),
+                Do::Ready => {}
+                Do::Speak if m.mouth.is_some() => {}
                 Do::Speak => self.open_mouth(cx),
                 Do::Words(text) => {
                     if let Some((_, Some(words))) = &m.mouth {
@@ -207,6 +211,10 @@ impl App {
         match news {
             Heard::Begun => m.hears = true,
             Heard::Words { text, last } => {
+                // They are sent soon.
+                if let Some(api) = m.on.read(cx).api() {
+                    api.knock();
+                }
                 if m.here {
                     m.seen = self.input.update(cx, |i, cx| {
                         i.hear(&text, last, cx);
@@ -219,6 +227,7 @@ impl App {
                     m.away.1 = text.clone();
                 }
                 m.turns.words(&text, last, Instant::now());
+                m.turns.quiet(m.ear.as_ref().and_then(Hearing::quiet));
                 if let Some(due) = m.turns.due() {
                     // At that time, and not with the next look at the clock.
                     cx.spawn(async move |this, cx| {
@@ -252,7 +261,11 @@ impl App {
 
     fn voice_tick(&mut self, cx: &mut Context<Self>) {
         self.look_at_box(cx);
-        self.turn(cx, |t, now| t.tick(now));
+        let quiet = self.mode.as_ref().and_then(|m| m.ear.as_ref()).and_then(Hearing::quiet);
+        self.turn(cx, |t, now| {
+            t.quiet(quiet);
+            t.tick(now)
+        });
     }
 
     /// Looks at the clock and moves the bars, until voice mode ends or is begun anew.

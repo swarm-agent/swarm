@@ -13,6 +13,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -47,6 +48,26 @@ var web = &http.Client{Transport: func() http.RoundTripper {
 
 // Ask sends a request that is not about a model, such as one of a sign-in, just as safely.
 func Ask(req *http.Request) (*http.Response, error) { return web.Do(req) }
+
+// Warm opens a connection to the service, so that the next request does not wait for one. It asks for
+// nothing, sends no key and does not wait, and if it fails nobody hears of it: the request then does it again.
+func (s *Service) Warm(ctx context.Context) {
+	at, err := url.Parse(s.Base)
+	if err != nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(ctx, soon)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, "HEAD", at.Scheme+"://"+at.Host+"/", nil)
+		if err != nil {
+			return
+		}
+		if res, err := web.Do(req); err == nil {
+			res.Body.Close()
+		}
+	}()
+}
 
 // send gives an answer only if it is a good one. hide takes the secret out of a text.
 func (s *Service) send(ctx context.Context, method, path string, head http.Header, body any) (res *http.Response, hide func(string) string, err error) {

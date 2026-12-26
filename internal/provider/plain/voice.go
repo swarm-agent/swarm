@@ -55,7 +55,7 @@ const (
 
 // ReadAloud is a Speaking for a service that takes a whole text with each request and streams the sound
 // of it. It cuts the text at the ends of sentences, so sound comes before the whole text is there,
-// and calls once for each piece, one after the other. once gives sound to out as it comes, in pieces of
+// and calls once for each piece, one after the other. The text can come much later: use Service.Warm for the way to the service. once gives sound to out as it comes, in pieces of
 // any length, and says what it used; what it leaves 0 is counted by Swarm.
 func ReadAloud(ctx context.Context, rate int, once func(ctx context.Context, text string, out func(pcm []byte)) (provider.VoiceUsage, error)) provider.Speaking {
 	ctx, cancel := context.WithCancel(ctx)

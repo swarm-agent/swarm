@@ -94,6 +94,8 @@ type Server struct {
 	texts            []string
 	finalAt, askedAt time.Time
 	sounds           map[string][][]byte
+	warm             map[string]bool // the connections that were opened before they were needed
+	ready            int             // requests that came over one of them
 }
 
 // places are the services; a new protocol adds its own.
@@ -110,9 +112,19 @@ var places = map[string]func(s *Server, service string, w http.ResponseWriter, r
 
 // Start needs a key for each service that is to be there.
 func Start(keys map[string]string) *Server {
-	s := &Server{Account: newAccount(), keys: keys, did: map[string]int{}, made: map[string]bool{}}
+	s := &Server{Account: newAccount(), keys: keys, did: map[string]int{}, made: map[string]bool{}, warm: map[string]bool{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+		s.mu.Lock()
+		if r.Method == "HEAD" && r.URL.Path == "/" {
+			if len(r.Header["Authorization"])+len(r.Header["X-Goog-Api-Key"])+len(r.Header["Xi-Api-Key"]) > 0 {
+				s.wrong = append(s.wrong, "a key was sent only to open a connection")
+			}
+			s.warm[r.RemoteAddr] = true
+		} else if r.Method == "POST" && s.warm[r.RemoteAddr] {
+			s.ready++
+		}
+		s.mu.Unlock()
 		play := places[name]
 		if play == nil {
 			http.NotFound(w, r)
@@ -122,6 +134,13 @@ func Start(keys map[string]string) *Server {
 		play(s, name, w, r)
 	}))
 	return s
+}
+
+// Ready is how many requests came over a connection that was opened before.
+func (s *Server) Ready() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ready
 }
 
 // Key is the one that a service takes now, and Take gives it another.

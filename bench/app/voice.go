@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/binary"
 	"fmt"
 	"image"
 	"os"
@@ -51,6 +53,16 @@ pcm.speaker { type plug slave.pcm { type file slave.pcm "null" file "%s" format 
 			quiet := script.Pause(piece)
 			n := copy(quiet, next)
 			next = next[n:]
+			if at := loudUntil(quiet[:n]); at > 0 {
+				p.spoke.Store(time.Now().Add(time.Duration(at)*time.Second/2/script.HearRate - piece).UnixNano())
+			}
+			if v := int16(p.noise.Load()); v > 0 {
+				for i := 0; i < len(quiet); i += 2 {
+					if quiet[i] == 0 && quiet[i+1] == 0 {
+						binary.LittleEndian.PutUint16(quiet[i:], uint16(v))
+					}
+				}
+			}
 			mic.SetWriteDeadline(time.Now().Add(piece)) // nobody may listen: then the pipe is full
 			mic.Write(quiet)
 		}
@@ -64,6 +76,13 @@ pcm.speaker { type plug slave.pcm { type file slave.pcm "null" file "%s" format 
 		}
 	}()
 }
+
+// loudUntil says where the last loud sample ends, or 0.
+func loudUntil(pcm []byte) int {
+	return len(bytes.TrimRight(pcm, "\x00"))
+}
+
+func (p *person) heardOut() time.Time { return time.Unix(0, p.spoke.Load()) }
 
 // soundChip finds the chosen model that speaks, in the settings: it is lit, and the script is first.
 // Who hears is above it. This holds while both are ready and nothing was tried.
@@ -83,13 +102,23 @@ var trySpeak, hearChip, tryHear = image.Pt(605, -72), image.Pt(0, -152), image.P
 type played struct {
 	mu    sync.Mutex
 	pcm   []byte
-	over  string // what was said before, each time read alone: the last piece of one is filled up
-	quiet int    // pieces without sound since then
+	over  string    // what was said before, each time read alone: the last piece of one is filled up
+	quiet int       // pieces without sound since then
+	since time.Time // the first sound
+}
+
+func (s *played) first() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.since
 }
 
 func (s *played) add(b []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if len(b) > 0 && s.since.IsZero() {
+		s.since = time.Now()
+	}
 	if len(b) > 0 && len(s.pcm) == 0 && s.over != "" {
 		s.over += " "
 	}
@@ -109,7 +138,7 @@ func (s *played) text() string {
 func (s *played) clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pcm, s.over = nil, ""
+	s.pcm, s.over, s.since = nil, "", time.Time{}
 }
 
 // micButton is next to Send, which has a fixed width.

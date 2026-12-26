@@ -7,8 +7,9 @@ use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use futures::channel::mpsc::UnboundedSender;
 use serde::Deserialize;
@@ -18,6 +19,17 @@ use crate::swarm::{Api, CUT, SILENT};
 
 /// So many pieces of sound are in a second.
 const PIECES: usize = 20;
+
+/// So much sound is there before the loudspeaker begins, in parts of a second: enough for the next to come.
+const FIRST: usize = 12;
+/// A way to speak without any text is closed after this long. The first text opens another one.
+const IDLE: Duration = Duration::from_secs(60);
+/// If it breaks so soon after the first text, it was broken before that came.
+const BROKEN: Duration = Duration::from_secs(2);
+
+/// Decibels below the loudest sound that lasted: what is softer than that is no voice. And what nobody hears at all.
+const SOFTER: f32 = 20.;
+const NOTHING: f32 = -55.;
 
 /// Who has the loudspeaker holds this, and the microphone only goes on without it: it would hear
 /// what is read aloud.
@@ -93,6 +105,8 @@ struct Call {
     finished: AtomicBool,
     /// The bits of an f32 from 0 to 1.
     level: AtomicU32,
+    /// When the microphone heard the last sound, and whether that goes on.
+    sound: Mutex<Option<(Instant, bool)>>,
     /// Of the sound that the service wants, once that is known.
     rate: AtomicU32,
     to: Mutex<Option<UnixStream>>,
@@ -159,11 +173,32 @@ fn pour(out: &mut UnixStream, piece: &[u8]) -> bool {
     out.write_all(&b).is_ok()
 }
 
-/// How loud it is, from 0 to 1, as an ear would say: twice as loud is always the same step.
+/// How loud it is, in decibels: 0 is the most.
 fn loud(sound: &[i16]) -> f32 {
     let sum: f64 = sound.iter().map(|s| (*s as f64 / 32768.).powi(2)).sum();
-    let db = 10. * (sum / sound.len().max(1) as f64).max(1e-9).log10();
-    ((db + 55.) / 45.).clamp(0., 1.) as f32
+    (10. * (sum / sound.len().max(1) as f64).max(1e-9).log10()) as f32
+}
+
+/// From 0 to 1, as an ear would say: twice as loud is always the same step.
+fn level(db: f32) -> f32 {
+    ((db - NOTHING) / 45.).clamp(0., 1.)
+}
+
+/// Tells a sound from silence, however far away the microphone is. With steady noise nearly as loud as
+/// the voice it is never silent.
+struct Silence {
+    /// The last pieces, and the loudest that lasted for all of them: a bang is none.
+    last: [f32; 3],
+    voice: f32,
+}
+
+impl Silence {
+    fn is(&mut self, db: f32) -> bool {
+        self.last = [self.last[1], self.last[2], db];
+        // Somebody can go away from the microphone: slowly, a decibel a second.
+        self.voice = (self.voice - 1. / PIECES as f32).max(self.last.into_iter().fold(0., f32::min));
+        db < (self.voice - SOFTER).max(NOTHING)
+    }
 }
 
 /// Somebody is listening. Dropping it turns the microphone off at once.
@@ -179,6 +214,11 @@ impl Hearing {
     /// How loud it is now, from 0 to 1.
     pub fn level(&self) -> f32 {
         f32::from_bits(self.0.level.load(Relaxed))
+    }
+
+    /// Since when it is quiet after a sound. None while there is one, and before the first.
+    pub fn quiet(&self) -> Option<Instant> {
+        self.0.sound.lock().unwrap_or_else(PoisonError::into_inner).filter(|(_, on)| !on).map(|(at, _)| at)
     }
 
     /// For the next time, see `hear`.
@@ -215,11 +255,17 @@ fn record(rate: u32, call: &Arc<Call>, broken: &Arc<Mutex<Option<String>>>, tell
     let (to, sound) = channel();
     thread::spawn(move || {
         let mut piece = vec![0i16; rate as usize / PIECES];
+        let mut silence = Silence { last: [f32::MIN; 3], voice: f32::MIN };
         while !own.is_over() && !own.finished.load(Relaxed) {
             match microphone.read(&mut piece) {
                 Ok(0) => {}
                 Ok(n) => {
-                    own.level.store(loud(&piece[..n]).to_bits(), Relaxed);
+                    let db = loud(&piece[..n]);
+                    own.level.store(level(db).to_bits(), Relaxed);
+                    let quiet = silence.is(db);
+                    let mut sound = own.sound.lock().unwrap_or_else(PoisonError::into_inner);
+                    *sound = if quiet { sound.map(|(at, _)| (at, false)) } else { Some((Instant::now(), true)) };
+                    drop(sound);
                     if to.send(piece[..n].to_vec()).is_err() {
                         return;
                     }
@@ -293,7 +339,8 @@ impl Drop for Speaking {
 }
 
 /// Reads aloud, with the first of these Swarms that can. The text can still be written meanwhile:
-/// it ends when nobody can send more of it.
+/// it ends when nobody can send more of it. Begun before there is any, the way to the service is
+/// open by then. That costs nothing, and nobody hears of it if it breaks while it waits.
 pub fn speak(on: Vec<Api>, text: Receiver<String>, tell: UnboundedSender<Spoke>) -> Speaking {
     let call = Arc::new(Call::default());
     let own = call.clone();
@@ -305,28 +352,104 @@ pub fn speak(on: Vec<Api>, text: Receiver<String>, tell: UnboundedSender<Spoke>)
     Speaking(call)
 }
 
+/// The text as far as it is there, and where it goes.
+#[derive(Default)]
+struct Text {
+    said: Mutex<Said>,
+    more: Condvar,
+}
+
+#[derive(Default)]
+struct Said {
+    all: String,
+    whole: bool,
+    out: Option<UnixStream>,
+}
+
+impl Text {
+    fn said(&self) -> MutexGuard<'_, Said> {
+        self.said.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Takes the text as it is written, to its end.
+    fn take(&self, text: Receiver<String>) {
+        for piece in text.iter().filter(|p| !p.is_empty()) {
+            let mut s = self.said();
+            s.all += &piece;
+            // If that fails, whoever reads the answer hears why.
+            s.out.as_mut().map(|out| pour(out, piece.as_bytes()));
+            self.more.notify_all();
+        }
+        let mut s = self.said();
+        s.whole = true;
+        s.out.as_mut().map(|out| pour(out, b""));
+        self.more.notify_all();
+    }
+
+    /// Whether there is some, or none will come, before this time is over.
+    fn wait(&self, most: Duration) -> bool {
+        let (s, _) = self.more.wait_timeout_while(self.said(), most, |s| s.all.is_empty() && !s.whole).unwrap_or_else(PoisonError::into_inner);
+        !s.all.is_empty() || s.whole
+    }
+
+    /// All of it goes here.
+    fn go_to(&self, mut out: UnixStream) {
+        let mut s = self.said();
+        if !s.all.is_empty() {
+            pour(&mut out, s.all.as_bytes());
+        }
+        if s.whole {
+            pour(&mut out, b"");
+        }
+        s.out = Some(out);
+    }
+}
+
+/// How far it came.
+#[derive(Default)]
+struct Came {
+    /// When the first text went out.
+    sent: Option<Instant>,
+    begun: bool,
+}
+
 fn play(on: &[Api], call: &Call, text: Receiver<String>, tell: &UnboundedSender<Spoke>) -> Result<(), Trouble> {
-    let Stream { rate, mut out, lines } = begin(on, "/speak", call)?;
+    let said = Arc::new(Text::default());
+    let own = said.clone();
+    thread::spawn(move || own.take(text));
+    let early = !said.wait(Duration::ZERO);
+    let mut came = Came::default();
+    let end = play_once(on, call, &said, &mut came, tell);
+    if end.is_ok() || !early || call.is_over() || came.begun || came.sent.is_some_and(|at| at.elapsed() > BROKEN) {
+        return end;
+    }
+    while !said.wait(IDLE) {}
+    if call.is_over() {
+        return Ok(());
+    }
+    play_once(on, call, &said, &mut came, tell)
+}
+
+fn play_once(on: &[Api], call: &Call, text: &Text, came: &mut Came, tell: &UnboundedSender<Spoke>) -> Result<(), Trouble> {
+    let Stream { rate, out, lines } = begin(on, "/speak", call)?;
+    let _way = Way(out.try_clone().map_err(|e| e.to_string())?);
+    if !text.wait(IDLE) {
+        return Err(CUT.into());
+    }
     let _alone = SOUNDS.lock().unwrap_or_else(PoisonError::into_inner);
     if call.is_over() {
         return Ok(());
     }
     // Before any text goes out, which costs something.
     let mut speaker = Speaker::open(rate)?;
-    thread::spawn(move || {
-        for piece in text.iter().filter(|p| !p.is_empty()) {
-            if !pour(&mut out, piece.as_bytes()) {
-                return;
-            }
-        }
-        pour(&mut out, b"");
-    });
-    let mut begun = false;
+    came.sent = Some(Instant::now());
+    text.go_to(out);
+    let mut wrote = 0;
     // The loudspeaker takes it as fast as it plays, and what it does not take waits on the way
     // here, so a text that is stopped early was not made to its end.
     for l in lines {
         if let Some(sound) = l.sound {
-            if !std::mem::replace(&mut begun, true) {
+            if !std::mem::replace(&mut came.begun, true) {
                 let _ = tell.unbounded_send(Spoke::Begun);
             }
             let sound: Vec<i16> = bytes(&sound).chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
@@ -336,15 +459,29 @@ fn play(on: &[Api], call: &Call, text: Receiver<String>, tell: &UnboundedSender<
                     return Ok(());
                 }
                 speaker.write(piece)?;
+                let first = rate as usize / FIRST;
+                if wrote < first && wrote + piece.len() >= first {
+                    speaker.begin();
+                }
+                wrote += piece.len();
             }
         } else if l.end.is_some() || l.error.is_some() {
-            if begun && !call.is_over() {
+            if came.begun && !call.is_over() {
                 speaker.finish();
             }
             return if l.error.is_some() { Err(l.trouble()) } else { Ok(()) };
         }
     }
     Err(CUT.into())
+}
+
+/// Hangs up when it is dropped, so that nobody goes on sending.
+struct Way(UnixStream);
+
+impl Drop for Way {
+    fn drop(&mut self) {
+        let _ = self.0.shutdown(Shutdown::Both);
+    }
 }
 
 /// Reads base64.

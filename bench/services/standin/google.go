@@ -314,6 +314,7 @@ func tts(s *Server, service string, w http.ResponseWriter, r *http.Request, v Vo
 		<-r.Context().Done()
 		return
 	}
+	time.Sleep(v.Late)
 	pcm := script.Sound(text)
 	part := func(b []byte) map[string]any {
 		return map[string]any{"type": "audio", "mime_type": "audio/l16", "sample_rate": script.SpeakRate, "channels": 1, "data": b}

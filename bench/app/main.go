@@ -2,10 +2,11 @@
 // a screen that nobody sees, with a Swarm, a home folder and a repository of its own, and
 // does with mouse and keyboard what a person does:
 //
-//	go run ./bench/app [pictures]
+//	go run ./bench/app [pictures|far]
 //
 // After each step it asks Swarm whether the right thing happened, and looks at the screen.
-// With "pictures" it keeps one of every step, and says where. A script plays the model, and
+// With "pictures" it keeps one of every step, and says where. With "far" it only talks with a Swarm on another
+// computer. A script plays the model, and
 // a Claude Code that is signed out stands before the real one, so no plan is used.
 package main
 
@@ -30,8 +31,9 @@ func main() {
 		return
 	}
 	pictures := len(os.Args) == 2 && os.Args[1] == "pictures"
-	if len(os.Args) > 1 && !pictures {
-		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [pictures]")
+	onlyFar := len(os.Args) == 2 && os.Args[1] == "far"
+	if len(os.Args) > 1 && !pictures && !onlyFar {
+		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [pictures|far]")
 		os.Exit(2)
 	}
 	os.Args = os.Args[:1]
@@ -41,7 +43,13 @@ func main() {
 	if out, err := build.CombinedOutput(); err != nil {
 		Must(0, fmt.Errorf("build of the app: %w\n%s", err, out))
 	}
-	Main("app", Part{Name: "app", Run: func() { r.both(pictures) }})
+	Main("app", Part{Name: "app", Run: func() {
+		if onlyFar {
+			newRun(r.tmp).distant(true, "")
+			return
+		}
+		r.both(pictures)
+	}})
 	r.end()
 }
 
@@ -50,7 +58,8 @@ func main() {
 var bg = context.Background()
 
 // both goes through all steps in one window, and beside it through voice mode in another, with a
-// Swarm, a home and a screen of its own: for most of its time that waits for somebody to speak.
+// Swarm, a home and a screen of its own: for most of its time that waits for somebody to speak. So does
+// a third one, whose Swarm is far away.
 func (r *run) both(pictures bool) {
 	limit, cancel := context.WithTimeout(bg, 5*time.Minute)
 	defer cancel()
@@ -63,9 +72,10 @@ func (r *run) both(pictures bool) {
 	began := time.Now()
 	var beside sync.WaitGroup
 	beside.Go(func() { newRun(r.tmp).all("voice: ", talking, all) })
+	beside.Go(func() { newRun(r.tmp).distant(false, all) })
 	r.all("", steps, all)
 	beside.Wait()
-	Number("both windows, s", time.Since(began).Seconds(), 0)
+	Number("all windows, s", time.Since(began).Seconds(), 0)
 }
 
 // all goes through some steps in one window. name tells them from those of the other one.

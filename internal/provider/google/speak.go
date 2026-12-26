@@ -66,6 +66,7 @@ func (p Provider) Speak(ctx context.Context, model, voice string) (provider.Spea
 	if voice == "" {
 		voice = voices[0].ID // the same for all pieces of a text
 	}
+	p.beta.Warm(ctx)
 	return plain.ReadAloud(ctx, speakRate, func(ctx context.Context, said string, out func([]byte)) (u provider.VoiceUsage, err error) {
 		body := object{"model": model, "stream": true, "store": false,
 			"input":             []object{{"type": "user_input", "content": text(said)}},

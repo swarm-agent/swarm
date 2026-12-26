@@ -114,10 +114,14 @@ The waves beside the microphone turn it on in a thread of the Orchestrator: talk
 you leave it, with the same button, or with Escape while nothing is read aloud. It can only be on in one thread; turning it on in another one ends it in the first.
 
 - It goes round by itself. A line at the top of the box always says whose turn it is: **Listening**, with bars for how loud it is, **Thinking**, **Speaking** or **Paused**.
-- **A pause sends** what you said: a second without new words after the last ones became final. Until then they are in the box. If you change them there, they
+- **A pause sends** what you said: once the words are final and the microphone heard nobody for 1.2 seconds. Quiet is what is 20 decibels softer than your voice, so with
+  steady noise nearly as loud as that it is never quiet; then it is a second without new words after the last ones became final, and never later than that. Until then they are in the box. If you change them there, they
   wait for Enter. Nothing is sent when nothing was said.
 - **The answer is read** while it is written, from its first finished sentence on, with the same things left out as with **Read aloud**. So is what the Orchestrator writes
   by itself when agents end. If a command in the thread waits for your OK, the voice says that and in which task. Only a click allows it.
+- **It gets ready early**, because a Swarm on another computer is some tenths of a second away for each way. While you speak, a connection for the message is opened, and
+  once that is sent, `/v1/speak`. That costs nothing without a text. If no answer comes it is closed, after a minute too, and if it broke nobody hears of it: the first
+  sentence opens another one. The loudspeaker begins with the first 0.08 seconds of sound.
 - **To interrupt**, press Space while the box is empty, press Escape, or click the line. The rest of that answer is not read. The microphone is on at once, and what is said before
   the service is there is kept for it. While something is read the microphone is off, because it would hear the loudspeaker.
 - **30 seconds of silence** change nothing. After 5 minutes with the microphone on and without a word it pauses, says so, and Space goes on. What came meanwhile is read first.
@@ -192,8 +196,12 @@ or FAIL and the reason.
   speaks so that the words can be read back. It checks the words at the cursor, that nothing is sent by itself, that a word only spoken is in no file, and what is read
   aloud word for word. It also takes the microphone away.
 - Voice mode has a window of its own beside all other steps, with a Swarm, a home and a screen of its own. It talks in rounds, is cut off in each way, has a service that breaks, a command that waits, another page in sight, and 30 seconds of silence while an agent works. `SWARM_APP_FORGOTTEN` lets it
-  pause after 40 seconds in place of 5 minutes. It also says what the app and Swarm add themselves: from the final words to the message, without the pause of a second, and from the
+  pause after 40 seconds in place of 5 minutes. It also says what the app and Swarm add themselves: from the end of the pause to the message, and from the
   first finished sentence to the request to speak.
+- A third window talks with a Swarm that is far away: 0.2 seconds for each way, and a whole way there and back for a new connection, as with `ssh`. The service and the model take as long as
+  real ones did. It says when the message, the first words, the first sentence and the first sound came after the last sound of the person, with Google and both ways of ElevenLabs. It also
+  breathes for 0.8 seconds, has steady noise, and answers that take a minute or never come. `go run ./bench/app far` does only this, and there the first sound has a limit of 4.5 seconds.
+  What the loudspeaker holds back is not in it: the made-up one takes everything at once.
 - After a FAIL the screen before the step and at its end are kept, with the logs, and it says where.
 - Nothing goes on running afterwards, also when it is interrupted or killed. Several can run at once.
 - Main buttons are found by their color, and panels by theirs, in the usual theme: when `src/theme.rs`

@@ -128,6 +128,7 @@ What a provider is known to keep of the sound and the words is in its `about`. S
   the person has finished, and read on: the last words become final, then comes `end`. After 30 seconds without a new word it ends by itself with `silence`: turn the microphone off.
 - `POST /v1/speak`: the body is the text to read, all at once or in chunks while it is still written. Sound comes after the first sentence. Send only what is to be
   heard: Swarm reads everything as it is. Sound comes faster than it is played. If you read the answer only a few seconds ahead, a text that is stopped early costs less.
+  To hear the first sentence sooner, begin before there is a text: Swarm then gets its connection to the service ready, which costs nothing and is not counted. It can break while it waits, so then begin again.
 - **To stop**, close the connection. Swarm hangs up on the service at once.
 - If nothing could begin, the status is 400 or 503 and the body is one line with `error` and `kind`. The kinds are `connect` and `choose`, as above, and those of
   [providers.md](providers.md#errors): `sign_in` (also for no money), `limit` with `until` if that is known, `busy`, `refused` and `bad`. `error` is always for the person.

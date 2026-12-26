@@ -1,6 +1,7 @@
 package script
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"io"
@@ -56,6 +57,7 @@ func Pause(d time.Duration) []byte { return make([]byte, 2*int(d*HearRate/time.S
 // 0.4 seconds, or at the end, all since the last pause are final.
 type Ear struct {
 	Words []string
+	Rest  time.Duration // the pause, if it is another one
 
 	guess        []string
 	on, whole    bool
@@ -82,7 +84,7 @@ func (e *Ear) Hear(pcm []byte) (list []provider.Heard) {
 			if e.rest++; e.rest == HearRate/50 {
 				e.on = false
 			}
-			if e.rest == HearRate*4/10 {
+			if e.rest == int(cmp.Or(e.Rest, 400*time.Millisecond)*HearRate/time.Second) {
 				list = append(list, e.End()...)
 			}
 			continue

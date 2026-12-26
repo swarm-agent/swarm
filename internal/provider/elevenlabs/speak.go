@@ -43,6 +43,7 @@ func (e ElevenLabs) Speak(ctx context.Context, model, voice string) (provider.Sp
 		voice = st.Voices[0].ID
 	}
 	if !dialogue(model) {
+		e.Warm(ctx)
 		return plain.ReadAloud(ctx, speakRate, func(ctx context.Context, text string, out func([]byte)) (u provider.VoiceUsage, err error) {
 			return u, needs(toSpeak, e.Bytes(ctx, "/v1/text-to-speech/"+url.PathEscape(voice)+"/stream?"+format, map[string]string{"text": text, "model_id": model}, out))
 		}), nil

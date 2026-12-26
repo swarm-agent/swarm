@@ -401,7 +401,14 @@ pub const CUT: &str = "The connection was lost before Swarm answered.";
 #[derive(Clone)]
 pub struct Api {
     socket: PathBuf,
+    /// A connection that nothing was asked on yet, and since when it is there; see `knock`.
+    open: Arc<Mutex<Option<(UnixStream, Instant)>>>,
 }
+
+/// Swarm hangs up when nothing is asked for ten seconds. Before that another one is opened, and one
+/// that could be too old when the question arrives is not used.
+const FRESH: Duration = Duration::from_secs(4);
+const STALE: Duration = Duration::from_secs(7);
 
 impl Api {
     pub fn new(dir: &Path) -> Api {
@@ -409,13 +416,25 @@ impl Api {
     }
 
     pub fn at(socket: PathBuf) -> Api {
-        Api { socket }
+        Api { socket, open: Default::default() }
     }
 
     /// Asks once. A request that got no answer may have been done, so only the person asks again.
     /// HTTP/1.0, so that the answer is not cut into chunks and ends with the connection.
     fn ask(&self, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, BufReader<UnixStream>), String> {
-        let mut s = UnixStream::connect(&self.socket).map_err(|_| SILENT)?;
+        Api::ask_on(UnixStream::connect(&self.socket).map_err(|_| SILENT)?, method, path, body)
+    }
+
+    /// Something will be sent soon. To a Swarm on another computer it takes a whole way there and back
+    /// until a new connection takes anything, so one is opened now for `send`.
+    pub fn knock(&self) {
+        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        if open.as_ref().is_none_or(|(_, at)| at.elapsed() > FRESH) {
+            *open = UnixStream::connect(&self.socket).ok().map(|s| (s, Instant::now()));
+        }
+    }
+
+    fn ask_on(mut s: UnixStream, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, BufReader<UnixStream>), String> {
         let lost = |_| CUT;
         let body = body.map(Value::to_string).unwrap_or_default();
         write!(s, "{method} /v1{path} HTTP/1.0\r\nHost: swarm\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).map_err(lost)?;
@@ -447,7 +466,10 @@ impl Api {
     }
 
     pub fn call<T: DeserializeOwned>(&self, method: &str, path: &str, body: Option<Value>) -> Result<T, String> {
-        let (code, mut r) = self.ask(method, path, body.as_ref())?;
+        Api::read(self.ask(method, path, body.as_ref())?, path)
+    }
+
+    fn read<T: DeserializeOwned>((code, mut r): (u16, BufReader<UnixStream>), path: &str) -> Result<T, String> {
         let mut text = String::new();
         r.read_to_string(&mut text).map_err(|e| e.to_string())?;
         if code >= 400 {
@@ -588,7 +610,11 @@ impl Api {
         if spoken {
             body["spoken"] = true.into();
         }
-        self.call::<Message>("POST", &format!("/sessions/{session}/messages"), Some(body)).map(|m| m.n)
+        let path = format!("/sessions/{session}/messages");
+        let open = self.open.lock().unwrap_or_else(PoisonError::into_inner).take().filter(|(_, at)| at.elapsed() < STALE);
+        // If that one was cut, asking again does no harm: the same key is the same message.
+        let got = open.and_then(|(s, _)| Api::ask_on(s, "POST", &path, Some(&body)).ok());
+        got.map_or_else(|| self.call("POST", &path, Some(body)), |a| Api::read(a, &path)).map(|m: Message| m.n)
     }
 
     pub fn stop(&self, session: &str) -> Result<(), String> {

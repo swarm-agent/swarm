@@ -7,8 +7,10 @@ use std::time::{Duration, Instant};
 
 use crate::growing::Growing;
 
-/// So long after the last final words without new ones, the person has finished.
+/// So long after the last final words without new ones, the person has finished, however loud it is.
 pub const PAUSE: Duration = Duration::from_millis(1000);
+/// Or sooner: once the words are final and it was quiet for this long.
+pub const QUIET: Duration = Duration::from_millis(1200);
 /// So long the microphone is open without a word from the person before it pauses.
 pub const FORGOTTEN: Duration = Duration::from_secs(5 * 60);
 /// After something was read aloud the person has at least this long for an answer.
@@ -31,6 +33,8 @@ pub enum Do {
     Deaf,
     /// The words that were heard are a message.
     Send,
+    /// Something will be said soon. If nothing is after all, `Hush` comes.
+    Ready,
     /// Begin to speak; the words follow, and then their end.
     Speak,
     Words(String),
@@ -55,8 +59,10 @@ pub struct Turns {
     pub phase: Phase,
     /// Words were heard that are not sent.
     heard: bool,
-    /// When they are sent if nothing more is said.
-    due: Option<Instant>,
+    /// When the last of them became final, if nothing came after it.
+    sure: Option<Instant>,
+    /// Since when it is quiet, if it is.
+    still: Option<Instant>,
     /// The person changes them, so only they send them.
     held: bool,
     /// The microphone was open without a new word for this long, and is again since then.
@@ -71,12 +77,14 @@ pub struct Turns {
     past: i64,
     /// The person cut an answer off: the rest of it is not said.
     cut: bool,
+    /// `Ready` was said, and nothing came of it yet.
+    ready: bool,
 }
 
 impl Turns {
     /// Begins to listen. Answers up to `past` are old.
     pub fn new(past: i64, forgotten: Duration, now: Instant) -> (Turns, Vec<Do>) {
-        let mut t = Turns { phase: Phase::Paused, heard: false, due: None, held: false, quiet: Duration::ZERO, since: None, forgotten, busy: false, sayings: VecDeque::new(), past, cut: false };
+        let mut t = Turns { phase: Phase::Paused, heard: false, sure: None, still: None, held: false, quiet: Duration::ZERO, since: None, forgotten, busy: false, sayings: VecDeque::new(), past, cut: false, ready: false };
         let to = t.listen(now);
         (t, to)
     }
@@ -102,13 +110,27 @@ impl Turns {
 
     /// When the words that were heard are sent, if nothing more is said.
     pub fn due(&self) -> Option<Instant> {
-        self.due.filter(|_| !self.held && self.phase == Phase::Listening)
+        let sure = self.sure.filter(|_| !self.held && self.phase == Phase::Listening)?;
+        let late = sure + PAUSE;
+        Some(self.still.map_or(late, |s| late.min(sure.max(s + QUIET))))
+    }
+
+    /// Since when the microphone hears nobody, or None while there is a sound.
+    pub fn quiet(&mut self, since: Option<Instant>) {
+        self.still = since;
     }
 
     fn listen(&mut self, now: Instant) -> Vec<Do> {
-        (self.phase, self.since) = (Phase::Listening, Some(now));
+        (self.phase, self.since, self.still) = (Phase::Listening, Some(now), None);
         self.quiet = self.quiet.min(self.forgotten.saturating_sub(ANSWER));
-        vec![Do::Listen]
+        let mut to = self.not_ready();
+        to.push(Do::Listen);
+        to
+    }
+
+    /// Nothing will be said now.
+    fn not_ready(&mut self) -> Vec<Do> {
+        if std::mem::take(&mut self.ready) { vec![Do::Hush] } else { vec![] }
     }
 
     fn deaf(&mut self, phase: Phase, now: Instant) -> Vec<Do> {
@@ -123,14 +145,14 @@ impl Turns {
             return;
         }
         (self.heard, self.quiet, self.since) = (true, Duration::ZERO, self.since.map(|_| now));
-        self.due = last.then(|| now + PAUSE);
+        self.sure = last.then_some(now);
     }
 
     /// The person changes what was heard, or has emptied it.
     pub fn held(&mut self, held: bool, empty: bool) {
         self.held = held && !empty;
         if empty {
-            (self.heard, self.due) = (false, None);
+            (self.heard, self.sure) = (false, None);
         }
     }
 
@@ -141,7 +163,10 @@ impl Turns {
         }
         if self.due().is_some_and(|d| d <= now) {
             let mut to = self.sent(now);
+            // The message goes first.
+            let ready = to.pop_if(|d| *d == Do::Ready);
             to.push(Do::Send);
+            to.extend(ready);
             return to;
         }
         if self.quiet + self.since.map_or(Duration::ZERO, |s| now - s) >= self.forgotten {
@@ -162,8 +187,16 @@ impl Turns {
             to.push(Do::Hush);
         }
         to.extend(self.deaf(Phase::Thinking, now));
-        (self.heard, self.due, self.held, self.busy, self.cut, self.quiet) = (false, None, false, true, false, Duration::ZERO);
+        (self.heard, self.sure, self.held, self.busy, self.cut, self.quiet) = (false, None, false, true, false, Duration::ZERO);
+        to.extend(self.get_ready());
         to
+    }
+
+    /// An answer is awaited.
+    fn get_ready(&mut self) -> Option<Do> {
+        let now = self.phase == Phase::Thinking && self.busy && !self.ready;
+        self.ready |= now;
+        now.then_some(Do::Ready)
     }
 
     /// Something went wrong, or the person does something else. What was heard and not sent is kept.
@@ -173,8 +206,9 @@ impl Turns {
             self.drop_answers();
             to.push(Do::Hush);
         }
+        to.extend(self.not_ready());
         to.extend(self.deaf(Phase::Paused, now));
-        self.due = None;
+        self.sure = None;
         to
     }
 
@@ -304,9 +338,10 @@ impl Turns {
             let words = [Do::Speak, Do::Words(std::mem::take(&mut s.ready))].into_iter().chain(s.whole.then_some(Do::Whole));
             let words: Vec<Do> = words.collect();
             let mut to = self.deaf(Phase::Speaking, now);
+            self.ready = false;
             to.extend(words);
             return to;
         }
-        if self.phase == Phase::Thinking && !self.busy && self.sayings.is_empty() { self.listen(now) } else { vec![] }
+        if self.phase == Phase::Thinking && !self.busy && self.sayings.is_empty() { self.listen(now) } else { self.get_ready().into_iter().collect() }
     }
 }

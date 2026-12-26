@@ -155,6 +155,12 @@ impl Speaker {
         Ok(())
     }
 
+    /// Plays what is there now, and does not wait until the device is full. If it runs out then, it
+    /// goes on when it is full.
+    pub fn begin(&mut self) {
+        unsafe { (self.0.alsa.start)(self.0.pcm) };
+    }
+
     /// Waits until everything is played.
     pub fn finish(&mut self) {
         unsafe { (self.0.alsa.drain)(self.0.pcm) };

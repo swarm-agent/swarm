@@ -88,6 +88,7 @@ func (h *played) Next() (w provider.Heard, err error) {
 }
 
 func (p Played) Speak(ctx context.Context, model, voice string) (provider.Speaking, error) {
+	p.Warm(ctx)
 	return plain.ReadAloud(ctx, SpeakRate, func(ctx context.Context, text string, out func([]byte)) (u provider.VoiceUsage, err error) {
 		whole := false
 		err = p.Stream(ctx, "/speak", nil, map[string]string{"model": model, "voice": voice, "text": text}, func(_ string, data []byte) error {
