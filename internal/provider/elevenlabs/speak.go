@@ -62,7 +62,7 @@ func dialogue(model string) bool {
 }
 
 func dialSpeaking(ctx context.Context, s *plain.Service, model, voice string) (*plain.Socket, error) {
-	line, err := s.Dial(ctx, "/v1/text-to-dialogue/stream-input?"+format+"&model_id="+url.QueryEscape(model), nil)
+	line, err := s.Dial(ctx, "/v1/text-to-dialogue/stream-input?"+format+"&sync_alignment=true&model_id="+url.QueryEscape(model), nil)
 	if err != nil {
 		return nil, needs(toSpeak, err)
 	}
@@ -88,27 +88,28 @@ func trySpeaking(ctx context.Context, s *plain.Service, voice string) error {
 	return nil
 }
 
-// read gives the next sound, or that it was the last.
-func read(line *plain.Socket, s *plain.Service) (pcm []byte, final bool, err error) {
+// read gives the next sound with what is said in it, if the service knows, or that it was the last.
+func read(line *plain.Socket, s *plain.Service) (w provider.Spoken, final bool, err error) {
 	b, err := line.Read()
 	if err == io.EOF {
-		return nil, false, s.Broken()
+		return w, false, s.Broken()
 	} else if err != nil {
-		return nil, false, needs(toSpeak, err)
+		return w, false, needs(toSpeak, err)
 	}
 	var m struct {
-		Audio   []byte
-		Final   bool `json:"is_final"`
-		Error   string
-		Message string
+		Audio     []byte
+		Alignment struct{ Chars []string }
+		Final     bool `json:"is_final"`
+		Error     string
+		Message   string
 	}
 	if json.Unmarshal(b, &m) != nil {
-		return nil, false, plain.Garbled(s.Name + " said something that cannot be read")
+		return w, false, plain.Garbled(s.Name + " said something that cannot be read")
 	}
 	if m.Error != "" {
-		return nil, false, needs(toSpeak, failed(line, m.Error, m.Message))
+		return w, false, needs(toSpeak, failed(line, m.Error, m.Message))
 	}
-	return m.Audio, m.Final, nil
+	return provider.Spoken{Sound: m.Audio, Text: strings.Join(m.Alignment.Chars, "")}, m.Final, nil
 }
 
 type speaking struct {
@@ -119,6 +120,7 @@ type speaking struct {
 	gone  chan struct{}
 	once  sync.Once
 	half  []byte // of a sample
+	said  string // of which no whole sample came yet
 
 	mu     sync.Mutex
 	text   string // that waits
@@ -252,35 +254,38 @@ func (d *speaking) next() (piece string, over bool) {
 	return piece, false
 }
 
-func (d *speaking) Next() ([]byte, error) {
+func (d *speaking) Next() (provider.Spoken, error) {
 	for {
 		d.mu.Lock()
 		final := d.final
 		d.waits = true
 		d.mu.Unlock()
 		if final {
-			return nil, io.EOF
+			return provider.Spoken{}, io.EOF
 		}
-		pcm, final, err := read(d.Socket, d.s)
-		pcm = append(d.half, pcm...)
+		w, final, err := read(d.Socket, d.s)
+		pcm := append(d.half, w.Sound...)
+		d.said += w.Text
 		n := len(pcm) &^ 1
 		d.half = append([]byte(nil), pcm[n:]...)
 		d.mu.Lock()
 		d.waits = false
 		if err != nil && d.empty {
 			d.mu.Unlock()
-			return nil, io.EOF
+			return provider.Spoken{}, io.EOF
 		}
 		d.bad, d.final = err != nil, final
 		d.credit += int((d.came+int64(n))*aSecond/2/speakRate - d.came*aSecond/2/speakRate)
 		d.came += int64(n)
 		d.mu.Unlock()
 		if err != nil {
-			return nil, err
+			return provider.Spoken{}, err
 		}
 		if n > 0 {
 			d.awake()
-			return pcm[:n:n], nil
+			w = provider.Spoken{Sound: pcm[:n:n], Text: d.said}
+			d.said = ""
+			return w, nil
 		}
 	}
 }

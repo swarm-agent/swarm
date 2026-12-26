@@ -59,7 +59,7 @@ const (
 // any length, and says what it used; what it leaves 0 is counted by Swarm.
 func ReadAloud(ctx context.Context, rate int, once func(ctx context.Context, text string, out func(pcm []byte)) (provider.VoiceUsage, error)) provider.Speaking {
 	ctx, cancel := context.WithCancel(ctx)
-	a := &aloud{ctx: ctx, cancel: cancel, rate: rate, more: make(chan struct{}, 1), sound: make(chan []byte), ended: make(chan struct{})}
+	a := &aloud{ctx: ctx, cancel: cancel, rate: rate, more: make(chan struct{}, 1), sound: make(chan provider.Spoken), ended: make(chan struct{})}
 	go a.run(once)
 	return a
 }
@@ -69,7 +69,7 @@ type aloud struct {
 	cancel context.CancelFunc
 	rate   int
 	more   chan struct{} // there is more text, or its end
-	sound  chan []byte
+	sound  chan provider.Spoken
 	ended  chan struct{} // run is over; err and used stay as they are
 	err    error
 	used   provider.VoiceUsage
@@ -100,12 +100,12 @@ func (a *aloud) add(s string, last bool) error {
 	return nil
 }
 
-func (a *aloud) Next() ([]byte, error) {
+func (a *aloud) Next() (provider.Spoken, error) {
 	select {
 	case b := <-a.sound:
 		return b, nil
 	case <-a.ended:
-		return nil, a.err
+		return provider.Spoken{}, a.err
 	}
 }
 
@@ -121,14 +121,16 @@ func (a *aloud) run(once func(context.Context, string, func([]byte)) (provider.V
 		a.mu.Unlock()
 		if strings.ContainsFunc(piece, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }) {
 			least = nextPiece
-			var half []byte // of a sample
-			u, err := once(a.ctx, strings.TrimSpace(piece), func(pcm []byte) {
+			var half []byte                  // of a sample
+			said := strings.TrimSpace(piece) // until its first sound
+			u, err := once(a.ctx, said, func(pcm []byte) {
 				pcm = append(half, pcm...)
 				n := len(pcm) &^ 1
 				half = slices.Clone(pcm[n:])
 				if n > 0 {
 					select {
-					case a.sound <- pcm[:n:n]:
+					case a.sound <- provider.Spoken{Sound: pcm[:n:n], Text: said}:
+						said = ""
 					case <-a.ctx.Done():
 					}
 				}

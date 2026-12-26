@@ -28,6 +28,7 @@ struct Alsa {
     readi: unsafe extern "C" fn(Pcm, *mut c_void, c_ulong) -> c_long,
     writei: unsafe extern "C" fn(Pcm, *const c_void, c_ulong) -> c_long,
     recover: unsafe extern "C" fn(Pcm, c_int, c_int) -> c_int,
+    delay: unsafe extern "C" fn(Pcm, *mut c_long) -> c_int,
     drain: unsafe extern "C" fn(Pcm) -> c_int,
     drop: unsafe extern "C" fn(Pcm) -> c_int,
     close: unsafe extern "C" fn(Pcm) -> c_int,
@@ -58,6 +59,7 @@ fn alsa() -> Result<&'static Alsa, String> {
             readi: find!(c"snd_pcm_readi"),
             writei: find!(c"snd_pcm_writei"),
             recover: find!(c"snd_pcm_recover"),
+            delay: find!(c"snd_pcm_delay"),
             drain: find!(c"snd_pcm_drain"),
             drop: find!(c"snd_pcm_drop"),
             close: find!(c"snd_pcm_close"),
@@ -159,6 +161,13 @@ impl Speaker {
     /// goes on when it is full.
     pub fn begin(&mut self) {
         unsafe { (self.0.alsa.start)(self.0.pcm) };
+    }
+
+    /// So many samples were written and are not heard yet.
+    pub fn waits(&self) -> u64 {
+        let mut n = 0;
+        let good = unsafe { (self.0.alsa.delay)(self.0.pcm, &mut n) >= 0 };
+        if good { n.max(0) as u64 } else { 0 }
     }
 
     /// Waits until everything is played.

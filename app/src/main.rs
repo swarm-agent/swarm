@@ -6,6 +6,7 @@ mod chat;
 mod computers;
 mod example;
 mod growing;
+mod heard;
 mod home;
 mod kit;
 mod mode;
@@ -19,6 +20,7 @@ mod select;
 mod shown;
 mod signin;
 mod sound;
+mod spoken;
 mod state;
 mod swarm;
 mod table;
@@ -145,7 +147,11 @@ fn main() {
             }
             app
         };
-        cx.open_window(options, |window, cx| cx.new(|cx| app(window, cx))).expect("open the window");
+        cx.open_window(options, |window, cx| {
+            let app = cx.new(|cx| app(window, cx));
+            let spoken = app.read(cx).spoken.clone();
+            cx.new(|_| spoken::Front { app, spoken })
+        }).expect("open the window");
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
                 // Not from inside the event that closed the window: gpui 0.2.2 panics then.

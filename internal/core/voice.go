@@ -497,7 +497,7 @@ func (c *Core) Speak(ctx context.Context, text io.Reader, out func(context.Conte
 	}()
 	defer late.Stop()
 	for {
-		pcm, err := s.Next()
+		w, err := s.Next()
 		late.Stop()
 		if err == io.EOF {
 			return nil
@@ -505,10 +505,10 @@ func (c *Core) Speak(ctx context.Context, text io.Reader, out func(context.Conte
 		if err != nil {
 			return t.why(err)
 		}
-		if out(t.ctx, wire.VoiceNews{Sound: pcm}) != nil {
+		if out(t.ctx, wire.VoiceNews{Sound: w.Sound, Said: w.Text}) != nil {
 			return t.why(errHungUp)
 		}
-		bytes += int64(len(pcm))
+		bytes += int64(len(w.Sound))
 		select {
 		case <-whole:
 			late.Reset(mostPause)

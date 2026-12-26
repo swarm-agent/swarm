@@ -33,6 +33,14 @@ var talking = []doing{
 	{"close the window", (*person).closes},
 }
 
+// looking is what goes on in one more: what voice mode looks like.
+var looking = []doing{
+	{"first start", (*person).firstStart},
+	{"first project", (*person).firstProject},
+	{"words", (*person).looksLikeWords},
+	{"close the window", (*person).closes},
+}
+
 var steps = []doing{
 	{"first start", (*person).firstStart},
 	{"a key in the first conversation", (*person).firstKey},

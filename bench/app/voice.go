@@ -11,6 +11,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unsafe"
 
 	. "swarm/bench/kit"
 	"swarm/internal/provider/script"
@@ -39,6 +40,7 @@ pcm.speaker { type plug slave.pcm { type file slave.pcm "null" file "%s" format 
 		return f
 	}
 	mic, speaker := pipe(micFile), pipe(speakerFile)
+	p.played.pipe = speaker
 	const piece = 50 * time.Millisecond // as much as the app asks for at once: ALSA fills up less with silence
 	go func() {
 		var next []byte
@@ -105,6 +107,23 @@ type played struct {
 	over  string    // what was said before, each time read alone: the last piece of one is filled up
 	quiet int       // pieces without sound since then
 	since time.Time // the first sound
+	pipe  *os.File
+}
+
+// holds is what ALSA keeps back before it writes to a file: as much as the app wants to wait in the device, LATENCY
+// in app/src/sound_linux.rs.
+const holds = 200 * time.Millisecond
+
+// taken is how many letters the loudspeaker took, also those that wait in it. With a real one ALSA says how
+// much waits, and the app counts that as not heard. With a file it says that nothing does, so this counts it too.
+func (s *played) taken() int {
+	n := len([]rune(s.text()))
+	c := Must(s.pipe.SyscallConn())
+	var waits int32
+	c.Control(func(fd uintptr) {
+		syscall.Syscall(syscall.SYS_IOCTL, fd, syscall.TIOCINQ, uintptr(unsafe.Pointer(&waits)))
+	})
+	return n + (int(waits)/2+int(holds*script.SpeakRate/time.Second))/(script.SpeakRate/100)
 }
 
 func (s *played) first() time.Time {

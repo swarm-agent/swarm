@@ -121,6 +121,7 @@ What a provider is known to keep of the sound and the words is in its `about`. S
 | `{"text": "Turn on the li"}` | heard, but still a guess: it takes the place of the guess before it |
 | `{"text": "Turn on the light.", "final": true}` | this takes the place of the guess and stays. What comes next follows it. Put the pieces together as they are: spaces are in them |
 | `{"sound": "AAAB…"}` | sound to play, in base64, always whole samples |
+| `{"sound": "AAAB…", "said": "Good morning."}` | the same, and this piece of the text begins with it. All sound until the next `said` belongs to it. The pieces come in the order of the text and have its letters; spaces, and what nobody hears, can be missing between them. If the service does not say it, no line has it |
 | `{"end": "done"}` | the last line if all went well. `silence` if hearing ended by itself |
 | `{"error": "why", "kind": "limit", "until": 1766750000000}` | the last line if not. What came before it stays good |
 

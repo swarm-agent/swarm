@@ -99,6 +99,11 @@ impl Turns {
         (self.heard, self.busy) = (true, false);
     }
 
+    /// The number of the answer that is said now.
+    pub fn says(&self) -> Option<i64> {
+        self.sayings.front().filter(|_| self.phase == Phase::Speaking)?.n
+    }
+
     pub fn is_busy(&self) -> bool {
         self.busy
     }

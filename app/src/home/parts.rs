@@ -212,15 +212,19 @@ impl App {
 
     /// The box to write in, at the foot of the page.
     pub fn foot(&self, mut space: Size<Pixels>, cx: &Context<Self>) -> Div {
-        let s = self.swarm.read(cx);
         let pad = px(28.);
         space.width = (space.width - pad * 2.).max(px(0.));
         row().flex_none().justify_center().px(pad).pb(px(20.)).pt(px(4.)).child(
-            col().w_full().min_w_0().max_w(px(COMPOSER_MAX)).gap(px(10.)).child(self.asks(cx)).children(self.no_way(&self.swarm, cx))
-                .when(!s.model_problem.is_empty(), |d| d.child(small_words(&self.theme, s.model_problem.clone()).text_color(self.theme.err)))
-                .children(self.talk_trouble(cx))
-                .child(self.composer(space, cx)).children(self.using(cx)),
+            self.known_first(cx).child(self.composer(space, cx)).children(self.using(cx)),
         )
+    }
+
+    /// What waits for the person, or is wrong: above the box to write in, or above the words of voice mode.
+    pub fn known_first(&self, cx: &Context<Self>) -> Div {
+        let s = self.swarm.read(cx);
+        col().w_full().min_w_0().max_w(px(COMPOSER_MAX)).gap(px(10.)).child(self.asks(cx)).children(self.no_way(&self.swarm, cx))
+            .when(!s.model_problem.is_empty(), |d| d.child(small_words(&self.theme, s.model_problem.clone()).text_color(self.theme.err)))
+            .children(self.talk_trouble(cx))
     }
 
     /// "3 agents are working."

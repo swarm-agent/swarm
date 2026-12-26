@@ -55,9 +55,16 @@ type Speaking interface {
 	End() error
 	// Next waits for sound, in whole samples. It does not wait for the end of the text. After
 	// End and the last sound it gives io.EOF.
-	Next() ([]byte, error)
+	Next() (Spoken, error)
 	Used() VoiceUsage
 	Close()
+}
+
+// Spoken is the next sound of a text. With a Text it begins that piece, and what comes after it without
+// one belongs to it too. The pieces follow each other as in the text; what is not said can be missing.
+type Spoken struct {
+	Sound []byte
+	Text  string
 }
 
 // VoiceUsage is what hearing or speaking used, as far as the service says it. Swarm itself counts

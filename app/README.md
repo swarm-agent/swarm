@@ -111,21 +111,31 @@ name of one belongs into its code.
 ## Voice mode
 
 The waves beside the microphone turn it on in a thread of the Orchestrator: talk with it without typing or clicking. It stays on in that thread until
-you leave it, with the same button, or with Escape while nothing is read aloud. It can only be on in one thread; turning it on in another one ends it in the first.
+you leave it, with Escape while nothing is read aloud. It can only be on in one thread; turning it on in another one ends it in the first.
 
-- It goes round by itself. A line at the top of the box always says whose turn it is: **Listening**, with bars for how loud it is, **Thinking**, **Speaking** or **Paused**.
+- **The words are the picture.** The talk is in the middle in place of the thread and the box. Yours appear while you say them, the part that is still a guess paler. Swarm's
+  answer stands there pale and lights up word by word as you hear it, at most 4 lines at once. What was said before is in one line on top. Below runs the sound of the whole talk,
+  yours blue and Swarm's warm. After Escape the thread is there with all of it.
+- **What is lit is heard.** The app asks ALSA how much sound still waits in the loudspeaker, and [`/v1/speak`](../docs/api.md#hearing-and-speaking) says with which sound a piece of the
+  text begins. Within a piece the letters share the time in which there is a sound. The rest of a piece that has begun is read from Swarm at once, because its length is needed; the next one
+  waits until 4 seconds are left. While the length is not known, and with an older Swarm, the app guesses 11 letters a second.
+- **What is not said** is not among the words: for code, tables and links a small line says that there is more in the thread. A command that waits, with its buttons, and
+  what is wrong are above the words.
+- **Begin to type**, and the box is back at once with what was heard. Enter sends it, and the words return. They do too when the box is empty again.
+- It draws about 30 times a second while something moves, and not at all in silence or in a hidden window. The rest of the window is not built again for that.
+- It goes round by itself. At the bottom it says whose turn it is: **Listening**, **Thinking**, **Speaking** or **Paused**. While the box is there, that is in a line at its top.
 - **A pause sends** what you said: once the words are final and the microphone heard nobody for 1.2 seconds. Quiet is what is 20 decibels softer than your voice, so with
-  steady noise nearly as loud as that it is never quiet; then it is a second without new words after the last ones became final, and never later than that. Until then they are in the box. If you change them there, they
+  steady noise nearly as loud as that it is never quiet; then it is a second without new words after the last ones became final, and never later than that. If you change them in the box, they
   wait for Enter. Nothing is sent when nothing was said.
 - **The answer is read** while it is written, from its first finished sentence on, with the same things left out as with **Read aloud**. So is what the Orchestrator writes
   by itself when agents end. If a command in the thread waits for your OK, the voice says that and in which task. Only a click allows it.
 - **It gets ready early**, because a Swarm on another computer is some tenths of a second away for each way. While you speak, a connection for the message is opened, and
   once that is sent, `/v1/speak`. That costs nothing without a text. If no answer comes it is closed, after a minute too, and if it broke nobody hears of it: the first
   sentence opens another one. The loudspeaker begins with the first 0.08 seconds of sound.
-- **To interrupt**, press Space while the box is empty, press Escape, or click the line. The rest of that answer is not read. The microphone is on at once, and what is said before
+- **To interrupt**, press Space while the box is empty, press Escape, or click what it says at the bottom. The rest of that answer is not read. The microphone is on at once, and what is said before
   the service is there is kept for it. While something is read the microphone is off, because it would hear the loudspeaker.
 - **30 seconds of silence** change nothing. After 5 minutes with the microphone on and without a word it pauses, says so, and Space goes on. What came meanwhile is read first.
-- **When a service fails** it pauses and says why. What was heard is in the box: Enter sends it, and a click on the line listens on. An answer that was not read to its end is in the thread.
+- **When a service fails** it pauses and says why. What was heard is still there: Enter sends it, and a click on "Paused" listens on. An answer that was not read to its end is in the thread.
 - **Something else can be looked at** meanwhile. A line at the bottom of the window says where voice mode is on, whose turn it is and what it hears, and a click leads back. The
   thread has the waves in the list too. **Read aloud** and the microphone elsewhere make it pause.
 - It uses the model of the thread and how hard that thinks as they are. The model knows that a message was spoken from a [mark](../docs/api.md#messages-that-are-spoken); one that is typed has none.
@@ -177,6 +187,7 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
 
     go run ./bench/app             # from the top folder; builds the app and Swarm first
     go run ./bench/app pictures    # also keeps a picture of every step
+    go run ./bench/app voice       # only voice mode, with pictures
 
 Starts the app on a screen that nobody sees and does with mouse and keyboard what a person does:
 the first start with a wrong key at the last provider, a thread, copying text from it into the box, a task whose work goes in, another model for its agent, a command that
@@ -195,6 +206,8 @@ or FAIL and the reason.
 - The microphone and the loudspeaker are made up: ALSA in the app reads and writes pipes, and the script hears words in tones and
   speaks so that the words can be read back. It checks the words at the cursor, that nothing is sent by itself, that a word only spoken is in no file, and what is read
   aloud word for word. It also takes the microphone away.
+- What voice mode looks like is measured in each theme: where the words, the sound and the hints are, how large, and in which color. It compares the words that are lit with what came out of the loudspeaker, and says how far they are
+  apart, and how much of a core the app takes while it listens to silence, thinks and speaks. Without a graphics card Mesa draws the whole window for each picture, so moving costs far more there than on a PC.
 - Voice mode has a window of its own beside all other steps, with a Swarm, a home and a screen of its own. It talks in rounds, is cut off in each way, has a service that breaks, a command that waits, another page in sight, and 30 seconds of silence while an agent works. `SWARM_APP_FORGOTTEN` lets it
   pause after 40 seconds in place of 5 minutes. It also says what the app and Swarm add themselves: from the end of the pause to the message, and from the
   first finished sentence to the request to speak.
@@ -208,7 +221,7 @@ or FAIL and the reason.
   gives it or Sand other colors, they change in `bench/app` too. The other places it clicks are at the top of
   `bench/app/steps.go`: when something moves in the window, they move too, in a commit of their own.
 - It does not read what the window says: a wrong word, or a color that is hard to see, passes.
-- Not tried: the other three themes, the buttons for the place of the panels in the settings, the edge of the agents, removing a key, signing out, a real microphone, another Swarm that hears in place of the first, a computer without `libasound.so.2`, and servers.
+- Not tried: the other three themes, except with voice mode, the buttons for the place of the panels in the settings, the edge of the agents, removing a key, signing out, a real microphone, another Swarm that hears in place of the first, a computer without `libasound.so.2`, and servers.
 - A window that stays black at the start until the mouse moves is a FAIL too, also with many at once. GPUI
   did that on X11 until it was changed in `patches`.
 - This needs Linux with Xvfb, i3, xdotool and Mesa's software driver for Vulkan, and ALSA's `libasound.so.2`. If that is not the
@@ -255,6 +268,8 @@ environment for agents that work on Swarm has
 | `src/table.rs` | a table, as columns or as a list |
 | `src/aloud.rs` | what of an answer is said |
 | `src/growing.rs` | what of an answer can be said while it is still written |
+| `src/heard.rs` | which letter of a text that is read aloud is heard now, and how loud it is |
+| `src/spoken.rs` | what a talk looks like. It is given the words, how loud it is and whose turn it is, and knows no thread |
 | `src/turns.rs` | voice mode: whose turn it is, and when it goes on. It knows no window, no thread and no sound |
 | `src/mode.rs` | voice mode in the window: the thread, the box, the microphone and the voice do what `src/turns.rs` says |
 | `src/talk.rs` | the microphone in the box, reading an answer aloud, and what is wrong with them |

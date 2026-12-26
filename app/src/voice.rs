@@ -6,7 +6,7 @@ use std::io::{BufRead, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use futures::channel::mpsc::UnboundedSender;
 use serde::Deserialize;
 
+use crate::heard::Course;
 use crate::sound::{Microphone, Speaker};
 use crate::swarm::{Api, CUT, SILENT};
 
@@ -24,6 +25,9 @@ const PIECES: usize = 20;
 const FIRST: usize = 12;
 /// A way to speak without any text is closed after this long. The first text opens another one.
 const IDLE: Duration = Duration::from_secs(60);
+/// So many seconds of sound come before they are played. A piece of the text that has begun comes to its
+/// end: how long it is says when each of its words is heard, and the service has made it by then.
+const AHEAD: f32 = 4.;
 /// If it breaks so soon after the first text, it was broken before that came.
 const BROKEN: Duration = Duration::from_secs(2);
 
@@ -84,6 +88,7 @@ struct Line {
     #[serde(rename = "final")]
     last: bool,
     sound: Option<String>,
+    said: Option<String>,
     end: Option<String>,
     error: Option<String>,
     kind: String,
@@ -329,8 +334,33 @@ fn listen(on: &[Api], call: &Arc<Call>, known: Option<u32>, tell: &UnboundedSend
     Err(CUT.into())
 }
 
+/// How far something that is read aloud has come. Who plays it and who gets the sound share it.
+#[derive(Default)]
+struct Shared {
+    way: Mutex<Course>,
+    wrote: Condvar,
+}
+
+impl Shared {
+    fn way(&self) -> MutexGuard<'_, Course> {
+        self.way.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 /// Something is read aloud. Dropping it stops that at once.
-pub struct Speaking(Arc<Call>);
+pub struct Speaking(Arc<Call>, Arc<Shared>);
+
+impl Speaking {
+    /// Where in the text the letter is that comes out of the loudspeaker now.
+    pub fn heard(&self) -> Option<usize> {
+        self.1.way().heard()
+    }
+
+    /// How loud that is, from 0 to 1.
+    pub fn level(&self) -> f32 {
+        self.1.way().level()
+    }
+}
 
 impl Drop for Speaking {
     fn drop(&mut self) {
@@ -344,12 +374,14 @@ impl Drop for Speaking {
 pub fn speak(on: Vec<Api>, text: Receiver<String>, tell: UnboundedSender<Spoke>) -> Speaking {
     let call = Arc::new(Call::default());
     let own = call.clone();
+    let shared = Arc::new(Shared::default());
+    let far = shared.clone();
     thread::spawn(move || {
-        let end = play(&on, &own, text, &tell);
+        let end = play(&on, &own, text, &far, &tell);
         let _ = tell.unbounded_send(Spoke::Ended(end));
         own.hang_up();
     });
-    Speaking(call)
+    Speaking(call, shared)
 }
 
 /// The text as far as it is there, and where it goes.
@@ -372,8 +404,9 @@ impl Text {
     }
 
     /// Takes the text as it is written, to its end.
-    fn take(&self, text: Receiver<String>) {
+    fn take(&self, text: Receiver<String>, far: &Shared) {
         for piece in text.iter().filter(|p| !p.is_empty()) {
+            far.way().says(&piece);
             let mut s = self.said();
             s.all += &piece;
             // If that fails, whoever reads the answer hears why.
@@ -413,13 +446,13 @@ struct Came {
     begun: bool,
 }
 
-fn play(on: &[Api], call: &Call, text: Receiver<String>, tell: &UnboundedSender<Spoke>) -> Result<(), Trouble> {
+fn play(on: &[Api], call: &Arc<Call>, text: Receiver<String>, far: &Arc<Shared>, tell: &UnboundedSender<Spoke>) -> Result<(), Trouble> {
     let said = Arc::new(Text::default());
-    let own = said.clone();
-    thread::spawn(move || own.take(text));
+    let (own, way) = (said.clone(), far.clone());
+    thread::spawn(move || own.take(text, &way));
     let early = !said.wait(Duration::ZERO);
     let mut came = Came::default();
-    let end = play_once(on, call, &said, &mut came, tell);
+    let end = play_once(on, call, &said, &mut came, far, tell);
     if end.is_ok() || !early || call.is_over() || came.begun || came.sent.is_some_and(|at| at.elapsed() > BROKEN) {
         return end;
     }
@@ -427,10 +460,41 @@ fn play(on: &[Api], call: &Call, text: Receiver<String>, tell: &UnboundedSender<
     if call.is_over() {
         return Ok(());
     }
-    play_once(on, call, &said, &mut came, tell)
+    play_once(on, call, &said, &mut came, far, tell)
 }
 
-fn play_once(on: &[Api], call: &Call, text: &Text, came: &mut Came, tell: &UnboundedSender<Spoke>) -> Result<(), Trouble> {
+/// A line of the answer, with its sound.
+enum Next {
+    Sound(Vec<i16>),
+    End(Line),
+}
+
+/// Reads the answer, not much faster than it is played, see `AHEAD`.
+fn fetch(lines: impl Iterator<Item = Line>, call: &Call, far: &Shared, to: &Sender<Next>) {
+    for l in lines {
+        let Some(sound) = &l.sound else {
+            if l.end.is_some() || l.error.is_some() {
+                far.way().is_over();
+                let _ = to.send(Next::End(l));
+                return;
+            }
+            continue;
+        };
+        let sound: Vec<i16> = bytes(sound).chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        let mut way = far.way();
+        way.came(&sound, l.said.as_deref(), |part| level(loud(part)));
+        let ends = l.said.is_some() || !way.knows();
+        if to.send(Next::Sound(sound)).is_err() {
+            return;
+        }
+        while ends && way.waits() > AHEAD && !call.is_over() {
+            // Whoever hangs up does not say so here.
+            (way, _) = far.wrote.wait_timeout(way, Duration::from_millis(200)).unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+}
+
+fn play_once(on: &[Api], call: &Arc<Call>, text: &Text, came: &mut Came, far: &Arc<Shared>, tell: &UnboundedSender<Spoke>) -> Result<(), Trouble> {
     let Stream { rate, out, lines } = begin(on, "/speak", call)?;
     let _way = Way(out.try_clone().map_err(|e| e.to_string())?);
     if !text.wait(IDLE) {
@@ -443,33 +507,40 @@ fn play_once(on: &[Api], call: &Call, text: &Text, came: &mut Came, tell: &Unbou
     // Before any text goes out, which costs something.
     let mut speaker = Speaker::open(rate)?;
     came.sent = Some(Instant::now());
+    far.way().begin(rate);
     text.go_to(out);
+    let (to, next) = channel();
+    let (own, way) = (call.clone(), far.clone());
+    thread::spawn(move || fetch(lines, &own, &way, &to));
     let mut wrote = 0;
-    // The loudspeaker takes it as fast as it plays, and what it does not take waits on the way
-    // here, so a text that is stopped early was not made to its end.
-    for l in lines {
-        if let Some(sound) = l.sound {
-            if !std::mem::replace(&mut came.begun, true) {
-                let _ = tell.unbounded_send(Spoke::Begun);
-            }
-            let sound: Vec<i16> = bytes(&sound).chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
-            // Short ones: whoever cuts it off waits for the one that is being played.
-            for piece in sound.chunks(rate as usize / PIECES / 5) {
-                if call.is_over() {
-                    return Ok(());
+    // The loudspeaker takes it as fast as it plays, and most of what it does not take waits on the
+    // way here, so a text that is stopped early was not made to its end.
+    for x in next {
+        let sound = match x {
+            Next::Sound(sound) => sound,
+            Next::End(l) => {
+                if came.begun && !call.is_over() {
+                    speaker.finish();
                 }
-                speaker.write(piece)?;
-                let first = rate as usize / FIRST;
-                if wrote < first && wrote + piece.len() >= first {
-                    speaker.begin();
-                }
-                wrote += piece.len();
+                return if l.error.is_some() { Err(l.trouble()) } else { Ok(()) };
             }
-        } else if l.end.is_some() || l.error.is_some() {
-            if came.begun && !call.is_over() {
-                speaker.finish();
+        };
+        if !std::mem::replace(&mut came.begun, true) {
+            let _ = tell.unbounded_send(Spoke::Begun);
+        }
+        // Short ones: whoever cuts it off waits for the one that is being played.
+        for piece in sound.chunks(rate as usize / PIECES / 5) {
+            if call.is_over() {
+                return Ok(());
             }
-            return if l.error.is_some() { Err(l.trouble()) } else { Ok(()) };
+            speaker.write(piece)?;
+            let first = rate as usize / FIRST;
+            if wrote < first && wrote + piece.len() >= first {
+                speaker.begin();
+            }
+            wrote += piece.len();
+            far.way().wrote(wrote as u64, speaker.waits());
+            far.wrote.notify_all();
         }
     }
     Err(CUT.into())

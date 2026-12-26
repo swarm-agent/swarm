@@ -10,6 +10,7 @@ use crate::kit::*;
 use crate::mode::Mode;
 use crate::reading::Reading;
 use crate::shown::Shown;
+use crate::spoken::Spoken;
 use crate::place::{Known, Place};
 use crate::state::{Look, Swarm, Told};
 use crate::swarm::Held;
@@ -41,6 +42,8 @@ pub struct App {
     pub talk: Talk,
     /// Voice mode, while it is on in a thread.
     pub mode: Option<Mode>,
+    /// What voice mode looks like, before the thread it is on in.
+    pub spoken: Entity<Spoken>,
     /// In the settings: more than a few voices are shown.
     pub all_voices: bool,
     /// Has the keys while there is no box to write in.
@@ -88,8 +91,10 @@ impl App {
             async {}
         })
         .detach();
+        cx.observe(&input, |a, _, cx| a.voice_typed(cx)).detach();
         window.focus(&input.focus_handle(cx));
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, stopping: None, inside: false, update: Update::None, trial };
+        let spoken = cx.new(|_| Spoken::new(theme));
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, spoken, all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         for name in servers {
             app.join(|cx| Swarm::new(Place::server(name, once), false, cx), cx);
@@ -210,6 +215,7 @@ impl App {
         if look.theme != self.theme.id {
             self.theme = Theme::of(&look.theme);
             self.input.update(cx, |i, _| i.set_colors(self.theme.input()));
+            self.show_voice(cx);
         }
         cx.notify();
     }

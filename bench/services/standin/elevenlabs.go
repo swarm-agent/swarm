@@ -47,7 +47,7 @@ func elevenlabs(s *Server, service string, w http.ResponseWriter, r *http.Reques
 		elevenHears(s, service, v, key, lacks("speech_to_text"), w, r)
 		return
 	case r.URL.Path == "/v1/text-to-dialogue/stream-input":
-		if q.Get("output_format") != "pcm_24000" || !strings.HasPrefix(q.Get("model_id"), "eleven_v3") && !strings.HasPrefix(q.Get("model_id"), "eleven_v4") {
+		if q.Get("output_format") != "pcm_24000" || q.Get("sync_alignment") != "true" || !strings.HasPrefix(q.Get("model_id"), "eleven_v3") && !strings.HasPrefix(q.Get("model_id"), "eleven_v4") {
 			s.Wrong("%s: a dialogue is asked for with %s", service, r.URL.RawQuery)
 		}
 		elevenSpeaks(s, service, v, key, lacks("text_to_speech"), w, r)
@@ -117,7 +117,7 @@ func elevenlabs(s *Server, service string, w http.ResponseWriter, r *http.Reques
 		return
 	}
 	time.Sleep(v.Late)
-	pcm := script.Sound(in.Text)
+	pcm := v.sound(in.Text)
 	for i := 0; i < len(pcm) && r.Context().Err() == nil; i += 9601 { // not whole samples
 		w.Write(pcm[i:min(i+9601, len(pcm))])
 		http.NewResponseController(w).Flush()
@@ -242,10 +242,13 @@ func elevenSpeaks(s *Server, service string, v Voice, key, lacks string, w http.
 	voice, open := "", ""
 	speak := func() bool { // all that is open
 		time.Sleep(v.Late)
-		pcm := script.Sound(open)
+		pcm, letters := v.sound(open), strings.Split(open, "")
 		open = ""
+		one := len(pcm) / max(1, len(letters))                            // bytes of a letter
 		for i := 0; i < len(pcm) && r.Context().Err() == nil; i += 9601 { // not whole samples
-			line.send(map[string]any{"audio": pcm[i:min(i+9601, len(pcm))], "alignment": nil})
+			end := min(i+9601, len(pcm))
+			said := letters[(i+one-1)/one : (end+one-1)/one] // those that begin in it
+			line.send(map[string]any{"audio": pcm[i:end], "alignment": map[string]any{"chars": said}})
 			switch v.Fault {
 			case script.Break:
 				return false

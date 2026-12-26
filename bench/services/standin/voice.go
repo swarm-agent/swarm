@@ -23,6 +23,7 @@ type Voice struct {
 	Slow  time.Duration // before it takes a connection to hear
 	Rest  time.Duration // from the end of a word until it is final, if it is not that of script.Ear
 	Late  time.Duration // from a text to its first sound
+	Drawl int           // each letter of what ElevenLabs says sounds so many times as long, as with a real voice
 	Tires time.Duration // of a dialogue: it hangs up after this long without a text
 	Lacks string        // rights that the key does not have, as the service calls them
 }
@@ -42,6 +43,18 @@ func (s *Server) VoiceOf(service string) Voice {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.voice[service]
+}
+
+// sound is what a text sounds like. Of a drawl every so manieth letter is the text.
+func (v Voice) sound(text string) []byte {
+	if v.Drawl > 1 {
+		slow := ""
+		for _, r := range text {
+			slow += strings.Repeat(string(r), v.Drawl)
+		}
+		text = slow
+	}
+	return script.Sound(text)
 }
 
 func (v Voice) Ear() *script.Ear { return &script.Ear{Words: strings.Fields(v.Words), Rest: v.Rest} }

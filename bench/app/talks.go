@@ -31,9 +31,14 @@ func (p *person) voiceButton() image.Point {
 	return r.Min.Add(r.Max).Div(2).Sub(image.Pt(44, 0))
 }
 
-// turn is the line at the top of the box. Only bars for how loud it is reach far to the right.
+// turn says it by the dot after the bars, or while the box is there by the line at its top. There only bars
+// for how loud it is reach far to the right.
 func (p *person) turn() (listens, speaks bool) {
 	bar, s := p.composer(), p.look()
+	if s.isTalk(bar) {
+		dot := s.dot(p.view)
+		return !far(dot, personDot), !far(dot, swarmDot)
+	}
 	at := func(from, to int) int {
 		return s.accents(image.Rect(bar.Min.X+from, bar.Min.Y-30, bar.Min.X+to, bar.Min.Y+6))
 	}
@@ -53,7 +58,8 @@ func (p *person) rests(what string) {
 	p.until(what, func() bool { l, s := p.turn(); return !l && !s })
 }
 
-func (p *person) goesOn() { p.click(image.Pt(p.composer().Min.X+330, p.composer().Min.Y-12)) }
+// goesOn clicks what it says at the bottom.
+func (p *person) goesOn() { p.click(image.Pt(center(p.composer()).X, p.view.Max.Y-30)) }
 
 // out is what the loudspeaker said. Between two requests to speak there is no space, so none count.
 func (p *person) out() string { return tight(p.played.text()) }
@@ -186,10 +192,7 @@ func (p *person) rounds() (chat string) {
 		asked := len(p.shop.Texts())
 		if i > 0 { // each connection begins with the first word
 			p.hears(standin.Voice{Words: "and then more please"})
-			p.key("Escape") // out and in again, for the new words
-			p.rests("Escape did not end voice mode")
-			p.click(p.voiceButton())
-			p.listens()
+			p.pauses() // for the new words
 		}
 		p.words <- words
 		if i == 0 {
@@ -236,6 +239,9 @@ func (p *person) rounds() (chat string) {
 			mu.Unlock()
 		}
 		p.modelPicture("voice mode speaks")
+		p.until("nothing says that there is code in the thread", func() bool {
+			return p.look().ink(image.Rect(middle.Min.X+40, height-lastLine+8, middle.Max.X-40, height-lastLine+28)) > 150
+		})
 		p.words <- 1 // Swarm would hear itself like this
 		if !p.eventually(func() bool { return p.out() == tight(pacedOut) }) {
 			fail("the answer was not read aloud to its end, but %q, asked for as %q", p.out(), p.shop.Texts()[asked:])
@@ -289,8 +295,8 @@ func (p *person) cutsOff(chat string) {
 // pauses turns voice mode off and on, so that the service begins with its first word.
 func (p *person) pauses() {
 	p.listens()
-	p.click(p.voiceButton())
-	p.rests("the button did not end voice mode")
+	p.key("Escape")
+	p.isThread()
 	p.click(p.voiceButton())
 	p.listens()
 	p.played.clear()
@@ -334,9 +340,12 @@ func (p *person) breaks(chat string) {
 	p.listens()
 }
 
-// says says whether there are red or plain words above the box.
+// says says whether something is above the words, or above the box.
 func (p *person) says() bool {
 	bar := p.composer()
+	if s := p.look(); s.isTalk(bar) {
+		return s.ink(image.Rect(bar.Min.X, 62, bar.Max.X, p.view.Max.Y-340)) > 100
+	}
 	return p.look().ink(image.Rect(bar.Min.X, bar.Min.Y-75, bar.Max.X, bar.Min.Y-38)) > 100
 }
 
@@ -368,7 +377,7 @@ func (p *person) asksAloud(chat string) {
 	}
 	p.listens()
 	p.played.clear()
-	p.press("to allow the command", image.Rect(middle.Min.X, 300, middle.Max.X, height-125))
+	p.press("to allow the command", image.Rect(middle.Min.X, 60, middle.Max.X, height-320))
 	// The agent ends, and the Orchestrator writes by itself.
 	p.hearsOut("what the Orchestrator wrote by itself", "Only a click does that.")
 	if _, err := os.Stat(done); err != nil {

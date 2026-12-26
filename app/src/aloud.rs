@@ -4,6 +4,14 @@
 
 use crate::written::{Block, blocks, link};
 
+/// Whether there is something to see in it that nobody hears: code, a table or a link.
+pub fn leaves_out(text: &str) -> bool {
+    blocks(text, false).any(|b| match b {
+        Block::Line(l) => l.char_indices().any(|(i, c)| matches!(c, '[' | '!' | '<' | 'h' | 'w') && link(&l[i..], l[..i].ends_with(char::is_alphanumeric), false).is_some()),
+        _ => true,
+    })
+}
+
 /// Each line that is to be heard, one after the other.
 pub fn aloud(text: &str) -> impl Iterator<Item = String> {
     blocks(text, false).filter_map(|b| {

@@ -2,11 +2,11 @@
 // a screen that nobody sees, with a Swarm, a home folder and a repository of its own, and
 // does with mouse and keyboard what a person does:
 //
-//	go run ./bench/app [pictures|far]
+//	go run ./bench/app [pictures|far|voice]
 //
 // After each step it asks Swarm whether the right thing happened, and looks at the screen.
 // With "pictures" it keeps one of every step, and says where. With "far" it only talks with a Swarm on another
-// computer. A script plays the model, and
+// computer, and with "voice" it does only voice mode, with pictures. A script plays the model, and
 // a Claude Code that is signed out stands before the real one, so no plan is used.
 package main
 
@@ -32,8 +32,9 @@ func main() {
 	}
 	pictures := len(os.Args) == 2 && os.Args[1] == "pictures"
 	onlyFar := len(os.Args) == 2 && os.Args[1] == "far"
-	if len(os.Args) > 1 && !pictures && !onlyFar {
-		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [pictures|far]")
+	onlyVoice := len(os.Args) == 2 && os.Args[1] == "voice"
+	if len(os.Args) > 1 && !pictures && !onlyFar && !onlyVoice {
+		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [pictures|far|voice]")
 		os.Exit(2)
 	}
 	os.Args = os.Args[:1]
@@ -48,6 +49,13 @@ func main() {
 			newRun(r.tmp).distant(true, "")
 			return
 		}
+		if onlyVoice {
+			all := Must(os.MkdirTemp(r.tmp, "swarm-app-pictures"))
+			fmt.Println("  pictures are in", all)
+			newRun(r.tmp).all("words: ", looking, all)
+			newRun(r.tmp).all("voice: ", talking, all)
+			return
+		}
 		r.both(pictures)
 	}})
 	r.end()
@@ -59,7 +67,7 @@ var bg = context.Background()
 
 // both goes through all steps in one window, and beside it through voice mode in another, with a
 // Swarm, a home and a screen of its own: for most of its time that waits for somebody to speak. So does
-// a third one, whose Swarm is far away.
+// a third one, whose Swarm is far away, and a fourth looks at what voice mode looks like.
 func (r *run) both(pictures bool) {
 	limit, cancel := context.WithTimeout(bg, 5*time.Minute)
 	defer cancel()
@@ -72,6 +80,7 @@ func (r *run) both(pictures bool) {
 	began := time.Now()
 	var beside sync.WaitGroup
 	beside.Go(func() { newRun(r.tmp).all("voice: ", talking, all) })
+	beside.Go(func() { newRun(r.tmp).all("words: ", looking, all) })
 	beside.Go(func() { newRun(r.tmp).distant(false, all) })
 	r.all("", steps, all)
 	beside.Wait()

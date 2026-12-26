@@ -396,7 +396,16 @@ func sound() {
 		go io.WriteString(out, first+rest[:12]) // which is in the middle of a letter
 		var pcm []byte
 		more, end := false, ""
+		said, from, far := "", 0, 0 // a piece, where its sound begins, and how far the worst one is from its sound
+		piece := func() {
+			got, want := []rune(script.Spoken(pcm[min(from, len(pcm)):])), []rune(said)
+			far = max(far, len(got)-len(want), len(want)-len(got))
+		}
 		err := w.C.Speak(bg, in, func(n wire.VoiceNews) error {
+			if n.Said != "" {
+				piece()
+				said, from = n.Said, len(pcm)
+			}
 			if n.Rate > 0 && n.Rate != script.SpeakRate || len(n.Sound)%2 != 0 {
 				Wrong("%s: the sound has the rate %d and %d bytes", name, n.Rate, len(n.Sound))
 			}
@@ -414,6 +423,9 @@ func sound() {
 		plain := func(s string) string { return strings.Join(strings.Fields(s), "") }
 		if got := script.Spoken(pcm); err != nil || end != wire.Done || plain(got) != plain(first+rest) {
 			Wrong("%s: spoken was %.200q, %q, %v", name, got, end, err)
+		}
+		if piece(); said == "" || far > 1 {
+			Wrong("%s: a piece of the text is %d letters longer or shorter than its sound", name, far)
 		}
 	}
 	// Who does not listen on pays only for what was asked until then.

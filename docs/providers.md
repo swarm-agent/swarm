@@ -343,6 +343,7 @@ key. It follows the documentation as it was on 2026-12-26.
 - **Hearing** is `/v1/speech-to-text/realtime`, with `scribe_v3_live` or `scribe_v2_realtime`. `scribe_v3` only takes whole recordings, so it is not shown. A piece becomes final
   after a pause of 1.5 seconds (`commit_strategy=vad`), or when the person ends it. The service begins after the first two seconds of sound.
 - **Speaking** with the models of v3 and v4 is `/v1/text-to-dialogue/stream-input`, which takes the text while it grows and begins at about 40 letters and 8 words.
+  With `sync_alignment=true` it says which letters each piece of sound has, and clients get them as `said`.
   The others, such as `eleven_flash_v2_5`, get a request to `/v1/text-to-speech/VOICE/stream` for each piece of the text.
   A socket is opened when a client begins to speak, also before there is a text, and gets `keep_alive` every 10 seconds. For the requests a `HEAD` for `/` without the key opens the connection.
 - Text costs money once it is sent. So only about 1000 letters go ahead of the sound, and more as the sound comes.

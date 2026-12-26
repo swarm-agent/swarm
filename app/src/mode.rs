@@ -2,20 +2,22 @@
 //! the turn is decided in turns.rs. Here the thread, the box to write in, the microphone and the
 //! loudspeaker do what that says. It is on in one thread at most, whatever else is looked at.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
 use futures::channel::mpsc::unbounded;
 use gpui::prelude::*;
-use gpui::{Context, Div, Entity, Focusable, FontWeight, Hsla, Stateful, Window, div, px};
+use gpui::{Context, Div, Entity, Focusable, FontWeight, Hsla, Stateful, Window, canvas, div, px};
 
+use crate::aloud::{aloud, leaves_out};
 use crate::app::App;
 use crate::home::Page;
 use crate::kit::*;
 use crate::state::{Swarm, Told};
-use crate::talk::{MOMENT, MOMENTS, bars};
+use crate::spoken::{BEAT, LINES, Look, NARROW, WORDS, hints};
+use crate::talk::{MOMENTS, bars};
 use crate::turns::{Do, FORGOTTEN, Phase, Turns};
 use crate::voice::{self, Heard, Hearing, Speaking, Spoke, Trouble};
 
@@ -49,12 +51,38 @@ pub struct Mode {
     asks: HashSet<String>,
     /// Why it pauses.
     why: Option<Trouble>,
+    /// The person writes, so the box is there and not the words.
+    typing: bool,
+    /// What the person said last, what Swarm says, how far that was heard, and what was said before.
+    asked: String,
+    saying: String,
+    heard: usize,
+    before: String,
+    /// Which answers have something that is only in the thread.
+    more: HashMap<i64, bool>,
 }
 
 /// Bars like a voice, drawn here as the microphone is.
 fn wave(color: Hsla) -> Div {
     let bars = [6., 12., 17., 9., 13., 6.].map(|h| div().flex_none().w(px(2.)).h(px(h)).rounded(px(1.)).bg(color));
     row().flex_none().h(px(18.)).gap(px(2.)).children(bars)
+}
+
+impl Mode {
+    /// What Swarm said is over, and is what was said before the next words.
+    fn said_all(&mut self) {
+        if !self.saying.is_empty() {
+            self.before = std::mem::take(&mut self.saying);
+        }
+        self.heard = 0;
+    }
+
+    /// The person sends this.
+    fn asks_for(&mut self, text: String) {
+        self.said_all();
+        self.before = text.clone();
+        self.asked = text;
+    }
 }
 
 impl App {
@@ -84,13 +112,20 @@ impl App {
             let id = s.open.clone();
             let n = s.world().session(&id).map_or(0, |x| x.messages);
             s.voiced = Some((id.clone(), n));
-            (id, s.messages.iter().filter(|m| m.role == "assistant").map(|m| m.step).max().unwrap_or(0))
+            let last = s.messages.iter().rev().find(|m| m.role == "assistant" && aloud(&m.text).next().is_some());
+            let before = last.map(|m| aloud(&m.text).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+            (id, (s.messages.iter().filter(|m| m.role == "assistant").map(|m| m.step).max().unwrap_or(0), before))
         });
+        let (past, before) = past;
         let forgotten = std::env::var(SOONER).ok().and_then(|s| s.parse().ok()).map_or(FORGOTTEN, Duration::from_secs);
         let (turns, to) = Turns::new(past, forgotten, Instant::now());
-        self.mode = Some(Mode { on: on.clone(), id, turns, n: self.talk.next(), ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, asks: HashSet::new(), why: None });
+        self.mode = Some(Mode { on: on.clone(), id, turns, n: self.talk.next(), ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, asks: HashSet::new(), why: None, typing: false, asked: String::new(), saying: String::new(), heard: 0, before, more: HashMap::new() });
+        self.spoken.update(cx, |s, _| s.begin());
+        // Whoever leaves sees all that was said.
+        self.reading.follow();
         self.do_voice(to, cx);
         self.voice_changed(&on, cx);
+        self.show_voice(cx);
         self.pass_time(cx);
         cx.notify();
     }
@@ -106,6 +141,7 @@ impl App {
                 i.set_text(join(&i.text(), &away), cx);
             }
         });
+        self.show_voice(cx);
         cx.notify();
     }
 
@@ -141,12 +177,19 @@ impl App {
 
     fn turn(&mut self, cx: &mut Context<Self>, what: impl FnOnce(&mut Turns, Instant) -> Vec<Do>) {
         let Some(m) = &mut self.mode else { return };
+        let was = (m.turns.phase, m.turns.is_held());
         let to = what(&mut m.turns, Instant::now());
+        let why = m.why.is_some();
         if m.turns.phase != Phase::Paused {
             m.why = None;
         }
+        // The clock asks often, and most of the time nothing is different.
+        let new = !to.is_empty() || was != (m.turns.phase, m.turns.is_held()) || why != m.why.is_some();
         self.do_voice(to, cx);
-        cx.notify();
+        if new {
+            self.show_voice(cx);
+            cx.notify();
+        }
     }
 
     fn do_voice(&mut self, to: Vec<Do>, cx: &mut Context<Self>) {
@@ -163,9 +206,14 @@ impl App {
                 // It is not wanted any more if the message could not be sent.
                 Do::Ready if m.turns.phase == Phase::Thinking => self.open_mouth(cx),
                 Do::Ready => {}
-                Do::Speak if m.mouth.is_some() => {}
-                Do::Speak => self.open_mouth(cx),
+                Do::Speak => {
+                    m.said_all();
+                    if m.mouth.is_none() {
+                        self.open_mouth(cx);
+                    }
+                }
                 Do::Words(text) => {
+                    m.saying += &text;
                     if let Some((_, Some(words))) = &m.mouth {
                         let _ = words.send(text);
                     }
@@ -244,6 +292,7 @@ impl App {
             }
             Heard::Ended(Err(why)) => self.fail_voice(why, cx),
         }
+        self.show_voice(cx);
         cx.notify();
         true
     }
@@ -268,18 +317,91 @@ impl App {
         });
     }
 
+    /// The person changed what is in the box: then it is there, until that is sent or gone.
+    pub fn voice_typed(&mut self, cx: &mut Context<Self>) {
+        let now = self.input.read(cx).text();
+        let Some(m) = self.mode.as_mut().filter(|m| m.here) else { return };
+        let typing = !now.trim().is_empty() && (m.typing || now.trim() != m.seen.trim());
+        if std::mem::replace(&mut m.typing, typing) != typing {
+            cx.notify();
+        }
+        self.look_at_box(cx);
+        self.show_voice(cx);
+    }
+
+    /// The words are in sight, and not the thread and the box.
+    fn is_spoken(&self, cx: &Context<Self>) -> bool {
+        self.mode.as_ref().is_some_and(|m| !m.typing) && self.is_voiced(cx)
+    }
+
+    /// Something is above the words.
+    fn is_crowded(&self, cx: &Context<Self>) -> bool {
+        !self.all.asking(cx).is_empty() || self.voice_trouble(cx).is_some() || self.talk.trouble().is_some() || !self.swarm.read(cx).model_problem.is_empty()
+    }
+
+    /// Says what is to be seen of the talk.
+    pub fn show_voice(&mut self, cx: &mut Context<Self>) {
+        let (on, theme, crowded) = (self.is_spoken(cx), self.theme, self.is_crowded(cx));
+        // Who writes, or looks at something else, does not wait.
+        let softly = self.mode.as_ref().is_none_or(|m| !m.typing) && self.page == Page::Thread;
+        let look = self.mode.as_mut().filter(|_| on).map(|m| {
+            let phase = m.turns.phase;
+            if phase == Phase::Listening {
+                m.said_all();
+            }
+            if let Some((mouth, _)) = &m.mouth
+                && phase == Phase::Speaking
+            {
+                m.heard = m.heard.max(mouth.heard().unwrap_or(0));
+            }
+            let input = self.input.read(cx);
+            let (swarms, text, guess) = match phase {
+                Phase::Speaking => (true, m.saying.clone(), 0..0),
+                Phase::Thinking => (false, m.asked.clone(), 0..0),
+                Phase::Paused if input.is_empty() => (true, m.saying.clone(), 0..0),
+                _ => (false, input.text(), input.guess()),
+            };
+            let before = if phase == Phase::Thinking { "" } else { &m.before };
+            // Before the microphone is on nobody should think that they are heard.
+            let phase = if phase == Phase::Listening && !m.hears { Phase::Paused } else { phase };
+            Look { theme: theme.id, phase, swarms, text: text.replace('\n', " ").into(), guess, heard: m.heard, before: before.replace('\n', " ").into(), more: swarms && m.turns.says().is_some_and(|n| m.more.get(&n) == Some(&true)), lines: if crowded { 2 } else { LINES } }
+        });
+        self.spoken.update(cx, |s, cx| {
+            if let Some(look) = look {
+                s.set(look, theme, cx);
+            }
+            s.show(on, softly, cx);
+        });
+    }
+
     /// Looks at the clock and moves the bars, until voice mode ends or is begun anew.
     fn pass_time(&self, cx: &mut Context<Self>) {
         let of = self.mode.as_ref().map(|m| (m.on.clone(), m.id.clone()));
         cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(MOMENT).await;
+                cx.background_executor().timer(BEAT).await;
                 let go_on = this.update(cx, |a, cx| {
                     let Some(m) = a.mode.as_mut().filter(|m| of.as_ref().is_some_and(|(on, id)| m.on == *on && (id.is_empty() || m.id == *id))) else { return false };
-                    if m.turns.phase == Phase::Listening {
+                    let phase = m.turns.phase;
+                    let level = match phase {
+                        // Softer than a voice is silence here.
+                        Phase::Listening => Some(m.ear.as_ref().map_or(0., |e| if e.quiet().is_some() { 0. } else { e.level() })),
+                        Phase::Speaking => Some(m.mouth.as_ref().map_or(0., |(mouth, _)| mouth.level())),
+                        Phase::Thinking => None,
+                        Phase::Paused => Some(0.),
+                    };
+                    if phase == Phase::Listening {
                         m.loud.pop_front();
                         m.loud.push_back(m.ear.as_ref().map_or(0., Hearing::level));
                         a.voice_tick(cx);
+                    }
+                    if a.is_spoken(cx) {
+                        if phase == Phase::Speaking {
+                            a.show_voice(cx);
+                        }
+                        a.spoken.update(cx, |s, cx| s.hears(level, cx));
+                    } else if phase == Phase::Listening {
+                        cx.notify(); // the bars in the line are of the app
                     }
                     true
                 });
@@ -299,6 +421,7 @@ impl App {
         let Some(m) = &mut self.mode else { return false };
         let spoken = m.turns.heard();
         m.sending = true;
+        m.asks_for(self.input.read(cx).text());
         self.turn(cx, |t, now| t.sent(now));
         spoken
     }
@@ -316,6 +439,7 @@ impl App {
         }
         m.sending = true;
         let text = if m.here { self.input.update(cx, |i, cx| i.take_text(cx)) } else { std::mem::take(&mut m.away.0) };
+        m.asks_for(text.clone());
         on.update(cx, |s, cx| s.send_to(id, text, true, cx));
     }
 
@@ -351,7 +475,10 @@ impl App {
     pub fn voice_told(&mut self, on: &Entity<Swarm>, told: &Told, cx: &mut Context<Self>) {
         let Some(m) = self.mode.as_mut().filter(|m| m.on == *on) else { return };
         match told {
-            Told::Writes { step, text, whole } => self.turn(cx, |t, now| t.answer(*step, text, *whole, now)),
+            Told::Writes { step, text, whole } => {
+                m.more.insert(*step, leaves_out(text));
+                self.turn(cx, |t, now| t.answer(*step, text, *whole, now))
+            }
             Told::Sent { from, to, n } if m.sending && *from == m.id => {
                 m.sending = false;
                 if m.id != *to {
@@ -419,6 +546,7 @@ impl App {
         } else {
             self.input.update(cx, |i, cx| i.end_hearing(cx));
         }
+        self.show_voice(cx);
         cx.notify();
     }
 
@@ -453,6 +581,44 @@ impl App {
             Phase::Speaking => (wave(t.accent).into_any_element(), "Speaking", if empty { "Space to speak yourself" } else { "Escape to speak yourself" }),
             Phase::Paused => (div().flex_none().size(px(9.)).rounded(px(2.)).bg(t.muted).into_any_element(), "Paused", if empty { "Space goes on" } else { "Enter sends it, a click goes on" }),
         }
+    }
+
+    /// In place of the thread and the box: room for the words, see spoken.rs. What waits for the person
+    /// is above them, and what one can do below.
+    pub fn talking(&self, seen: f32, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let empty = self.input.read(cx).is_empty();
+        let place = self.spoken.read(cx).place.clone();
+        let low = if place.get().size.width < px(NARROW) { 12. } else { 20. };
+        let all = div().size_full().relative().child(canvas(move |at, _, _| place.set(at), |_, _, _, _| {}).absolute().size_full());
+        let Some(m) = self.mode.as_ref().filter(|_| self.is_spoken(cx)) else { return all };
+        let (state, can): (_, &[&str]) = match m.turns.phase {
+            Phase::Listening if !m.hears => ("Turning the microphone on", &["[Esc] leaves"]),
+            Phase::Listening => ("Listening", &["A pause sends what you say", "[Esc] leaves"]),
+            Phase::Thinking => ("Thinking", &["[Space] to say more", "[Esc] leaves"]),
+            Phase::Speaking => ("Speaking", &["[Space] or [Esc] to cut in"]),
+            Phase::Paused if empty => ("Paused", &["[Space] goes on", "[Esc] leaves"]),
+            Phase::Paused => ("Paused", &["[Enter] sends it", "A click goes on", "[Esc] leaves"]),
+        };
+        let press = div().id("voice-turn").px(px(14.)).when(m.turns.phase != Phase::Listening, |d| d.cursor_pointer().on_click(cx.listener(|a, _, _, cx| a.press_voice(cx)))).child(hints(&t, state, can));
+        // It has the keys, and nobody sees it until something is written.
+        let keys = div()
+            .absolute()
+            .left(px(28.))
+            .bottom(px(28.))
+            .size(px(1.))
+            .overflow_hidden()
+            .opacity(0.)
+            .key_context(if empty { "Composer Voiced" } else { "Composer" })
+            .on_action(cx.listener(|a, _: &crate::app::Speak, _, cx| a.press_voice(cx)))
+            .on_action(cx.listener(|a, _: &crate::app::Send, window, cx| a.send(window, cx)))
+            .child(div().w(px(400.)).child(self.input.clone()));
+        all.child(row().absolute().bottom(px(low)).left_0().w_full().justify_center().opacity(seen).child(press))
+            // Until then all of it is in the thread that goes.
+            .when(seen == 1., |d| {
+                let above = div().id("voice-above").absolute().top(px(64.)).left_0().w_full().bottom(px(WORDS + 124.)).overflow_y_scroll();
+                d.child(above.child(row().justify_center().px(px(28.)).child(self.known_first(cx)))).child(keys)
+            })
     }
 
     /// At the top of the box, where voice mode is on. A click there is like Space.

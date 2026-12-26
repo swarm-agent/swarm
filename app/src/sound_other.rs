@@ -27,5 +27,9 @@ impl Speaker {
 
     pub fn begin(&mut self) {}
 
+    pub fn waits(&self) -> u64 {
+        0
+    }
+
     pub fn finish(&mut self) {}
 }
