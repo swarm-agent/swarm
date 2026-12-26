@@ -9,7 +9,7 @@ use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, FocusHandle, Focusable, GlobalElementId, Hsla, LayoutId, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ScrollHandle, SharedString, Style,
-    TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, prelude::*, px,
+    TextRun, TextStyle, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, prelude::*, px,
     relative, size,
 };
 use unicode_segmentation::*;
@@ -586,10 +586,9 @@ impl IntoElement for TextElement {
 
 impl TextElement {
     /// Shapes the field's text (or its placeholder) wrapped at `width`.
-    fn lay_out(&self, width: Pixels, window: &mut Window, cx: &mut App) -> (Laid, bool) {
+    fn lay_out(&self, width: Pixels, style: &TextStyle, window: &mut Window, cx: &mut App) -> (Laid, bool) {
         let input = self.input.read(cx);
         let content = input.content.clone();
-        let style = window.text_style();
         let placeholder = content.is_empty();
         let (display_text, text_color) = if placeholder {
             (input.placeholder.clone(), input.colors.placeholder)
@@ -617,7 +616,7 @@ impl TextElement {
             vec![run]
         };
         let font_size = style.font_size.to_pixels(window.rem_size());
-        let line_height = window.line_height();
+        let line_height = style.line_height_in_pixels(window.rem_size());
         let lines = window
             .text_system()
             // A read-only field (a sign-in code, a link) stays on one line.
@@ -649,18 +648,20 @@ impl Element for TextElement {
     ) -> (LayoutId, Self::RequestLayoutState) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
-        // As tall as the wrapped text: the field grows as you type.
+        // As tall as the wrapped text: the field grows as you type. It is measured when the window no
+        // longer knows the size, font and line height that hold here, so they go along.
+        let text = window.text_style();
         let element = TextElement { input: self.input.clone() };
         let id = window.request_measured_layout(style, move |known, available, window, cx| {
             let width = known.width.or(match available.width {
                 gpui::AvailableSpace::Definite(w) => Some(w),
                 _ => None,
             });
-            let line_height = window.line_height();
+            let line_height = text.line_height_in_pixels(window.rem_size());
             // The layout also tries it in places that are too narrow for a word. The box would
             // become as tall as that, so there it says how tall it really is.
             let height = match width.filter(|w| *w > px(80.)).unwrap_or(element.input.read(cx).drawn) {
-                w if w > px(0.) => element.lay_out(w, window, cx).0.size().height.max(line_height),
+                w if w > px(0.) => element.lay_out(w, &text, window, cx).0.size().height.max(line_height),
                 _ => line_height,
             };
             size(width.unwrap_or(px(0.)), height)
@@ -681,7 +682,7 @@ impl Element for TextElement {
             self.input.update(cx, |i, _| i.drawn = bounds.size.width);
             window.request_animation_frame();
         }
-        let (laid, placeholder) = self.lay_out(bounds.size.width, window, cx);
+        let (laid, placeholder) = self.lay_out(bounds.size.width, &window.text_style(), window, cx);
         let bounds = self.input.update(cx, |input, _| input.show_cursor(&laid, bounds, window));
         let input = self.input.read(cx);
         let selected_range = input.selected_range.clone();

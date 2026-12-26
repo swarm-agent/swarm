@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{Animation, AnimationExt, AnyElement, canvas, Div, ElementId, FontWeight, HighlightStyle, Hsla, SharedString, Stateful, div, pulsating_between, px, rgb};
+use gpui::{Animation, AnimationExt, AnyElement, App, canvas, Div, ElementId, FontWeight, HighlightStyle, Hsla, Pixels, SharedString, Stateful, div, font, pulsating_between, px, rgb};
 
 use crate::select::{CODE, Kind, Words, words};
 
@@ -191,6 +191,14 @@ pub fn mark(size: f32) -> Div {
     let sky = |o: f32| Hsla::from(rgb(0x87ceeb)).opacity(o);
     let ring = |d: Div, part: f32, o: f32| div().flex_none().flex().items_center().justify_center().size(px(size * part)).rounded(px(size * part / 4.)).bg(sky(o)).child(d);
     ring(ring(ring(div().size(px(size * 0.33)).rounded(px(size * 0.075)).bg(sky(0.85)), 0.55, 0.6), 0.78, 0.35), 1., 0.15)
+}
+
+/// How wide `cut` has to be to show all of a text.
+pub fn wide(t: &Theme, size: f32, text: &str, cx: &App) -> Pixels {
+    let of = cx.text_system();
+    let font = of.resolve_font(&font(t.font()));
+    // Letter by letter, as GPUI counts when it cuts. A sign of another font is at most a square.
+    text.chars().fold(px(0.), |all, c| all + of.advance(font, px(size), c).map_or(px(size), |a| a.width)).ceil()
 }
 
 /// One line that fills what is left of a row and ends in "…" if it is too long. The text

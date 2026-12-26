@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Corner, Div, Entity, Focusable, FontWeight, Pixels, Stateful, UniformListScrollHandle, Window, anchored, deferred, div, point, px, uniform_list};
+use gpui::{AnyElement, Context, Corner, Div, Entity, Focusable, FontWeight, MouseButton, MouseDownEvent, Pixels, Stateful, UniformListScrollHandle, Window, anchored, deferred, div, point, px, uniform_list};
 
 use super::Menu;
 use super::parts::Tip;
@@ -12,6 +12,7 @@ use crate::app::App;
 use crate::computers::key;
 use crate::kit::*;
 use crate::state::{ModelFor, Role, Swarm};
+use crate::swarm::Provider;
 use crate::text_input::TextInput;
 
 /// So many of each provider are shown before somebody asks for more.
@@ -53,14 +54,23 @@ fn dollars(d: f64) -> String {
 }
 
 impl Swarm {
+    /// The providers to choose from: first that of the chosen model, then the one in use.
+    fn choices(&self, target: &ModelFor) -> Vec<(&String, &Provider)> {
+        let (now, used) = (self.chosen_model(target).model, self.in_use());
+        let of = now.split('/').next().unwrap_or("");
+        let mut ready: Vec<_> = self.providers.iter().filter(|(_, p)| p.ready && !self.signed_out).collect();
+        ready.sort_by_key(|(key, _)| if *key == of { 0 } else if **key == used { 1 } else { 2 });
+        ready
+    }
+
     /// What a search in the models finds; `only` is one provider.
     fn lines(&self, target: &ModelFor, search: &str, only: Option<&str>) -> Vec<Line> {
         let words: Vec<String> = search.to_lowercase().split_whitespace().map(str::to_string).collect();
         let (now, best) = (self.chosen_model(target).model, self.recommended(target.role()).model);
-        let ready: Vec<_> = self.providers.iter().filter(|(key, p)| p.ready && !self.signed_out && only.is_none_or(|o| o == *key)).collect();
+        let ready: Vec<_> = self.choices(target).into_iter().filter(|(key, _)| only.is_none_or(|o| o == *key)).collect();
         let mut all = vec![];
         for (key, p) in &ready {
-            let found: Vec<_> = p.models.iter().filter(|m| {
+            let mut found: Vec<_> = p.models.iter().filter(|m| {
                 let text = format!("{} {} {}", m.name, m.id, p.name).to_lowercase();
                 words.iter().all(|w| text.contains(w))
             }).collect();
@@ -69,6 +79,10 @@ impl Swarm {
             }
             all.push(Line::Provider(p.name.clone()));
             let most = if only.is_none() && words.is_empty() && ready.len() > 1 && found.len() > FEW + 1 { FEW } else { found.len() };
+            // The chosen one is always among the few.
+            if let Some(i) = found.iter().position(|m| m.id == now).filter(|i| *i >= most) {
+                found.swap(most - 1, i);
+            }
             for m in &found[..most] {
                 // With a key each use is paid for. What a plan covers has no price.
                 let price = self.prices.get(&m.price).filter(|_| p.connect == "key").map(|(read, write)| format!("{} / {}", dollars(*read), dollars(*write)));
@@ -168,9 +182,16 @@ impl App {
             label = format!("Not ready · {label}");
         }
         let tip = vec![role.into(), label.clone().into()];
+        let arrow = if open { "▴" } else { "▾" };
+        let [a, b, c] = [&label, arrow, role].map(|text| wide(&t, 13., text, cx));
+        let all = a + b + px(5. + 2. * 6.) + if show_role { c + px(5.) } else { px(0.) };
+        let (to, choose) = (on.clone(), target.clone());
         row()
             .id(role)
+            // Both get the same room, and what one does not need goes to the other.
+            .flex_1()
             .min_w_0()
+            .max_w(all)
             .px(px(6.))
             .h(px(32.))
             .gap(px(5.))
@@ -179,11 +200,20 @@ impl App {
             .text_color(if lost { t.err } else { t.text })
             .when(open, |d| d.bg(t.pick))
             .when(show_role, |d| d.child(div().flex_none().text_color(t.faint).child(role)))
-            .child(div().min_w_0().truncate().child(label))
-            .child(div().flex_none().text_color(t.faint).child(if open { "▴" } else { "▾" }))
+            .child(cut(13., label))
+            .child(div().flex_none().text_color(t.faint).child(arrow))
             .tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into())
             .cursor_pointer()
             .hover(move |s| s.bg(t.hover))
+            // A list that is open takes the next click for itself, only to close. This comes before it.
+            .when(self.picking.is_some() && !open, |d| {
+                d.capture_any_mouse_down(cx.listener(move |a, e: &MouseDownEvent, window, cx| {
+                    if e.button == MouseButton::Left {
+                        a.ask_model(&to, choose.clone(), window, cx);
+                        cx.stop_propagation();
+                    }
+                }))
+            })
             .on_click(cx.listener(move |a, _, window, cx| {
                 if open { a.close_models(window, cx) } else { a.ask_model(&on, target.clone(), window, cx) }
             }))
@@ -239,7 +269,7 @@ impl App {
         let on = &picker.on;
         let t = self.theme;
         let s = on.read(cx);
-        let ready: Vec<_> = s.providers.iter().filter(|(_, p)| p.ready && !s.signed_out).collect();
+        let ready = s.choices(&picker.target);
         let search = picker.field.read(cx).text();
         let lines = Rc::new(s.lines(&picker.target, &search, picker.only.as_deref()));
         let paid = !compact && lines.iter().any(|l| matches!(l, Line::Model { about, .. } if about.contains('$')));
@@ -319,7 +349,11 @@ impl App {
         window.focus(&field.focus_handle(cx));
         self.menu = Menu::Closed;
         on.update(cx, |s, cx| s.look_at_providers(cx)).detach();
-        self.picking = Some(Picker { on: on.clone(), target, field, only: None, scroll: UniformListScrollHandle::new() });
+        let scroll = UniformListScrollHandle::new();
+        if let Some(i) = on.read(cx).lines(&target, "", None).iter().position(|l| matches!(l, Line::Model { now: true, .. })) {
+            scroll.scroll_to_item(i, gpui::ScrollStrategy::Center);
+        }
+        self.picking = Some(Picker { on: on.clone(), target, field, only: None, scroll });
         cx.notify();
     }
 

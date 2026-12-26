@@ -51,6 +51,63 @@ func (p *person) openModels(bar image.Rectangle, at image.Point) {
 	p.until("the list did not open right above the composer, at its full width", func() bool { return !p.popup(bar, p.look()).Empty() })
 }
 
+// agentsButton is the second one. Where there is little room, each has half of it.
+func (p *person) agentsButton() image.Point {
+	bar := p.composer()
+	if bar.Dx() < 500 {
+		return image.Pt(bar.Min.X+160, p.leadButton().Y)
+	}
+	return image.Pt(bar.Min.X+355, p.leadButton().Y)
+}
+
+const picked = 0x37383b // behind the chosen model, and the button whose list is open
+
+// showsChosen looks for the chosen model in the open list: a line in its color, with a tick.
+func (p *person) showsChosen(bar image.Rectangle) {
+	p.until("the chosen model is out of sight in the open list", func() bool {
+		s := p.look()
+		list := p.popup(bar, s)
+		for y := list.Min.Y + 50; y < list.Max.Y-20; y++ {
+			x, r := list.Min.X+17, list.Max.X-18
+			if apart(s.at(x, y), picked) < 2 && apart(s.at(r, y), picked) < 2 && apart(s.at(x, y+15), picked) < 2 &&
+				s.accents(image.Rect(r-22, y, r+4, y+20)) > 5 {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// otherModels clicks the button for agents while the list of the first one is open.
+func (p *person) otherModels(bar image.Rectangle) {
+	p.click(p.agentsButton())
+	lit := func(s *picture, at image.Point) bool {
+		return s.back(image.Rect(at.X-20, at.Y-14, at.X+20, at.Y+14)) == picked
+	}
+	p.until("a click on the other button did not open its list", func() bool {
+		s := p.look()
+		return lit(s, p.agentsButton()) && !lit(s, p.leadButton()) && !p.popup(bar, s).Empty()
+	})
+}
+
+// notReady takes the key away from the provider of the model for agents. Its button says so, and
+// its list is the way out.
+func (p *person) notReady(bar image.Rectangle) {
+	at := p.agentsButton()
+	reds := func() int { return p.look().reds(image.Rect(at.X-40, at.Y-14, at.X+40, at.Y+14)) }
+	need(p.C.SetKey(bg, service, ""))
+	p.openModels(bar, p.leadButton()) // looks at the providers again
+	p.key("Escape")
+	p.shutModels(bar)
+	p.until("the button does not say that its model is not ready", func() bool { return reds() > 40 })
+	p.modelPicture("composer not ready")
+	p.openModels(bar, at)
+	p.modelPicture("composer not ready, the list")
+	p.takeModel(bar, scriptWords)
+	p.until("the button still says that its model is not ready", func() bool { return reds() == 0 })
+	need(p.C.SetKey(bg, service, p.good))
+}
+
 func (p *person) shutModels(bar image.Rectangle) {
 	p.until("the list did not close", func() bool { return p.popup(bar, p.look()).Empty() })
 }
@@ -155,8 +212,36 @@ func (p *person) refusesModel(chat string, bar image.Rectangle) {
 	p.until("the reason is still there after a model was taken", func() bool { return p.look().reds(above) == 0 })
 }
 
+// boxGrows looks how high the box is: as high as one line while it is empty, also where its hint
+// just fits, and higher with more text.
+func (p *person) boxGrows() {
+	high := func() (n int) {
+		p.still()
+		s, at := p.look(), p.leadButton()
+		for x := p.composer().Min.X + 4; s.at(x, at.Y-n) == card; n++ {
+		}
+		return
+	}
+	one := high()
+	p.resize(900, height)
+	if h := high(); h != one {
+		fail("the empty box is %d higher at 900 wide", h-one)
+	}
+	p.modelPicture("composer empty at 900 wide")
+	p.write("These words need more than the one line that there is in a narrow window, and also more than two")
+	if h := high(); h < one+40 || (h-one)%20 != 0 {
+		fail("the box is %d higher with three lines or more, of 20 each", h-one)
+	}
+	p.key("ctrl+a")
+	p.key("BackSpace")
+	if h := high(); h != one {
+		fail("the box is %d higher after its text is gone", h-one)
+	}
+	p.resize(width, height)
+}
+
 // composerModels uses the bar before a thread starts and after it has replied. It also
-// checks the two dismissal paths with an unsent draft, and the popup at three widths.
+// checks the two dismissal paths with an unsent draft, and the popup in four sizes.
 func (p *person) composerModels() {
 	p.key("ctrl+n")
 	p.set("tasks", wire.Agent{})
@@ -180,6 +265,7 @@ func (p *person) composerModels() {
 	}
 	p.still()
 	p.openModels(bar, p.leadButton())
+	p.showsChosen(bar)
 	p.modelPicture("composer thinking levels")
 	list := p.popup(bar, p.look())
 	p.click(image.Pt(list.Min.X+95, list.Max.Y-16)) // Default, the first thinking choice
@@ -193,7 +279,7 @@ func (p *person) composerModels() {
 	p.key("Escape")
 	p.shutModels(bar)
 
-	p.openModels(bar, image.Pt(bar.Min.X+355, p.leadButton().Y))
+	p.openModels(bar, p.agentsButton())
 	p.takeModel(bar, scriptWords)
 	p.until("the default for agents did not change", func() bool { return p.modelSetting("tasks").Model == scriptModel })
 	if p.sessionModel(chat.ID).Model != flashModel || p.modelSetting("orchestrator").Model != flashModel {
@@ -206,12 +292,11 @@ func (p *person) composerModels() {
 
 	p.refusesModel(chat.ID, bar)
 
+	p.boxGrows()
 	p.write("Keep this draft")
-	for _, w := range []int{width, 900, screenWidth} {
-		h := height
-		if w == screenWidth {
-			h = screenHeight
-		}
+	p.set("tasks", wire.Agent{Model: flashModel}) // far down in a long list
+	for _, size := range []image.Point{{width, height}, {900, height}, {900, 700}, {screenWidth, screenHeight}} {
+		w, h := size.X, size.Y
 		if w != width {
 			p.resize(w, h)
 		}
@@ -221,9 +306,14 @@ func (p *person) composerModels() {
 		p.openModels(bar, p.leadButton())
 		list := p.popup(bar, p.look())
 		if list.Min.Y <= 0 || list.Dy() < 300 {
-			fail("the long list does not fit above the bar at width %d: %v", w, list)
+			fail("the long list does not fit above the bar at %dx%d: %v", w, h, list)
 		}
-		p.modelPicture(fmt.Sprintf("composer models at %d wide", w))
+		p.showsChosen(bar)
+		p.modelPicture(fmt.Sprintf("composer models at %dx%d", w, h))
+		p.otherModels(bar)
+		p.showsChosen(bar)
+		p.modelPicture(fmt.Sprintf("composer models of agents at %dx%d", w, h))
+		list = p.popup(bar, p.look())
 		if w == 900 {
 			p.click(image.Pt(bar.Min.X+30, list.Min.Y-20)) // outside, in the thread
 		} else {
@@ -231,6 +321,13 @@ func (p *person) composerModels() {
 		}
 		p.shutModels(bar)
 		p.as("the thread or its draft moved under the model list", p.view, was)
+		if h == 700 {
+			p.notReady(bar)
+			p.set("tasks", wire.Agent{Model: flashModel})
+			p.openModels(bar, p.leadButton()) // the key is there again
+			p.key("Escape")
+			p.shutModels(bar)
+		}
 	}
 	p.resize(width, height)
 	p.write(" and its keys") // no click back into the box

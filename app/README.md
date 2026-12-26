@@ -67,10 +67,11 @@ name of one belongs into its code.
   agents and the checks of commands, in place of those that were chosen by hand. While the one in use is not ready, the app says so and offers the others.
 - What opens in the list of providers or models, and what goes wrong there, scrolls into view with its buttons.
 - **Models**: the Orchestrator and the agents each have a model and how hard it thinks, from all providers that are ready. The list can be
-  searched, also by maker or provider; Enter takes the first one. Of each provider six are shown until you ask for all. Prices
+  searched, also by maker or provider; Enter takes the first one. The provider of the chosen model comes first, then the one in use. Of each provider six are shown until you ask for all, and the
+  chosen model is always in sight when the list opens. Prices
   are only there for providers with a key. If the provider of a chosen model is not ready any more, the settings say so.
 - **The same list opens from the box to write in**, whose lower line shows the models on the computer that the words go to. Escape or a click
-  outside closes it, and what was typed is still there. **Orchestrator** is the model of the open thread: another one counts from its next step
+  outside closes it, and what was typed is still there. A click on the other button opens that list instead. **Orchestrator** is the model of the open thread: another one counts from its next step
   on, and for new threads too. **Agents** is what agents get that start from now on; while nobody chose one, that follows the thread. In an open agent, **Agent**
   changes only that one, also while it works or waits for a plan. If the model cannot work now, its button says **Not ready**. If Swarm refuses a
   change, nothing is changed, and the reason stands above the box.
@@ -128,7 +129,7 @@ the first start with a wrong key at the last provider, a thread, copying text fr
 waits for an OK, another model for an agent that works, stopping it, the pages, another theme and back, signing in on a page without
 and then with the use of the plan, connecting with a wrong and a right key, using that provider in place of the first, searching for a model and choosing it and its effort, folding both panels with their
 buttons and with the keys, pulling the edge of the threads, putting the agents on the other side and
-back, choosing models in the box to write in, with a refusal and in three sizes of the window, closing the window. After each step it checks whether the right thing happened, and looks
+back, choosing models in the box to write in, with a refusal, from one list to the other, with a model that is not ready and in four sizes of the window, closing the window. After each step it checks whether the right thing happened, and looks
 whether the window shows it. What happened it asks Swarm; how the window looks only the app knows,
 so that it reads in `swarm-app.json`. It takes about 50 seconds after the building, and ends with PASS
 or FAIL and the reason.
