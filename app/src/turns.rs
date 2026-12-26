@@ -7,10 +7,14 @@ use std::time::{Duration, Instant};
 
 use crate::growing::Growing;
 
-/// So long after the last final words without new ones, the person has finished, however loud it is.
-pub const PAUSE: Duration = Duration::from_millis(1000);
-/// Or sooner: once the words are final and it was quiet for this long.
-pub const QUIET: Duration = Duration::from_millis(1200);
+/// So long after the last voice what was said is sent, if the person does not seem to have finished.
+pub const OPEN: Duration = Duration::from_secs(4);
+/// The same if nobody can judge that.
+pub const UNKNOWN: Duration = Duration::from_secs(2);
+/// So long before that the last words are asked for, because they take a moment.
+const ASKS: Duration = Duration::from_millis(500);
+/// If they do not come in this time, what was heard until then counts.
+const OWED: Duration = Duration::from_millis(2500);
 /// So long the microphone is open without a word from the person before it pauses.
 pub const FORGOTTEN: Duration = Duration::from_secs(5 * 60);
 /// After something was read aloud the person has at least this long for an answer.
@@ -33,6 +37,8 @@ pub enum Do {
     /// The microphone on, if it is not, and off at once. What was heard stays.
     Listen,
     Deaf,
+    /// The turn is over: the last words are wanted now.
+    Over,
     /// The words that were heard are a message.
     Send,
     /// Something will be said soon. If nothing is after all, `Hush` comes.
@@ -67,8 +73,13 @@ pub struct Turns {
     heard: bool,
     /// When the last of them became final, if nothing came after it.
     sure: Option<Instant>,
-    /// Since when it is quiet, if it is.
-    still: Option<Instant>,
+    /// When the words last changed, and when there was a voice last.
+    new: Option<Instant>,
+    voice: Option<Instant>,
+    /// Whether the person seems to have finished with this pause, once that is judged.
+    finished: Option<bool>,
+    /// When the last words of this pause were asked for.
+    over: Option<Instant>,
     /// The person changes them, so only they send them.
     held: bool,
     /// The microphone was open without a new word for this long, and is again since then.
@@ -103,7 +114,7 @@ pub struct Turns {
 impl Turns {
     /// Begins to listen. Answers up to `past` are old.
     pub fn new(past: i64, forgotten: Duration, now: Instant) -> (Turns, Vec<Do>) {
-        let mut t = Turns { phase: Phase::Paused, heard: false, sure: None, still: None, held: false, quiet: Duration::ZERO, since: None, forgotten, busy: false, sayings: VecDeque::new(), past, cut: false, ready: false, open: false, idle: None, asked: false, goes_on: false, went_on: false, waits: false, unsure: false };
+        let mut t = Turns { phase: Phase::Paused, heard: false, sure: None, new: None, voice: None, finished: None, over: None, held: false, quiet: Duration::ZERO, since: None, forgotten, busy: false, sayings: VecDeque::new(), past, cut: false, ready: false, open: false, idle: None, asked: false, goes_on: false, went_on: false, waits: false, unsure: false };
         let to = t.listen(now);
         (t, to)
     }
@@ -159,18 +170,54 @@ impl Turns {
 
     /// When the words that were heard are sent, if nothing more is said.
     pub fn due(&self) -> Option<Instant> {
-        let sure = self.sure.filter(|_| !self.held && !self.waits && self.phase == Phase::Listening)?;
-        let late = sure + PAUSE;
-        Some(self.still.map_or(late, |s| late.min(sure.max(s + QUIET))))
+        let ends = self.ends().filter(|_| !self.held && !self.waits)?;
+        match (self.sure, self.over) {
+            (Some(sure), _) => Some(ends.max(sure)),
+            (_, Some(over)) => Some(ends.max(over.max(self.new?) + OWED)),
+            _ => None,
+        }
     }
 
-    /// Since when the microphone hears nobody, or None while there is a sound.
-    pub fn quiet(&mut self, since: Option<Instant>) {
-        self.still = since;
+    /// When this pause is long enough.
+    fn ends(&self) -> Option<Instant> {
+        let new = self.new.filter(|_| self.heard && self.phase == Phase::Listening)?;
+        let wait = match self.finished {
+            Some(true) => Duration::ZERO,
+            Some(false) => OPEN,
+            None => UNKNOWN,
+        };
+        // Words are known some time after they are said. If there was no voice for longer, it was not noticed.
+        let voice = self.voice.filter(|v| *v + UNKNOWN > new).unwrap_or(new);
+        // A voice that never pauses is not the person's, if there are no words in it.
+        Some((voice + wait).min(new + OPEN))
+    }
+
+    /// When there was a voice last. After a new one the next pause counts.
+    pub fn voiced(&mut self, at: Option<Instant>) {
+        if at != self.voice {
+            (self.voice, self.finished, self.over) = (at, None, None);
+        }
+    }
+
+    /// Whether the person seems to have finished. None if nobody can say that.
+    pub fn judged(&mut self, finished: Option<bool>, now: Instant) -> Vec<Do> {
+        self.finished = finished;
+        // The words can still be on their way, also those of who goes on while Swarm thinks.
+        let theirs = matches!(self.phase, Phase::Listening | Phase::Thinking);
+        if finished == Some(true) && theirs && self.over.is_none() {
+            self.over = Some(now);
+            return vec![Do::Over];
+        }
+        vec![]
+    }
+
+    /// Whether they were judged to have finished.
+    pub fn seems_finished(&self) -> Option<bool> {
+        self.finished
     }
 
     fn listen(&mut self, now: Instant) -> Vec<Do> {
-        (self.phase, self.since, self.still, self.open) = (Phase::Listening, Some(now), None, true);
+        (self.phase, self.since, self.open) = (Phase::Listening, Some(now), true);
         self.quiet = self.quiet.min(self.forgotten.saturating_sub(ANSWER));
         let mut to = self.not_ready();
         to.push(Do::Listen);
@@ -201,6 +248,10 @@ impl Turns {
         let to = if self.phase != Phase::Listening || !self.heard && self.asked { self.speaks_on(now) } else { vec![] };
         (self.heard, self.quiet, self.since) = (true, Duration::ZERO, Some(now));
         self.sure = last.then_some(now);
+        // Final words are no new ones.
+        if !last || self.new.is_none() {
+            self.new = Some(now);
+        }
         to
     }
 
@@ -243,7 +294,7 @@ impl Turns {
     pub fn held(&mut self, held: bool, empty: bool) {
         self.held = held && !empty;
         if empty {
-            (self.heard, self.sure) = (false, None);
+            (self.heard, self.sure, self.new) = (false, None, None);
         }
     }
 
@@ -266,6 +317,10 @@ impl Turns {
             to.extend(ready);
             return to;
         }
+        if self.over.is_none() && self.sure.is_none() && !self.held && self.ends().is_some_and(|e| e <= now + ASKS) {
+            self.over = Some(now);
+            return vec![Do::Over];
+        }
         if self.quiet + self.since.map_or(Duration::ZERO, |s| now - s) >= self.forgotten {
             self.leave(Phase::Paused, now);
             let mut to = self.deaf();
@@ -284,6 +339,7 @@ impl Turns {
         // Of what was cut off more can come until it is known where the message is.
         self.unsure |= self.cut;
         (self.heard, self.sure, self.held, self.busy, self.cut, self.quiet) = (false, None, false, true, false, Duration::ZERO);
+        (self.new, self.finished, self.over) = (None, None, None);
         (self.asked, self.went_on, self.goes_on) = (true, self.goes_on, false);
         if !std::mem::replace(&mut self.open, true) {
             to.push(Do::Listen);

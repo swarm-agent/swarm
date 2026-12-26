@@ -2,6 +2,7 @@
 //! round. Nothing here knows about windows, so everything that talks with a person can use it.
 //! What is said is never kept or logged.
 
+use std::collections::VecDeque;
 use std::io::{BufRead, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
@@ -36,6 +37,11 @@ const BROKEN: Duration = Duration::from_secs(2);
 /// voices in the room hold nobody up for longer than the second.
 const WORDS: Duration = Duration::from_millis(600);
 const NOISE: Duration = Duration::from_millis(1200);
+
+/// After so many samples without a voice a pause is told, which is 0.2 seconds. And so many of the turn go along with it:
+/// who judges it looks at no more.
+const PAUSE: usize = RATE / 5;
+const TURN: usize = RATE * 10;
 
 /// Decibels below the loudest sound that lasted: what is softer than that is no voice. And what nobody hears at all.
 const SOFTER: f32 = 20.;
@@ -73,6 +79,8 @@ pub enum Heard {
     /// These words take the place of the guess before them. If they are final they stay, and the
     /// next ones follow.
     Words { text: String, last: bool },
+    /// There was a voice, and then none for 0.2 seconds: the sound until now, at the rate of src/finished.
+    Pause(Vec<i16>),
     /// Nobody said a word for a while.
     Silence,
     Ended(Result<(), Trouble>),
@@ -90,6 +98,8 @@ pub enum Spoke {
 #[serde(default)]
 struct Line {
     rate: u32,
+    /// Swarm wants to know when a turn is over.
+    turns: bool,
     text: Option<String>,
     #[serde(rename = "final")]
     last: bool,
@@ -120,6 +130,8 @@ struct Call {
     sound: Mutex<Option<(Instant, bool)>>,
     /// When it heard the last voice: noise is none, however loud.
     voice: Mutex<Option<Instant>>,
+    /// Where the sound goes, to say in it that the turn is over.
+    sends: Mutex<Option<Sender<Vec<i16>>>>,
     /// Of the sound that the service wants, once that is known.
     rate: AtomicU32,
     to: Mutex<Option<UnixStream>>,
@@ -153,6 +165,7 @@ impl Call {
 
 struct Stream {
     rate: u32,
+    turns: bool,
     out: UnixStream,
     lines: Box<dyn Iterator<Item = Line> + Send>,
 }
@@ -185,7 +198,7 @@ fn one(api: &Api, path: &str, call: &Call) -> Result<Stream, Trouble> {
     let first = lines.next().unwrap_or_default();
     match code {
         404 => Err(silent("This Swarm is older than the app, and cannot hear or speak yet.")),
-        200 if first.rate > 0 => Ok(Stream { rate: first.rate, out, lines: Box::new(lines) }),
+        200 if first.rate > 0 => Ok(Stream { rate: first.rate, turns: first.turns, out, lines: Box::new(lines) }),
         _ if first.error.is_some() => Err(first.trouble()),
         _ => Err(CUT.into()),
     }
@@ -247,6 +260,18 @@ impl Hearing {
         self.0.sound.lock().unwrap_or_else(PoisonError::into_inner).filter(|(_, on)| !on).map(|(at, _)| at)
     }
 
+    /// When there was a voice last.
+    pub fn voice(&self) -> Option<Instant> {
+        *self.0.voice.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The person has finished for now: the words until here become final at once, and more can follow.
+    pub fn turn_over(&self) {
+        if let Some(to) = &*self.0.sends.lock().unwrap_or_else(PoisonError::into_inner) {
+            let _ = to.send(vec![]);
+        }
+    }
+
     /// For the next time, see `hear`.
     pub fn rate(&self) -> Option<u32> {
         Some(self.0.rate.load(Relaxed)).filter(|r| *r > 0)
@@ -260,12 +285,13 @@ impl Drop for Hearing {
 }
 
 /// Listens to the microphone, with the first of these Swarms that can. With the rate of the last time
-/// the microphone is on at once, and what is said until the service is there is not lost.
-pub fn hear(on: Vec<Api>, rate: Option<u32>, tell: UnboundedSender<Heard>) -> Hearing {
+/// the microphone is on at once, and what is said until the service is there is not lost. With `turns` the pauses are
+/// told, and somebody says with `turn_over` when the person has finished.
+pub fn hear(on: Vec<Api>, rate: Option<u32>, turns: bool, tell: UnboundedSender<Heard>) -> Hearing {
     let call = Arc::new(Call::default());
     let own = call.clone();
     thread::spawn(move || {
-        let end = listen(&on, &own, rate, &tell);
+        let end = listen(&on, &own, rate, turns, &tell);
         let _ = tell.unbounded_send(Heard::Ended(end));
         own.hang_up(); // and with it the microphone
     });
@@ -279,7 +305,12 @@ fn record(rate: u32, call: &Arc<Call>, broken: &Arc<Mutex<Option<String>>>, tell
     let _ = tell.unbounded_send(Heard::Begun);
     let (own, why) = (call.clone(), broken.clone());
     let (to, sound) = channel();
+    *call.sends.lock().unwrap_or_else(PoisonError::into_inner) = Some(to.clone());
+    let tell = tell.clone();
     thread::spawn(move || {
+        let _end = Ends(own.clone());
+        let mut turn: VecDeque<i16> = VecDeque::new();
+        let (mut since, mut told) = (0, true);
         let mut piece = vec![0i16; rate as usize / PIECES];
         let mut silence = Silence { last: [f32::MIN; 3], voice: f32::MIN };
         let mut voiced = Voiced::new();
@@ -289,6 +320,8 @@ fn record(rate: u32, call: &Arc<Call>, broken: &Arc<Mutex<Option<String>>>, tell
                 Ok(n) => {
                     if own.is_beside() {
                         piece[..n].fill(0);
+                        turn.clear();
+                        told = true;
                     }
                     let db = loud(&piece[..n]);
                     own.level.store(level(db).to_bits(), Relaxed);
@@ -297,9 +330,17 @@ fn record(rate: u32, call: &Arc<Call>, broken: &Arc<Mutex<Option<String>>>, tell
                     *sound = if quiet { sound.map(|(at, _)| (at, false)) } else { Some((Instant::now(), true)) };
                     drop(sound);
                     // One moment alone can be a key or a breath.
-                    let voices = voiced.hear(&at_rate(piece[..n].to_vec(), rate, RATE as u32)).into_iter().filter(|v| *v >= VOICE).count();
+                    let near = at_rate(piece[..n].to_vec(), rate, RATE as u32);
+                    let voices = voiced.hear(&near).into_iter().filter(|v| *v >= VOICE).count();
+                    since += near.len();
+                    turn.extend(near);
+                    let more = turn.len().saturating_sub(TURN);
+                    turn.drain(..more);
                     if voices > 1 && !quiet {
                         *own.voice.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+                        (since, told) = (0, false);
+                    } else if since >= PAUSE && !std::mem::replace(&mut told, true) {
+                        let _ = tell.unbounded_send(Heard::Pause(turn.iter().copied().collect()));
                     }
                     if to.send(piece[..n].to_vec()).is_err() {
                         return;
@@ -330,10 +371,19 @@ fn at_rate(sound: Vec<i16>, from: u32, to: u32) -> Vec<i16> {
         .collect()
 }
 
-fn listen(on: &[Api], call: &Arc<Call>, known: Option<u32>, tell: &UnboundedSender<Heard>) -> Result<(), Trouble> {
+/// With the microphone nobody can say any more that a turn is over, and the sound has its end.
+struct Ends(Arc<Call>);
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        *self.0.sends.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
+fn listen(on: &[Api], call: &Arc<Call>, known: Option<u32>, turns: bool, tell: &UnboundedSender<Heard>) -> Result<(), Trouble> {
     let broken = Arc::new(Mutex::new(None));
     let early = known.map(|rate| record(rate, call, &broken, tell)).transpose()?;
-    let Stream { rate, mut out, lines } = begin(on, "/hear", call)?;
+    let Stream { rate, turns, mut out, lines } = begin(on, if turns { "/hear?turns=true" } else { "/hear" }, call)?;
     call.rate.store(rate, Relaxed);
     let (sound, own) = match early {
         Some(sound) => (sound, known.unwrap_or(rate)),
@@ -341,7 +391,12 @@ fn listen(on: &[Api], call: &Arc<Call>, known: Option<u32>, tell: &UnboundedSend
     };
     thread::spawn(move || {
         for piece in sound {
-            let bytes: Vec<u8> = at_rate(piece, own, rate).iter().flat_map(|s| s.to_le_bytes()).collect();
+            let mut bytes: Vec<u8> = at_rate(piece, own, rate).iter().flat_map(|s| s.to_le_bytes()).collect();
+            if turns {
+                bytes.splice(..0, (bytes.len() as u32).to_le_bytes());
+            } else if bytes.is_empty() {
+                continue; // an older Swarm finds the pauses itself, and this would end the sound
+            }
             if !pour(&mut out, &bytes) {
                 return;
             }
@@ -546,7 +601,7 @@ fn fetch(lines: impl Iterator<Item = Line>, call: &Call, far: &Shared, to: &Send
 }
 
 fn play_once(on: &[Api], call: &Arc<Call>, text: &Text, came: &mut Came, far: &Arc<Shared>, tell: &UnboundedSender<Spoke>) -> Result<(), Trouble> {
-    let Stream { rate, out, lines } = begin(on, "/speak", call)?;
+    let Stream { rate, out, lines, .. } = begin(on, "/speak", call)?;
     let _way = Way(out.try_clone().map_err(|e| e.to_string())?);
     if !text.wait(IDLE) {
         return Err(CUT.into());

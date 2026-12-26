@@ -30,6 +30,12 @@ pub struct Echo {
     played: VecDeque<f32>,
     /// What was heard and is no whole block yet.
     heard: Vec<f32>,
+    /// What was played beside what `heard` gave last.
+    pub beside: Vec<f32>,
+    /// The same without the last step, which takes the rest of the echo and with it much of whoever speaks at
+    /// the same time: to notice a voice in it this is better.
+    pub plain: Vec<i16>,
+    line: Block,
     /// The least that waited in `played` too long, and the samples heard since that is looked at.
     late: usize,
     since: usize,
@@ -41,6 +47,7 @@ impl Echo {
     pub fn new() -> Echo {
         let mut config = EchoCanceller3Config::default();
         config.delay.num_filters = FILTERS;
+        config.filter.export_linear_aec_output = true;
         // It takes a room for a short delay of its own, and then finds the true one later.
         config.delay.detect_pre_echo = false;
         // As long as it knows little of the room, it takes its own voice for the person's.
@@ -52,6 +59,9 @@ impl Echo {
             part: vec![],
             played: VecDeque::new(),
             heard: vec![],
+            beside: vec![],
+            plain: vec![],
+            line: Block::new(1, 1),
             late: usize::MAX,
             since: 0,
             came: None,
@@ -104,14 +114,18 @@ impl Echo {
         self.came = Some(now);
         self.since += sound.len();
         self.heard.extend(sound.iter().map(|s| *s as f32));
+        self.beside.clear();
+        self.plain.clear();
         let whole = self.heard.len() / BLOCK_SIZE * BLOCK_SIZE;
         let mut out = Vec::with_capacity(whole);
         for piece in self.heard[..whole].chunks_exact(BLOCK_SIZE) {
             self.block.view_mut(0, 0).fill_with(|| self.played.pop_front().unwrap_or(0.));
+            self.beside.extend(self.block.view(0, 0).iter());
             self.aec.buffer_render(&self.block);
             self.block.view_mut(0, 0).copy_from_slice(piece);
             let clipped = piece.iter().any(|s| s.abs() >= 32_700.);
-            self.aec.process_capture(false, clipped, None, &mut self.block);
+            self.aec.process_capture(false, clipped, Some(&mut self.line), &mut self.block);
+            self.plain.extend(self.line.view(0, 0).iter().map(|s| s.round() as i16));
             out.extend(self.block.view(0, 0).iter().map(|s| s.round() as i16));
         }
         self.heard.drain(..whole);

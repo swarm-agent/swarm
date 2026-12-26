@@ -1,6 +1,7 @@
 package standin
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -172,7 +173,7 @@ func realtime(s *Server, service string, w http.ResponseWriter, r *http.Request)
 			send("input_audio_buffer.committed", map[string]any{"item_id": item(), "previous_item_id": last})
 			done := map[string]any{"item_id": item(), "content_index": 0, "transcript": strings.TrimSpace(whole),
 				"usage": map[string]any{"type": "duration", "seconds": float64(samples) / realtimeRate}}
-			time.AfterFunc(finalTime, func() { send(about+"completed", done) })
+			time.AfterFunc(cmp.Or(v.Ends, finalTime), func() { send(about+"completed", done) })
 			last, samples, said, whole = item(), 0, "", ""
 			turn++
 		default:

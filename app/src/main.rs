@@ -4,10 +4,10 @@ mod aloud;
 mod app;
 mod chat;
 mod computers;
-#[allow(dead_code)] // until voice mode can be talked over
+#[allow(dead_code)] // until voice mode can be talked over, see examples/over
 mod echo;
 mod example;
-// Voice mode only uses `voiced` yet, the rest only bench/finished does.
+// A part of it only bench/finished uses.
 #[allow(dead_code)]
 mod finished;
 mod growing;
@@ -16,7 +16,6 @@ mod home;
 mod kit;
 mod mode;
 mod onboarding;
-#[allow(dead_code)] // the same
 mod own;
 mod permit;
 mod place;

@@ -23,6 +23,7 @@ type Voice struct {
 	Lasts time.Duration // of one connection to hear, if the service ends it; then the next one hears the words that are left
 	Slow  time.Duration // before it takes a connection to hear
 	Rest  time.Duration // from the end of a word until it is final, if it is not that of script.Ear
+	Ends  time.Duration // from the end of a turn that the client says until its words are final
 	Late  time.Duration // from a text to its first sound
 	Drawl int           // each letter of what ElevenLabs says in answer to a request sounds so many times as long, with loud and soft words and pauses, see Drawn
 	Tires time.Duration // of a dialogue: it hangs up after this long without a text
@@ -244,6 +245,7 @@ func voiced(s *Server, service string, w http.ResponseWriter, r *http.Request) {
 			heard += len(b) / 2
 			said = ear.Hear(b)
 		} else {
+			time.Sleep(v.Ends)
 			said = ear.End()
 		}
 		for _, w := range said {
@@ -259,7 +261,7 @@ func voiced(s *Server, service string, w http.ResponseWriter, r *http.Request) {
 				words += len(strings.Fields(w.Text))
 			}
 		}
-		if kind == websocket.MessageText {
+		if kind == websocket.MessageText && !strings.Contains(string(b), "turn") {
 			send(map[string]any{"tokens": map[string]int{"sound": heard * 25 / script.HearRate, "text": words}})
 			line.Close(websocket.StatusNormalClosure, "")
 			return

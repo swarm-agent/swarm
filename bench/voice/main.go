@@ -3,8 +3,8 @@
 // without a service, "played" over the network with a made-up service of bench/services/standin, and the
 // real ones with a stand-in that speaks their protocol.
 //
-//	go run ./bench/voice          every part, about a minute and a half
-//	go run ./bench/voice words    one part: choice, rights, words, longer, sound, faults, silence, cost, time or openai
+//	go run ./bench/voice          every part, about two minutes
+//	go run ./bench/voice words    one part: choice, rights, words, turns, longer, sound, faults, silence, cost, time or openai
 package main
 
 import (
@@ -47,7 +47,7 @@ var (
 )
 
 func main() {
-	Main("voice", Part{Name: "choice", Run: choice}, Part{Name: "rights", Run: rights}, Part{Name: "words", Run: words}, Part{Name: "longer", Run: longer}, Part{Name: "sound", Run: sound}, Part{Name: "faults", Run: faults},
+	Main("voice", Part{Name: "choice", Run: choice}, Part{Name: "rights", Run: rights}, Part{Name: "words", Run: words}, Part{Name: "turns", Run: turns}, Part{Name: "longer", Run: longer}, Part{Name: "sound", Run: sound}, Part{Name: "faults", Run: faults},
 		Part{Name: "silence", Run: silence}, Part{Name: "cost", Run: cost}, Part{Name: "time", Run: times}, Part{Name: "openai", Run: openai})
 }
 
@@ -319,6 +319,69 @@ func words() {
 		} else if name != "script" {
 			w.hangsUp(name, "hearing", hungUp)
 		}
+	}
+}
+
+// turns is somebody who says when they have finished: then the words are final at once, and more can follow.
+func turns() {
+	fmt.Println("turns: the client says when the person has finished")
+	w := begin()
+	defer w.end()
+	for _, name := range network {
+		w.connect(name)
+		w.at.Play(name, standin.Voice{Words: "one two three four"})
+	}
+	for _, name := range append(slices.Clone(network), "script") {
+		model := ""
+		if name == "script" {
+			model = "words=one+two+three+four"
+		}
+		w.use(wire.Hear, name, model)
+		in, out := io.Pipe()
+		say := func(rate int) {
+			for _, piece := range stretch(rate, script.Tone(), script.Pause(60*time.Millisecond), script.Tone(), script.Pause(60*time.Millisecond)) {
+				out.Write(client.Frame(piece))
+			}
+			out.Write(client.Frame(nil)) // long before a service finds a pause
+		}
+		text, end, rate, finals := "", "", 0, 0
+		var asked time.Time
+		var took time.Duration
+		err := w.C.HearTurns(bg, in, func(n wire.VoiceNews) error {
+			if n.Rate > 0 {
+				if rate = n.Rate; !n.Turns {
+					Wrong("%s: Swarm does not say that it takes turns", name)
+				}
+				asked = time.Now()
+				go say(rate)
+			}
+			if n.Text != nil && n.Final && *n.Text != "" {
+				text += *n.Text
+				took = max(took, time.Since(asked))
+				if finals++; finals == 1 {
+					asked = time.Now()
+					go say(rate)
+				} else {
+					go func() {
+						out.Write(client.Frame(nil)) // nothing was said, which is no fault
+						out.Close()
+					}()
+				}
+			}
+			end = n.End
+			return nil
+		})
+		if err != nil || end != wire.Done || text != "one two three four" || finals != 2 {
+			Wrong("%s: two turns were %q in %d pieces, %q, %v", name, text, finals, end, err)
+		}
+		if took > 700*time.Millisecond {
+			Wrong("%s: the words of a turn were final after %v", name, took)
+		}
+	}
+	in, out := io.Pipe()
+	go out.Write([]byte{255, 255, 255, 255})
+	if err := w.C.HearTurns(bg, in, func(wire.VoiceNews) error { return nil }); kind(err) != "bad" {
+		Wrong("a piece that is far too long: %v", err)
 	}
 }
 

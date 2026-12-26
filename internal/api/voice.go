@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"time"
 
@@ -23,7 +22,7 @@ func voice(c *core.Core, m *http.ServeMux, on func(string, func(*http.Request) (
 		speak, err := c.VoiceState(r.Context(), wire.Speak)
 		return map[string]wire.VoiceState{wire.Hear: hear, wire.Speak: speak}, err
 	})
-	stream := func(pattern string, f func(ctx context.Context, in io.Reader, out func(context.Context, wire.VoiceNews) error) (string, error)) {
+	stream := func(pattern string, f func(ctx context.Context, r *http.Request, out func(context.Context, wire.VoiceNews) error) (string, error)) {
 		m.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if byAgent(r.Context()) {
 				reply(w, nil, core.Refuse("only the person speaks with Swarm, not a command of an agent"))
@@ -43,7 +42,7 @@ func voice(c *core.Core, m *http.ServeMux, on func(string, func(*http.Request) (
 				}
 				return line.Flush()
 			}
-			end, err := f(r.Context(), r.Body, func(ctx context.Context, n wire.VoiceNews) error {
+			end, err := f(r.Context(), r, func(ctx context.Context, n wire.VoiceNews) error {
 				defer context.AfterFunc(ctx, func() { line.SetWriteDeadline(time.Now()) })()
 				return write(n)
 			})
@@ -63,8 +62,10 @@ func voice(c *core.Core, m *http.ServeMux, on func(string, func(*http.Request) (
 			line.SetReadDeadline(time.Now()) // somebody can still wait for more sound
 		})
 	}
-	stream("POST /v1/hear", c.Hear)
-	stream("POST /v1/speak", func(ctx context.Context, in io.Reader, out func(context.Context, wire.VoiceNews) error) (string, error) {
-		return wire.Done, c.Speak(ctx, in, out)
+	stream("POST /v1/hear", func(ctx context.Context, r *http.Request, out func(context.Context, wire.VoiceNews) error) (string, error) {
+		return c.Hear(ctx, r.Body, r.FormValue("turns") == "true", out)
+	})
+	stream("POST /v1/speak", func(ctx context.Context, r *http.Request, out func(context.Context, wire.VoiceNews) error) (string, error) {
+		return wire.Done, c.Speak(ctx, r.Body, out)
 	})
 }

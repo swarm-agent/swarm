@@ -156,7 +156,7 @@ impl App {
         self.talk.n += 1;
         let n = self.talk.n;
         self.talk.said = None;
-        self.talk.ear = Some(Ear { n, hearing: voice::hear(on, None, tell), to, on: false, ending: false, loud: VecDeque::from([0.; MOMENTS]) });
+        self.talk.ear = Some(Ear { n, hearing: voice::hear(on, None, false, tell), to, on: false, ending: false, loud: VecDeque::from([0.; MOMENTS]) });
         cx.spawn(async move |this, cx| {
             while let Some(x) = news.next().await {
                 if !this.update(cx, |a, cx| a.heard(n, x, cx)).unwrap_or(false) {
@@ -184,6 +184,8 @@ impl App {
                 }
                 To::Trial(_) => self.talk.tried.1 = text,
             },
+            // Here only the person says when it is over.
+            Heard::Pause(_) => {}
             Heard::Silence => self.talk.said = Some("Nobody said anything for a while, so the microphone is off.".into()),
             Heard::Ended(how) => {
                 if let Err(why) = how {

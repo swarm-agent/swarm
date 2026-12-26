@@ -41,7 +41,7 @@ func elevenlabs(s *Server, service string, w http.ResponseWriter, r *http.Reques
 	voice, stream := strings.CutPrefix(r.URL.Path, "/v1/text-to-speech/")
 	switch {
 	case r.URL.Path == "/v1/speech-to-text/realtime":
-		if q.Get("audio_format") != "pcm_16000" || q.Get("commit_strategy") != "vad" || q.Get("model_id") != "scribe_v3_live" && q.Get("model_id") != "scribe_v2_realtime" {
+		if q.Get("audio_format") != "pcm_16000" || q.Get("commit_strategy") != "vad" && q.Get("commit_strategy") != "manual" || q.Get("model_id") != "scribe_v3_live" && q.Get("model_id") != "scribe_v2_realtime" {
 			s.Wrong("%s: hearing is asked for with %s", service, r.URL.RawQuery)
 		}
 		elevenHears(s, service, v, key, lacks("speech_to_text"), w, r)
@@ -173,6 +173,9 @@ func elevenHears(s *Server, service string, v Voice, key, lacks string, w http.R
 		line.send(map[string]any{"message_type": "session_started", "session_id": "made-up", "config": map[string]any{"sample_rate": 16000}})
 	}
 	ear, end := v.Ear(), func() {}
+	if r.URL.Query().Get("commit_strategy") == "manual" {
+		ear.Rest = time.Hour
+	}
 	defer func() { end() }()
 	for n := 0; ; n++ {
 		_, b, err := line.Read(r.Context())
@@ -201,6 +204,7 @@ func elevenHears(s *Server, service string, v Voice, key, lacks string, w http.R
 		}
 		said := ear.Hear(*in.Sound)
 		if *in.Commit {
+			time.Sleep(v.Ends)
 			rest := ear.End()
 			if len(rest) == 0 && v.Fault != NoAnswer {
 				rest = []provider.Heard{{Final: true}}

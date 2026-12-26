@@ -386,7 +386,7 @@ func (p *person) hides() {
 // typesBetween begins to write while something was heard.
 func (p *person) typesBetween(chat string) {
 	need(p.C.SetModel(bg, chat, thinks(2*time.Second)))
-	p.hears(standin.Voice{Words: "buy green", Drawl: drawl, Rest: 5 * time.Second}) // so nothing is sent by itself
+	p.hears(standin.Voice{Words: "buy the", Drawl: drawl, Rest: 5 * time.Second}) // so nothing is sent for 4 seconds
 	p.pauses()
 	n := p.count(chat)
 	p.words <- 2
@@ -396,7 +396,7 @@ func (p *person) typesBetween(chat string) {
 	p.until("who writes does not get the box back", func() bool { return !p.look().isTalk(was) })
 	p.still2("words, somebody writes")
 	p.key("Return")
-	if m := p.said(chat, n); m.Text != "buy green tea" {
+	if m := p.said(chat, n); m.Text != "buy the tea" {
 		fail("what was heard and written arrived as %q", m.Text)
 	}
 	p.until("the words do not come back after Enter", func() bool {
@@ -477,9 +477,9 @@ func (p *person) themes(chat string, asks func(standin.Voice)) {
 		time.Sleep(time.Second)
 		n := p.count(chat)
 		p.words <- 8
-		time.Sleep(2300 * time.Millisecond) // all are final, and not sent yet
+		time.Sleep(1650 * time.Millisecond) // all are there, and not sent yet
 		p.modelPicture("words " + theme + ", listening")
-		p.looksRight(p.look(), "listening", theme, tone[1])
+		p.looksRight(p.look(), "listening", theme, mixed(tone[0], tone[1], 0.6)) // still a guess
 		p.said(chat, n)
 		time.Sleep(700 * time.Millisecond)
 		p.modelPicture("words " + theme + ", thinking")
@@ -524,9 +524,9 @@ func (p *person) isNarrow(chat string, asks func(standin.Voice)) {
 	p.listens()
 	n := p.count(chat)
 	p.words <- 8
-	time.Sleep(2300 * time.Millisecond) // all are final, and not sent yet
+	time.Sleep(1650 * time.Millisecond) // all are there, and not sent yet
 	p.modelPicture("words 760 wide, listening")
-	p.looksRight(p.look(), "760 wide", "graphite", tones["graphite"][1])
+	p.looksRight(p.look(), "760 wide", "graphite", mixed(tones["graphite"][0], tones["graphite"][1], 0.6))
 	p.said(chat, n)
 	p.speaksNow()
 	time.Sleep(1500 * time.Millisecond)

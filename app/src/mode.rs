@@ -13,11 +13,13 @@ use gpui::{Context, Div, Entity, Focusable, FontWeight, Hsla, Stateful, Window, 
 
 use crate::aloud::{aloud, leaves_out};
 use crate::app::App;
+use crate::finished::{Answer, Finished, words};
 use crate::heard::word;
 use crate::home::Page;
 use crate::kit::*;
 use crate::state::{Swarm, Told};
 use crate::swarm::Manner;
+use crate::own::persons;
 use crate::spoken::{BEAT, LINES, Look, NARROW, WORDS, hints};
 use crate::talk::{MOMENTS, bars};
 use crate::turns::{Do, FORGOTTEN, Phase, Turns};
@@ -25,6 +27,9 @@ use crate::voice::{self, Heard, Hearing, Speaking, Spoke, Trouble};
 
 /// In seconds, in place of `FORGOTTEN`: bench/app cannot wait that long.
 const SOONER: &str = "SWARM_APP_FORGOTTEN";
+/// A microphone can be late: so long after Swarm spoke, words that begin can still be its own, from so many bytes of its text.
+const TAIL: Duration = Duration::from_millis(1500);
+const TAILS: usize = 60;
 /// So many words say where an answer was cut off, and in a language without spaces so many letters.
 const LAST: usize = 8;
 const LETTERS: usize = 80;
@@ -34,6 +39,11 @@ pub struct Mode {
     /// Empty for a new thread, until something is said in it.
     id: String,
     turns: Turns,
+    /// Judges whether they have finished: the number of the last question, its sound, and the words it had.
+    judge: Finished,
+    asked_n: u64,
+    pause: Vec<i16>,
+    pause_words: String,
     /// Tell what comes too late from what is wanted now, of the microphone and of the voice.
     n: usize,
     says: usize,
@@ -73,6 +83,8 @@ pub struct Mode {
     saying: String,
     heard: usize,
     before: String,
+    /// What Swarm said last, until when words that begin can be that, and whether some have begun.
+    tail: Option<(String, Instant, bool)>,
     /// Which answers have something that is only in the thread.
     more: HashMap<i64, bool>,
 }
@@ -112,6 +124,26 @@ impl Mode {
         self.cut_at = self.cut_at.take().or(self.cut_sent.take());
         self.asked = std::mem::take(&mut self.asked_before);
         self.stop = false;
+    }
+
+    /// Swarm speaks no more, but a late microphone can still hear its last words.
+    fn falls_silent(&mut self) {
+        let Some((mouth, _)) = &self.mouth else { return };
+        let Some(heard) = mouth.heard() else { return };
+        let end = word(&self.saying, heard);
+        let from = (0..=end.saturating_sub(TAILS)).rev().find(|i| self.saying.is_char_boundary(*i)).unwrap_or(0);
+        self.tail = Some((self.saying[from..end].to_string(), Instant::now() + TAIL, false));
+    }
+
+    /// What of these words is the person's.
+    fn persons(&mut self, text: String, last: bool) -> String {
+        let Some((said, until, begun)) = &mut self.tail else { return text };
+        if !*begun && Instant::now() > *until {
+            self.tail = None;
+            return text;
+        }
+        *begun = !last;
+        persons(&text, said)
     }
 
     /// Keeps up to where the answer was heard.
@@ -193,7 +225,20 @@ impl App {
         let (past, before) = past;
         let forgotten = std::env::var(SOONER).ok().and_then(|s| s.parse().ok()).map_or(FORGOTTEN, Duration::from_secs);
         let (turns, to) = Turns::new(past, forgotten, Instant::now());
-        self.mode = Some(Mode { on: on.clone(), id, turns, n: self.talk.next(), says: 0, ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, stop: false, stopping: false, skip: String::new(), cut_at: None, cut_sent: None, asks: HashSet::new(), why: None, typing: false, asked: String::new(), asked_before: String::new(), saying: String::new(), heard: 0, before, more: HashMap::new() });
+        let (tell, mut answers) = unbounded();
+        let judge = Finished::new(move |a| {
+            let _ = tell.unbounded_send(a);
+        });
+        // It ends with the judge.
+        cx.spawn(async move |this, cx| {
+            while let Some(x) = answers.next().await {
+                if this.update(cx, |a, cx| a.voice_judged(x, cx)).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+        self.mode = Some(Mode { on: on.clone(), id, turns, judge, asked_n: 0, pause: vec![], pause_words: String::new(), n: self.talk.next(), says: 0, ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, stop: false, stopping: false, skip: String::new(), cut_at: None, cut_sent: None, asks: HashSet::new(), why: None, typing: false, asked: String::new(), asked_before: String::new(), saying: String::new(), heard: 0, before, tail: None, more: HashMap::new() });
         self.spoken.update(cx, |s, _| s.begin());
         // Whoever leaves sees all that was said.
         self.reading.follow();
@@ -277,6 +322,11 @@ impl App {
                     m.hears = false;
                     self.input.update(cx, |i, cx| i.end_hearing(cx));
                 }
+                Do::Over => {
+                    if let Some(ear) = &m.ear {
+                        ear.turn_over();
+                    }
+                }
                 Do::Send => self.send_heard(cx),
                 // It is not wanted any more if the message could not be sent.
                 Do::Ready if m.turns.phase == Phase::Thinking => self.open_mouth(cx),
@@ -302,7 +352,10 @@ impl App {
                     }
                 }
                 Do::Cut => m.cut_off(),
-                Do::Hush => m.mouth = None,
+                Do::Hush => {
+                    m.falls_silent();
+                    m.mouth = None;
+                }
                 // Before it arrived there is nothing to stop.
                 Do::Stop if m.sending => m.stop = true,
                 Do::Stop => self.stop_answer(cx),
@@ -328,7 +381,7 @@ impl App {
         let Some(on) = self.mode.as_ref().map(|m| self.who_can_from(&m.on, cx)) else { return };
         let Some(m) = &mut self.mode else { return };
         let (tell, mut news) = unbounded();
-        (m.n, m.hears, m.ear) = (n, false, Some(voice::hear(on, m.rate, tell)));
+        (m.n, m.hears, m.ear) = (n, false, Some(voice::hear(on, m.rate, true, tell)));
         if let (Some((mouth, _)), Some(ear)) = (&m.mouth, &m.ear) {
             mouth.minds(ear);
         }
@@ -359,6 +412,7 @@ impl App {
             Heard::Words { text, last } => {
                 let sent = if last { std::mem::take(&mut m.skip) } else { m.skip.clone() };
                 let text = if sent.is_empty() { text } else { after(&text, &sent) };
+                let text = m.persons(text, last);
                 // They are sent soon.
                 if let Some(api) = m.on.read(cx).api() {
                     api.knock();
@@ -374,17 +428,16 @@ impl App {
                 } else {
                     m.away.1 = text.clone();
                 }
+                m.turns.voiced(m.ear.as_ref().and_then(Hearing::voice));
                 let to = m.turns.words(&text, last, Instant::now());
-                m.turns.quiet(m.ear.as_ref().and_then(Hearing::quiet));
-                if let Some(due) = m.turns.due() {
-                    // At that time, and not with the next look at the clock.
-                    cx.spawn(async move |this, cx| {
-                        cx.background_executor().timer(due.saturating_duration_since(Instant::now())).await;
-                        let _ = this.update(cx, |a, cx| a.voice_tick(cx));
-                    })
-                    .detach();
-                }
                 self.do_voice(to, cx);
+                self.judge_words(cx);
+                self.voice_when_due(cx);
+            }
+            Heard::Pause(turn) => {
+                m.pause = turn;
+                m.turns.voiced(m.ear.as_ref().and_then(Hearing::voice));
+                self.judge(cx);
             }
             Heard::Silence => {}
             Heard::Ended(Ok(())) => {
@@ -404,6 +457,59 @@ impl App {
         true
     }
 
+    /// All words of this turn, as far as they are known.
+    fn voice_words(&self, cx: &Context<Self>) -> String {
+        let Some(m) = &self.mode else { return String::new() };
+        let now = if m.here { self.input.read(cx).text() } else { join(&m.away.0, &m.away.1) };
+        if m.turns.goes_on() { join(&m.asked, &now) } else { now }
+    }
+
+    /// Asks whether the person has finished with the pause that is now.
+    fn judge(&mut self, cx: &mut Context<Self>) {
+        let words = self.voice_words(cx);
+        let Some(m) = self.mode.as_mut().filter(|m| matches!(m.turns.phase, Phase::Listening | Phase::Thinking)) else { return };
+        m.asked_n += 1;
+        m.judge.ask(m.asked_n, m.pause.clone(), words.clone());
+        m.pause_words = words;
+    }
+
+    /// Words of this pause came after it was judged: they can say something else.
+    fn judge_words(&mut self, cx: &mut Context<Self>) {
+        let now = self.voice_words(cx);
+        let Some(m) = self.mode.as_mut().filter(|m| m.pause_words != now) else { return };
+        match m.turns.seems_finished() {
+            // Nobody stops after "because", and it takes no time to see that.
+            Some(true) if words::ends(&now).is_some_and(|e| e <= words::FIRST) => {
+                m.pause_words = now;
+                m.turns.judged(Some(false), Instant::now());
+            }
+            Some(false) => self.judge(cx),
+            _ => {}
+        }
+    }
+
+    fn voice_judged(&mut self, x: Answer, cx: &mut Context<Self>) {
+        let Some(m) = self.mode.as_mut().filter(|m| m.asked_n == x.n) else { return };
+        let voice = m.ear.as_ref().and_then(Hearing::voice);
+        if voice.is_some_and(|v| v.elapsed() < Duration::from_millis(150)) {
+            return; // they go on already
+        }
+        m.turns.voiced(voice);
+        let finished = x.wrong.is_none().then_some(x.sure >= 0.5);
+        self.turn(cx, |t, now| t.judged(finished, now));
+        self.voice_when_due(cx);
+    }
+
+    /// Sends at that time, and not with the next look at the clock.
+    fn voice_when_due(&mut self, cx: &mut Context<Self>) {
+        let Some(due) = self.mode.as_ref().and_then(|m| m.turns.due()) else { return };
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(due.saturating_duration_since(Instant::now())).await;
+            let _ = this.update(cx, |a, cx| a.voice_tick(cx));
+        })
+        .detach();
+    }
+
     /// What the person changes in the box they also send themselves.
     fn look_at_box(&mut self, cx: &mut Context<Self>) {
         let now = self.input.read(cx).text();
@@ -418,11 +524,11 @@ impl App {
     fn voice_tick(&mut self, cx: &mut Context<Self>) {
         self.look_at_box(cx);
         let Some(m) = &self.mode else { return };
-        let quiet = m.ear.as_ref().and_then(Hearing::quiet);
+        let voice = m.ear.as_ref().and_then(Hearing::voice);
         let waits = m.sending || m.stopping || m.on.read(cx).sending.is_some();
         self.turn(cx, |t, now| {
             t.waits(waits);
-            t.quiet(quiet);
+            t.voiced(voice);
             t.tick(now)
         });
     }
@@ -571,7 +677,15 @@ impl App {
             return;
         }
         m.sending = true;
-        let text = if m.here { self.input.update(cx, |i, cx| i.take_text(cx)) } else { std::mem::take(&mut m.away.0) };
+        // A guess that did not become final in time goes as it is, and comes again.
+        let text = if m.here {
+            let (text, guess) = (self.input.read(cx).text(), self.input.read(cx).guess());
+            m.skip = text[guess].to_string();
+            self.input.update(cx, |i, cx| i.take_text(cx))
+        } else {
+            m.skip = std::mem::take(&mut m.away.1);
+            join(&std::mem::take(&mut m.away.0), &m.skip)
+        };
         m.asks_for(text.clone());
         let how = m.manner(true);
         self.voice_took(cx);
@@ -595,6 +709,7 @@ impl App {
                     match x {
                         Spoke::Begun => m.turns.sounds(Instant::now()),
                         Spoke::Ended(Ok(())) => {
+                            m.falls_silent();
                             m.mouth = None;
                             a.turn(cx, |t, now| t.spoke(now));
                         }

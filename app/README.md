@@ -115,7 +115,7 @@ you leave it, with Escape while nothing is read aloud. It can only be on in one 
 
 - **The words are the picture.** The talk is in the middle in place of the thread and the box. Yours appear while you say them, the part that is still a guess paler. Swarm's
   answer stands there pale and lights up word by word as you hear it, at most 4 lines at once. What was said before is in one line on top. Below runs the sound of the whole talk,
-  yours blue and Swarm's warm. After Escape the thread is there with all of it.
+  yours blue and Swarm's warm. Many services only make words final when the turn is over, so until then all of yours can be pale. After Escape the thread is there with all of it.
 - **What is lit is heard.** The app asks ALSA how much sound still waits in the loudspeaker, and [`/v1/speak`](../docs/api.md#hearing-and-speaking) says with which sound a piece of the
   text begins. Within a piece the letters share the time in which there is a sound. The rest of a piece that has begun is read from Swarm at once, because its length is needed; the next one
   waits until 4 seconds are left. While the length is not known, and with an older Swarm, the app guesses 11 letters a second.
@@ -124,9 +124,10 @@ you leave it, with Escape while nothing is read aloud. It can only be on in one 
 - **Begin to type**, and the box is back at once with what was heard. Enter sends it, and the words return. They do too when the box is empty again.
 - It draws about 30 times a second while something moves, and not at all in silence or in a hidden window. The rest of the window is not built again for that.
 - It goes round by itself. At the bottom it says whose turn it is: **Listening**, **Thinking**, **Speaking** or **Paused**. While the box is there, that is in a line at its top.
-- **A pause sends** what you said: once the words are final and the microphone heard nobody for 1.2 seconds. Quiet is what is 20 decibels softer than your voice, so with
-  steady noise nearly as loud as that it is never quiet; then it is a second without new words after the last ones became final, and never later than that. If you change them in the box, they
-  wait for Enter. Nothing is sent when nothing was said.
+- **A pause sends** what you said, if you seem to have finished: 0.2 seconds after your last voice the app [judges that](#whether-somebody-has-finished) from the sound and the words, and asks for the final
+  words. When they are there it is sent, about half a second after your last sound, and later with a Swarm or a service that is far away. If you do not seem to have finished, such as after "because", it waits
+  until 4 seconds after your last voice, and judges each new pause anew. If nobody can judge it, 2 seconds. Noise that is no voice does not count. With a voice that never pauses it is 4 seconds after the
+  last new word. If the final words do not come within 2.5 seconds, the guess is sent. If you change the words in the box, they wait for Enter. Nothing is sent when nothing was said.
 - **The answer is read** while it is written, from its first finished sentence on, with the same things left out as with **Read aloud**. So is what the Orchestrator writes
   by itself when agents end. If a command in the thread waits for your OK, the voice says that and in which task. Only a click allows it.
 - **It gets ready early**, because a Swarm on another computer is some tenths of a second away for each way. While you speak, a connection for the message is opened, and
@@ -137,7 +138,8 @@ you leave it, with Escape while nothing is read aloud. It can only be on in one 
   goes on, and it knows of it. If you speak just before the answer begins, that waits up to 1.2 seconds for your words. A fan or a keyboard holds no answer back. What you said before the first sound still counts for 2 seconds after it.
   After 5 minutes of thinking without a word the microphone goes off, and Space turns it on.
 - **To interrupt**, press Space while the box is empty, press Escape, or click what it says at the bottom. The rest of that answer is not read, and the model is told with your next message up to where you heard it. The microphone is on at once, and what is said before
-  the service is there is kept for it. While something is read nothing is heard, because that would be the loudspeaker: the microphone gives silence from the first sound on, and is off 2 seconds later.
+  the service is there is kept for it. While something is read nothing is heard, because that would be the loudspeaker: the microphone gives silence from the first sound on, and is off 2 seconds later. So Swarm cannot be stopped with the voice, and not by its own either. If the microphone is late, Swarm's last words can still come out of it afterwards: words that
+  begin in the first 1.5 seconds and are those that it said last do not count, also if you repeat them.
 - **30 seconds of silence** change nothing. After 5 minutes with the microphone on and without a word it pauses, says so, and Space goes on. What came meanwhile is read first.
 - **When a service fails** it pauses and says why. What was heard is still there: Enter sends it, and a click on "Paused" listens on. An answer that was not read to its end is in the thread.
 - **Something else can be looked at** meanwhile. A line at the bottom of the window says where voice mode is on, whose turn it is and what it hears, and a click leads back. The
@@ -146,7 +148,7 @@ you leave it, with Escape while nothing is read aloud. It can only be on in one 
 
 ### Whether somebody has finished
 
-`src/finished` says how sure it is that the person has finished speaking, and whether a sound is a voice. **Voice mode only uses the second yet**, to let somebody speak who begins just before an answer. It runs in the
+`src/finished` says how sure it is that the person has finished speaking, and whether a sound is a voice. Voice mode sends by the first, and finds pauses with the second, which also lets somebody speak who begins just before an answer. It runs in the
 app, on the processor and without a network, and nothing has to be installed.
 
 - **To ask**: keep one `Finished::new(tell)`. When a pause has lasted 0.2 seconds, call `ask(n, turn, words)` once, with all sound of the turn at 16 kHz and the words
@@ -158,7 +160,7 @@ app, on the processor and without a network, and nothing has to be installed.
   sound decides. A new language is one more list there.
 - **A voice or a noise**: `Voiced::hear` takes the next sound at 16 kHz and gives a number for every 16 milliseconds; from `VOICE` on it is a voice. That is
   [Earshot](https://github.com/pykeio/earshot). A cough, and a noise as loud as the voice, still pass for one.
-- It makes the app 12 MB larger, 9 of them the model, once voice mode uses it. `swarm-app --licenses` shows the licenses.
+- It makes the app 12 MB larger, 9 of them the model. `swarm-app --licenses` shows the licenses.
 - `go run ./bench/finished` counts both kinds of errors, compares the voice detection with loudness, and takes the time. **Its speech is made by a computer voice**, so
   it says less than a real microphone does. `bench/finished/clips.tsv` has every clip.
 
@@ -230,8 +232,8 @@ or FAIL and the reason.
   aloud word for word. It also takes the microphone away.
 - What voice mode looks like is measured in each theme: where the words, the sound and the hints are, how large, and in which color. The voice there has loud and soft words and pauses: the bars have to show them in Swarm's color, and no word may be half lit. It compares the words that are lit with what came out of the loudspeaker, and says how far they are
   apart, and how much of a core the app takes while it listens to silence, thinks and speaks. Without a graphics card Mesa draws the whole window for each picture, so moving costs far more there than on a PC.
-- Voice mode has a window of its own beside all other steps, with a Swarm, a home and a screen of its own. It talks in rounds, is cut off in each way, goes on speaking while Swarm thinks and at 12 moments between the pause and the first sound, has a service that breaks, a command that waits, another page in sight, and 30 seconds of silence while an agent works. `SWARM_APP_FORGOTTEN` lets it
-  pause after 40 seconds in place of 5 minutes. It also says what the app and Swarm add themselves: from the end of the pause to the message, and from the
+- Voice mode has a window of its own beside all other steps, with a Swarm, a home and a screen of its own. It talks in rounds, is cut off in each way, goes on speaking while Swarm thinks and at 12 moments around the pause and the first sound, has a service that breaks, a command that waits, another page in sight, and 30 seconds of silence while an agent works. `SWARM_APP_FORGOTTEN` lets it
+  pause after 40 seconds in place of 5 minutes. It also says how long after the last sound something is sent that is finished and that is not, and how long it takes from the
   first finished sentence to the request to speak.
 - A third window talks with a Swarm that is far away: 0.2 seconds for each way, and a whole way there and back for a new connection, as with `ssh`. The service and the model take as long as
   real ones did. It says when the message, the first words, the first sentence and the first sound came after the last sound of the person, with Google and both ways of ElevenLabs. It also
@@ -263,6 +265,18 @@ In these mixes the first 1 to 3 seconds of Swarm's first answer, and some second
 louder, a speech recognizer got only about a third of the person's words, so a voice can be noticed there, but not understood: Swarm has to stop first.
 
 The second needs no sound: it gives `src/own.rs` Swarm's words with mistakes, and the person's in between. `cmd/check` runs neither.
+
+## Talking over Swarm: a try
+
+    cargo run --release --example over -- ../bench/finished    # SHOW=1 says what happens when
+
+`examples/over` is **not part of the app and does not work well enough for it**. It has Swarm speak for five minutes into a made-up room, with a microphone that is late, uneven and has another clock, and somebody who
+says "wait, stop", "okay" and coughs. `ears.rs` notices a voice over Swarm's, `reel.rs` makes Swarm quiet and lets it begin again at the last comma, and `over.rs` decides from the words.
+
+- With all steps of AEC3 it became quiet for nothing 1 to 3 times in five minutes and never stopped for its own voice, but it missed 25 or 26 of 27 people who wanted to stop it. The last step of AEC3
+  takes away much of a voice that speaks at the same time.
+- Before that last step (`PLAIN` in `ears.rs`) it became quiet for nothing 3.5 to 72 times, and still missed 23 to 27 of 27. So few are noticed even with a good echo path that the rules here can be wrong too, and not only the echo.
+- What tells Swarm's voice from the person's best was to compare the waves of what is left with what was played: mostly above 0.3 for Swarm and below it for the person. How loud it is over time tells nothing.
 
 ## In a fresh copy
 
@@ -307,10 +321,10 @@ environment for agents that work on Swarm has
 | `src/growing.rs` | what of an answer can be said while it is still written |
 | `src/heard.rs` | which letter of a text that is read aloud is heard now, and how loud it is |
 | `src/echo.rs` | takes what the loudspeaker plays out of what the microphone hears, with WebRTC's AEC3 in Rust. Voice mode does not use it yet |
-| `src/own.rs` | which of the words heard while Swarm speaks are the person's. Voice mode does not use it yet |
+| `src/own.rs` | which of the words that were heard are the person's and not Swarm's. Voice mode uses it right after Swarm spoke |
 | `src/spoken.rs` | what a talk looks like. It is given the words, how loud it is and whose turn it is, and knows no thread |
 | `src/turns.rs` | voice mode: whose turn it is, and when it goes on. It knows no window, no thread and no sound |
-| `src/finished` | how sure it is that somebody has finished speaking, and whether a sound is a voice. Voice mode only uses the second yet |
+| `src/finished` | how sure it is that somebody has finished speaking, and whether a sound is a voice |
 | `examples/finished.rs` | asks that for `bench/finished`; not part of the app |
 | `src/mode.rs` | voice mode in the window: the thread, the box, the microphone and the voice do what `src/turns.rs` says |
 | `src/talk.rs` | the microphone in the box, reading an answer aloud, and what is wrong with them |
@@ -330,5 +344,6 @@ environment for agents that work on Swarm has
 | `src/text_input.rs` | the text field |
 | `src/update.rs` | a newer build of the app: seeing it, and going over to it |
 | `libs.sh` | the libraries for a fresh copy, already built |
+| `examples/over` | a try to talk over Swarm; not part of the app |
 | `examples/echo.rs`, `examples/own.rs` | measure `src/echo.rs` and `src/own.rs`; not part of the app |
 | `patches` | GPUI 0.2.2 and two libraries of it, with a small fix each; see `Cargo.toml` |

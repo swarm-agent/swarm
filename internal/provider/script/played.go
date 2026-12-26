@@ -42,7 +42,7 @@ func (p Played) Open(context.Context, provider.Setup) (provider.Chat, error) {
 	return nil, &provider.Error{Kind: provider.Bad, Text: p.Name + " has no models for agents"}
 }
 
-func (p Played) Hear(ctx context.Context, model string) (provider.Hearing, error) {
+func (p Played) Hear(ctx context.Context, model string, _ bool) (provider.Hearing, error) {
 	line, err := p.Dial(ctx, "/hear?model="+model, nil)
 	if err != nil {
 		return nil, err
@@ -58,6 +58,7 @@ type played struct {
 
 func (h *played) Rate() int                 { return HearRate }
 func (h *played) Sound(pcm []byte) error    { return h.SendBytes(pcm) }
+func (h *played) Turn() error               { return h.Send(map[string]bool{"turn": true}) }
 func (h *played) End() error                { return h.Send(map[string]bool{"end": true}) }
 func (h *played) Used() provider.VoiceUsage { return h.used }
 

@@ -20,9 +20,11 @@ import (
 const (
 	voice     = "elevenlabs" // hears and speaks here, played by the stand-in, which knows when it was asked for what
 	voiceTalk = "eleven_flash_v2_5"
-	forgotten = 40                      // seconds without a word until voice mode pauses, in place of 5 minutes
-	pause     = time.Second             // after the final words
-	quiet     = 1200 * time.Millisecond // after the last sound: then they are sent sooner
+	forgotten = 40                     // seconds without a word until voice mode pauses, in place of 5 minutes
+	pause     = time.Second            // more than the app needs to send what is finished
+	early     = 200 * time.Millisecond // after the last sound nobody asks before that whether the person has finished
+	most      = 4 * time.Second        // after it what does not seem to be finished is sent too
+	soon      = 0.8                    // seconds until what is finished is sent, on a computer that has nothing else to do; about 0.6 to 0.7 are wanted
 )
 
 // voiceButton is beside the microphone.
@@ -130,6 +132,8 @@ func (p *person) talks() {
 	p.set("orchestrator", slowly(plays(paced)))
 
 	chat := p.rounds()
+	p.finishes(chat)
+	p.hearsItself(chat)
 	p.cutsOff(chat)
 	p.goesOnSpeaking(chat)
 	p.breaks(chat)
@@ -184,7 +188,7 @@ func (p *person) rounds() (chat string) {
 	old := p.sessions()
 	p.hears(standin.Voice{Words: "what is new today and then tell me more of it"})
 	p.click(p.voiceButton())
-	var send, say float64
+	var say float64
 	n := 0
 	for i, words := range []int{4, 3, 4} {
 		p.listens()
@@ -199,11 +203,8 @@ func (p *person) rounds() (chat string) {
 		}
 		p.words <- words
 		if i == 0 {
-			time.Sleep(1100 * time.Millisecond)
+			time.Sleep(600 * time.Millisecond)
 			p.modelPicture("voice mode listens")
-			if len(p.sessions()) != len(old) {
-				fail("it was sent before the pause was over")
-			}
 			p.until("no thread was begun", func() bool {
 				for _, s := range p.sessions() {
 					if !slices.ContainsFunc(old, func(o wire.Session) bool { return o.ID == s.ID }) {
@@ -214,23 +215,13 @@ func (p *person) rounds() (chat string) {
 			})
 		}
 		m := p.said(chat, n)
-		final, _ := p.shop.Times()
 		want := []string{"what is new today", "and then more", "and then more please"}[i]
 		if m.Text != want || !m.Spoken {
 			fail("%q was said, and Swarm got %+v", want, m)
 		}
-		due := final.Add(pause)
-		if sooner := p.heardOut().Add(quiet); sooner.Before(due) {
-			due = sooner
+		if took := time.UnixMilli(m.At).Sub(p.heardOut()); took < early || took > most+700*time.Millisecond {
+			fail("it was sent %v after the last sound", took)
 		}
-		if due.Before(final) {
-			due = final
-		}
-		took := time.UnixMilli(m.At).Sub(due)
-		if took < -5*time.Millisecond {
-			fail("it was sent %v too early", -took)
-		}
-		send = max(send, float64(took.Microseconds())/1000)
 		p.speaksNow()
 		if p.count(chat) > m.N {
 			fail("it only speaks when the whole answer is there")
@@ -254,10 +245,78 @@ func (p *person) rounds() (chat string) {
 	if say == 0 {
 		fail("the time from the first sentence to the request to speak was not seen")
 	}
-	Number("end of the pause to send, ms", send, 0)
 	Number("first sentence to the request to speak, ms", say, 0)
 	p.listens()
 	return chat
+}
+
+// finishes has somebody whose words say that they have finished, and that they have not. The tones here are no speech, so
+// the sound says little about it.
+func (p *person) finishes(chat string) {
+	need(p.C.SetModel(bg, chat, plays("Good.")))
+	say := func(all string, words ...int) (wire.Message, float64) {
+		p.hears(standin.Voice{Words: all, Ends: 200 * time.Millisecond})
+		p.pauses()
+		n := p.count(chat)
+		for i, w := range words {
+			if i > 0 {
+				time.Sleep(2 * time.Second)
+			}
+			p.words <- w
+			time.Sleep(time.Duration(w) * 200 * time.Millisecond)
+		}
+		m := p.said(chat, n)
+		took := time.UnixMilli(m.At).Sub(p.heardOut()).Seconds()
+		p.hearsOut("the answer", "Good.")
+		time.Sleep(500 * time.Millisecond) // until then Escape only cuts it off
+		return m, took
+	}
+	var worst float64
+	for range 3 {
+		m, took := say("thank you", 2)
+		if worst = max(worst, took); m.Text != "thank you" {
+			fail("%q arrived", m.Text)
+		}
+	}
+	Number("somebody has finished: last sound to sent, s", worst, 0) // other windows are in the way, so no limit
+	if worst > soon+0.7 {
+		fail("what was finished was sent %.1f seconds after its last sound", worst)
+	}
+	m, took := say("start it because", 3)
+	Number("somebody has not finished: last sound to sent, s", took, 0)
+	if m.Text != "start it because" || took < most.Seconds()-0.1 || took > most.Seconds()+0.7 {
+		fail("half a sentence was sent %.1f seconds after its last sound: %q", took, m.Text)
+	}
+	if m, _ := say("start it because it breaks", 3, 2); m.Text != "start it because it breaks" {
+		fail("somebody thought for 2 seconds in the middle, and %q arrived", m.Text)
+	}
+}
+
+// hearsItself has a late microphone: Swarm's last words come out of it when it is the person's turn.
+func (p *person) hearsItself(chat string) {
+	need(p.C.SetModel(bg, chat, plays("Good. That is all.")))
+	p.hears(standin.Voice{Words: "hello there that is all what now"})
+	p.pauses()
+	n := p.count(chat)
+	p.words <- 2
+	n = p.said(chat, n).N
+	p.hearsOut("the answer", "Good. That is all.")
+	time.Sleep(300 * time.Millisecond)
+	p.words <- 3
+	time.Sleep(3 * time.Second)
+	for _, m := range need(p.C.Messages(bg, chat, n, 1000)) {
+		if m.Role == "user" {
+			fail("Swarm heard itself, and that was sent: %q", m.Text)
+		}
+	}
+	p.listens()
+	p.words <- 2
+	if m := p.said(chat, n); m.Text != "what now" {
+		fail("after Swarm heard itself %q arrived", m.Text)
+	}
+	p.hearsOut("the answer", "Good. That is all.")
+	time.Sleep(500 * time.Millisecond) // until then Escape only cuts it off
+	p.listens()
 }
 
 // cutsOff speaks itself while Swarm does, with a service that takes long to be there.
@@ -312,7 +371,7 @@ func (p *person) goesOnSpeaking(chat string) {
 		p.until(what+": the words are not the person's again", func() bool {
 			s := p.look()
 			list := p.wordsAt(s, tone, tone[1])
-			return s.isTalk(bar) && !far(s.dot(p.view), personDot) && len(list) == words && !slices.ContainsFunc(list, func(w word) bool { return !w.lit })
+			return s.isTalk(bar) && !far(s.dot(p.view), personDot) && len(list) == words
 		})
 	}
 	step := func(n int) wire.Message {
@@ -378,8 +437,8 @@ func (p *person) goesOnSpeaking(chat string) {
 	// said while Swarm speaks does not, but no half of it does either.
 	const all = "one two three four"
 	tried, during := 0, 0
-	for _, wait := range []time.Duration{900, 1000, 1100, 1150, 1200, 1250, 1300, 1400, 1600, 1800, 2000, 2200} {
-		need(p.C.SetModel(bg, chat, plays("Good. "+strings.Repeat(endless, 3))))
+	for _, wait := range []time.Duration{300, 350, 400, 450, 500, 550, 600, 650, 700, 750, 900, 1200} {
+		need(p.C.SetModel(bg, chat, plays("Good. "+strings.Repeat(endless, 12))))
 		p.listens()
 		p.hears(standin.Voice{Words: all, Late: 300 * time.Millisecond})
 		p.pauses()

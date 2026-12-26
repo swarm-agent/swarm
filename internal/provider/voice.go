@@ -11,16 +11,20 @@ import (
 // 16 bit PCM everywhere, little-endian, with one channel; the provider says the rate.
 type Hearer interface {
 	// Hear connects to the service, with a model of Status.Hears. An error is a provider.Error,
-	// as with a step.
-	Hear(ctx context.Context, model string) (Hearing, error)
+	// as with a step. With turns whoever listens says with Turn when the person has finished, so
+	// the service does not have to find that out by itself.
+	Hear(ctx context.Context, model string, turns bool) (Hearing, error)
 }
 
-// Hearing is one time of listening. One goroutine calls Sound and then End, another one Next.
+// Hearing is one time of listening. One goroutine calls Sound, Turn and then End, another one Next.
 // When ctx ends, all of them return at once.
 type Hearing interface {
 	Rate() int // of the sound that it takes, in samples a second
 	// Sound hands over the next piece, of any length but with whole samples.
 	Sound(pcm []byte) error
+	// Turn says that the person has finished for now: what is still a guess becomes final as soon
+	// as it can. More sound can follow. It can come when nothing was said.
+	Turn() error
 	// End says that no more sound comes. What is still a guess becomes final.
 	End() error
 	// Next waits for words. After End and the last of them it gives io.EOF.

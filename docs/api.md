@@ -117,7 +117,7 @@ What a provider is known to keep of the sound and the words is in its `about`. S
 
 | Line | What it is |
 | --- | --- |
-| `{"rate": 16000}` | always the first: samples a second |
+| `{"rate": 16000}` | always the first: samples a second. With `"turns": true` the sound comes in pieces, see below |
 | `{"text": "Turn on the li"}` | heard, but still a guess: it takes the place of the guess before it |
 | `{"text": "Turn on the light.", "final": true}` | this takes the place of the guess and stays. What comes next follows it. Put the pieces together as they are: spaces are in them |
 | `{"sound": "AAAB…"}` | sound to play, in base64, always whole samples |
@@ -127,6 +127,9 @@ What a provider is known to keep of the sound and the words is in its `about`. S
 
 - `POST /v1/hear`: the body is the sound, in chunks (`Transfer-Encoding: chunked`), sent as it is recorded. Wait for the `rate` before you send any. End the body when
   the person has finished, and read on: the last words become final, then comes `end`. After 30 seconds without a new word it ends by itself with `silence`: turn the microphone off.
+- `POST /v1/hear?turns=true` is for a client that finds out by itself when the person has finished. If the first line has `"turns": true` too, the body is made of pieces: four bytes, little-endian, with
+  the length of the piece, and then its sound. A piece with the length 0 says that the turn is over: what is still a guess becomes final at once, and more sound can follow. It does no harm if nothing
+  was said. An older Swarm does not say `turns`: then send the plain sound.
 - `POST /v1/speak`: the body is the text to read, all at once or in chunks while it is still written. Sound comes after the first sentence. Send only what is to be
   heard: Swarm reads everything as it is. Sound comes faster than it is played. If you read the answer only a few seconds ahead, a text that is stopped early costs less.
   To hear the first sentence sooner, begin before there is a text: Swarm then gets its connection to the service ready, which costs nothing and is not counted. It can break while it waits, so then begin again.

@@ -149,7 +149,7 @@ func transcribe(s *Server, service string, w http.ResponseWriter, r *http.Reques
 		defer warn.Stop()
 		defer over.Stop()
 	}
-	ear, heard, counted, ended := v.Ear(), 0, 0, false
+	ear, heard, counted := v.Ear(), 0, 0
 	n := s.newSound(service)
 	for {
 		_, b, err := line.Read(r.Context())
@@ -169,9 +169,6 @@ func transcribe(s *Server, service string, w http.ResponseWriter, r *http.Reques
 			s.Wrong("%s: a message has not one thing in it: %.200s", service, b)
 			return
 		}
-		if ended {
-			s.Wrong("%s: something came after the end of the sound", service)
-		}
 		if v.Fault == script.Silent {
 			continue
 		}
@@ -183,7 +180,7 @@ func transcribe(s *Server, service string, w http.ResponseWriter, r *http.Reques
 			heard += len(a.Data) / 2
 			said = s.listen(service, n, ear, a.Data)
 		} else {
-			ended = true
+			time.Sleep(v.Ends) // more sound can follow
 			said = ear.End()
 		}
 		for _, w := range said {

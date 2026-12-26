@@ -156,6 +156,8 @@ A provider can also hear and speak: `provider.Hearer` and `provider.Speaker` in 
    price list; `has` says which of them this code and this key can use. If a key allows only one of the two, leave the other list empty, and say in `Problem` which right it lacks. It is normal that a provider can do only one of the two; then it has only that interface. Without models for agents set `VoiceOnly`: then it can be connected and never be in use.
 2. **Hearing.** `Hear` opens a `plain.Socket` with `Service.Dial`, which puts the key into the head as with every request. `Rate` is what the service wants to get.
    `Next` gives each guess as all that was said since the last final piece, not only what is new, and puts the space between two final pieces at the beginning of the second.
+   `Turn` says that the person has finished for now: let the service make its guess final at once, and take more sound after it. With `turns` in `Hear` the client says that each time, so a service that
+   can leave the pauses to the client does so.
    `End` tells the service to finish. Give `io.EOF` only when it has said everything: if it hangs up before that, return `Service.Broken()`.
    Swarm waits ten seconds for the last words. A `Hearing` can have more than one `Socket`, one after the other, and Swarm sets no limit for the whole time. So if a service ends a
    connection after some minutes (Google's `gemini-transcribe-live-1` after 10), open the next one before that and send new sound there, while `Next` still takes the last words of the old one. No sound may get lost or be sent twice.
@@ -255,6 +257,8 @@ what the [documentation](https://aistudio.google.com/docs/live-api/live-transcri
 - Hearing is the Live API, with `gemini-transcribe-live-1` or `gemini-3.5-transcribe-live`. The other models to transcribe take only whole recordings.
 - A connection ends after 10 minutes. After 8:30, or when Google says `goAway`, Swarm opens the next one and changes to it in a pause; the longer none comes, the shorter it may be. After 9:30 it changes
   in any case, and only then a word can be cut in two. All sound goes to exactly one of them. Google can put a full stop where the change was.
+- When a client says that a turn is over, Google gets `audioStreamEnd`, as its page says for who finds the pauses itself. The next sound opens the stream again. Google's own detection stays on beside it, because
+  without it each noise would have to be marked as speech. How soon the final words come then is not known.
 - Speaking is a streamed interaction, with `gemini-3.8-flash-tts` or `gemini-3.8-flash-lite-tts`. The older models end on 2027-01-30, and for them Google documents no stream of plain sound. There are the 30 voices
   that Google puts first and those that the person made; without a choice it is Kore. The hundreds in Google's library are not shown.
 - When a client begins to speak, Swarm opens a connection to Google with a `HEAD` for `/` without the key, so the first sentence does not wait for one.
@@ -299,6 +303,7 @@ of the Realtime API with `gpt-live-transcribe`. **Nothing of it has been tried w
   final words of OpenAI take its place. If it never gets quieter, all stays a guess until the end. How well this finds pauses with a real microphone is not known.
 - A session ends after 60 minutes, or at the `expires_at` that OpenAI gives. After five sixths of that Swarm opens the next one and goes on there in the next pause, and one minute before
   the end also without a pause: then a word can be cut in two. All sound goes to exactly one of the two.
+- If the client says when a turn is over, Swarm ends it then, and by itself none.
 - `gpt-transcribe` is not offered: it gives no words before the end of a turn.
 - Not documented: whether an error such as no money comes before the connection or as an event (Swarm takes both), how a session says that its time is over, whether the final words
   can begin with a space, the shortest turn (Swarm fills one up to 0.1 seconds with silence), what comes for a turn without words, and whether the list of models has this one for each key that may use it.
@@ -342,6 +347,7 @@ key. It follows the documentation as it was on 2026-12-26.
 
 - **Hearing** is `/v1/speech-to-text/realtime`, with `scribe_v3_live` or `scribe_v2_realtime`. `scribe_v3` only takes whole recordings, so it is not shown. A piece becomes final
   after a pause of 1.5 seconds (`commit_strategy=vad`), or when the person ends it. The service begins after the first two seconds of sound.
+  If the client says when a turn is over, it is `commit_strategy=manual`, and each end of a turn is a commit.
 - **Speaking** with the models of v3 and v4 is `/v1/text-to-dialogue/stream-input`, which takes the text while it grows and begins at about 40 letters and 8 words.
   With `sync_alignment=true` it says which letters each piece of sound has, and clients get them as `said`.
   The others, such as `eleven_flash_v2_5`, get a request to `/v1/text-to-speech/VOICE/stream` for each piece of the text.

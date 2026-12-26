@@ -153,7 +153,7 @@ func fails(fault string) error {
 
 var errCut = &provider.Error{Kind: provider.Busy, Text: "the connection to Script was cut"}
 
-func (Provider) Hear(ctx context.Context, model string) (provider.Hearing, error) {
+func (Provider) Hear(ctx context.Context, model string, _ bool) (provider.Hearing, error) {
 	v, err := url.ParseQuery(model)
 	if err == nil {
 		err = fails(v.Get("fault"))
@@ -204,7 +204,8 @@ func (h *hearing) Sound(pcm []byte) error {
 	return h.add(func() []provider.Heard { return h.ear.Hear(pcm) }, nil)
 }
 
-func (h *hearing) End() error { return h.add(h.ear.End, io.EOF) }
+func (h *hearing) Turn() error { return h.add(h.ear.End, nil) }
+func (h *hearing) End() error  { return h.add(h.ear.End, io.EOF) }
 
 func (h *hearing) Next() (w provider.Heard, err error) {
 	for {

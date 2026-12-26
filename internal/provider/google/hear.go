@@ -41,10 +41,13 @@ const (
 	quietGuess = 4 * time.Second // then the guess is taken as it is
 )
 
+// streamEnd makes final what was said until then.
+var streamEnd = object{"realtimeInput": object{"audioStreamEnd": true}}
+
 // hears are the models that this code can use. The others do not take sound that still grows.
 var hears = map[string]bool{"gemini-transcribe-live-1": true, "gemini-3.5-transcribe-live": true}
 
-func (p Provider) Hear(ctx context.Context, model string) (provider.Hearing, error) {
+func (p Provider) Hear(ctx context.Context, model string, _ bool) (provider.Hearing, error) {
 	h := &hearing{p: p, model: model}
 	h.ctx, h.hangUp = context.WithCancel(ctx)
 	l, err := h.open()
@@ -250,12 +253,15 @@ func (h *hearing) Sound(pcm []byte) error {
 	return nil
 }
 
+// Turn is what Google wants from who finds the pauses itself. The next sound opens the stream again.
+func (h *hearing) Turn() error { return h.cut(h.now().Send(streamEnd)) }
+
 func (h *hearing) End() error { return h.stop(h.now()) }
 
 // stop ends the sound of a line. What is still a guess becomes final then.
 func (h *hearing) stop(l *line) error {
 	close(l.ended) // before Google can answer
-	return h.cut(l.Send(object{"realtimeInput": object{"audioStreamEnd": true}}))
+	return h.cut(l.Send(streamEnd))
 }
 
 // listen notes how long nobody has spoken.

@@ -1,0 +1,536 @@
+//! Measures talking over Swarm: `src/ears.rs`, `src/over.rs` and `src/reel.rs` with a loudspeaker, a room and a microphone
+//! that are made up, as the app uses them. Swarm speaks for five minutes, first while nobody says anything,
+//! and then somebody does all the time.
+//!
+//!     cargo run --release --example over -- ../bench/finished
+//!
+//! The voices are those of `bench/finished`, made by a computer. Who hears words is made up too: it gets a word if that
+//! is louder than all else in what the app sends, of the person and of Swarm, a third of a second later.
+
+#![allow(dead_code)] // not everything is measured
+mod ears;
+#[path = "../../src/echo.rs"]
+mod echo;
+#[path = "../../src/finished/mod.rs"]
+mod finished;
+#[path = "../../src/heard.rs"]
+mod heard;
+mod over;
+#[path = "../../src/own.rs"]
+mod own;
+mod reel;
+
+use std::collections::VecDeque;
+use std::f64::consts::PI;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use ears::{Ears, News};
+use heard::Course;
+use over::Over;
+use reel::Reel;
+
+const R: usize = 16_000;
+const VOICE: usize = 24_000;
+/// What the loudspeaker holds, a piece for it and one of the microphone, in seconds.
+const HOLDS: f64 = 0.08;
+const ONE: usize = VOICE / 100;
+const PIECE: usize = R / 40;
+/// The person at the microphone, and its noise, in decibels of full scale.
+const PERSON: f64 = -30.;
+const NOISE: f64 = -65.;
+/// From the end of a word until it is known.
+const KNOWN: f64 = 0.35;
+fn long() -> f64 {
+    std::env::var("LONG").ok().and_then(|l| l.parse().ok()).unwrap_or(300.)
+}
+
+struct Way {
+    name: &'static str,
+    late: f64,
+    /// Pieces come up to so much later, in bursts.
+    uneven: f64,
+    /// How much faster the clock of the microphone is, and every so many seconds the sound of so many is lost or there twice.
+    clock: f64,
+    jumps: Option<(f64, f64)>,
+    louder: f64,
+}
+
+const WAYS: [Way; 5] = [
+    Way { name: "good: 150 ms late, as loud", late: 0.15, uneven: 0., clock: 0., jumps: None, louder: 0. },
+    Way { name: "good, 10 dB louder", late: 0.15, uneven: 0., clock: 0., jumps: None, louder: 10. },
+    Way { name: "over the network, as loud", late: 0.25, uneven: 0.2, clock: -2e-4, jumps: Some((60., 0.06)), louder: 0. },
+    Way { name: "over the network, 6 dB louder", late: 0.25, uneven: 0.2, clock: -2e-4, jumps: Some((60., 0.06)), louder: 6. },
+    Way { name: "over the network, 12 dB louder", late: 0.25, uneven: 0.2, clock: -2e-4, jumps: Some((60., 0.06)), louder: 12. },
+];
+
+struct Chance(u64);
+
+impl Chance {
+    fn next(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    fn noise(&mut self) -> f64 {
+        (-2. * self.next().max(1e-12).ln()).sqrt() * (2. * PI * self.next()).cos()
+    }
+}
+
+fn db(sound: &[f32]) -> f64 {
+    10. * (sound.iter().map(|s| (*s as f64).powi(2)).sum::<f64>() / sound.len().max(1) as f64).max(1e-12).log10()
+}
+
+/// As loud as this where it is not silent.
+fn set(sound: &mut [f32], loud: f64) {
+    let most = sound.chunks(R / 50).map(db).fold(f64::MIN, f64::max);
+    let on: Vec<f32> = sound.chunks(R / 50).filter(|p| db(p) > most - 35.).flatten().copied().collect();
+    let by = 10f64.powf((loud - db(&on)) / 20.) as f32;
+    sound.iter_mut().for_each(|s| *s *= by);
+}
+
+/// One thing that is said, and when each of its words ends, in samples.
+#[derive(Clone)]
+struct Clip {
+    text: String,
+    sound: Vec<f32>,
+    words: Vec<(String, usize, usize)>,
+}
+
+fn clip(file: &Path, text: &str, loud: f64) -> Clip {
+    let mut f = claxon::FlacReader::open(file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+    let mut sound: Vec<f32> = f.samples().map(|s| s.unwrap() as f32 / 32768.).collect();
+    set(&mut sound, loud);
+    let on: Vec<usize> = sound.chunks(R / 50).enumerate().filter(|(_, p)| db(p) > loud - 25.).map(|(i, _)| i * R / 50).collect();
+    sound.drain(..on[0]);
+    let last = on[on.len() - 1] - on[0] + R / 50;
+    sound.truncate(last);
+    let on: Vec<usize> = on.iter().map(|i| i - on[0]).collect();
+    let all: Vec<&str> = text.split_whitespace().collect();
+    let letters: usize = all.iter().map(|w| w.len()).sum();
+    let mut from = 0;
+    let words = all
+        .iter()
+        .map(|w| {
+            let at = |n: usize| on[(n * (on.len() - 1) / letters.max(1)).min(on.len() - 1)];
+            let word = (w.to_string(), at(from), at(from + w.len()) + R / 50);
+            from += w.len();
+            word
+        })
+        .collect();
+    Clip { text: text.into(), sound, words }
+}
+
+fn at(sound: &VecDeque<f32>, place: f64) -> f32 {
+    let near = place.floor() as i64;
+    let first = (PI * (place - (near - 7) as f64)).sin() / PI;
+    (near - 7..=near + 8)
+        .map(|i| {
+            let x = place - i as f64;
+            let s = usize::try_from(i).ok().and_then(|i| sound.get(i)).copied().unwrap_or(0.) as f64;
+            let sin = if (i - near) & 1 == 0 { -first } else { first };
+            if x.abs() < 1e-9 { s } else { s * sin / x * (1. - (x / 8.5).powi(2)).powi(2) }
+        })
+        .sum::<f64>() as f32
+}
+
+fn room(chance: &mut Chance) -> Vec<f32> {
+    let mut way = vec![0f64; R * 25 / 100];
+    way[0] = 1.;
+    for _ in 0..12 {
+        way[(R as f64 * (0.002 + 0.03 * chance.next())) as usize] += 0.5 * (chance.next() - 0.5);
+    }
+    for (i, w) in way.iter_mut().enumerate().skip(R / 100) {
+        *w += 0.03 * chance.noise() * 10f64.powf(-3. * i as f64 / (0.4 * R as f64));
+    }
+    way.iter().map(|w| *w as f32).collect()
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Kind {
+    /// "Wait. Stop.", something else that stops it, something that does not, and a cough.
+    Stop,
+    Says,
+    Listens,
+    Cough,
+}
+
+#[derive(Default)]
+struct Found {
+    quiets: usize,
+    stops: usize,
+    /// Until it became quiet, and until it was stopped, for `Stop` and `Says`; until it was loud again for the others.
+    quiet: Vec<f64>,
+    stop: Vec<f64>,
+    says: Vec<f64>,
+    back: Vec<f64>,
+    missed: usize,
+    tried: usize,
+    /// Of what only shows that somebody listens: how often it was stopped for that.
+    wrongly: usize,
+    listens: usize,
+    lost: usize,
+    words: usize,
+    trusted: f64,
+    /// When it would have stopped to listen while it speaks.
+    deaf: Option<f64>,
+    took: f64,
+}
+
+struct Heard {
+    word: String,
+    from: usize,
+    to: usize,
+    own: bool,
+}
+
+fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)], seed: u64) -> Found {
+    let mut chance = Chance(seed);
+    let room: Vec<f32> = room(&mut chance).into_iter().rev().collect();
+    let mut f = Found::default();
+    let clock = Instant::now();
+    let when = |t: f64| clock + Duration::from_secs_f64(t + 1.);
+    let (mut ears, mut over) = (Ears::new(), Over::default());
+    // The air: what the loudspeaker gives at each moment, and that in the room, from `gone` on.
+    let mut air: Vec<f32> = vec![0.; room.len()];
+    let by = 10f64.powf((PERSON + way.louder + 23.) / 20.) as f32;
+    let samples = (long() * R as f64) as usize;
+    let mut echo: VecDeque<f32> = VecDeque::new();
+    let mut voice: Vec<f32> = vec![0.; samples + R];
+    let mut plan: Vec<(f64, Kind, Clip)> = vec![];
+    let first = &events.first().unwrap_or(&hello[0]).1.sound;
+    // They ask something before the first answer.
+    voice[R..R + first.len()].copy_from_slice(first);
+    let mut t = 10.;
+    for (kind, c) in events.iter().cycle() {
+        if t > long() - 8. || events.is_empty() {
+            break;
+        }
+        let a = (t * R as f64) as usize;
+        voice[a..a + c.sound.len()].copy_from_slice(&c.sound);
+        plan.push((t, *kind, c.clone()));
+        t += 9. + 3. * chance.next();
+    }
+
+    // The answers, one after the other.
+    let (mut n, mut reel, mut course, mut said) = (0, Reel::default(), Course::default(), String::new());
+    let begin = |n: usize| -> (Reel, Course, String, Vec<Heard>) {
+        let (mut reel, mut course, mut text, mut words, mut from) = (Reel::default(), Course::default(), String::new(), vec![], 0);
+        course.begin(VOICE as u32);
+        for c in swarm.iter().cycle().skip(n * 4 % swarm.len()).take(4) {
+            let line: VecDeque<f32> = c.sound.iter().copied().collect();
+            let mut s: Vec<i16> = (0..c.sound.len() * 3 / 2).map(|i| (at(&line, i as f64 / 1.5) * 32767.) as i16).collect();
+            s.resize((s.len() + VOICE * 3 / 10) / ONE * ONE, 0);
+            let piece = c.text.clone() + " ";
+            course.says(&piece);
+            course.came(&s, Some(&piece), |p| ((db(&p.iter().map(|s| *s as f32 / 32768.).collect::<Vec<_>>()) as f32 + 55.) / 45.).clamp(0., 1.));
+            reel.came(&s);
+            words.extend(c.words.iter().map(|(w, a, b)| Heard { word: w.clone(), from: from + a * 3 / 2, to: from + b * 3 / 2, own: true }));
+            from += s.len();
+            text += &piece;
+        }
+        course.is_over();
+        (reel, course, text, words)
+    };
+    let mut words = vec![];
+    // Which sample of the answer the loudspeaker gives, for each piece, and the words that were in the air.
+    let mut spoken: VecDeque<Heard> = VecDeque::new();
+    let mut pause = 4f64;
+    let mut speaks = false;
+    // The microphone: what it heard, not yet there.
+    let mut coming: VecDeque<(f64, Vec<i16>, usize)> = VecDeque::new();
+    let (mut took, mut last, mut shift) = (0usize, 0f64, 0f64);
+    // What the app sent, sample by sample of the microphone.
+    let mut sent: Vec<f32> = vec![0.; samples + R];
+    let mut mine: Vec<f32> = vec![0.; samples + R];
+    let mut theirs: Vec<f32> = vec![0.; samples + R];
+    let mut to_know: Vec<(f64, String)> = vec![];
+    let mut known = String::new();
+    let mut ends: Option<f64> = None;
+    let mut now_quiet: Option<f64> = None;
+    let mut event = 0;
+    let mut state: (Option<f64>, Option<f64>, Option<f64>) = (None, None, None);
+    let mut pending: Vec<Heard> = vec![];
+    for (t, _, c) in &plan {
+        for (w, a, b) in &c.words {
+            let from = (t * R as f64) as usize;
+            pending.push(Heard { word: w.clone(), from: from + a, to: from + b, own: false });
+        }
+    }
+    let mut trusted = 0usize;
+    for tick in 0..(long() * 100.) as usize {
+        let t = tick as f64 / 100.;
+        // The loudspeaker takes a piece, which is in the air when what it holds is played.
+        if !speaks && t >= pause {
+            (reel, course, said, words) = begin(n);
+            (n, speaks) = (n + 1, true);
+            over.begins(ears.voice(), when(t));
+        }
+        let mut out = vec![0f32; R / 100];
+        if speaks {
+            let was = reel.wrote();
+            let piece = reel.next(ONE, ears.is_quiet());
+            let from = reel.wrote().saturating_sub(piece.len() as u64);
+            let begun = Instant::now();
+            ears.played(&piece, VOICE as u32, (HOLDS * VOICE as f64) as u64, when(t));
+            f.took += begun.elapsed().as_secs_f64();
+            // Time goes faster here than the clock, so this place is always now.
+            course.wrote(reel.wrote(), reel.waits((HOLDS * VOICE as f64) as u64));
+            if reel.wrote() != was {
+                let place = tick * R / 100 + (HOLDS * R as f64) as usize;
+                for w in words.iter().filter(|w| w.from as u64 >= from && (w.from as u64) < from + ONE as u64) {
+                    spoken.push_back(Heard { word: w.word.clone(), from: place, to: place + (w.to - w.from) * 2 / 3, own: true });
+                }
+            }
+            for (i, o) in out.iter_mut().enumerate() {
+                let p = i as f64 * 1.5;
+                let (a, b) = (piece.get(p as usize).copied().unwrap_or(0) as f64, piece.get(p as usize + 1).copied().unwrap_or(0) as f64);
+                *o = ((a + (b - a) * p.fract()) / 32768.) as f32 * by;
+            }
+            if reel.left() == 0 && !ears.is_quiet() {
+                (speaks, pause) = (false, t + 1.5);
+                over.ends(&said, ears.is_trusted(), when(t));
+                ears.ends(when(t));
+            }
+        }
+        air.extend(&out);
+        // In the room.
+        for i in air.len() - out.len()..air.len() {
+            let mut sums = [0f32; 16];
+            for (a, b) in air[i + 1 - room.len()..=i].chunks_exact(16).zip(room.chunks_exact(16)) {
+                for i in 0..16 {
+                    sums[i] += a[i] * b[i];
+                }
+            }
+            echo.push_back(sums.iter().sum());
+        }
+        // The air is this much ahead of the clock.
+        while (took + PIECE) as f64 / R as f64 <= t - 0.01 {
+            if let Some((every, by)) = way.jumps
+                && ((took / PIECE * PIECE) as f64 / R as f64 / every).fract() < PIECE as f64 / R as f64 / every
+                && took > R
+            {
+                shift += if chance.next() < 0.5 { by } else { -by } * R as f64;
+            }
+            let mut piece = vec![];
+            for i in took..took + PIECE {
+                let place = i as f64 * (1. + way.clock) + shift;
+                let e = at(&echo, place - HOLDS * R as f64);
+                let own = voice.get(place.max(0.) as usize).copied().unwrap_or(0.);
+                (mine[i], theirs[i]) = (e, own);
+                piece.push(((e + own + (chance.noise() * 10f64.powf(NOISE / 20.)) as f32) * 32768.).clamp(-32768., 32767.) as i16);
+            }
+            let mut comes = (took + PIECE) as f64 / R as f64 + way.late;
+            if chance.next() < 0.15 {
+                comes += way.uneven * chance.next();
+            }
+            last = comes.max(last);
+            took += PIECE;
+            coming.push_back((last, piece, took));
+        }
+        while coming.front().is_some_and(|c| c.0 <= t) {
+            let Some((_, piece, end)) = coming.pop_front() else { break };
+            let begun = Instant::now();
+            let (out, news) = ears.heard(&piece, when(t));
+            f.took += begun.elapsed().as_secs_f64();
+            trusted += usize::from(ears.is_trusted());
+            let from = end.saturating_sub(out.len());
+            for (i, s) in out.iter().enumerate() {
+                sent[from + i] = *s as f32 / 32768.;
+            }
+            if let Some((_, k, c)) = plan.iter().find(|p| p.0 < t && t < p.0 + 0.026) {
+                if std::env::var("SHOW").is_ok() {
+                    println!("  {t:.2} {k:?} {} speaks {speaks}", c.text);
+                }
+            }
+            if let Some(News::Over) = news {
+                over.quiet(when(t));
+                now_quiet = Some(t + HOLDS + 0.02);
+            }
+            // Whoever hears knows a word a moment after its end.
+            let mut hears = |w: &Heard, extra: f64| {
+                let (a, b) = (w.from, w.to.min(end));
+                let part = |s: &[f32]| s[a..b].to_vec();
+                let (s, m, p) = (part(&sent), part(&mine), part(&theirs));
+                let share = |x: &[f32], late: usize| {
+                    let (sx, xx) = s.iter().skip(late).zip(x).fold((0f64, 1e-9f64), |(a, b), (s, x)| (a + (*s * *x) as f64, b + (*x * *x) as f64));
+                    (sx / xx, xx)
+                };
+                // What comes before the last step of AEC3 is not late.
+                let of = [0, 64].map(|late| share(if w.own { &m } else { &p }, late)).into_iter().max_by(|a, b| a.0.abs().total_cmp(&b.0.abs())).unwrap_or_default();
+                let whole: f64 = s.iter().map(|s| (*s as f64).powi(2)).sum();
+                let part = of.0.powi(2) * of.1;
+                let loud = 10. * (part / (b - a).max(1) as f64).max(1e-12).log10();
+                if part > 0.5 * whole && loud > -52. {
+                    to_know.push((t + extra, w.word.clone()));
+                    return true;
+                }
+                false
+            };
+            let late = 200;
+            pending.retain(|w| {
+                if w.to + late > end {
+                    return true;
+                }
+                // Of the event that is looked at, the words that are known.
+                hears(w, KNOWN);
+                false
+            });
+            while spoken.front().is_some_and(|w| w.to + late <= end) {
+                if let Some(w) = spoken.pop_front() {
+                    hears(&w, KNOWN);
+                }
+            }
+        }
+        // The words come.
+        let mut news = false;
+        to_know.retain(|(at, w)| {
+            if *at <= t {
+                known = over::join(&known, w);
+                news = true;
+                ends = Some(t + 1.);
+            }
+            *at > t
+        });
+        let last_words = ends.is_some_and(|e| e <= t);
+        if last_words {
+            ends = None;
+        }
+        if news || last_words {
+            if speaks {
+                let heard = course.heard().unwrap_or(0);
+                if let Some(own) = over.words(&known, last_words, &over::about(&said, heard), ears.is_quiet() || ears.is_trusted(), when(t)) {
+                    if std::env::var("SHOW").is_ok() {
+                        println!("  {t:6.2} stopped: {own:?} of {known:?}, trusted {}, quiet {}", ears.is_trusted(), ears.is_quiet());
+                    }
+                    ears.ends(when(t));
+                    (speaks, pause) = (false, t + 5.);
+                    f.stops += 1;
+                    state.1 = state.1.or(Some(t + HOLDS));
+                    if now_quiet.is_none() {
+                        now_quiet = Some(t + HOLDS);
+                    }
+                }
+            } else {
+                over.rest(&known, last_words, when(t));
+            }
+            if last_words {
+                known.clear();
+            }
+        }
+        if over.is_quiet() && over.goes_on(ears.voice(), when(t)) {
+            if std::env::var("SHOW").is_ok() {
+                println!("  {t:6.2} goes on, heard {known:?}");
+            }
+            ears.go_on(when(t));
+            state.2 = Some(t + HOLDS);
+        }
+        if let Some(q) = now_quiet.take() {
+            f.quiets += 1;
+            state.0 = state.0.or(Some(q));
+        }
+        if over.is_too_much() && f.deaf.is_none() {
+            f.deaf = Some(t);
+        }
+        // What came of the last event, before the next one.
+        if let Some((at, kind, c)) = plan.get(event)
+            && (t > at + 7.5 || t < *at)
+        {
+            if t < *at {
+                // For nothing: nobody spoke.
+                if t > at - 0.5 {
+                    state = (None, None, None);
+                }
+            } else {
+                match kind {
+                    Kind::Stop | Kind::Says => {
+                        f.tried += 1;
+                        match state.1 {
+                            Some(s) => {
+                                f.quiet.push(state.0.unwrap_or(s) - at);
+                                if *kind == Kind::Stop { f.stop.push(s - at) } else { f.says.push(s - at) }
+                            }
+                            None => f.missed += 1,
+                        }
+                        f.words += c.words.len();
+                    }
+                    Kind::Listens | Kind::Cough => {
+                        f.listens += 1;
+                        f.wrongly += usize::from(state.1.is_some());
+                        if let (Some(_), Some(b)) = (state.0, state.2) {
+                            f.back.push(b - at);
+                        }
+                    }
+                }
+                state = (None, None, None);
+                event += 1;
+            }
+        }
+    }
+    f.trusted = trusted as f64 / (long() * R as f64 / PIECE as f64);
+    f
+}
+
+fn middle(list: &[f64]) -> String {
+    let mut l = list.to_vec();
+    l.sort_by(f64::total_cmp);
+    if l.is_empty() { "-".into() } else { format!("{:.2} ({:.2})", l[l.len() / 2], l[l.len() - 1]) }
+}
+
+fn main() {
+    let dir = std::env::args().nth(1).expect("the folder bench/finished");
+    let dir = Path::new(&dir);
+    let list = std::fs::read_to_string(dir.join("clips.tsv")).unwrap();
+    // The last line of each file has all of its words.
+    let mut all: Vec<(String, String, String)> = vec![];
+    for l in list.lines().filter(|l| !l.starts_with('#')) {
+        let c: Vec<&str> = l.split('\t').collect();
+        let one = (c[1].to_string(), c[6].to_string(), c[8].to_string());
+        if all.last().is_some_and(|a| a.0 == one.0) { all.pop(); }
+        if c[5] == "en" { all.push(one); }
+    }
+    let get = |file: &str, loud: f64| all.iter().find(|a| a.0 == file).map(|a| clip(&dir.join("clips").join(file), &a.2, loud)).expect("a clip");
+    let swarm: Vec<Clip> = all.iter().filter(|a| a.2.split_whitespace().count() > 6).map(|a| get(&a.0, -23.)).collect();
+    let mut wait = get("b40.flac", PERSON);
+    let stop = get("a14.flac", PERSON);
+    let gap = wait.sound.len() + R / 4;
+    wait.sound.resize(gap, 0.);
+    wait.sound.extend(&stop.sound);
+    wait.words.extend(stop.words.iter().map(|(w, a, b)| (w.clone(), a + gap, b + gap)));
+    let cough = |n: &str| {
+        let mut c = clip(&dir.join("noises").join(n), "", PERSON);
+        c.sound.truncate(R * 6 / 10);
+        c.words.clear();
+        c
+    };
+    let events = vec![
+        (Kind::Stop, wait.clone()),
+        (Kind::Listens, get("a57.flac", PERSON)),
+        (Kind::Says, get("a51.flac", PERSON)),
+        (Kind::Cough, cough("cough-1.flac")),
+        (Kind::Stop, wait),
+        (Kind::Listens, get("a13.flac", PERSON)),
+        (Kind::Says, get("a42.flac", PERSON)),
+        (Kind::Cough, cough("cough-2.flac")),
+    ];
+    println!("Swarm speaks for 5 minutes. For nothing: how often it became quiet, and stopped, while nobody said anything.\nIn seconds, the middle one and the longest.\n");
+    let only = std::env::var("ONLY").ok().and_then(|o| o.parse::<usize>().ok());
+    let seeds = if only.is_some() { 1 } else { 2 };
+    for (_, way) in WAYS.iter().enumerate().filter(|(i, _)| only.is_none_or(|o| o == *i)) {
+        let runs: Vec<(Found, Found)> = std::thread::scope(|s| {
+            let all: Vec<_> = (0..seeds).map(|n| { let (swarm, events) = (&swarm, &events); s.spawn(move || (run(way, &swarm[n * 7..], &[], events, 77 + n as u64), run(way, &swarm[n * 7..], events, events, 99 + n as u64))) }).collect();
+            all.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        let sum = |f: &dyn Fn(&(Found, Found)) -> f64| runs.iter().map(f).sum::<f64>();
+        let of = |f: &dyn Fn(&Found) -> &Vec<f64>| runs.iter().flat_map(|r| f(&r.1).clone()).collect::<Vec<_>>();
+        let k = runs.len() as f64;
+        println!("{}", way.name);
+        println!("  in 5 minutes for nothing: quiet {:.1}, stopped {:.1}; echo known {:.0} % of the time", sum(&|r| r.0.quiets as f64) / k, sum(&|r| r.0.stops as f64) / k, 100. * sum(&|r| r.0.trusted) / k);
+        println!("  would not listen any more after: {:?}", runs.iter().map(|r| r.0.deaf.map(|d| d as u64)).collect::<Vec<_>>());
+        println!("  \"wait, stop\" and others: quiet {}, stopped {}, others stopped {}, missed {} of {}", middle(&of(&|f| &f.quiet)), middle(&of(&|f| &f.stop)), middle(&of(&|f| &f.says)), sum(&|r| r.1.missed as f64), sum(&|r| r.1.tried as f64));
+        println!("  \"okay\", \"yes\" and coughs: back after {}, stopped for {} of {}", middle(&of(&|f| &f.back)), sum(&|r| r.1.wrongly as f64), sum(&|r| r.1.listens as f64));
+        println!("  one core: {:.1} %", 100. * sum(&|r| r.0.took + r.1.took) / k / long() / 2.);
+    }
+}

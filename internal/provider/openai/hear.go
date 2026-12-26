@@ -30,8 +30,8 @@ const (
 // hears are the models that give words while the person speaks. gpt-transcribe waits for the end of a turn.
 func hears(model string) bool { return model == "gpt-live-transcribe" }
 
-func (p Provider) Hear(ctx context.Context, model string) (provider.Hearing, error) {
-	h := &hearing{p: p, model: model}
+func (p Provider) Hear(ctx context.Context, model string, turns bool) (provider.Hearing, error) {
+	h := &hearing{p: p, model: model, turns: turns}
 	h.ctx, h.cancel = context.WithCancel(ctx)
 	l, err := h.open()
 	if err != nil {
@@ -45,10 +45,11 @@ func (p Provider) Hear(ctx context.Context, model string) (provider.Hearing, err
 type hearing struct {
 	p      Provider
 	model  string
+	turns  bool // somebody else ends them
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	// Only for Sound and End.
+	// Only for Sound, Turn and End.
 	now   *line // takes the sound
 	next  chan opened
 	quiet quiet
@@ -67,7 +68,8 @@ type line struct {
 	*plain.Socket
 	close       context.CancelCauseFunc
 	look, force time.Time // when to look for a pause to go on in another session, and when to do it without one
-	sent        int       // samples of the open turn; only for Sound and End
+	sent        int       // samples of the open turn; only for Sound, Turn and End
+	sounds      bool      // there was more than silence in it, as sent
 
 	mu                     *sync.Mutex
 	asked, committed, done int // turns that Swarm ended, that the service knows of, and whose words are final
@@ -184,7 +186,15 @@ func (h *hearing) Sound(pcm []byte) error {
 		}
 	}
 	// Without words there is nothing to end, and noise is no turn.
-	if h.quiet.time() >= pause && l.words() {
+	l.sounds = l.sounds || h.quiet.time() == 0
+	if !h.turns && h.quiet.time() >= pause && l.words() {
+		return l.commit(false)
+	}
+	return nil
+}
+
+func (h *hearing) Turn() error {
+	if l := h.now; l.sounds || l.words() {
 		return l.commit(false)
 	}
 	return nil
@@ -249,7 +259,7 @@ func (l *line) commit(last bool) error {
 		}
 	}
 	some := l.sent > 0 // it is an error to end an empty one
-	l.sent = 0
+	l.sent, l.sounds = 0, false
 	l.mu.Lock()
 	if some {
 		l.asked++

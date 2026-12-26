@@ -24,22 +24,26 @@ const (
 	nothing = 3 * time.Second        // for the answer when all was final before
 )
 
-func (e ElevenLabs) Hear(ctx context.Context, model string) (provider.Hearing, error) {
-	line, err := dialHearing(ctx, &e.Service, model)
+func (e ElevenLabs) Hear(ctx context.Context, model string, turns bool) (provider.Hearing, error) {
+	ends := "vad"
+	if turns {
+		ends = "manual"
+	}
+	line, err := dialHearing(ctx, &e.Service, model, ends)
 	if err != nil {
 		return nil, needs(toHear, err)
 	}
 	return &hearing{Socket: line, s: &e.Service}, nil
 }
 
-func dialHearing(ctx context.Context, s *plain.Service, model string) (*plain.Socket, error) {
-	return s.Dial(ctx, "/v1/speech-to-text/realtime?audio_format=pcm_16000&commit_strategy=vad&model_id="+url.QueryEscape(model), nil)
+func dialHearing(ctx context.Context, s *plain.Service, model, ends string) (*plain.Socket, error) {
+	return s.Dial(ctx, "/v1/speech-to-text/realtime?audio_format=pcm_16000&commit_strategy="+ends+"&model_id="+url.QueryEscape(model), nil)
 }
 
 // tryHearing says whether the key may do it.
 func tryHearing(ctx context.Context, s *plain.Service) error {
 	for _, m := range plain.Hears(seller, live) {
-		line, err := dialHearing(ctx, s, m.ID)
+		line, err := dialHearing(ctx, s, m.ID, "vad")
 		if err != nil {
 			return err
 		}
@@ -105,6 +109,8 @@ func (h *hearing) send(commit bool) error {
 	}
 	return h.Send(map[string]any{"message_type": "input_audio_chunk", "audio_base_64": b, "commit": commit, "sample_rate": hearRate})
 }
+
+func (h *hearing) Turn() error { return h.send(true) }
 
 func (h *hearing) End() error {
 	h.mu.Lock()

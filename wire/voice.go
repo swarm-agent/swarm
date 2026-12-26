@@ -50,6 +50,7 @@ const (
 // VoiceNews is one line of an answer to POST /v1/hear or /v1/speak. It has one of these, and Said beside Sound.
 type VoiceNews struct {
 	Rate  int     `json:"rate,omitempty"`  // the first line: samples a second
+	Turns bool    `json:"turns,omitempty"` // with Rate: the sound has to come in frames, and an empty one ends a turn
 	Text  *string `json:"text,omitempty"`  // heard; it replaces the last text that was not final
 	Final bool    `json:"final,omitempty"` // with Text: this stays, and what comes next follows it
 	Sound []byte  `json:"sound,omitempty"` // to play, in base64

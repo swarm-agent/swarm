@@ -7,7 +7,7 @@ const OPEN: f32 = -6.;
 /// After these it often goes on, but it can also be over: "What is that for?" The sound knows it better.
 const HALF: f32 = -0.7;
 /// "When the tests are green", and nothing after it.
-const FIRST: f32 = -3.;
+pub const FIRST: f32 = -3.;
 /// This is all of a turn.
 const WHOLE: f32 = 4.;
 
@@ -33,6 +33,7 @@ const ENGLISH: Language = Language {
     half: "to of for with from in on at by about into like as is are was were be will would could should can may might must that which who when where while so then \
         maybe also this these those some any has have i we they he she let's very really just not",
     phrases: &[
+        "what is", "what are", "what was", "where is", "where are", "who is", "how is", "how are", "why is", "why are", "when is",
         "why don't you", "why don't we", "why not", "how about", "how about we", "how about you", "what about", "could you", "can you", "would you", "will you", "can we", "could we", "should we",
         "i want you to", "i want to", "i would like to", "i'd like to", "we need to", "you need to", "i need to", "i was going to", "be better to", "trying to", "i think", "i think we should", "i think you should", "we should", "you should",
         "could you maybe", "can you maybe", "we could", "so that", "such as", "for example", "as well as", "instead of", "because of", "a lot of", "kind of", "sort of", "out of the", "the thing is", "the problem is", "this idea is",

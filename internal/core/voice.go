@@ -3,6 +3,7 @@ package core
 import (
 	"cmp"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -23,6 +24,7 @@ const (
 	mostSilence = 30 * time.Second // without a new word; then hearing ends by itself
 	mostFinish  = 10 * time.Second // for the last words after the end of the sound
 	mostPause   = 30 * time.Second // for the next sound of a text that is all there
+	mostFrame   = 1 << 20          // bytes
 )
 
 var errHungUp = errors.New("the client hung up")
@@ -314,18 +316,51 @@ func (t *voicing) pieces(from io.Reader) <-chan []byte {
 	return to
 }
 
+// frames reads pieces that begin with their length, in four bytes. An empty one is a sign and no end.
+func (t *voicing) frames(from io.Reader) <-chan []byte {
+	to := make(chan []byte)
+	go func() {
+		for {
+			var n uint32
+			err := binary.Read(from, binary.LittleEndian, &n)
+			if err == io.EOF {
+				close(to)
+				return
+			}
+			b := make([]byte, min(n, mostFrame))
+			if err == nil && n > mostFrame {
+				t.hangUp(&provider.Error{Kind: provider.Bad, Text: "a piece of the sound is too long"})
+				return
+			} else if err == nil {
+				_, err = io.ReadFull(from, b)
+			}
+			if err != nil {
+				t.hangUp(errHungUp)
+				return
+			}
+			select {
+			case to <- b:
+			case <-t.ctx.Done():
+				return
+			}
+		}
+	}()
+	return to
+}
+
 // broken waits for a better reason, which the service can have sent, before it takes this one.
 func (t *voicing) broken(err error) { time.AfterFunc(2*time.Second, func() { t.hangUp(err) }) }
 
 // Hear gives words to out while sound comes in, and says how it ended: wire.Done or wire.Silence.
-// The first thing that out gets is the rate of the sound. out has to give up when its ctx ends.
-func (c *Core) Hear(ctx context.Context, sound io.Reader, out func(context.Context, wire.VoiceNews) error) (end string, err error) {
+// The first thing that out gets is the rate of the sound. out has to give up when its ctx ends. With turns
+// the sound comes in frames, and an empty one says that the person has finished for now.
+func (c *Core) Hear(ctx context.Context, sound io.Reader, turns bool, out func(context.Context, wire.VoiceNews) error) (end string, err error) {
 	t, err := c.voicing(ctx, wire.Hear)
 	if err != nil {
 		return "", err
 	}
 	defer t.end()
-	h, err := c.providers[t.who.Provider].(provider.Hearer).Hear(t.ctx, t.who.Model)
+	h, err := c.providers[t.who.Provider].(provider.Hearer).Hear(t.ctx, t.who.Model, turns)
 	if err != nil {
 		return "", t.why(err)
 	}
@@ -344,13 +379,17 @@ func (c *Core) Hear(ctx context.Context, sound io.Reader, out func(context.Conte
 	silence := time.NewTimer(mostSilence)
 	defer silence.Stop()
 	over := make(chan string, 1) // how the sound ended
-	if err := out(t.ctx, wire.VoiceNews{Rate: h.Rate()}); err != nil {
+	if err := out(t.ctx, wire.VoiceNews{Rate: h.Rate(), Turns: turns}); err != nil {
 		close(pumped)
 		return "", errHungUp
 	}
 	go func() {
 		defer close(pumped)
-		in, how := t.pieces(sound), wire.Done
+		read, how := t.pieces, wire.Done
+		if turns {
+			read = t.frames
+		}
+		in := read(sound)
 		var half []byte // of a sample
 	loop:
 		for {
@@ -358,6 +397,13 @@ func (c *Core) Hear(ctx context.Context, sound io.Reader, out func(context.Conte
 			case b, more := <-in:
 				if !more {
 					break loop
+				}
+				if turns && len(b) == 0 {
+					if err := h.Turn(); err != nil {
+						t.broken(err)
+						return
+					}
+					continue
 				}
 				b = append(half, b...)
 				n := len(b) &^ 1

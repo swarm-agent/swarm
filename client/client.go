@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -247,6 +248,16 @@ func (c *Client) Voice(ctx context.Context) (hear, speak wire.VoiceState, err er
 // that the sound has to have: wait for it before sound gives anything. To hang up, end ctx.
 func (c *Client) Hear(ctx context.Context, sound io.Reader, f func(wire.VoiceNews) error) error {
 	return c.voice(ctx, "/hear", sound, f)
+}
+
+// HearTurns is Hear for who knows when the person has finished: sound gives what Frame makes.
+func (c *Client) HearTurns(ctx context.Context, sound io.Reader, f func(wire.VoiceNews) error) error {
+	return c.voice(ctx, "/hear?turns=true", sound, f)
+}
+
+// Frame is a piece of sound for HearTurns. An empty one says that the person has finished for now.
+func Frame(pcm []byte) []byte {
+	return append(binary.LittleEndian.AppendUint32(nil, uint32(len(pcm))), pcm...)
 }
 
 // Speak sends a text, which can still grow, and calls f with the rate and then with the sound.

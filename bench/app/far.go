@@ -136,7 +136,7 @@ func (p *person) talksFar() {
 	p.git("commit", "-q", "--allow-empty", "-m", "first")
 	need(p.C.CreateProject(bg, wire.Project{Name: "Shop", Folders: []string{p.home + "/shop"}}))
 	p.set(wire.Hear, wire.VoiceSetting{Provider: "google"})
-	p.shop.Play("google", standin.Voice{Words: "what is new today what is new today", Rest: untilSure, Late: untilHear})
+	p.shop.Play("google", standin.Voice{Words: "what is new today what is new today", Rest: untilSure, Ends: untilSure - 400*time.Millisecond, Late: untilHear})
 
 	ways := []struct {
 		name string
@@ -277,10 +277,10 @@ func (p *person) breathes(chat string) {
 	m := p.said(chat, n)
 	p.until("the answer in steady noise is not said", func() bool { return !p.played.first().IsZero() })
 	p.noise.Store(0)
-	took, least := time.UnixMilli(m.At).Sub(over), 300*time.Millisecond+pause+3*way
+	took := time.UnixMilli(m.At).Sub(over)
 	Number("far away, with steady noise, last sound to sent, s", took.Seconds(), 0)
-	if m.Text != "what is new today" || took < least-60*time.Millisecond || took > least+time.Second {
-		fail("with steady noise %q was sent after %v, not %v", m.Text, took, least)
+	if m.Text != "what is new today" || took < early || took > most+4*way {
+		fail("with steady noise %q was sent after %v", m.Text, took)
 	}
 	noisy := p.played.first().Sub(time.UnixMilli(m.At))
 	Number("far away, sent to first sound, s", calm.Seconds(), 0)
