@@ -39,6 +39,7 @@ var (
 type Core struct {
 	w         *sql.Conn
 	wdb, r    *sql.DB
+	reads     reads
 	providers provider.Set
 	workshop  Workshop
 	desk      Desk
@@ -93,6 +94,11 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	c.judge.Home = dir
 	c.hub = hub{c: c, subs: map[*Sub]struct{}{}, lives: map[string]*Live{}}
 	if c.hub.head, err = head(r); err != nil {
+		wdb.Close()
+		r.Close()
+		return nil, err
+	}
+	if err = c.reads.prepare(r); err != nil {
 		wdb.Close()
 		r.Close()
 		return nil, err

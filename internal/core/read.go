@@ -38,6 +38,19 @@ const (
 	messageCols = "select session,n,step,try,role,model,text,think,calls,cut,spoken,goes_on,cut_at,at from messages"
 )
 
+// reads are what clients ask for all the time. To compile one takes SQLite longer than to run it,
+// so each is compiled only once for each connection.
+type reads struct{ session, messages *sql.Stmt }
+
+func (s *reads) prepare(r *sql.DB) (err error) {
+	if s.session, err = r.Prepare(sessionCols + " where id=?"); err != nil {
+		return err
+	}
+	// With only "limit ?" SQLite looks at the number to plan, and compiles again for each one.
+	s.messages, err = r.Prepare(messageCols + " where session=? and n>? order by n limit ?+0")
+	return err
+}
+
 func scanSession(r scanner) (s sessionRow, err error) {
 	var settles, asks string
 	err = r.Scan(&s.ID, &s.Kind, &s.Chat, &s.Project, &s.Environment, &s.Title, &s.Model, &s.Effort, &s.Repo, &s.Branch, &s.Status, &s.Error, &s.Messages, &s.Steps, &s.try, &s.base, &s.pending, &s.Created, &s.Updated,
@@ -112,7 +125,7 @@ func (c *Core) Sessions(ctx context.Context, limit int, before int64, beforeID s
 }
 
 func (c *Core) session(ctx context.Context, id string) (sessionRow, error) {
-	s, err := scanSession(c.r.QueryRowContext(context.WithoutCancel(ctx), sessionCols+" where id=?", id))
+	s, err := scanSession(c.reads.session.QueryRowContext(context.WithoutCancel(ctx), id))
 	s.spend(time.Now().UnixMilli())
 	return s, err
 }
@@ -124,10 +137,7 @@ func (c *Core) Session(ctx context.Context, id string) (wire.Session, error) {
 
 // Messages reads a session's messages after a number, oldest first.
 func (c *Core) Messages(ctx context.Context, id string, after, limit int) ([]wire.Message, error) {
-	if _, err := c.session(ctx, id); err != nil {
-		return nil, err
-	}
-	rows, err := c.r.QueryContext(ctx, messageCols+" where session=? and n>? order by n limit ?", id, after, limit)
+	rows, err := c.reads.messages.QueryContext(ctx, id, after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +150,11 @@ func (c *Core) Messages(ctx context.Context, id string, after, limit int) ([]wir
 		}
 		list = append(list, m)
 	}
-	return list, rows.Err()
+	if err := rows.Err(); err != nil || len(list) > 0 {
+		return list, err
+	}
+	_, err = c.session(ctx, id) // nothing there, or no such session
+	return list, err
 }
 
 // Events reads saved changes with after < number <= to. known is false when
