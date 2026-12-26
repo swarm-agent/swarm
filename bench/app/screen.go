@@ -37,6 +37,7 @@ type person struct {
 	good   string // the key that it takes
 	all    string // a folder for pictures of every step, if they are wanted
 	view   image.Rectangle
+	paste  image.Point // where the settings had the button for the key of the service
 }
 
 func (p *person) path(name ...string) string {

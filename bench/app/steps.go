@@ -77,9 +77,7 @@ var (
 	allow         = image.Pt(960, 475)                  // the same button once somebody is signed in
 	talk          = image.Rect(220, 0, 980, height-126) // the first conversation, above the box to write in
 	another       = image.Pt(270, 355)                  // below the provider there that is ready
-	lastKey       = image.Pt(876, 658)                  // of the last service there that takes a key
-	pasteKey      = image.Pt(984, 445)                  // of the service, after five turns of the wheel
-	modelOf       = image.Pt(900, 708)                  // of the Orchestrator below it, once that has its key
+	modelOf       = image.Pt(-84, 263)                  // of the Orchestrator, from where the service had its button for a key
 	lowest        = image.Pt(440, 302)                  // the first effort of that, once the list of models was open
 )
 
@@ -200,6 +198,29 @@ func (p *person) press(what string, in image.Rectangle, not ...image.Point) (at 
 	return
 }
 
+// lastKey finds the button for a key of the last provider that has a button, however many there
+// are and whatever they say. It comes from the end, and leaves the button less than 100 above the
+// lower edge of this part of the window.
+func (p *person) lastKey(in image.Rectangle) (at image.Point) {
+	p.wheel("5", 40)
+	p.still()
+	p.until("the last button for a key does not come down to the lower edge", func() bool {
+		if now, there := p.look().quiet(in); there && now.Y+100 > in.Max.Y {
+			at = now
+			return true
+		}
+		p.wheel("4", 1) // moves it by about 80
+		p.still()
+		return false
+	})
+	return
+}
+
+// wheel turns it down with 5 and up with 4.
+func (p *person) wheel(way string, times int) {
+	p.xdo("mousemove", "600", "400", "click", "--repeat", fmt.Sprint(times), "--delay", "10", way, "mousemove", fmt.Sprint(width/2), "2")
+}
+
 // say writes into the box of a new thread and gives the thread, once it has answered.
 func (p *person) say(text string) (chat wire.Session) {
 	old := map[string]bool{}
@@ -290,9 +311,9 @@ func (p *person) firstKey() {
 	was := p.look()
 	p.click(another)
 	p.shows("all providers", talk, was)
-	p.still()
+	at := p.lastKey(talk)
 	was = p.look()
-	p.click(lastKey)
+	p.click(at)
 	p.shows("the field for a key", talk, was)
 	wrong := "made-up-wrong-" + p.good[len(p.good)-9:]
 	seen := func(what string) {
@@ -312,7 +333,7 @@ func (p *person) firstKey() {
 	}
 	p.key("Escape")
 	p.until("the form is still open", func() bool { _, there := p.look().button(talk); return !there })
-	p.xdo("mousemove", "600", "400", "click", "--repeat", "40", "--delay", "10", "5", "mousemove", fmt.Sprint(width/2), "2")
+	p.wheel("5", 40)
 	p.still()
 }
 
@@ -547,7 +568,7 @@ func (p *person) settings() {
 	p.as("the page is not back as it was before the other theme", window, top)
 }
 
-// service is one that is connected with a key, and paged one with a page to sign in on.
+// service is the last one that is connected with a key, and paged one with a page to sign in on.
 const service, paged = "openrouter", "chatgpt"
 
 // signsIn goes the way of the browser: out to a page, and back to the app, which brings the answer
@@ -616,10 +637,9 @@ func (p *person) signsIn() {
 // connects pastes a key that is wrong and one that is right, and looks for them everywhere.
 func (p *person) connects() {
 	is := func() wire.Provider { return need(p.C.Providers(bg))[service] }
-	p.xdo("mousemove", fmt.Sprint(page.Min.X+400), "500", "click", "--repeat", "5", "--delay", "20", "5", "mousemove", fmt.Sprint(width/2), "2")
-	p.still()
+	p.paste = p.lastKey(image.Rect(page.Min.X, page.Min.Y, page.Max.X, 520)) // the models below it are in view too
 	was := p.look()
-	p.click(pasteKey)
+	p.click(p.paste)
 	p.shows("the field for a key", page, was)
 	form := p.look()
 	wrong := "made-up-wrong-" + p.good[len(p.good)-9:]
@@ -627,7 +647,7 @@ func (p *person) connects() {
 	p.key("Return")
 	red := func() bool { return p.look().reds(page) > 100 }
 	p.until("the window does not say that the key is wrong", red)
-	p.as("the field is not empty after the wrong key", image.Rect(page.Min.X, pasteKey.Y+20, page.Max.X, pasteKey.Y+70), form)
+	p.as("the field is not empty after the wrong key", image.Rect(page.Min.X, p.paste.Y+20, page.Max.X, p.paste.Y+70), form)
 	if is().Connected {
 		fail("a wrong key was kept")
 	}
@@ -641,7 +661,7 @@ func (p *person) connects() {
 	if used() != paged || !strings.HasPrefix(chosen().Model, "script/") {
 		fail("after another provider was connected %q is in use, and the Orchestrator has %q", used(), chosen().Model)
 	}
-	row := image.Rect(page.Max.X-400, pasteKey.Y-20, page.Max.X, pasteKey.Y+60)
+	row := image.Rect(page.Max.X-400, p.paste.Y-20, page.Max.X, p.paste.Y+60)
 	p.press("to use this one", row)
 	p.until("the new provider is not in use", func() bool { return used() == service && chosen().Model == "" })
 	p.until("the button to use it is still there", func() bool { _, there := p.look().button(row); return !there })
@@ -666,7 +686,7 @@ func (p *person) chooses() {
 	p.still()
 	now := func() (a wire.Agent) { p.setting("orchestrator", &a); return }
 	was := p.look()
-	p.click(modelOf)
+	p.click(p.paste.Add(modelOf))
 	p.shows("the models", page, was)
 	p.until("the end of the list of models, with the effort below it, is not in view", func() bool {
 		return p.look().accents(image.Rect(page.Min.X, 500, page.Max.X, height)) > 500

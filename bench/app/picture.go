@@ -113,10 +113,24 @@ func (p *picture) changed(old *picture, in image.Rectangle) (n int) {
 // app/src/theme.rs.
 const accent = 0x8fbbe0
 
+// fill is the color of the other buttons, on a card of that theme.
+const fill = 0x333437
+
 // button finds the lowest main button in a part of the picture, by its color.
-func (p *picture) button(in image.Rectangle) (at image.Point, ok bool) {
+func (p *picture) button(in image.Rectangle) (image.Point, bool) {
+	return p.lowest(in, 26, func(c uint32) bool { return !far(c, accent) })
+}
+
+// quiet finds the lowest of the other buttons. All of it is in view: it is 38 high, and what
+// else has its color is less.
+func (p *picture) quiet(in image.Rectangle) (image.Point, bool) {
+	return p.lowest(in, 38, func(c uint32) bool { return apart(c, fill) < 3 })
+}
+
+// lowest finds the lowest area of a color that is as wide as a button and at least this high.
+func (p *picture) lowest(in image.Rectangle, high int, has func(uint32) bool) (at image.Point, ok bool) {
 	in = in.Intersect(image.Rect(0, 0, p.w, p.h))
-	is := func(x, y int) bool { return image.Pt(x, y).In(in) && !far(p.dots[y*p.w+x], accent) }
+	is := func(x, y int) bool { return image.Pt(x, y).In(in) && has(p.dots[y*p.w+x]) }
 	for y := in.Max.Y - 1; y >= in.Min.Y; y-- {
 		for x := in.Min.X; x < in.Max.X; x++ {
 			from := x
@@ -131,7 +145,7 @@ func (p *picture) button(in image.Rectangle) (at image.Point, ok bool) {
 			for is(from, top-1) {
 				top--
 			}
-			if y-top >= 25 {
+			if y-top+1 >= high {
 				return image.Pt((from+x)/2, (y+top)/2), true
 			}
 		}
