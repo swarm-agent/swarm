@@ -10,6 +10,7 @@ Look first at [what is there](#a-service-with-a-plain-api) for a service with a 
    `Open`, and a chat that has `Step` and `Close`. With a key it also has `SetKey`, with a page
    to sign in on `SignIn`, `Answer` and `SignOut`.
 2. Add one line to `daemon` in `cmd/swarm/main.go` and one to `bench/provider`.
+   If it can hear or speak, see [Voice](#voice).
 3. Give `Status` a `Name`, one sentence `About` it, and, when it is not ready, a `Fix`: the
    app shows them to somebody who has never used it. The recommended models come from
    swarm-models with the prices.
@@ -71,6 +72,10 @@ what it needs, `internal/prices/list.json`, so that it runs without that reposit
 the copy by hand: change swarm-models, generate it, then run `go run ./internal/prices/update`,
 which reads the folder next to this one and says what is new. `checked` is the day the seller was
 last read.
+
+Models that only hear or only speak are apart, in `hear` and `speak` of their seller. They are taken from ElevenLabs, Google and OpenAI. A price can be for
+a minute of sound, for a million characters or for a million tokens, or several of these: then what the service counts decides. The recommended ones are `hear` and
+`speak` in the recommendations of swarm-models. Without them the models can be chosen, but Swarm takes none by itself. Models for a conversation are left out: they hear and speak at once, and their price for a minute covers both.
 
 Only the normal price counts, not the one for batches, for more speed or for a region. A
 model that is not in the list has no cost until it is; its steps get one at the next start.
@@ -140,6 +145,35 @@ an address, a check, the efforts, and the few fields that only it knows. The thi
 the model it is from, because another one may not take it.
 
 In `daemon` give the provider `safe.Of(NAME)` for its secret and `at(NAME)` for its address, which is empty but in a benchmark.
+
+## Voice
+
+A provider can also hear and speak: `provider.Hearer` and `provider.Speaker` in [`internal/provider/voice.go`](../internal/provider/voice.go), next to
+`provider.Keyed`. `internal/core/voice.go` does the rest: who does it, the end after silence, hanging up, counting and the cost.
+[api.md](api.md#hearing-and-speaking) has what clients see. `internal/provider/script/played.go` is the example: a whole provider with a key and only voice, in 140 lines.
+
+1. **What it has.** `Check` of `plain.Keyed` gives `Hears`, `Speaks` and `Voices` with the `Models`. `plain.Hears` and `plain.Speaks` make the lists from the
+   price list; `has` says which of them this code and this key can use. If a key allows only one of the two, leave the other list empty. It is normal that a provider can do only one of the two; then it has only that interface. Without models for agents set `VoiceOnly`: then it can be connected and never be in use.
+2. **Hearing.** `Hear` opens a `plain.Socket` with `Service.Dial`, which puts the key into the head as with every request. `Rate` is what the service wants to get.
+   `Next` gives each guess as all that was said since the last final piece, not only what is new, and puts the space between two final pieces at the beginning of the second.
+   `End` tells the service to finish. Give `io.EOF` only when it has said everything: if it hangs up before that, return `Service.Broken()`.
+   Swarm waits ten seconds for the last words. A `Hearing` can have more than one `Socket`, one after the other, and Swarm sets no limit for the whole time. So if a service ends a
+   connection after some minutes (Google's `gemini-transcribe-live-1` after 10), open the next one before that and send new sound there, while `Next` still takes the last words of the old one. No sound may get lost or be sent twice.
+3. **Speaking.** If a request takes a whole text, `plain.ReadAloud` does all of it: it cuts at the ends of sentences, and you write one request, with `Service.Stream` or `Dial`.
+   If the service takes text as it grows, implement `provider.Speaking` over a `Socket`. A provider can do both, by the model: ElevenLabs has `eleven_v4_turbo` over a socket and `eleven_flash_v2_5` with a request.
+4. **Errors** are those [above](#errors), before the first word or in the middle. Nothing is tried again: the person is there and does it. `Dial`
+   and `Socket.Read` sort what comes with a status or with the end of a socket. For an error in a message use `Socket.Failed`, which also takes the key out. If a service has words of its own, add them in `failure.go`.
+5. **What it used.** `Used` gives the tokens if the service says them. Otherwise leave it empty: Swarm counts the time of the sound and the characters itself.
+6. When `ctx` ends, everything returns at once; `Socket` and `ReadAloud` do that. Never log or keep sound or words.
+
+`Dial` takes a path behind `Base` or a whole address. With the stand-in all has to go to the address that `New` gets, so use another one of the service only if that is empty.
+
+**In the stand-in**, `bench/services/standin/voice.go` has what a service hears and which fault it has (`VoiceOf`), an `Ear` that hears a word in each tone, and sound that can be read again
+(`script.Sound`, `script.Spoken`). Its function `voiced` shows them with a made-up protocol. For a real one, write a file of your own and call it from the place that the service has in `places`; a new service gets a new place, and one with only voice does not belong into `services` of `bench/services`. `Line`
+tells `bench/voice` when Swarm hangs up. If the rate is not that of `package script`, change the sound in your place. Then add the service to `faults`, `words` and `sound` in `bench/voice/main.go`.
+
+`go run ./bench/voice` checks all of this, with the provider `script` too: `{"provider": "script", "model": "words=turn+on+the+light"}` as the setting `hear` hears these words, one in each tone
+(`script.Tone`; any loud sound of a tenth of a second does it), and `sound` is its model to speak. `&fault=` has the faults of `internal/provider/script/voice.go`. It recommends no model, so a test with only the script begins with nobody who can.
 
 ## Keys
 

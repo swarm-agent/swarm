@@ -1,5 +1,5 @@
 {
-"anthropic": {"source": "https://platform.claude.com/docs/en/about-claude/models/overview", "checked": "2026-12-25", "recommended": {"orchestrator":{"model":"claude-opus-5-6","effort":"high"},"tasks":{"model":"claude-opus-5-6","effort":"medium"}}, "models": {
+"anthropic": {"source": "https://platform.claude.com/docs/en/about-claude/models/overview", "checked": "2026-12-26", "recommended": {"orchestrator":{"model":"claude-opus-5-6","effort":"high"},"tasks":{"model":"claude-opus-5-6","effort":"medium"}}, "models": {
   "claude-fable-5": {"name":"Claude Fable 5","context":1000000,"output":128000,"rates":[{"input":10,"cache_read":1,"cache_write":12.5,"cache_write_long":20,"output":50}]},
   "claude-fable-5-1": {"name":"Claude Fable 5.1","context":1000000,"output":128000,"rates":[{"input":10,"cache_read":0.25,"cache_write":12.5,"cache_write_long":20,"output":50}]},
   "claude-fable-5-2": {"name":"Claude Fable 5.2","context":1000000,"output":128000,"rates":[{"input":8,"cache_read":0.2,"cache_write":10,"cache_write_long":16,"output":40}]},
@@ -17,6 +17,21 @@
   "claude-sonnet-5": {"name":"Claude Sonnet 5","context":1000000,"output":128000,"rates":[{"input":2,"cache_read":0.2,"cache_write":2.5,"cache_write_long":4,"output":10}]},
   "claude-sonnet-5-5": {"name":"Claude Sonnet 5.5","context":1000000,"output":128000,"rates":[{"input":2,"cache_read":0.1,"cache_write":2.5,"cache_write_long":4,"output":10}]},
   "claude-sonnet-5-6": {"name":"Claude Sonnet 5.6","context":1000000,"output":128000,"rates":[{"input":2,"cache_read":0.1,"cache_write":2.5,"cache_write_long":4,"output":10}]}
+}},
+"elevenlabs": {"source": "https://elevenlabs.io/pricing/api", "checked": "", 
+ "hear": {"recommended": "scribe_v3_live", "models": {
+  "scribe_v2_realtime": {"name":"Scribe v2 Realtime","rates":[{"minute":0.003666667}]},
+  "scribe_v3": {"name":"Scribe v3","rates":[{"minute":0.003333333}]},
+  "scribe_v3_live": {"name":"Scribe v3 Live","rates":[{"minute":0.003666667}]}
+ }},
+ 
+ "speak": {"recommended": "eleven_v4_turbo", "models": {
+  "eleven_flash_v2_5": {"name":"Eleven Flash v2.5","rates":[{"characters":40}]},
+  "eleven_v3_conversational": {"name":"Eleven v3 Conversational","rates":[{"characters":40}]},
+  "eleven_v4": {"name":"Eleven v4","rates":[{"characters":80}]},
+  "eleven_v4_turbo": {"name":"Eleven v4 Turbo","rates":[{"characters":40}]}
+ }},
+ "models": {
 }},
 "fireworks": {"source": "https://docs.fireworks.ai/serverless/pricing", "checked": "2026-12-24", "recommended": {"orchestrator":{"model":"accounts/fireworks/models/kimi-k3p1-pro","effort":"high"},"tasks":{"model":"accounts/fireworks/models/deepseek-v4p1-flash-1214","effort":"high"}}, "models": {
   "accounts/fireworks/models/deepseek-v4-flash-0731": {"name":"DeepSeek-V4-Flash-0731","context":1000000,"rates":[{"input":0.22,"cache_read":0.007,"output":0.66}]},
@@ -55,7 +70,22 @@
   "accounts/fireworks/routers/glm-5p3-fast": {"name":"GLM-5.3 Fast","context":1000000,"rates":[{"input":2.1,"cache_read":0.39,"output":6.6}]},
   "accounts/fireworks/routers/kimi-k3-fast": {"name":"Kimi K3 Fast","context":1000000,"rates":[{"input":4.5,"cache_read":0.45,"output":22.5}]}
 }},
-"google": {"source": "https://ai.google.dev/gemini-api/docs/pricing", "checked": "2026-10-22", "recommended": {"orchestrator":{"model":"gemini-4-neon","effort":"high"},"tasks":{"model":"gemini-helium","effort":"high"}}, "models": {
+"google": {"source": "https://ai.google.dev/gemini-api/docs/pricing", "checked": "2026-10-22", "recommended": {"orchestrator":{"model":"gemini-4-neon","effort":"high"},"tasks":{"model":"gemini-helium","effort":"high"}}, 
+ "hear": {"recommended": "gemini-transcribe-live-1", "models": {
+  "gemini-3.5-transcribe": {"name":"Gemini 3.5 Transcribe","rates":[{"minute":0.005,"sound_in":2,"text_out":12}]},
+  "gemini-3.5-transcribe-live": {"name":"Gemini 3.5 Transcribe Live","rates":[{"minute":0.009,"sound_in":3.5,"text_out":21}]},
+  "gemini-transcribe-1": {"name":"Gemini Transcribe 1","rates":[{"minute":0.0032,"sound_in":1.25,"text_out":7.5}]},
+  "gemini-transcribe-live-1": {"name":"Gemini Transcribe Live 1","rates":[{"minute":0.0064,"sound_in":2.5,"text_out":15}]}
+ }},
+ 
+ "speak": {"recommended": "gemini-3.8-flash-tts", "models": {
+  "gemini-2.5-flash-preview-tts": {"name":"Gemini 2.5 Flash Preview TTS","rates":[{"text_in":0.5,"sound_out":10}]},
+  "gemini-2.5-pro-preview-tts": {"name":"Gemini 2.5 Pro Preview TTS","rates":[{"text_in":1,"sound_out":20}]},
+  "gemini-3.1-flash-tts-preview": {"name":"Gemini 3.1 Flash TTS Preview","rates":[{"text_in":1,"sound_out":20}]},
+  "gemini-3.8-flash-lite-tts": {"name":"Gemini 3.8 Flash-Lite TTS","rates":[{"text_in":0.5,"sound_out":6},{"from":"2027-01-01","text_in":1,"sound_out":12}]},
+  "gemini-3.8-flash-tts": {"name":"Gemini 3.8 Flash TTS","rates":[{"text_in":0.5,"sound_out":9},{"from":"2027-01-01","text_in":1,"sound_out":18}]}
+ }},
+ "models": {
   "gemini-2.5-flash-lite": {"name":"Gemini 2.5 Flash-Lite","context":1048576,"output":65536,"rates":[{"input":0.1,"cache_read":0.01,"output":0.4}]},
   "gemini-3-flash-preview": {"name":"Gemini 3 Flash Preview","context":1048576,"output":65536,"rates":[{"input":0.5,"cache_read":0.05,"output":3}]},
   "gemini-3.1-flash-lite": {"name":"Gemini 3.1 Flash Lite","context":1048576,"output":65536,"rates":[{"input":0.25,"cache_read":0.025,"output":1.5}]},
@@ -73,7 +103,12 @@
   "gemini-robotics-er-2-preview": {"name":"Gemini Robotics ER 2 Preview","rates":[{"input":2,"output":10}]},
   "gemini-robotics-er-2-streaming-preview": {"name":"Gemini Robotics ER 2 Streaming Preview","rates":[{"input":2,"output":10}]}
 }},
-"openai": {"source": "https://developers.openai.com/api/docs/pricing", "checked": "2026-12-24", "recommended": {"orchestrator":{"model":"gpt-6.3-astra","effort":"medium"},"tasks":{"model":"gpt-6.2-sol","effort":"medium"}}, "models": {
+"openai": {"source": "https://developers.openai.com/api/docs/pricing", "checked": "2026-12-24", "recommended": {"orchestrator":{"model":"gpt-6.3-astra","effort":"medium"},"tasks":{"model":"gpt-6.2-sol","effort":"medium"}}, 
+ "hear": {"recommended": "gpt-live-transcribe", "models": {
+  "gpt-live-transcribe": {"name":"GPT-Live-Transcribe","rates":[{"minute":0.017}]},
+  "gpt-transcribe": {"name":"GPT-Transcribe","rates":[{"minute":0.0045}]}
+ }},
+ "models": {
   "gpt-4.1": {"name":"GPT 4.1","context":1047576,"output":32768,"rates":[{"input":2,"cache_read":0.5,"output":8}]},
   "gpt-4.1-mini": {"name":"GPT 4.1 Mini","context":1047576,"output":32768,"rates":[{"input":0.4,"cache_read":0.1,"output":1.6}]},
   "gpt-4.1-nano": {"name":"GPT 4.1 Nano","context":1047576,"output":32768,"rates":[{"input":0.1,"cache_read":0.025,"output":0.4}]},

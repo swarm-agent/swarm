@@ -90,6 +90,56 @@ func cost(r wire.Rate, u provider.Usage) int64 {
 	return (sum + 500) / 1000
 }
 
+// VoiceCost is the list price of hearing or speaking, which is wire.Hear or wire.Speak. Tokens count
+// first if there is a price for them, then characters, then the time.
+func VoiceCost(what, seller, model string, at time.Time, u provider.VoiceUsage) (nanos int64, known bool) {
+	from := list[seller].Hear
+	if what == wire.Speak {
+		from = list[seller].Speak
+	}
+	if from == nil {
+		return 0, false
+	}
+	m, ok := from.Models[model]
+	if !ok {
+		m, ok = from.Models[Undated(model)]
+	}
+	var r wire.VoiceRate
+	day, found := at.UTC().Format(time.DateOnly), false
+	for _, q := range m.Rates {
+		if q.From <= day && (!found || q.From > r.From) {
+			r, found = q, true
+		}
+	}
+	if !ok || !found {
+		return 0, false
+	}
+	dollars, priced := 0.0, true
+	add := func(n int64, price *float64) {
+		if n > 0 && price == nil {
+			priced = false
+		} else if n > 0 {
+			dollars += float64(n) / 1e6 * *price
+		}
+	}
+	if u.TextIn+u.SoundIn+u.TextOut+u.SoundOut > 0 {
+		add(u.TextIn, r.TextIn)
+		add(u.SoundIn, r.SoundIn)
+		add(u.TextOut, r.TextOut)
+		add(u.SoundOut, r.SoundOut)
+		if priced {
+			return int64(math.Round(dollars * 1e9)), true
+		}
+	}
+	switch {
+	case r.Characters != nil && what == wire.Speak:
+		return int64(math.Round(float64(u.Characters) * *r.Characters * 1e3)), true
+	case r.Minute != nil:
+		return int64(math.Round(u.Sound.Minutes() * *r.Minute * 1e9)), true
+	}
+	return 0, false
+}
+
 func or(p *float64, normal float64) float64 {
 	if p == nil {
 		return normal

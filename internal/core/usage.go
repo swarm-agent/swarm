@@ -16,11 +16,17 @@ const quarter = int64(15 * time.Minute / time.Millisecond) // every time zone be
 
 // count saves what a step used and cost, adds it to the totals and tells clients.
 func (t *Tx) count(s wire.Step, r provider.Reply) error {
-	s.Ended, s.Paid, s.Cost = t.now, r.Paid, price(r, t.now)
+	s.Paid, s.Cost = r.Paid, price(r, t.now)
 	s.Tokens = wire.Tokens{Input: r.Usage.Input, CacheRead: r.Usage.CacheRead, CacheWrite: r.Usage.CacheWrite, Output: r.Usage.Output}
-	if _, err := t.exec(`insert into steps(id,session,n,try,model,served,place,result,started,ended,input,cache_read,cache_write,cache_write_long,output,seller,cost,paid,used)
-		values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, newID("t"), s.Session, s.N, s.Try, s.Model, s.Served, s.Place, s.Result, s.Started, s.Ended,
-		s.Input, s.CacheRead, s.CacheWrite, r.Usage.CacheWriteLong, s.Output, r.Seller, s.Cost, s.Paid, r.Used); err != nil {
+	return t.add(s, r.Usage.CacheWriteLong, r.Seller, r.Used, 0)
+}
+
+// add saves a step whose cost is known.
+func (t *Tx) add(s wire.Step, long int64, seller string, used, soundTokens int64) error {
+	s.Ended = t.now
+	if _, err := t.exec(`insert into steps(id,session,n,try,model,served,place,result,started,ended,input,cache_read,cache_write,cache_write_long,output,seller,cost,paid,used,sound,characters,sound_tokens)
+		values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, newID("t"), s.Session, s.N, s.Try, s.Model, s.Served, s.Place, s.Result, s.Started, s.Ended,
+		s.Input, s.CacheRead, s.CacheWrite, long, s.Output, seller, s.Cost, s.Paid, used, s.Sound, s.Characters, soundTokens); err != nil {
 		return err
 	}
 	cost, unpriced := int64(0), 1
@@ -67,9 +73,10 @@ func (c *Core) priceOld() error {
 		type step struct {
 			id, seller string
 			wire.Step
-			long sql.NullInt64
+			long        sql.NullInt64
+			soundTokens int64
 		}
-		rows, err := t.conn.QueryContext(context.Background(), `select id,seller,session,model,served,place,result,paid,ended,input,cache_read,cache_write,cache_write_long,output
+		rows, err := t.conn.QueryContext(context.Background(), `select id,seller,session,model,served,place,result,paid,ended,input,cache_read,cache_write,cache_write_long,output,sound,characters,sound_tokens
 			from steps where cost is null and seller<>''`)
 		if err != nil {
 			return err
@@ -78,7 +85,7 @@ func (c *Core) priceOld() error {
 		var list []step
 		for rows.Next() {
 			var s step
-			if err := rows.Scan(&s.id, &s.seller, &s.Session, &s.Model, &s.Served, &s.Place, &s.Result, &s.Paid, &s.Ended, &s.Input, &s.CacheRead, &s.CacheWrite, &s.long, &s.Output); err != nil {
+			if err := rows.Scan(&s.id, &s.seller, &s.Session, &s.Model, &s.Served, &s.Place, &s.Result, &s.Paid, &s.Ended, &s.Input, &s.CacheRead, &s.CacheWrite, &s.long, &s.Output, &s.Sound, &s.Characters, &s.soundTokens); err != nil {
 				return err
 			}
 			if s.long.Valid || s.CacheWrite == 0 {
@@ -90,6 +97,9 @@ func (c *Core) priceOld() error {
 		}
 		for _, s := range list {
 			n, known := prices.Total(s.seller, s.Served, time.UnixMilli(s.Ended), provider.Usage{Input: s.Input, CacheRead: s.CacheRead, CacheWrite: s.CacheWrite, CacheWriteLong: s.long.Int64, Output: s.Output})
+			if s.Result == wire.Hear || s.Result == wire.Speak {
+				n, known = prices.VoiceCost(s.Result, s.seller, s.Served, time.UnixMilli(s.Ended), voiceUsage(s.Step, s.soundTokens))
+			}
 			if !known {
 				continue
 			}
@@ -135,7 +145,7 @@ var usageBy = map[string]string{
 	"day": "date(u.at/1000,'unixepoch','localtime')", "hour": "strftime('%Y-%m-%d %H:00',u.at/1000,'unixepoch','localtime')",
 	"session": "u.session", "provider": "substr(u.model,1,instr(u.model,'/')-1)", "model": "u.model", "served": "u.served",
 	"place": "u.place", "result": "u.result", "paid": "u.paid",
-	"kind": "coalesce(s.kind,'')", "project": "coalesce(s.project,'')", "chat": usageChat, "automation": "coalesce(s.automation,'')",
+	"kind": "case when u.result in ('" + wire.Hear + "','" + wire.Speak + "') then '" + wire.Voiced + "' else coalesce(s.kind,'') end", "project": "coalesce(s.project,'')", "chat": usageChat, "automation": "coalesce(s.automation,'')",
 }
 
 const usageChat = "case s.kind when 'chat' then s.id else coalesce(s.chat,'') end"

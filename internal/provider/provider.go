@@ -291,6 +291,12 @@ func (s Set) status(ctx context.Context, name string) Status {
 		best[what] = a
 	}
 	st.Recommended = best
+	if _, ok := s[name].(Hearer); ok {
+		st.Can = append(st.Can, wire.Hear)
+	}
+	if _, ok := s[name].(Speaker); ok {
+		st.Can = append(st.Can, wire.Speak)
+	}
 	return st
 }
 

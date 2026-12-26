@@ -48,16 +48,17 @@ var levels = map[string][]string{
 
 // check asks which models there are. That costs nothing, but does not say whether the
 // account may use them: a step does.
-func check(ctx context.Context, s *plain.Service) ([]provider.Model, error) {
+func check(ctx context.Context, s *plain.Service) (st provider.Status, err error) {
 	var all struct{ Models []struct{ Name string } }
 	if err := s.Get(ctx, "/models?pageSize=1000", &all); err != nil {
-		return nil, err
+		return st, err
 	}
 	there := map[string]bool{}
 	for _, m := range all.Models {
 		there[m.Name] = true
 	}
-	return plain.Models(seller, func(id string) ([]string, bool) { return levels[id], levels[id] != nil && there["models/"+id] }), nil
+	st.Models = plain.Models(seller, func(id string) ([]string, bool) { return levels[id], levels[id] != nil && there["models/"+id] })
+	return st, nil
 }
 
 func (p Provider) Open(_ context.Context, set provider.Setup) (provider.Chat, error) {

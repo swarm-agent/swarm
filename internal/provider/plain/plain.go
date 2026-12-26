@@ -195,7 +195,7 @@ func (s *Service) Stream(ctx context.Context, path string, head http.Header, bod
 			continue
 		}
 		if (err == nil || err == io.EOF) && data != nil {
-			if said := each(name, data); said == io.EOF {
+			if said := each(name, []byte(hide(string(data)))); said == io.EOF {
 				return nil
 			} else if said != nil {
 				return said

@@ -63,6 +63,7 @@ type Core struct {
 	quiet   map[string]bool  // agents that only wait
 	called  map[string]bool  // and those of them that are about to go on
 	busy    map[string]int   // what else must not be cut off
+	voices  sync.WaitGroup   // who is heard or spoken to now
 
 	// Deliver gets something when work went into a branch, or when the delivering of a project
 	// was changed; see delivery.go.
@@ -136,6 +137,7 @@ func (c *Core) Close() {
 	for _, r := range wait {
 		<-r.done
 	}
+	c.voices.Wait()
 	if err := c.hub.savePartials(); err != nil {
 		log.Printf("save half-written text: %v", err)
 	}
@@ -559,6 +561,12 @@ func (c *Core) checkSetting(ctx context.Context, s wire.Setting) error {
 			return err
 		}
 		return c.checkModel(ctx, a)
+	case wire.Hear, wire.Speak:
+		var v wire.VoiceSetting
+		if err := into(&v); err != nil {
+			return err
+		}
+		return c.checkVoice(ctx, s.Key, v)
 	}
 	return nil
 }

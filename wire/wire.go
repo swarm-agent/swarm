@@ -104,6 +104,14 @@ type Provider struct {
 	// like the settings.
 	Recommended map[string]Agent `json:"recommended,omitempty"`
 	Models      []Model          `json:"models"`
+	// Can says whether it can Hear and Speak at all, also before it is connected. Which models
+	// there are for that, and which voices, is known once it is ready.
+	Can    []string     `json:"can,omitempty"`
+	Hears  []VoiceModel `json:"hears,omitempty"`
+	Speaks []VoiceModel `json:"speaks,omitempty"`
+	Voices []Voice      `json:"voices,omitempty"`
+	// VoiceOnly says that it has no models for agents, so it can never be the one in use.
+	VoiceOnly bool `json:"voice_only,omitempty"`
 }
 
 // Use is what a person has to be told while their agents use a provider, such as whose plan that
@@ -153,9 +161,11 @@ type Model struct {
 // Seller is one maker or shop of models and what it charges. The prices are the
 // normal ones that it shows in public.
 type Seller struct {
-	Source  string            `json:"source"`  // the page they are from
-	Checked string            `json:"checked"` // the day they were read
-	Models  map[string]Priced `json:"models"`  // by the name that the service uses
+	Source  string            `json:"source"`          // the page they are from
+	Checked string            `json:"checked"`         // the day they were read
+	Hear    *VoiceList        `json:"hear,omitempty"`  // models that turn sound into words
+	Speak   *VoiceList        `json:"speak,omitempty"` // and text into sound
+	Models  map[string]Priced `json:"models"`          // by the name that the service uses
 	// Recommended has a model of this seller for "orchestrator" and for "tasks".
 	Recommended map[string]Agent `json:"recommended,omitempty"`
 }
@@ -306,12 +316,14 @@ type Step struct {
 	Model   string `json:"model"`            // what was asked for
 	Served  string `json:"served,omitempty"` // the one that answered, if the provider says so
 	Place   string `json:"place"`            // the computer it ran on
-	Result  string `json:"result"`           // ok, failed, stopped, check or shorter
+	Result  string `json:"result"`           // ok, failed, stopped, check, shorter, hear or speak
 	Paid    string `json:"paid,omitempty"`   // plan or money; empty if it is not known
 	Started int64  `json:"started"`
 	Ended   int64  `json:"ended"`
 	Tokens
-	Cost *int64 `json:"cost_nanos"` // list price in billionths of a dollar; null if it is not known
+	Sound      int64  `json:"sound_ms,omitempty"`   // of hearing and speaking, which belong to no session: how long the sound was
+	Characters int64  `json:"characters,omitempty"` // and of the text to speak
+	Cost       *int64 `json:"cost_nanos"`           // list price in billionths of a dollar; null if it is not known
 }
 
 // UsageQuery says which steps to add up and how to split them.

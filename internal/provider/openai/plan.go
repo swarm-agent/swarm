@@ -75,9 +75,10 @@ func NewPlan(safe keys.Folder, base string) *Plan {
 		About: "The GPT models with your ChatGPT plan. You sign in with ChatGPT and need Plus or Pro.",
 	})
 	p.known.Secret = func(ctx context.Context) (string, error) { return p.token(ctx, "") }
-	p.known.Check = func(ctx context.Context, s *plain.Service) ([]provider.Model, error) {
+	p.known.Check = func(ctx context.Context, s *plain.Service) (st provider.Status, err error) {
 		s.Secret = p.known.Secret // Keyed only knows the whole file
-		return models(ctx, s)
+		st.Models, err = models(ctx, s)
+		return st, err
 	}
 	return p
 }

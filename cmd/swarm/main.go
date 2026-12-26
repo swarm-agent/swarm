@@ -83,6 +83,7 @@ func main() {
 	dir := f.String("dir", filepath.Join(home, ".swarm"), "")
 	scripted := f.Bool("script-model", false, "")
 	standIn := f.String("stand-in", "", "")
+	playedVoices := f.Bool("played-voices", false, "")
 	notify := f.Bool("notify", false, "")
 	projects := f.String("home", home, "")
 	model := f.String("model", "", "")
@@ -96,7 +97,7 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "daemon":
-		err = daemon(*dir, *projects, *scripted, *notify, *standIn)
+		err = daemon(*dir, *projects, *scripted, *notify, *standIn, *playedVoices)
 	case "chat":
 		err = chat(*dir, *model, *effort, *session, strings.Join(f.Args(), " "))
 	case "do":
@@ -158,7 +159,7 @@ func lock(dir string) (*os.File, error) {
 // 32 MB of garbage or more, instead of many times a second while little is in use.
 var spare = make([]byte, 32<<20)
 
-func daemon(dir, home string, scripted, notify bool, standIn string) error {
+func daemon(dir, home string, scripted, notify bool, standIn string, playedVoices bool) error {
 	if u, err := url.Parse(standIn); err != nil || standIn != "" && u.Hostname() != "127.0.0.1" {
 		return errors.New("--stand-in is only for benchmarks on this computer") // keys go there
 	}
@@ -196,6 +197,11 @@ func daemon(dir, home string, scripted, notify bool, standIn string) error {
 	}
 	if scripted {
 		providers["script"] = script.Provider{}
+	}
+	if playedVoices && standIn != "" {
+		for name, title := range map[string]string{"played": "Played", "played-too": "Played Too"} {
+			providers[name] = script.NewPlayed(title, safe.Of(name), at(name))
+		}
 	}
 	shop, err := work.New(filepath.Join(dir, "work"))
 	if err != nil {

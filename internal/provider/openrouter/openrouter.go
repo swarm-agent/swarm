@@ -30,9 +30,9 @@ func New(key *keys.Key, base string) Provider {
 }
 
 // check asks about the key, and which models are there now and can use tools.
-func check(ctx context.Context, s *plain.Service) ([]provider.Model, error) {
+func check(ctx context.Context, s *plain.Service) (st provider.Status, err error) {
 	if err := s.Get(ctx, "/key", &struct{}{}); err != nil {
-		return nil, err
+		return st, err
 	}
 	var all struct {
 		Data []struct {
@@ -44,7 +44,7 @@ func check(ctx context.Context, s *plain.Service) ([]provider.Model, error) {
 		}
 	}
 	if err := s.Get(ctx, "/models", &all); err != nil {
-		return nil, err
+		return st, err
 	}
 	efforts := map[string][]string{}
 	for _, m := range all.Data {
@@ -60,7 +60,8 @@ func check(ctx context.Context, s *plain.Service) ([]provider.Model, error) {
 		slices.Reverse(list)
 		efforts[m.ID] = list
 	}
-	return plain.Models(seller, func(id string) ([]string, bool) { list, ok := efforts[id]; return list, ok }), nil
+	st.Models = plain.Models(seller, func(id string) ([]string, bool) { list, ok := efforts[id]; return list, ok })
+	return st, nil
 }
 
 func (p Provider) Open(_ context.Context, set provider.Setup) (provider.Chat, error) {

@@ -13,6 +13,7 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and the `fix` (a `label`, and a `command` to run or a `link` to open), how to [connect](#connecting-a-provider) it, what a person reads (`name`, `about`), the `recommended` model and effort for `orchestrator` and `tasks`, and its `models` with the `efforts` they know, their `price`, the seller and name in the price list, and `context`, the tokens they hold, which is missing if Swarm does not have to care |
 | `PUT`, `DELETE /v1/providers/{name}/key` `{key}` | keeps a key that the service takes, or removes it; see [Connecting a provider](#connecting-a-provider) |
 | `POST`, `PUT`, `DELETE /v1/providers/{name}/signin` | begins a sign-in on a page `{port}`, takes its answer `{address}`, or signs out |
+| `GET /v1/voice`, `POST /v1/hear`, `POST /v1/speak` | who hears and speaks, and the two streams for it; see [Hearing and speaking](#hearing-and-speaking) |
 | `POST /v1/sessions` `{key, title, model, effort, repo}` | makes a session. With `repo`, a folder in a Git repository on this computer, the agent has tools and works in its own copy of it; see [agents.md](agents.md). `model` is an `id` from the list above, such as `claude/opus`; without `effort` the provider decides. A `chat` without a `title` is called after its first message |
 | `GET /v1/sessions/{id}` | one session |
 | `PUT /v1/sessions/{id}/model` `{model, effort}` | chooses the model for a chat or task, idle or running, and returns the session. The step that runs now ends with the old model, and the next one uses the new one, also after tool calls or a restart. A session that waits for a limit goes on at once. The conversation stays whole, and clients get a `session` event. Only the person can do it, not a command of an agent |
@@ -32,7 +33,7 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | `POST /v1/chats/{id}/take` `{tasks}` | gives tasks to this chat |
 | `GET /v1/automations`, `POST /v1/automations` `{name, note, chat, same, project, folder, environment, after, wait, at, every, days, until, most}`, `PATCH /v1/automations/{id}`, `DELETE /v1/automations/{id}` | work that starts by itself; `every` is in milliseconds, 0 means once, and `days` are such as `mon`. With `after` it starts after work went into a project; see [Automations](#automations) and `wire.Automation` |
 | `POST /v1/automations/{id}/run`, `GET /v1/automations/{id}/runs` | start a run now; the newest 50 runs, as sessions |
-| `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value. `orchestrator` and `tasks` are `{model, effort}` for new chats and new tasks, `{}` leaves the choice to Swarm; `provider` is the name of the [provider in use](providers.md#the-provider-in-use): a `PUT` empties `orchestrator`, `tasks` and `checks`, and says no if that one is not ready or a command of an agent asks; `remembered` is the list of what every chat knows; `permissions` is `"auto"` or `"bypass"`, and `checks` is the model that looks at commands, see [agents.md](agents.md); `dev` is [dev mode](#dev-mode). A client may keep its own under its name |
+| `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value. `orchestrator` and `tasks` are `{model, effort}` for new chats and new tasks, `{}` leaves the choice to Swarm; `provider` is the name of the [provider in use](providers.md#the-provider-in-use): a `PUT` empties `orchestrator`, `tasks` and `checks`, and says no if that one is not ready or a command of an agent asks; `remembered` is the list of what every chat knows; `permissions` is `"auto"` or `"bypass"`, and `checks` is the model that looks at commands, see [agents.md](agents.md); `dev` is [dev mode](#dev-mode); `hear` and `speak` are for [voice](#hearing-and-speaking). A client may keep its own under its name |
 | `GET /v1/sessions/{id}/steps?after=0&limit=200` | the finished steps of a session with a number above `after`: model, time, tokens, cost |
 | `GET /v1/usage?since=0&by=day,served` | totals of finished steps, and `seq`, the number to follow from; see [Usage and cost](#usage-and-cost). With `session`, `project` or `chat` only those; a chat comes with its tasks |
 | `GET /v1/prices` | the price list: for each seller its models with their prices in dollars for a million tokens, the page they are from and the day they were read |
@@ -91,6 +92,51 @@ Commands of agents are refused here. There is no event when a provider changes: 
 A session or a setting can have another name of a model than its `id`: those are in `also`. It is the same model if the provider and the
 `price` are the same. A list can have hundreds
 of models, the recommended ones first, so let people search in it.
+
+## Hearing and speaking
+
+Sound is always 16 bit PCM, little-endian, with one channel. Swarm says the rate. It goes from the client to the Swarm that has the
+key, and from there to the service. Neither sound nor what was heard is saved or logged. Commands of agents are refused here.
+
+**Can somebody?** `GET /v1/voice` has `hear` and `speak`, each with `ready`, `provider`, its `name`, the `model` and the `voice`. If one is
+not `ready`, `problem` is a sentence for the person, and `do` says what helps: `connect` a provider, or `choose` one
+or a model in the settings. It costs nothing.
+
+**Who does it** are the settings `hear` `{provider, model}` and `speak` `{provider, model, voice}`. Without a `model` it is the recommended one, and
+without a `voice` the provider chooses. Without a `provider`, or with `{}`, Swarm takes the first connected one that has a recommended model, and writes it into the setting.
+After that only the person changes it, as with the [provider in use](providers.md#the-provider-in-use). What there is to choose from is in `GET /v1/providers`:
+
+- `can`: `hear`, `speak` or both, also while it is not connected. So this says which ones to offer when nobody can yet.
+- `hears` and `speaks`: the models, each with `id`, `name`, `price` and maybe `recommended`. `voices` have `id`, `name` and maybe `about`. They are
+  there when it is `ready`. The IDs go into the setting as they are, without the provider in front. A key can allow only one of the two.
+- `voice_only`: it has no models for agents, so do not offer to use it for them.
+
+**The streams.** Both take a body that can go on while the answer already comes, and answer with a line of JSON for each piece of news:
+
+| Line | What it is |
+| --- | --- |
+| `{"rate": 16000}` | always the first: samples a second |
+| `{"text": "Turn on the li"}` | heard, but still a guess: it takes the place of the guess before it |
+| `{"text": "Turn on the light.", "final": true}` | this takes the place of the guess and stays. What comes next follows it. Put the pieces together as they are: spaces are in them |
+| `{"sound": "AAAB…"}` | sound to play, in base64, always whole samples |
+| `{"end": "done"}` | the last line if all went well. `silence` if hearing ended by itself |
+| `{"error": "why", "kind": "limit", "until": 1766750000000}` | the last line if not. What came before it stays good |
+
+- `POST /v1/hear`: the body is the sound, in chunks (`Transfer-Encoding: chunked`), sent as it is recorded. Wait for the `rate` before you send any. End the body when
+  the person has finished, and read on: the last words become final, then comes `end`. After 30 seconds without a new word it ends by itself with `silence`: turn the microphone off.
+- `POST /v1/speak`: the body is the text to read, all at once or in chunks while it is still written. Sound comes after the first sentence. Send only what is to be
+  heard: Swarm reads everything as it is. Sound comes faster than it is played. If you read the answer only a few seconds ahead, a text that is stopped early costs less.
+- **To stop**, close the connection. Swarm hangs up on the service at once.
+- If nothing could begin, the status is 400 or 503 and the body is one line with `error` and `kind`. The kinds are `connect` and `choose`, as above, and those of
+  [providers.md](providers.md#errors): `sign_in` (also for no money), `limit` with `until` if that is known, `busy`, `refused` and `bad`. `error` is always for the person.
+- The answer is not cut into chunks and ends with the connection, so a simple client only reads lines.
+
+To try it, with a provider that is connected (`arecord` gives sound at that rate):
+
+    S="curl -sN --unix-socket $HOME/.swarm/swarm.sock"
+    $S http://swarm/v1/voice
+    arecord -q -t raw -f S16_LE -c 1 -r 16000 | $S -H 'Expect:' -T - -X POST http://swarm/v1/hear
+    $S http://swarm/v1/speak -d 'Good morning.'
 
 ## The live stream
 
@@ -160,6 +206,9 @@ of `cost_nanos` that a plan covers, and `unpriced` counts the steps that are mis
 With Auto, a model's look at a command of an agent is counted too: as a step of that session with
 the `result` `check` and a number below zero. So are the notes that make a [long conversation](providers.md#a-conversation-that-gets-too-long)
 shorter for the model, with the `result` `shorter`. The messages here always stay whole.
+
+Each time of hearing or speaking is one too, with the `result` `hear` or `speak` and no `session`. Split by `kind` it is `voice`. It has `sound_ms`, and
+`characters` if it was spoken. Tokens are there if the service counts them.
 
 To show totals live, load them once, follow the stream from their `seq`, and add each `step`.
 Load them again after the connection ended.

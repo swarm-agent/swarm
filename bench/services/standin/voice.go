@@ -1,0 +1,194 @@
+package standin
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/coder/websocket"
+
+	"swarm/internal/provider"
+	"swarm/internal/provider/script"
+)
+
+// Voice is what a service hears and how it fails, in no protocol. A protocol asks for it with VoiceOf,
+// listens with Ear and speaks with script.Sound at script.SpeakRate, or the same at its own rate.
+type Voice struct {
+	Words string // one for each script.Tone
+	Fault string // one of package script, or Trouble
+}
+
+// Play says what a service does from now on when it is to hear or speak.
+func (s *Server) Play(service string, v Voice) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.voice == nil {
+		s.voice = map[string]Voice{}
+	}
+	s.voice[service] = v
+}
+
+func (s *Server) VoiceOf(service string) Voice {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.voice[service]
+}
+
+func (v Voice) Ear() *script.Ear { return &script.Ear{Words: strings.Fields(v.Words)} }
+
+// Lines says how many connections to hear or speak are open at a service, and when the last one
+// ended. A protocol calls Line for each, and what that gives at its end.
+func (s *Server) Lines(service string) (open int, ended time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.open[service], s.ended[service]
+}
+
+func (s *Server) Line(service string) (end func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.open == nil {
+		s.open, s.ended = map[string]int{}, map[string]time.Time{}
+	}
+	s.open[service]++
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.open[service]--
+		s.ended[service] = time.Now()
+	}
+}
+
+// Asked notes a text that is to be spoken, and Texts gives them all.
+func (s *Server) Asked(service, text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.texts = append(s.texts, service+": "+text)
+}
+
+func (s *Server) Texts() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string{}, s.texts...)
+}
+
+// voiced is the made-up protocol of script.Played. A real one gets a file of its own.
+func voiced(s *Server, service string, w http.ResponseWriter, r *http.Request) {
+	key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	fail := func(status int, code, text string) {
+		w.WriteHeader(status)
+		json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": text}})
+	}
+	if key != s.Key(service) {
+		fail(401, "unauthorized", "Incorrect API key provided: "+key)
+		return
+	}
+	if r.URL.Path == "/voices" {
+		json.NewEncoder(w).Encode(map[string]any{"voices": []provider.Voice{{ID: "low", Name: "Low", About: "calm"}, {ID: "high", Name: "High"}}})
+		return
+	}
+	v := s.VoiceOf(service)
+	switch v.Fault {
+	case script.WrongKey:
+		fail(401, "unauthorized", "Incorrect API key provided: "+key)
+		return
+	case script.Unpaid:
+		fail(402, "insufficient_quota", "No credits are left")
+		return
+	case script.Limit:
+		w.Header().Set("Retry-After", fmt.Sprint(int(LimitTime.Seconds())))
+		fail(429, "rate_limit_exceeded", "Too many at once")
+		return
+	case script.Busy:
+		fail(503, "overloaded", "Service overloaded")
+		return
+	}
+	trouble := map[string]any{"error": map[string]any{"code": "server_error", "message": "It broke, with the key " + key}}
+	defer s.Line(service)()
+	if r.URL.Path == "/speak" {
+		var in struct{ Model, Voice, Text string }
+		if !s.Read(service, r, &in) || in.Model == "" || in.Text == "" {
+			s.Wrong("%s: a request to speak has not all it needs", service)
+		}
+		s.Asked(service, in.Voice+": "+in.Text)
+		w.Header().Set("Content-Type", "text/event-stream")
+		send := func(m any) {
+			b, _ := json.Marshal(m)
+			fmt.Fprintf(w, "data: %s\n\n", b)
+			http.NewResponseController(w).Flush()
+		}
+		if v.Fault == script.Silent {
+			<-r.Context().Done()
+			return
+		}
+		pcm := script.Sound(in.Text)
+		for i := 0; i < len(pcm) && r.Context().Err() == nil; i += 9601 { // not whole samples
+			send(map[string]any{"sound": pcm[i:min(i+9601, len(pcm))]})
+			switch v.Fault {
+			case script.Break:
+				Hang()
+			case string(Trouble):
+				send(trouble)
+				return
+			}
+		}
+		n := utf8.RuneCountInString(in.Text)
+		send(map[string]any{"tokens": map[string]int{"sound": n, "text": n}})
+		return
+	}
+	if r.URL.Path != "/hear" || r.FormValue("model") == "" {
+		s.Wrong("%s: %s is not there", service, r.URL)
+	}
+	line, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		s.Wrong("%s: %v", service, err)
+		return
+	}
+	defer line.CloseNow()
+	line.SetReadLimit(1 << 20)
+	ear, heard, words := v.Ear(), 0, 0
+	send := func(m any) {
+		b, _ := json.Marshal(m)
+		line.Write(r.Context(), websocket.MessageText, b)
+	}
+	for {
+		kind, b, err := line.Read(r.Context())
+		if err != nil {
+			return
+		}
+		if v.Fault == script.Silent {
+			continue
+		}
+		said := []provider.Heard{}
+		if kind == websocket.MessageBinary {
+			if len(b)%2 != 0 {
+				s.Wrong("%s: half a sample came", service)
+			}
+			heard += len(b) / 2
+			said = ear.Hear(b)
+		} else {
+			said = ear.End()
+		}
+		for _, w := range said {
+			send(map[string]any{"text": w.Text, "final": w.Final})
+			switch v.Fault {
+			case script.Break:
+				return
+			case string(Trouble):
+				send(trouble)
+				return
+			}
+			if w.Final {
+				words += len(strings.Fields(w.Text))
+			}
+		}
+		if kind == websocket.MessageText {
+			send(map[string]any{"tokens": map[string]int{"sound": heard * 25 / script.HearRate, "text": words}})
+			line.Close(websocket.StatusNormalClosure, "")
+			return
+		}
+	}
+}

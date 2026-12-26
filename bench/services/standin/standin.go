@@ -88,6 +88,10 @@ type Server struct {
 	holds map[string]int64
 	long  map[string]func(n int) Turn
 	watch func(r Request)
+	voice map[string]Voice // see voice.go, as the next ones
+	open  map[string]int
+	ended map[string]time.Time
+	texts []string
 }
 
 // places are the services; a new protocol adds its own.
@@ -97,6 +101,8 @@ var places = map[string]func(s *Server, service string, w http.ResponseWriter, r
 	"google":     interactions,
 	"openai":     responses,
 	"chatgpt":    responses,
+	"played":     voiced,
+	"played-too": voiced,
 }
 
 // Start needs a key for each service that is to be there.

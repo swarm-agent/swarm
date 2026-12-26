@@ -226,6 +226,56 @@ func (c *Client) Prices(ctx context.Context) (map[string]wire.Seller, error) {
 	return out.Sellers, err
 }
 
+// Voice says who would hear and who would speak now, or why nobody can.
+func (c *Client) Voice(ctx context.Context) (hear, speak wire.VoiceState, err error) {
+	var out struct{ Hear, Speak wire.VoiceState }
+	err = c.call(ctx, "GET", "/voice", nil, &out)
+	return out.Hear, out.Speak, err
+}
+
+// Hear sends sound while it comes, and calls f with every line of the answer. The first one has the rate
+// that the sound has to have: wait for it before sound gives anything. To hang up, end ctx.
+func (c *Client) Hear(ctx context.Context, sound io.Reader, f func(wire.VoiceNews) error) error {
+	return c.voice(ctx, "/hear", sound, f)
+}
+
+// Speak sends a text, which can still grow, and calls f with the rate and then with the sound.
+func (c *Client) Speak(ctx context.Context, text io.Reader, f func(wire.VoiceNews) error) error {
+	return c.voice(ctx, "/speak", text, f)
+}
+
+// VoiceFailed is what Swarm says when hearing or speaking did not work.
+type VoiceFailed struct{ wire.VoiceError }
+
+func (e *VoiceFailed) Error() string { return e.VoiceError.Error }
+
+func (c *Client) voice(ctx context.Context, path string, in io.Reader, f func(wire.VoiceNews) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "POST", "http://swarm/v1"+path, in)
+	if err != nil {
+		return err
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	d := json.NewDecoder(res.Body)
+	for {
+		var n wire.VoiceNews
+		if err := d.Decode(&n); err != nil {
+			return fmt.Errorf("the connection ended too early: %w", err)
+		}
+		if n.VoiceError != nil {
+			return &VoiceFailed{*n.VoiceError}
+		}
+		if err := f(n); err != nil || n.End != "" {
+			return err
+		}
+	}
+}
+
 // Follow calls f with every update after an event, until the connection ends.
 // Start at -1 to get only what happens from now on. text is "all", "none" or
 // session IDs with commas. To go on after an error, follow from the last event

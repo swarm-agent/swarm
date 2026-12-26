@@ -8,6 +8,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -25,7 +26,13 @@ import (
 const file = "internal/prices/list.json"
 
 // Codex is not here: swarm-models has no prices for it.
-var sellers = []string{"anthropic", "fireworks", "google", "openai", "openrouter"}
+var sellers = []string{"anthropic", "elevenlabs", "fireworks", "google", "openai", "openrouter"}
+
+// maybe are not in every swarm-models yet.
+var maybe = []string{"elevenlabs"}
+
+// voices are the sellers whose models Swarm can hear and speak with.
+var voices = []string{"elevenlabs", "google", "openai"}
 
 // model is what this needs of a model in swarm-models.
 type model struct {
@@ -36,7 +43,8 @@ type model struct {
 		Context int64 `json:"context_window_tokens"`
 		Output  int64 `json:"max_output_tokens"`
 	}
-	Modalities struct{ Output []string }
+	Status     string `json:"availability_status"`
+	Modalities struct{ Input, Output []string }
 	Pricing    struct {
 		Input   *float64 `json:"input_price_per_million_tokens"`
 		Output  *float64 `json:"output_price_per_million_tokens"`
@@ -80,12 +88,18 @@ func main() {
 		check(json.Unmarshal(b, &old))
 	}
 	for _, name := range sellers {
-		s, err := read(filepath.Join(from, "dist/v1/models", name+".json"))
+		s, err := read(filepath.Join(from, "dist/v1/models", name+".json"), slices.Contains(voices, name))
+		if errors.Is(err, os.ErrNotExist) && slices.Contains(maybe, name) {
+			fmt.Printf("%s: not there yet\n", name)
+			continue
+		}
 		if err != nil {
 			check(fmt.Errorf("%s: %w", name, err))
 		}
 		now[name] = s
-		changes(name, old[name].Models, s.Models)
+		changes(name, "models", rates(old[name].Models), rates(s.Models))
+		changes(name, "that hear", voiceRates(old[name].Hear), voiceRates(s.Hear))
+		changes(name, "that speak", voiceRates(old[name].Speak), voiceRates(s.Speak))
 	}
 	check(os.WriteFile(file, encode(now), 0o644))
 }
@@ -97,8 +111,9 @@ func check(err error) {
 	}
 }
 
-// read takes the models of one seller that write only text and have a price.
-func read(path string) (s wire.Seller, err error) {
+// read takes the models of one seller that write only text and have a price, and with voice those
+// that hear or speak.
+func read(path string, voice bool) (s wire.Seller, err error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return s, err
@@ -119,6 +134,7 @@ func read(path string) (s wire.Seller, err error) {
 		}
 	}
 	s.Models = map[string]wire.Priced{}
+	hear, speak := in.Recommended[wire.Hear].Model, in.Recommended[wire.Speak].Model
 	for _, m := range in.Models {
 		for _, from := range m.Sources {
 			if day, _, _ := strings.Cut(from.Fetched, "T"); day > s.Checked {
@@ -126,6 +142,18 @@ func read(path string) (s wire.Seller, err error) {
 			}
 			if s.Source == "" && slices.ContainsFunc(from.Fields, func(f string) bool { return strings.HasPrefix(f, "pricing") }) {
 				s.Source = from.URL
+			}
+		}
+		if voice {
+			hears, speaks := m.voice()
+			if hears || m.ID == hear {
+				s.Hear = m.add(s.Hear, wire.Hear, hear)
+			}
+			if speaks || m.ID == speak {
+				s.Speak = m.add(s.Speak, wire.Speak, speak)
+			}
+			if hears || speaks {
+				continue
 			}
 		}
 		if !slices.Equal(m.Modalities.Output, []string{"text"}) || strings.HasSuffix(m.ID, ":batch") {
@@ -148,7 +176,7 @@ func read(path string) (s wire.Seller, err error) {
 		}
 		s.Models[id] = wire.Priced{Name: m.Name, Context: or(m.Context, m.Limits.Context), Output: m.Limits.Output, Rates: rates}
 	}
-	if len(s.Models) == 0 {
+	if len(s.Models) == 0 && s.Hear == nil && s.Speak == nil {
 		return s, fmt.Errorf("no model has a price")
 	}
 	return s, nil
@@ -283,12 +311,15 @@ func brief(r wire.Rate) string {
 }
 
 // changes says what is new, so a person can see whether it makes sense.
-func changes(name string, old, now map[string]wire.Priced) {
+func changes(name, what string, old, now map[string]any) {
+	if len(old)+len(now) == 0 {
+		return
+	}
 	var added, gone, other []string
 	for _, id := range slices.Sorted(maps.Keys(now)) {
 		if o, ok := old[id]; !ok {
 			added = append(added, id)
-		} else if !reflect.DeepEqual(o.Rates, now[id].Rates) {
+		} else if !reflect.DeepEqual(o, now[id]) {
 			other = append(other, id)
 		}
 	}
@@ -297,7 +328,7 @@ func changes(name string, old, now map[string]wire.Priced) {
 			gone = append(gone, id)
 		}
 	}
-	fmt.Printf("%s: %d models\n", name, len(now))
+	fmt.Printf("%s: %d %s\n", name, len(now), what)
 	for _, l := range []struct {
 		what string
 		ids  []string
@@ -327,6 +358,24 @@ func encode(all map[string]wire.Seller) []byte {
 		fmt.Fprintf(&b, "%s: {\"source\": %s, \"checked\": %s, ", line(name), line(s.Source), line(s.Checked))
 		if len(s.Recommended) > 0 {
 			fmt.Fprintf(&b, "\"recommended\": %s, ", line(s.Recommended))
+		}
+		for _, v := range []struct {
+			what string
+			list *wire.VoiceList
+		}{{wire.Hear, s.Hear}, {wire.Speak, s.Speak}} {
+			if v.list == nil {
+				continue
+			}
+			fmt.Fprintf(&b, "\n %s: {", line(v.what))
+			if v.list.Recommended != "" {
+				fmt.Fprintf(&b, "\"recommended\": %s, ", line(v.list.Recommended))
+			}
+			b.WriteString("\"models\": {\n")
+			ids := slices.Sorted(maps.Keys(v.list.Models))
+			for j, id := range ids {
+				fmt.Fprintf(&b, "  %s: %s%s\n", line(id), line(v.list.Models[id]), comma(j, len(ids)))
+			}
+			b.WriteString(" }},\n ")
 		}
 		b.WriteString("\"models\": {\n")
 		ids := slices.Sorted(maps.Keys(s.Models))

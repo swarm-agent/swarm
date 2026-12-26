@@ -86,7 +86,8 @@ func Text(answerTo string, step, n int, think bool) string {
 }
 
 func (Provider) Status(context.Context) provider.Status {
-	return provider.Status{Connect: wire.Page, Connected: true, Name: "Script", About: "Plays a script, for benchmarks.", Ready: true, Models: []provider.Model{{ID: "tokens=20", Name: "Scripted text, not an AI"}}}
+	return provider.Status{Connect: wire.Page, Connected: true, Name: "Script", About: "Plays a script, for benchmarks.", Ready: true, Models: []provider.Model{{ID: "tokens=20", Name: "Scripted text, not an AI"}},
+		Hears: []provider.VoiceModel{{ID: "words=hello+there", Name: "Scripted words"}}, Speaks: []provider.VoiceModel{{ID: "sound", Name: "Scripted sound"}}}
 }
 
 // SignIn is there to try the way of an answer from the browser: there is nothing to sign in to.

@@ -34,16 +34,17 @@ func New(key *keys.Key, base string) Provider {
 
 // check asks which models the account has. Many of them are not for text, so only those in the
 // price list are shown.
-func check(ctx context.Context, s *plain.Service) ([]provider.Model, error) {
+func check(ctx context.Context, s *plain.Service) (st provider.Status, err error) {
 	var all struct{ Data []struct{ ID string } }
 	if err := s.Get(ctx, "/models", &all); err != nil {
-		return nil, err
+		return st, err
 	}
 	has := map[string]bool{}
 	for _, m := range all.Data {
 		has[m.ID] = true
 	}
-	return plain.Models(seller, func(id string) ([]string, bool) { return efforts(id), has[id] }), nil
+	st.Models = plain.Models(seller, func(id string) ([]string, bool) { return efforts(id), has[id] })
+	return st, nil
 }
 
 func (p Provider) Open(_ context.Context, set provider.Setup) (provider.Chat, error) {

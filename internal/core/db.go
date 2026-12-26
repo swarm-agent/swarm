@@ -236,6 +236,11 @@ create table shorter(
 `, `
 -- With rests: nobody said when there is room again, so it is only tried then.
 alter table sessions add column tries integer not null default 0;
+`, `
+-- Hearing and speaking are steps of no session, with the result hear or speak.
+alter table steps add column sound integer not null default 0;        -- milliseconds that were heard or spoken
+alter table steps add column characters integer not null default 0;   -- of the text that was spoken
+alter table steps add column sound_tokens integer not null default 0; -- part of input when hearing, of output when speaking
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

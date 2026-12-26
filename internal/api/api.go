@@ -62,6 +62,7 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		return map[string]any{"providers": c.Providers(r.Context())}, nil
 	})
 	connect(c, on, byAgent)
+	voice(c, m, on, byAgent)
 	on("GET /v1/folders", func(r *http.Request) (any, error) { return pc.Folders(r.Context()) })
 	on("GET /v1/sessions", func(r *http.Request) (any, error) {
 		limit, err := num(r, "limit", 100, 1000)
@@ -144,6 +145,9 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		s := wire.Setting{Key: r.PathValue("key")}
 		if s.Key == wire.InUse && byAgent(r.Context()) {
 			return nil, core.Refuse("only the person changes which provider is in use, not a command of an agent")
+		}
+		if (s.Key == wire.Hear || s.Key == wire.Speak) && byAgent(r.Context()) {
+			return nil, core.Refuse("only the person changes who hears and who speaks, not a command of an agent")
 		}
 		if err := body(r, &s.Value); err != nil {
 			return nil, err

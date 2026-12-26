@@ -29,9 +29,11 @@ type Keyed struct {
 	Seller  string // in the price list
 	About   string // see wire.Provider
 	KeyPage string
-	// Check asks the service something that is free, to see if the key works, and gives the
-	// models.
-	Check func(ctx context.Context, s *Service) ([]provider.Model, error)
+	// Check asks the service something that is free, to see if the key works. It gives a status with
+	// only the Models, and if there are any the Hears, Speaks and Voices that this key can use.
+	Check func(ctx context.Context, s *Service) (provider.Status, error)
+	// VoiceOnly is for a service without models for agents.
+	VoiceOnly bool
 
 	mu      sync.Mutex
 	status  provider.Status
@@ -60,7 +62,7 @@ func (k *Keyed) Status(ctx context.Context) provider.Status {
 	if key == k.of && time.Since(k.checked) < k.keep {
 		return k.status
 	}
-	models, err := k.try(ctx, key)
+	can, err := k.try(ctx, key)
 	var e *provider.Error
 	if ctx.Err() != nil || k.of == key && k.status.Ready && errors.As(err, &e) && e.Kind == provider.Busy {
 		if k.of == key {
@@ -68,11 +70,11 @@ func (k *Keyed) Status(ctx context.Context) provider.Status {
 		}
 		return k.about(provider.Status{Problem: "the check was cut off", Connected: true})
 	}
-	k.note(key, models, err)
+	k.note(key, can, err)
 	return k.status
 }
 
-func (k *Keyed) try(ctx context.Context, key string) ([]provider.Model, error) {
+func (k *Keyed) try(ctx context.Context, key string) (provider.Status, error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, checkTime, &provider.Error{Kind: provider.Busy, Text: k.Name + " did not answer in time"})
 	defer cancel()
 	s := k.Service
@@ -80,9 +82,9 @@ func (k *Keyed) try(ctx context.Context, key string) ([]provider.Model, error) {
 	return k.Check(ctx, &s)
 }
 
-func (k *Keyed) note(key string, models []provider.Model, err error) {
+func (k *Keyed) note(key string, can provider.Status, err error) {
 	k.of, k.checked, k.keep = key, time.Now(), recheckReady
-	k.status = provider.Status{Connected: true, Ready: err == nil, Models: models}
+	k.status = provider.Status{Connected: true, Ready: err == nil, Models: can.Models, Hears: can.Hears, Speaks: can.Speaks, Voices: can.Voices}
 	if err != nil {
 		k.status.Problem, k.keep = err.Error(), recheckBusy
 		var e *provider.Error
@@ -94,7 +96,7 @@ func (k *Keyed) note(key string, models []provider.Model, err error) {
 }
 
 func (k *Keyed) about(s provider.Status) provider.Status {
-	s.Name, s.About, s.KeyPage, s.Connect = k.Name, k.About, k.KeyPage, wire.Key
+	s.Name, s.About, s.KeyPage, s.Connect, s.VoiceOnly = k.Name, k.About, k.KeyPage, wire.Key, k.VoiceOnly
 	s.Recommended = maps.Clone(prices.List()[k.Seller].Recommended)
 	if s.Ready { // an account can have fewer models
 		maps.DeleteFunc(s.Recommended, func(_ string, a wire.Agent) bool {
@@ -117,7 +119,7 @@ func (k *Keyed) SetKey(ctx context.Context, key string) error {
 	if key == "" {
 		return k.Key.Set("")
 	}
-	models, err := k.try(ctx, key)
+	can, err := k.try(ctx, key)
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
@@ -130,7 +132,7 @@ func (k *Keyed) SetKey(ctx context.Context, key string) error {
 	if err := k.Key.Set(key); err != nil {
 		return err
 	}
-	k.note(key, models, err)
+	k.note(key, can, err)
 	return nil
 }
 

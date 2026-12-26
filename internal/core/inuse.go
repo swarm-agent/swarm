@@ -84,6 +84,11 @@ func (c *Core) settle(ctx context.Context) {
 	if _, err := c.inUse(ctx); err != nil && ctx.Err() == nil {
 		log.Printf("find the provider in use: %v", err)
 	}
+	for _, what := range []string{wire.Hear, wire.Speak} {
+		if _, err := c.voiceSetting(ctx, what); err != nil && ctx.Err() == nil {
+			log.Printf("find who can %s: %v", what, err)
+		}
+	}
 }
 
 // recommended is the model that the provider in use recommends, for when the person chose
@@ -99,7 +104,7 @@ func (c *Core) recommended(ctx context.Context, what string) (a wire.Agent, err 
 			if p.Ready && len(p.Recommended) > 0 {
 				return a, refuse("several providers are ready, and none is in use yet: %s", howToChoose)
 			}
-			if p.Problem != "" && (p.Connected || p.Connect == wire.Program) { // the others are only not used
+			if p.Problem != "" && !p.VoiceOnly && (p.Connected || p.Connect == wire.Program) { // the others are only not used
 				why = p.Problem
 			}
 		}
@@ -121,6 +126,9 @@ func (c *Core) recommended(ctx context.Context, what string) (a wire.Agent, err 
 
 // checkUse refuses a provider that new work could not begin with.
 func checkUse(p provider.Status) error {
+	if p.VoiceOnly {
+		return refuse("%s has no models for agents, only for hearing and speaking", p.Name)
+	}
 	if !p.Ready {
 		return refuse("%s cannot be used now: %s", p.Name, p.Problem)
 	}

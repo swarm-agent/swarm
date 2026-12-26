@@ -33,13 +33,14 @@ func New(key *keys.Key, base string) Provider {
 
 // check only looks if the service takes the key. What else it says is not in its
 // documentation, so nothing depends on that.
-func check(ctx context.Context, s *plain.Service) ([]provider.Model, error) {
-	err := s.Get(ctx, "/models", &struct{}{})
+func check(ctx context.Context, s *plain.Service) (st provider.Status, err error) {
+	err = s.Get(ctx, "/models", &struct{}{})
 	var e *provider.Error
 	if err != nil && !(errors.As(err, &e) && e.Kind == provider.Bad) {
-		return nil, err
+		return st, err
 	}
-	return plain.Models(seller, func(id string) ([]string, bool) { return efforts(id), true }), nil
+	st.Models = plain.Models(seller, func(id string) ([]string, bool) { return efforts(id), true })
+	return st, nil
 }
 
 // efforts are those that differ, by https://docs.fireworks.ai/api-reference/post-chatcompletions.
