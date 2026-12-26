@@ -52,9 +52,13 @@ func (p *person) isThread() {
 
 // word is one of those on the screen.
 type word struct {
-	at  image.Rectangle
-	lit bool
+	at   image.Rectangle
+	lit  bool
+	inks []int // how far each letter, or some that touch, is from what is behind it
 }
+
+// half says whether some letters are far paler than others. An edge that is not sharp takes a little.
+func (w word) half() bool { return float64(slices.Min(w.inks)) < 0.6*float64(slices.Max(w.inks)) }
 
 func mixed(a, b uint32, k float64) (c uint32) {
 	for i := 0; i < 24; i += 8 {
@@ -77,10 +81,11 @@ func (p *person) wordsAt(s *picture, tone [4]uint32, color uint32) (list []word)
 		var now *word
 		gap := 0
 		for x := left.Dx() + 5; x < p.view.Dx()-right.Dx()-5; x++ {
-			ink, lit := false, false
+			ink, lit, most := false, false, 0
 			for y := y0; y < y1; y++ {
 				c := s.at(x, y)
-				ink = ink || apart(c, tone[0]) > 40
+				most = max(most, apart(c, tone[0]))
+				ink = most > 40
 				lit = lit || apart(c, color) < 12
 			}
 			if !ink {
@@ -90,7 +95,13 @@ func (p *person) wordsAt(s *picture, tone [4]uint32, color uint32) (list []word)
 			if now == nil || float64(gap) > size*0.13 {
 				list = append(list, word{at: image.Rect(x, y0, x, y1)})
 				now = &list[len(list)-1]
+				gap = 1
 			}
+			if gap > 0 {
+				now.inks = append(now.inks, 0)
+			}
+			last := &now.inks[len(now.inks)-1]
+			*last = max(*last, most)
 			gap, now.at.Max.X, now.lit = 0, x+1, now.lit || lit
 		}
 	}
@@ -241,17 +252,19 @@ func (p *person) showsBoth() {
 func (p *person) lightsUp() {
 	tone := tones["graphite"]
 	all := strings.Fields(shortly)
-	begins := []int{} // letters before each word
+	begins := []int{} // letters of the loudspeaker before each word
 	for i := range all {
-		begins = append(begins, len(strings.Join(all[:i], " "))+min(i, 1))
+		begins = append(begins, len(standin.Voice{Drawl: drawl}.Drawn(strings.Join(all[:i], " ")+" "[:min(i, 1)])))
 	}
 	var early, late float64 // in milliseconds
 	var ahead, behind, seen int
-	both := false
+	both, shaped := false, false
 	p.until("the answer did not light up to its end", func() bool {
 		before := p.played.taken()
-		list := p.wordsAt(p.look(), tone, tone[2])
-		said := float64(before+p.played.taken()) / 2 / drawl
+		s := p.look()
+		list := p.wordsAt(s, tone, tone[2])
+		said := float64(before+p.played.taken()) / 2
+		shaped = shaped || s.hasShape(p.view)
 		if len(list) != len(all) {
 			return seen > 20
 		}
@@ -264,6 +277,9 @@ func (p *person) lightsUp() {
 		for i, w := range list {
 			if w.lit != (i < lit) {
 				fail("word %d of the answer is lit, and one before it is not", i+1)
+			}
+			if w.half() {
+				fail("word %d of the answer is half lit: its letters are %v from what is behind them", i+1, w.inks)
 			}
 		}
 		if lit == len(all)/4 && !both {
@@ -278,10 +294,10 @@ func (p *person) lightsUp() {
 		}
 		ahead, behind = max(ahead, lit-due), max(behind, due-lit)
 		if lit > 0 { // the last lit one begins after what was said
-			early = max(early, (float64(begins[lit-1])-said)*10*drawl)
+			early = max(early, (float64(begins[lit-1])-said)*10)
 		}
 		if lit < len(all) {
-			late = max(late, (said-float64(begins[lit]))*10*drawl)
+			late = max(late, (said-float64(begins[lit]))*10)
 		}
 		return lit == len(all)
 	})
@@ -292,6 +308,32 @@ func (p *person) lightsUp() {
 	if seen < 20 || ahead > 1 || behind > 2 {
 		fail("the words that are lit are up to %d ahead of the voice and %d behind it, in %d looks", ahead, behind, seen)
 	}
+	if !shaped {
+		fail("the bars do not show loud and soft words of Swarm and a flat pause between them")
+	}
+}
+
+// hasShape says whether the newest bars are Swarm's, and there are high ones, low ones and a pause between two.
+func (p *picture) hasShape(view image.Rectangle) bool {
+	line, end := view.Max.Y-soundLine, left.Dx()+int(float64(view.Dx()-left.Dx()-right.Dx())*0.84)
+	var high, low, pause bool
+	began, flat := false, 0 // dots since the last bar that is more than a point
+	for x := end - 200; x < end; x++ {
+		tall := 0
+		for y := line - 46; y <= line+46; y++ {
+			if c := p.at(x, y); int(c>>16&255) > int(c&255)+30 {
+				tall++
+			}
+		}
+		if tall <= 5 {
+			flat++
+			continue
+		}
+		pause = pause || began && flat >= 30 // five bars
+		began, flat = true, 0
+		high, low = high || tall > 45, low || tall > 8 && tall < 35
+	}
+	return high && low && pause
 }
 
 // staysInSight watches a long answer for a while.

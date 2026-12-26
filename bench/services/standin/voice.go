@@ -1,6 +1,7 @@
 package standin
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -23,7 +24,7 @@ type Voice struct {
 	Slow  time.Duration // before it takes a connection to hear
 	Rest  time.Duration // from the end of a word until it is final, if it is not that of script.Ear
 	Late  time.Duration // from a text to its first sound
-	Drawl int           // each letter of what ElevenLabs says sounds so many times as long, as with a real voice
+	Drawl int           // each letter of what ElevenLabs says in answer to a request sounds so many times as long, with loud and soft words and pauses, see Drawn
 	Tires time.Duration // of a dialogue: it hangs up after this long without a text
 	Lacks string        // rights that the key does not have, as the service calls them
 }
@@ -45,16 +46,55 @@ func (s *Server) VoiceOf(service string) Voice {
 	return s.voice[service]
 }
 
-// sound is what a text sounds like. Of a drawl every so manieth letter is the text.
-func (v Voice) sound(text string) []byte {
-	if v.Drawl > 1 {
-		slow := ""
-		for _, r := range text {
-			slow += strings.Repeat(string(r), v.Drawl)
+// rest is the pause after a comma or a sentence, in letters of script.Sound: 0.4 seconds.
+const rest = 40
+
+// Drawn is a text with a drawl: every so manieth letter is the text, and letters 0 are a pause.
+func (v Voice) Drawn(text string) string {
+	var slow strings.Builder
+	for _, r := range text {
+		slow.WriteString(strings.Repeat(string(r), max(1, v.Drawl)))
+		if v.Drawl > 1 && strings.ContainsRune(",.?!", r) {
+			slow.WriteString(strings.Repeat("\x00", rest))
 		}
-		text = slow
 	}
-	return script.Sound(text)
+	return slow.String()
+}
+
+// sound is what a text sounds like. With a drawl every other word is loud, and script.Spoken can still read it.
+func (v Voice) sound(text string) []byte {
+	slow := v.Drawn(text)
+	pcm := script.Sound(slow)
+	if v.Drawl <= 1 {
+		return pcm
+	}
+	letters := []rune(slow)
+	one := len(pcm) / max(1, len(letters))
+	loud, spaced := true, false
+	for i, r := range letters {
+		if r == ' ' {
+			spaced = true
+			continue
+		}
+		if r == 0 {
+			continue
+		}
+		if spaced {
+			loud, spaced = !loud, false
+		}
+		high := int16(700)
+		if loud {
+			high = 9000
+		}
+		for at := i*one + 4; at < (i+1)*one; at += 2 { // the first two samples are what is read
+			n := high
+			if at/2%60 >= 30 { // 400 a second
+				n = -n
+			}
+			binary.LittleEndian.PutUint16(pcm[at:], uint16(n))
+		}
+	}
+	return pcm
 }
 
 func (v Voice) Ear() *script.Ear { return &script.Ear{Words: strings.Fields(v.Words), Rest: v.Rest} }

@@ -13,6 +13,7 @@ use gpui::{Context, Div, Entity, Focusable, FontWeight, Hsla, Stateful, Window, 
 
 use crate::aloud::{aloud, leaves_out};
 use crate::app::App;
+use crate::heard::word;
 use crate::home::Page;
 use crate::kit::*;
 use crate::state::{Swarm, Told};
@@ -364,7 +365,7 @@ impl App {
             let before = if phase == Phase::Thinking { "" } else { &m.before };
             // Before the microphone is on nobody should think that they are heard.
             let phase = if phase == Phase::Listening && !m.hears { Phase::Paused } else { phase };
-            Look { theme: theme.id, phase, swarms, text: text.replace('\n', " ").into(), guess, heard: m.heard, before: before.replace('\n', " ").into(), more: swarms && m.turns.says().is_some_and(|n| m.more.get(&n) == Some(&true)), lines: if crowded { 2 } else { LINES } }
+            Look { theme: theme.id, phase, swarms, text: text.replace('\n', " ").into(), guess, heard: word(&m.saying, m.heard), before: before.replace('\n', " ").into(), more: swarms && m.turns.says().is_some_and(|n| m.more.get(&n) == Some(&true)), lines: if crowded { 2 } else { LINES } }
         });
         self.spoken.update(cx, |s, cx| {
             if let Some(look) = look {

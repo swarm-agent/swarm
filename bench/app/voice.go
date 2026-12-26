@@ -114,10 +114,10 @@ type played struct {
 // in app/src/sound_linux.rs.
 const holds = 200 * time.Millisecond
 
-// taken is how many letters the loudspeaker took, also those that wait in it. With a real one ALSA says how
+// taken is how many letters the loudspeaker took, with those of a pause and those that wait in it. With a real one ALSA says how
 // much waits, and the app counts that as not heard. With a file it says that nothing does, so this counts it too.
 func (s *played) taken() int {
-	n := len([]rune(s.text()))
+	n := len([]rune(s.all()))
 	c := Must(s.pipe.SyscallConn())
 	var waits int32
 	c.Control(func(fd uintptr) {
@@ -148,11 +148,14 @@ func (s *played) add(b []byte) {
 	}
 }
 
-func (s *played) text() string {
+// all has a letter 0 for each one of a pause.
+func (s *played) all() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return strings.ReplaceAll(s.over+script.Spoken(s.pcm), "\x00", "")
+	return s.over + script.Spoken(s.pcm)
 }
+
+func (s *played) text() string { return strings.ReplaceAll(s.all(), "\x00", "") }
 
 func (s *played) clear() {
 	s.mu.Lock()

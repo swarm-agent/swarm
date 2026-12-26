@@ -23,6 +23,8 @@ use crate::turns::Phase;
 const FRAME: Duration = Duration::from_millis(33);
 /// The words come and go, and move on by a line, in this time.
 const SOFT: f32 = 0.25;
+/// A word lights up in this time.
+const LIGHT: f32 = 0.12;
 /// A bar is so much of the time, and so wide with the gap to the next one.
 pub const BEAT: Duration = Duration::from_millis(55);
 const GAP: f32 = 6.;
@@ -50,7 +52,7 @@ pub struct Look {
     pub text: SharedString,
     /// Of the person's words: what is still a guess.
     pub guess: Range<usize>,
-    /// Of Swarm's: up to here they were heard.
+    /// Of Swarm's: up to here they are lit, which is the end of the word that is heard.
     pub heard: usize,
     /// What was said before this.
     pub before: SharedString,
@@ -66,6 +68,12 @@ struct Bar {
     swarms: bool,
     /// Its number: no two beside each other are the same for the eye.
     n: usize,
+}
+
+/// How far something is that began then and takes so many seconds, from 0 to 1.
+fn eased(since: Instant, long: f32) -> f32 {
+    let k = (since.elapsed().as_secs_f32() / long).min(1.);
+    k * k * (3. - 2. * k)
 }
 
 /// A number on its way to another one.
@@ -92,8 +100,7 @@ impl Soft {
     }
 
     fn now(&self) -> f32 {
-        let k = (self.since.elapsed().as_secs_f32() / SOFT).min(1.);
-        self.from + (self.to - self.from) * k * k * (3. - 2. * k)
+        self.from + (self.to - self.from) * eased(self.since, SOFT)
     }
 }
 
@@ -112,6 +119,8 @@ struct Lines {
 pub struct Spoken {
     theme: Theme,
     look: Look,
+    /// The words that light up now, and since when. Those before them are lit.
+    lights: Vec<(Range<usize>, Instant)>,
     /// Where it is drawn. Whoever leaves the room for it says so.
     pub place: Rc<Cell<Bounds<Pixels>>>,
     seen: Soft,
@@ -143,7 +152,7 @@ fn pale(c: Rgba, a: f32) -> Hsla {
 impl Spoken {
     pub fn new(theme: Theme) -> Spoken {
         let look = Look { theme: theme.id, phase: Phase::Paused, swarms: false, text: "".into(), guess: 0..0, heard: 0, before: "".into(), more: false, lines: LINES };
-        Spoken { theme, look, place: Rc::default(), seen: Soft::at(0.), bars: VecDeque::new(), beat: Instant::now(), said: 0, begun: Instant::now(), loud: 0., level: 0., shade: [0.; 3], drawn: Instant::now(), lines: None, waits: false }
+        Spoken { theme, look, lights: vec![], place: Rc::default(), seen: Soft::at(0.), bars: VecDeque::new(), beat: Instant::now(), said: 0, begun: Instant::now(), loud: 0., level: 0., shade: [0.; 3], drawn: Instant::now(), lines: None, waits: false }
     }
 
     /// A new talk begins, and nothing was heard yet.
@@ -173,6 +182,12 @@ impl Spoken {
 
     pub fn set(&mut self, look: Look, theme: Theme, cx: &mut Context<Self>) {
         if self.look != look {
+            if !look.swarms || !self.look.swarms || look.heard < self.look.heard {
+                self.lights.clear();
+            } else if look.heard > self.look.heard {
+                self.lights.retain(|(_, since)| since.elapsed().as_secs_f32() < LIGHT);
+                self.lights.push((self.look.heard..look.heard, Instant::now()));
+            }
             (self.look, self.theme) = (look, theme);
             cx.notify();
         }
@@ -210,6 +225,7 @@ impl Spoken {
             || there
                 && (self.bars.iter().rev().take(bars).any(|b| b.level.is_none_or(|l| l > SILENT))
                     || (self.loud - self.level).abs() > 0.01
+                    || self.lights.last().is_some_and(|(_, since)| since.elapsed().as_secs_f32() < LIGHT)
                     || self.shade.iter().zip(self.goals()).any(|(a, b)| (a - b).abs() > 0.01)
                     || self.lines.as_ref().is_some_and(|l| l.up.moves() || l.shown.moves() || l.since.elapsed().as_secs_f32() < SOFT))
     }
@@ -324,8 +340,13 @@ impl Spoken {
             };
             let mut from = line.start;
             if self.look.swarms {
-                add(self.look.heard, &mut from, voice.words.into());
-                add(end, &mut from, self.theme.text.opacity(0.32));
+                let (lit, dark) = (Rgba::from(voice.words), Rgba::from(self.theme.text.opacity(0.32)));
+                add(self.lights.first().map_or(self.look.heard, |(r, _)| r.start), &mut from, lit.into());
+                for (r, since) in &self.lights {
+                    let k = eased(*since, LIGHT);
+                    add(r.end, &mut from, Rgba { a: dark.a + (lit.a - dark.a) * k, ..mix(dark, lit, k) }.into());
+                }
+                add(end, &mut from, dark.into());
             } else {
                 add(self.look.guess.start, &mut from, voice.words.into());
                 add(self.look.guess.end, &mut from, pale(voice.words, 0.6));

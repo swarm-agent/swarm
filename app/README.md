@@ -206,7 +206,7 @@ or FAIL and the reason.
 - The microphone and the loudspeaker are made up: ALSA in the app reads and writes pipes, and the script hears words in tones and
   speaks so that the words can be read back. It checks the words at the cursor, that nothing is sent by itself, that a word only spoken is in no file, and what is read
   aloud word for word. It also takes the microphone away.
-- What voice mode looks like is measured in each theme: where the words, the sound and the hints are, how large, and in which color. It compares the words that are lit with what came out of the loudspeaker, and says how far they are
+- What voice mode looks like is measured in each theme: where the words, the sound and the hints are, how large, and in which color. The voice there has loud and soft words and pauses: the bars have to show them in Swarm's color, and no word may be half lit. It compares the words that are lit with what came out of the loudspeaker, and says how far they are
   apart, and how much of a core the app takes while it listens to silence, thinks and speaks. Without a graphics card Mesa draws the whole window for each picture, so moving costs far more there than on a PC.
 - Voice mode has a window of its own beside all other steps, with a Swarm, a home and a screen of its own. It talks in rounds, is cut off in each way, has a service that breaks, a command that waits, another page in sight, and 30 seconds of silence while an agent works. `SWARM_APP_FORGOTTEN` lets it
   pause after 40 seconds in place of 5 minutes. It also says what the app and Swarm add themselves: from the end of the pause to the message, and from the

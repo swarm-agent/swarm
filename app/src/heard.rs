@@ -2,16 +2,23 @@
 //! service says with which sound a piece of the text begins. Within a piece the letters share its
 //! sound without the pauses in it, so spaces do not count. Nothing here knows about a loudspeaker or a window.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// How loud it is is known for so many parts of a second.
 const PARTS: u64 = 50;
 /// Letters a second, while nobody knows how long the sound of a piece will be. Rather slow: words
 /// that light up before they are heard are worse than late ones.
 const PACE: f32 = 11.;
+/// What was written so short a time ago is heard now, if the loudspeaker says that nothing waits in it.
+const JUST: Duration = Duration::from_millis(110);
 
 fn letters(text: &str) -> usize {
     text.chars().filter(|c| !c.is_whitespace()).count()
+}
+
+/// Where the word ends whose letter at this place is heard. Before the first letter there is none.
+pub fn word(text: &str, heard: usize) -> usize {
+    if heard == 0 { 0 } else { text.get(heard..).and_then(|t| t.find(char::is_whitespace)).map_or(text.len(), |n| heard + n) }
 }
 
 struct Piece {
@@ -97,7 +104,11 @@ impl Course {
 
     /// How loud it is now.
     pub fn level(&self) -> f32 {
-        let Some(at) = self.at().filter(|at| *at < self.wrote) else { return 0. };
+        let (Some(at), Some((when, _))) = (self.at(), self.played) else { return 0. };
+        if at >= self.wrote && when.elapsed() > JUST {
+            return 0.;
+        }
+        let at = at.min(self.wrote.saturating_sub(1));
         let part = (at * PARTS / self.rate) as usize;
         // As long as a bar: a shorter pause in a word is none.
         self.loud.iter().take(part + 1).skip(part.saturating_sub(2)).fold(0., |a, b| a.max(*b))
