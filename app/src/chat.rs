@@ -4,6 +4,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, EntityInputHandler, Focusable, KeyDownEvent, Pixels, Size, div, px};
 
 use crate::app::App;
+use crate::home::NARROW;
 use crate::kit::*;
 use crate::reading::Part;
 use crate::select::{BUBBLE, Kind, words};
@@ -259,12 +260,15 @@ impl App {
         let send = s.can_send() && s.example.is_none();
         let (stop, open, there) = (s.running && s.is_up() && self.input.read(cx).is_empty(), s.open.clone(), self.swarm.clone());
         let width = space.width.min(px(COMPOSER_MAX));
-        let computer = self.goes_to((width * 0.27).min(px(220.)), cx);
+        let narrow = width < px(NARROW);
+        let computer = self.goes_to(if narrow { width - px(18.) } else { (width * 0.27).min(px(220.)) }, cx);
+        let models = self.model_buttons(width, computer.is_some(), cx);
+        let (above, beside) = if narrow { (Some(models.children(computer)), None) } else { (None, Some(row().flex_1().min_w_0().gap(px(6.)).child(models).children(computer))) };
         let foot = row()
             .min_w_0()
             .gap(px(6.))
-            .child(self.model_buttons(width, computer.is_some(), cx))
-            .children(computer)
+            .when(narrow, |d| d.justify_end())
+            .children(beside)
             .child(self.microphone(cx))
             .map(|d| {
                 if stop {
@@ -286,6 +290,7 @@ impl App {
             .border_color(t.frame)
             .children(self.listening(&To::Box).map(|d| d.px(px(7.))))
             .child(div().w_full().min_w_0().px(px(7.)).py(px(5.)).text_size(px(15.)).text_color(t.text).when(!s.is_up(), |d| d.opacity(0.45)).child(self.input.clone()))
+            .children(above)
             .child(foot);
         div().relative().w_full().child(bar).children(self.model_popup(width, space.height, cx))
     }

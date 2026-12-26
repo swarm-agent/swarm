@@ -48,7 +48,8 @@ bottom right are the computers, with what keeps one from being reached.
 
 ## Providers and models
 
-The first start and the settings show every provider that Swarm knows on that computer, and each computer has its own. All names, texts
+The settings show every provider that Swarm knows on that computer, and each computer has its own. The first start leaves out those that
+only hear and speak, because nothing can begin with them. All names, texts
 and links come from the [API](../docs/api.md#connecting-a-provider): a provider that is new in Swarm needs nothing in the app, and no
 name of one belongs into its code.
 
@@ -74,7 +75,7 @@ name of one belongs into its code.
   outside closes it, and what was typed is still there. A click on the other button opens that list instead. **Orchestrator** is the model of the open thread: another one counts from its next step
   on, and for new threads too. **Agents** is what agents get that start from now on; while nobody chose one, that follows the thread. In an open agent, **Agent**
   changes only that one, also while it works or waits for a plan. If the model cannot work now, its button says **Not ready**. If Swarm refuses a
-  change, nothing is changed, and the reason stands above the box.
+  change, nothing is changed, and the reason stands above the box. In a narrow box each model has a line of its own.
 
 ## Speaking and hearing
 
@@ -87,6 +88,9 @@ name of one belongs into its code.
   does not answer, and not when a limit was reached or something else went wrong.
 - If nobody can do it yet, a click says what to do, with a button that leads to the part **Voice** of the settings. There is who hears, who
   speaks, with which voice, a button to try each, and one to connect a provider that could. Each computer has its own.
+- The button says **Connect** only if something is to be connected. If a provider is connected and does not work, such as without credit, it says **Settings**, or
+  **Providers** on the first start, where the list is in the conversation.
+- What a provider keeps of the sound and the words is up to that provider. What is known about it stands in its line in the list of providers, before anybody connects it.
 - What they cost is the line **Voice** on the page Usage.
 - The app keeps no sound and writes neither sound nor words into a log. On Linux it loads `libasound.so.2` only when somebody wants to speak or
   hear, so it needs no package to build, and starts on a computer without sound. On other systems it says that it cannot use sound yet:
@@ -146,7 +150,7 @@ the first start with a wrong key at the last provider, a thread, copying text fr
 waits for an OK, another model for an agent that works, stopping it, speaking to Swarm and letting it read aloud, the pages, another theme and back, signing in on a page without
 and then with the use of the plan, connecting with a wrong and a right key, using that provider in place of the first, searching for a model and choosing it and its effort, folding both panels with their
 buttons and with the keys, pulling the edge of the threads, putting the agents on the other side and
-back, choosing models in the box to write in, with a refusal, from one list to the other, with a model that is not ready and in four sizes of the window, closing the window. After each step it checks whether the right thing happened, and looks
+back, choosing models in the box to write in, with a refusal, from one list to the other, with a model that is not ready and in four sizes of the window, and the names of both models in a window 760 wide, closing the window. After each step it checks whether the right thing happened, and looks
 whether the window shows it. What happened it asks Swarm; how the window looks only the app knows,
 so that it reads in `swarm-app.json`. It takes about 80 seconds after the building, and ends with PASS
 or FAIL and the reason.

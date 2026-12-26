@@ -63,7 +63,6 @@ func (p *person) twoNames() {
 		need(0, syscall.Kill(p.daemon(), syscall.SIGTERM)) // it keeps a list for minutes
 		p.until("Swarm did not end", func() bool { return p.daemon() == 0 })
 		again := p.command("swarm", "daemon", "--dir", p.swarm, "--home", p.home)
-		again.Path = p.path("bin", "swarm")
 		need(0, p.start(again, "again.log"))
 		go again.Wait()
 		p.until("Claude is not ready", func() bool {

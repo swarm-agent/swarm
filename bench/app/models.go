@@ -16,6 +16,8 @@ const (
 	card        = 0x232427 // the Graphite color of both the composer and its popup
 )
 
+const narrow = 280 // from app/src/home/models.rs: a box less wide has a line for each model
+
 // The box is centered between the panels. Its width stops at 720, as in app/src/chat.rs.
 func (p *person) composer() image.Rectangle {
 	w := min(p.view.Dx()-left.Dx()-right.Dx()-56, 720)
@@ -25,6 +27,9 @@ func (p *person) composer() image.Rectangle {
 
 func (p *person) leadButton() image.Point {
 	bar := p.composer()
+	if bar.Dx() < narrow { // above the other one, which is above the microphone and Send
+		return image.Pt(bar.Min.X+36, bar.Max.Y-99)
+	}
 	return image.Pt(bar.Min.X+36, bar.Max.Y-27)
 }
 
@@ -54,6 +59,9 @@ func (p *person) openModels(bar image.Rectangle, at image.Point) {
 // agentsButton is the second one. Where there is little room, each has half of it.
 func (p *person) agentsButton() image.Point {
 	bar := p.composer()
+	if bar.Dx() < narrow {
+		return image.Pt(bar.Min.X+36, bar.Max.Y-65)
+	}
 	if bar.Dx() < 500 {
 		return image.Pt(bar.Min.X+125, p.leadButton().Y)
 	}
@@ -143,6 +151,38 @@ func (p *person) takeModel(bar image.Rectangle, words string, before ...func()) 
 	}
 	p.click(at)
 	p.shutModels(bar)
+}
+
+// narrowBar looks whether both models can be read and clicked in a small window between both sides.
+func (p *person) narrowBar() {
+	p.tile(760)
+	p.modelPicture("composer at 760 wide")
+	for _, b := range []struct {
+		name string
+		at   image.Point
+	}{{"the thread", p.leadButton()}, {"agents", p.agentsButton()}} {
+		s, first, last := p.look(), 0, 0
+		for x := b.at.X - 26; x < p.composer().Max.X-24; x++ {
+			if s.ink(image.Rect(x, b.at.Y-9, x+1, b.at.Y+9)) > 0 {
+				if last = x; first == 0 {
+					first = x
+				}
+			}
+		}
+		if last-first < 80 { // "…" and the arrow are 25
+			fail("the model of %s has only %d dots of the bar at 760 wide", b.name, last-first)
+		}
+		p.click(b.at)
+		p.until("the button for the model of "+b.name+" does not open its list at 760 wide", func() bool {
+			return p.look().back(image.Rect(b.at.X-20, b.at.Y-14, b.at.X+20, b.at.Y+14)) == picked
+		})
+		p.still()
+		p.modelPicture("composer at 760 wide, the list for " + b.name)
+		p.key("Escape")
+		p.until("the list did not close at 760 wide", func() bool {
+			return p.look().back(image.Rect(b.at.X-20, b.at.Y-14, b.at.X+20, b.at.Y+14)) != picked
+		})
+	}
 }
 
 func (p *person) modelSetting(key string) (a wire.Agent) {
@@ -329,6 +369,7 @@ func (p *person) composerModels() {
 			p.shutModels(bar)
 		}
 	}
+	p.narrowBar()
 	p.resize(width, height)
 	p.write(" and its keys") // no click back into the box
 	p.key("Return")

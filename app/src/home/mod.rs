@@ -22,7 +22,7 @@ use crate::kit::*;
 use crate::world::dollars;
 pub use computers::Menu;
 pub use deliver::Form;
-pub use models::Picker;
+pub use models::{NARROW, Picker};
 pub use now::Thread;
 pub use providers::KeyForm;
 use parts::{Tip, heading};

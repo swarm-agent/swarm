@@ -44,7 +44,7 @@ func New(key *keys.Key, base string) ElevenLabs {
 			Sign: func(h http.Header, secret string) { h.Set("xi-api-key", secret) }},
 		Key: key, Seller: seller, KeyPage: keyPage, VoiceOnly: true,
 		About: "Listens and reads aloud, paid for each use. You need a key from elevenlabs.io. If you limit it, allow it these rights: " +
-			toHear + ", " + toSpeak + " and " + seesVoices + ".",
+			toHear + ", " + toSpeak + " and " + seesVoices + ". ElevenLabs keeps what you say and what it reads aloud, in the history of your account.",
 		Check: check,
 	})}
 }

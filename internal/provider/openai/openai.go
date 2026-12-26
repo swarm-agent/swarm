@@ -27,7 +27,7 @@ func New(key *keys.Key, base string) Provider {
 	return Provider{plain.NewKeyed(&plain.Keyed{
 		Service: plain.Service{Name: "OpenAI", Base: cmp.Or(base, api)},
 		Key:     key, Seller: seller, KeyPage: "https://platform.openai.com/api-keys",
-		About: "The GPT models, paid for each use. It can also listen to you. You need a key from platform.openai.com.",
+		About: "The GPT models, paid for each use. It can also listen to you. You need a key from platform.openai.com. OpenAI can keep prompts and answers for 30 days, to look for misuse.",
 		Check: check,
 	})}
 }

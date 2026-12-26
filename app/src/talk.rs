@@ -164,7 +164,7 @@ impl App {
             Heard::Silence => self.talk.said = Some("Nobody said anything for a while, so the microphone is off.".into()),
             Heard::Ended(how) => {
                 if let Err(why) = how {
-                    self.talk.said = Some(why);
+                    self.went_wrong(why, cx);
                 }
                 self.stop_listening(cx);
             }
@@ -265,7 +265,9 @@ impl App {
                         Spoke::Begun => m.sounds = true,
                         Spoke::Ended(how) => {
                             a.talk.mouth = None;
-                            a.talk.said = how.err();
+                            if let Err(why) = how {
+                                a.went_wrong(why, cx);
+                            }
                         }
                     }
                     cx.notify();
@@ -335,13 +337,22 @@ impl App {
             .on_click(cx.listener(move |a, _, _, cx| a.speak(what.clone(), &text, only.as_ref(), cx)))
     }
 
+    /// It can be about a provider that worked when the app last asked.
+    fn went_wrong(&mut self, why: Trouble, cx: &mut Context<Self>) {
+        self.talk.said = Some(why);
+        self.swarm.update(cx, |s, cx| s.look_at_providers(cx)).detach();
+    }
+
     /// Above the box to write in: what went wrong, and the way to put it right.
     pub fn talk_trouble(&self, cx: &Context<Self>) -> Option<Div> {
         let t = self.theme;
         let text = self.talk.trouble()?;
         let kind = self.talk.said.as_ref().map_or("", |e| &e.kind);
         let label = match kind {
-            "connect" | "sign_in" => Some("Connect"),
+            // One that is connected and does not work is put right there.
+            "connect" if !self.swarm.read(cx).providers.values().any(|p| p.connected && !p.ready && !p.can.is_empty()) => Some("Connect"),
+            // On the first start the way leads to the list in the conversation.
+            "connect" | "sign_in" => Some(if self.inside { "Settings" } else { "Providers" }),
             "choose" | "refused" => Some("Choose"),
             _ => None,
         };

@@ -135,10 +135,10 @@ func program(file, text string) {
 }
 
 func (p *person) command(name string, args ...string) *exec.Cmd {
-	c := exec.CommandContext(bg, name, args...)
-	if name == "swarm-app" {
-		c = exec.CommandContext(bg, p.path("bin", name), args...)
+	if name == "swarm-app" || name == "swarm" { // those built now, not what the computer has
+		name = p.path("bin", name)
 	}
+	c := exec.CommandContext(bg, name, args...)
 	c.Env, c.Dir = p.env, p.home
 	return c
 }
@@ -189,7 +189,16 @@ func (p *person) pull(from, to image.Point) {
 
 // resize pulls the window to a different size without moving the panels or their edges.
 func (p *person) resize(w, h int) {
-	command := fmt.Sprintf("resize set %d %d, move position 0 0", w, h)
+	p.arrange(fmt.Sprintf("floating enable, resize set %d %d, move position 0 0", w, h), w, h)
+}
+
+// tile makes the window as high as the screen and as wide as this. A window that floats is never
+// less wide than the app asks for, but one in a tile can be.
+func (p *person) tile(w int) {
+	p.arrange(fmt.Sprintf("gaps right current set %d, floating disable", screenWidth-w), w, screenHeight)
+}
+
+func (p *person) arrange(command string, w, h int) {
 	if out, err := p.command("i3-msg", "-s", p.path("i3.sock"), command).CombinedOutput(); err != nil {
 		fail("resize: %v %s", err, out)
 	}

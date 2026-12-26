@@ -109,7 +109,9 @@ After that only the person changes it, as with the [provider in use](providers.m
 - `can`: `hear`, `speak` or both, also while it is not connected. So this says which ones to offer when nobody can yet.
 - `hears` and `speaks`: the models, each with `id`, `name`, `price` and maybe `recommended`. `voices` have `id`, `name` and maybe `about`. They are
   there when it is `ready`. The IDs go into the setting as they are, without the provider in front. A key can allow only one of the two.
-- `voice_only`: it has no models for agents, so do not offer to use it for them.
+- `voice_only`: it has no models for agents, so do not offer to use it for them, and do not show it to somebody who needs a first provider.
+
+What a provider is known to keep of the sound and the words is in its `about`. Show that before somebody uses it.
 
 **The streams.** Both take a body that can go on while the answer already comes, and answer with a line of JSON for each piece of news:
 

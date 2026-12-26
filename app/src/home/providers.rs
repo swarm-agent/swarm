@@ -23,7 +23,7 @@ pub struct KeyForm {
 }
 
 impl App {
-    /// All of them, or on the first start only those that still matter once one is ready.
+    /// All of them. On the first start only those that can think, and once one is ready those that still matter.
     pub fn providers(&self, on: &Entity<Swarm>, first: bool, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let s = on.read(cx);
@@ -33,7 +33,8 @@ impl App {
         if s.providers.is_empty() {
             return col().when(s.problem.is_empty(), |d| d.child(working(&t, "starting", format!("Looking at what is connected on {}", s.place.computer()))));
         }
-        let all = s.shown_providers();
+        let mut all = s.shown_providers();
+        all.retain(|_, p| !first || !p.voice_only);
         let short = first && s.is_ready() && !self.more;
         let n = all.len();
         let list: Vec<_> = all.into_iter().filter(|(_, p)| !short || p.ready || p.connected).collect();

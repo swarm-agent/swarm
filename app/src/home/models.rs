@@ -21,6 +21,9 @@ const LINE: f32 = 32.;
 /// What the list in the bar leaves free of the window: the bar with a line below it, and the edges.
 const BELOW: f32 = 170.;
 
+/// In a box narrower than this the models have lines of their own, above the microphone and Send.
+pub const NARROW: f32 = 280.;
+
 /// The open list.
 pub struct Picker {
     on: Entity<Swarm>,
@@ -156,16 +159,19 @@ impl App {
     }
 
     /// The two buttons in a chat, or just one in an agent.
+    /// They are one below the other where the box is narrow.
     pub fn model_buttons(&self, width: Pixels, has_computer: bool, cx: &Context<Self>) -> Div {
         let s = self.swarm.read(cx);
         let target = s.composer_model();
         let show_role = width >= px(if has_computer { 600. } else { 500. });
-        let bar = row().flex_1().min_w_0().gap(px(2.));
+        let bar = if width < px(NARROW) { col().w_full() } else { row().flex_1() }.min_w_0().gap(px(2.));
+        // In a line of its own a button is as wide as its words.
+        let one = |b: Stateful<Div>| if width < px(NARROW) { row().w_full().min_w_0().child(b).into_any_element() } else { b.into_any_element() };
         if matches!(target, ModelFor::Agent(_)) {
-            bar.child(self.model_button("Agent", target, show_role, cx))
+            bar.child(one(self.model_button("Agent", target, show_role, cx)))
         } else {
-            bar.child(self.model_button("Orchestrator", target, show_role, cx))
-                .child(self.model_button("Agents", ModelFor::NextAgents(s.open.clone()), show_role, cx))
+            bar.child(one(self.model_button("Orchestrator", target, show_role, cx)))
+                .child(one(self.model_button("Agents", ModelFor::NextAgents(s.open.clone()), show_role, cx)))
         }
     }
 

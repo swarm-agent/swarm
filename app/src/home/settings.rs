@@ -50,7 +50,7 @@ impl App {
                 .when(!s.refused.is_empty() && self.delivering.is_none(), |d| d.child(small(&self.theme, s.refused.clone()).text_color(self.theme.err)))
                 .child(self.part("Providers", format!("Who the models come from. This is for {}; one is enough.", s.place.computer()), self.providers(on, false, cx)))
                 .child(self.part("Models", "For new threads and new agents. What runs now keeps its model.", self.roles(on, cx)))
-                .child(self.part("Voice", format!("Who hears you and who reads aloud, for threads on {}. The sound goes there, and to that provider, and is not kept.", s.place.computer()), self.voice(on, cx)))
+                .child(self.part("Voice", format!("Who hears you and who reads aloud, for threads on {}. The sound goes there, and to that provider. Swarm keeps none of it. What the provider keeps is up to the provider: what is known about that is said above, under Providers.", s.place.computer()), self.voice(on, cx)))
                 .child(self.part("Commands of agents", format!("They run on {}, as you. A change counts at once, also for what waits now.", s.place.computer()), self.permissions(on, cx)))
                 .child(self.part("Projects", "To add or change one, just tell the Orchestrator.", self.projects(on, cx)))
                 .child(self.part("What Swarm knows about you", "Say \u{201c}remember that…\u{201d} in any thread, and every thread knows it.", self.memory(on, cx)))

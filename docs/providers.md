@@ -240,6 +240,7 @@ A message with `Plan(...)` in it says what the model answers, turn by turn, and 
 - `State` has the steps of an answer as they came, with the signed thoughts. They all go back, also to another model of Google. An answer
   that another provider made goes without thoughts. The documentation does not say whether every model takes that.
 - Only models are shown that the account has and whose thinking levels are documented.
+- Google keeps prompts and answers for [55 days](https://ai.google.dev/gemini-api/docs/usage-policies) to look for misuse. `About` says it. Read on 2026-12-26.
 - A key can be good for the list of models and still not be allowed to ask one, for example without billing. Then the first step says so.
 - Google does not document when a limit ends, so agents look again after a few seconds, then less often. It also does not document how
   it says that a conversation is too long. Swarm knows the words "maximum number of tokens allowed"; with others the step ends as `Bad`.
@@ -280,6 +281,8 @@ tried against the stand-in so far.
 
 - Nothing is stored at OpenAI (`store: false`), so each request has the whole conversation. `State` has all items of a step as they came,
   with the encrypted thinking. If it cannot be read, such as after a change of the account, the step is made without it.
+- With a key, OpenAI can still keep prompts and answers for up to [30 days](https://developers.openai.com/api/docs/guides/your-data) to look for misuse, also for
+  `/v1/realtime`, with which it hears. `About` says it. Read on 2026-12-26.
 - The system prompt is a `developer` message: the newest models do not keep `instructions` in the cache, and a plan refuses `system`.
 - Models: with a key, those that the account and the price list both have. With a plan, those that OpenAI wants to be shown, in its order. The efforts
   are from the page of each model, in `efforts` in `openai.go`; a new model has low, medium and high until it is added there.
@@ -343,7 +346,7 @@ key. It follows the documentation as it was on 2026-12-26.
 - **A key** needs the rights Speech to Text, Text to Speech and Voices (Read). To see what it may do, Swarm lists the voices and opens both sockets for a moment, without
   sound or text. With only some of the rights Swarm does what they allow, and `Problem` names the others. Without Voices (Read) it cannot speak.
 - The voices are those of the account, at most 2000. Without a choice the first one of the list speaks.
-- ElevenLabs keeps sound and text in the history of the account. Only enterprise customers can turn that off, so Swarm does not ask for it.
+- ElevenLabs keeps sound and text in the history of the account. Only enterprise customers can turn that off, so Swarm does not ask for it. `About` says it.
 
 Not documented, so it can be different:
 

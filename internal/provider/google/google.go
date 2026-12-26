@@ -37,7 +37,7 @@ func New(key *keys.Key, base string) Provider {
 		Service: plain.Service{Name: "Google Gemini", Base: cmp.Or(base, root+"/v1"),
 			Sign: func(h http.Header, secret string) { h.Set("X-Goog-Api-Key", secret) }},
 		Key: key, Seller: seller, KeyPage: "https://aistudio.google.com/apikeys",
-		About: "Google's own models, paid for each use. It can also hear and speak. You need a key from Google AI Studio.",
+		About: "Google's own models, paid for each use. It can also hear and speak. You need a key from Google AI Studio. Google keeps prompts and answers for 55 days, to look for misuse.",
 		Check: func(ctx context.Context, s *plain.Service) (provider.Status, error) { return check(ctx, s, at(*s)) },
 	})
 	return Provider{Keyed: k, beta: at(k.Service), live: root + live}
