@@ -41,6 +41,8 @@ const PERSON: f64 = -30.;
 const NOISE: f64 = -65.;
 /// From the end of a word until it is known.
 const KNOWN: f64 = 0.35;
+/// The app sends nothing that is older than this, in samples. It is more than `BEFORE` in `ears.rs`.
+const HELD: usize = R * 7 / 10;
 fn long() -> f64 {
     std::env::var("LONG").ok().and_then(|l| l.parse().ok()).unwrap_or(300.)
 }
@@ -373,19 +375,10 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                 false
             };
             let late = 200;
-            pending.retain(|w| {
-                if w.to + late > end {
-                    return true;
-                }
-                // Of the event that is looked at, the words that are known.
-                hears(w, KNOWN);
-                false
-            });
-            while spoken.front().is_some_and(|w| w.to + late <= end) {
-                if let Some(w) = spoken.pop_front() {
-                    hears(&w, KNOWN);
-                }
-            }
+            // The app can hold a word back and send it when it is sure of a voice, so it is looked at until that is over.
+            let mut waits = |w: &Heard| w.to + late > end || !hears(w, KNOWN) && w.to + late + HELD > end;
+            pending.retain(&mut waits);
+            spoken.retain(&mut waits);
         }
         // The words come.
         let mut news = false;

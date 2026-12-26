@@ -278,16 +278,16 @@ became quiet or stopped for nothing:
 
 | | missed | quiet for nothing in 5 minutes | stopped for nothing | quiet after | stopped after "wait, stop" | after other words |
 | --- | --- | --- | --- | --- | --- | --- |
-| headphones | 4 of 55 | 0 | 0 | 1.3 (2.9) | 1.9 (2.9) | 1.8 (2.2) |
-| good, as loud | 5 of 55 | 37.5 | 0 | 1.0 (3.2) | 1.0 (1.9) | 1.4 (3.2) |
-| good, 10 dB louder | 10 of 55 | 85.2 | 0 | 1.0 (3.2) | 1.0 (2.0) | 1.3 (3.2) |
-| network, as loud | 13 of 55 | 3.8 | 0 | 1.4 (3.5) | 2.0 (3.1) | 1.9 (3.5) |
-| network, 6 dB louder | 21 of 55 | 7.2 | 0 | 1.4 (3.3) | 2.0 (3.1) | 1.7 (3.3) |
-| network, 12 dB louder | 29 of 55 | 8.2 | 0 | 1.1 (3.0) | 1.3 (3.0) | 1.5 (2.3) |
+| headphones | 3 of 55 | 0 | 0 | 1.3 (3.2) | 1.9 (2.9) | 0.9 (3.2) |
+| good, as loud | 2 of 55 | 37.5 | 0 | 0.6 (2.2) | 1.0 (1.9) | 1.3 (2.2) |
+| good, 10 dB louder | 11 of 55 | 85.2 | 0 | 1.0 (3.2) | 1.0 (2.0) | 1.3 (3.2) |
+| network, as loud | 12 of 55 | 4.8 | 0 | 1.4 (2.5) | 2.0 (2.2) | 1.5 (2.5) |
+| network, 6 dB louder | 29 of 55 | 6.0 | 0 | 1.1 (3.4) | 2.0 (2.1) | 1.5 (3.4) |
+| network, 12 dB louder | 29 of 55 | 8.2 | 0 | 1.3 (3.3) | 1.1 (3.0) | 1.7 (3.3) |
 
 - Good and as loud, three of the four runs became quiet for nothing 6 to 11 times, and one 126 times: it goes back to the last comma, becomes quiet at the same place again, and does not get past it.
-- This looks for a voice before the last step of AEC3 (`PLAIN` in `ears.rs`). With all steps it became quiet for nothing only 1.0 to 4.2 times where there is an echo, but it missed 15 to 31 of 55 there, and 3 with headphones.
-- A word is looked at once, right after its end. If its beginning was held back and is sent later, the made-up recognizer does not get it, but a real one would. So a few are missed here that would not be.
+- This looks for a voice before the last step of AEC3 (`PLAIN` in `ears.rs`). With all steps it became quiet for nothing only 1.0 to 4.2 times where there is an echo, but it missed 11 to 31 of 55 there, and 3 with headphones.
+- `ears.rs` holds the beginning of a voice back until it is sure of it. The made-up recognizer gets such a word when it is sent, as a real one would.
 - What tells Swarm's voice from the person's best was to compare the waves of what is left with what was played: mostly above 0.3 for Swarm and below it for the person. How loud it is over time tells nothing.
 
 ## In a fresh copy
