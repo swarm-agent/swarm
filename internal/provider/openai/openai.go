@@ -1,5 +1,5 @@
 // Package openai lets agents think with the models of OpenAI: New with a key that is paid for each
-// use, and NewPlan with the ChatGPT plan of the person.
+// use, and NewPlan with the ChatGPT plan of the person. Only the one with a key can hear.
 package openai
 
 import (
@@ -27,7 +27,7 @@ func New(key *keys.Key, base string) Provider {
 	return Provider{plain.NewKeyed(&plain.Keyed{
 		Service: plain.Service{Name: "OpenAI", Base: cmp.Or(base, api)},
 		Key:     key, Seller: seller, KeyPage: "https://platform.openai.com/api-keys",
-		About: "The GPT models, paid for each use. You need a key from platform.openai.com.",
+		About: "The GPT models, paid for each use. It can also listen to you. You need a key from platform.openai.com.",
 		Check: check,
 	})}
 }
@@ -44,6 +44,7 @@ func check(ctx context.Context, s *plain.Service) (st provider.Status, err error
 		has[m.ID] = true
 	}
 	st.Models = plain.Models(seller, func(id string) ([]string, bool) { return efforts(id), has[id] })
+	st.Hears = plain.Hears(seller, func(id string) bool { return hears(id) && has[id] })
 	return st, nil
 }
 

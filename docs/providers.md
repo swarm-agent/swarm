@@ -261,6 +261,23 @@ tried against the stand-in so far.
   then is not documented, so this is a guess from the words "reasoning" and "summary".
 - A key has to be allowed to list the models, which costs nothing. The cost with a plan is the list price, as with Claude.
 
+**Hearing**, only with a key, is in `internal/provider/openai/hear.go`: a [transcription session](https://developers.openai.com/api/docs/guides/realtime-transcription)
+of the Realtime API with `gpt-live-transcribe`. **Nothing of it has been tried with the real service**, only with the stand-in, which does what the documentation said on 2026-12-26.
+
+- The model finds no pauses, so Swarm ends a turn after 0.6 seconds that are much less loud than what was before, if the turn has words. Until then they are a guess, and the
+  final words of OpenAI take its place. If it never gets quieter, all stays a guess until the end. How well this finds pauses with a real microphone is not known.
+- A session ends after 60 minutes, or at the `expires_at` that OpenAI gives. After five sixths of that Swarm opens the next one and goes on there in the next pause, and one minute before
+  the end also without a pause: then a word can be cut in two. All sound goes to exactly one of the two.
+- `gpt-transcribe` is not offered: it gives no words before the end of a turn.
+- Not documented: whether an error such as no money comes before the connection or as an event (Swarm takes both), how a session says that its time is over, whether the final words
+  can begin with a space, the shortest turn (Swarm fills one up to 0.1 seconds with silence), what comes for a turn without words, and whether the list of models has this one for each key that may use it.
+- The guide says that this model has the setting `delay`, the reference says that it has not. Swarm does not send it.
+- OpenAI takes money for the time of the sound, also of silence. Swarm counts what it sent.
+
+**No speaking.** OpenAI has no model for plain reading aloud that stays. `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` are switched off on 2027-01-06
+([deprecations](https://developers.openai.com/api/docs/deprecations)). In their place it names `gpt-realtime-2.1-mini`, a model for a conversation, and says itself that the speech
+may not match the text word for word. Read on 2026-12-26.
+
 **The sign-in.** The first one uses `dynamic_agent_client` and gives Swarm a client ID for this account and workspace. Three files are in `~/.swarm/keys`:
 
 | File | What | When it goes |

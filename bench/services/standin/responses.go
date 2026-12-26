@@ -47,6 +47,9 @@ func responses(s *Server, service string, w http.ResponseWriter, r *http.Request
 		return
 	}
 	switch {
+	case r.Method == "GET" && r.URL.Path == "/realtime" && !plan: // a plan allows no sound
+		realtime(s, service, w, r)
+		return
 	case r.Method == "GET" && r.URL.Path == "/models" && plan:
 		var list []map[string]any
 		for i, id := range PlanModels {
@@ -61,6 +64,9 @@ func responses(s *Server, service string, w http.ResponseWriter, r *http.Request
 	case r.Method == "GET" && r.URL.Path == "/models":
 		list := []map[string]any{{"id": "only-for-pictures", "object": "model"}}
 		for id := range prices.List()[service].Models {
+			list = append(list, map[string]any{"id": id, "object": "model"})
+		}
+		for id := range prices.List()[service].Hear.Models {
 			list = append(list, map[string]any{"id": id, "object": "model"})
 		}
 		json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": list})
