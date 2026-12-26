@@ -20,6 +20,7 @@ type Voice struct {
 	Words string        // one for each script.Tone
 	Fault string        // one of package script, or Trouble
 	Lasts time.Duration // of one connection to hear, if the service ends it; then the next one hears the words that are left
+	Lacks string        // rights that the key does not have, as the service calls them
 }
 
 // Play says what a service does from now on when it is to hear or speak.

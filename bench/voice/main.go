@@ -4,7 +4,7 @@
 // real ones with a stand-in that speaks their protocol.
 //
 //	go run ./bench/voice          every part, about a minute and a half
-//	go run ./bench/voice words    one part: choice, words, longer, sound, faults, silence, cost, time or openai
+//	go run ./bench/voice words    one part: choice, rights, words, longer, sound, faults, silence, cost, time or openai
 package main
 
 import (
@@ -36,15 +36,18 @@ import (
 
 var bg = context.Background()
 
-// network are the services that are played over the network, each with its own protocol, and speaking
-// those of them that also speak.
+// speaker is a way to speak; without a model it is the recommended one.
+type speaker struct{ provider, model string }
+
+// network are the services that are played over the network, each with its own protocol, and speakers
+// the ways in which those of them speak that do.
 var (
-	network  = []string{"played", "google", "openai"}
-	speaking = []string{"played", "google"}
+	network  = []string{"played", "google", "openai", "elevenlabs"}
+	speakers = []speaker{{"played", ""}, {"google", ""}, {"elevenlabs", ""}, {"elevenlabs", flash}}
 )
 
 func main() {
-	Main("voice", Part{Name: "choice", Run: choice}, Part{Name: "words", Run: words}, Part{Name: "longer", Run: longer}, Part{Name: "sound", Run: sound}, Part{Name: "faults", Run: faults},
+	Main("voice", Part{Name: "choice", Run: choice}, Part{Name: "rights", Run: rights}, Part{Name: "words", Run: words}, Part{Name: "longer", Run: longer}, Part{Name: "sound", Run: sound}, Part{Name: "faults", Run: faults},
 		Part{Name: "silence", Run: silence}, Part{Name: "cost", Run: cost}, Part{Name: "time", Run: times}, Part{Name: "openai", Run: openai})
 }
 
@@ -57,7 +60,7 @@ type world struct {
 func begin() *world {
 	w := &world{}
 	keys := map[string]string{}
-	for _, name := range []string{"played", "played-too", "google", "openai"} {
+	for _, name := range []string{"played", "played-too", "google", "openai", "elevenlabs"} {
 		keys[name] = "made-up-" + strings.ToLower(rand.Text())
 		w.hidden = append(w.hidden, keys[name])
 	}
@@ -381,14 +384,14 @@ func sound() {
 	fmt.Println("sound: speaking")
 	w := begin()
 	defer w.end()
-	for _, name := range speaking {
+	for _, name := range network {
 		w.connect(name)
 	}
 	first, rest := "The narwhal swims under the ice, far from here. ", "Then it löst sich auf 🐋 and "+strings.Repeat("nobody saw the narwhal again. ", 30)
 	w.hidden = append(w.hidden, "narwhal")
-	for _, name := range append(slices.Clone(speaking), "script") {
-		model := map[string]string{"script": "sound"}[name]
-		w.use(wire.Speak, name, model)
+	for _, by := range append(slices.Clone(speakers), speaker{"script", "sound"}) {
+		name := by.provider + "/" + by.model
+		w.use(wire.Speak, by.provider, by.model)
 		in, out := io.Pipe()
 		go io.WriteString(out, first+rest[:12]) // which is in the middle of a letter
 		var pcm []byte
@@ -414,10 +417,10 @@ func sound() {
 		}
 	}
 	// Who does not listen on pays only for what was asked until then.
-	for _, name := range speaking {
-		w.use(wire.Speak, name, "")
+	long := strings.Repeat("One more sentence that nobody hears to its end. ", 2000)
+	for _, by := range speakers {
+		w.use(wire.Speak, by.provider, by.model)
 		asked, counted := len(w.at.Texts()), Must(w.C.Usage(bg, ""))[0].Steps
-		long := strings.Repeat("One more sentence that nobody hears to its end. ", 2000)
 		ctx, stop := context.WithCancel(bg)
 		var hungUp time.Time
 		w.C.Speak(ctx, strings.NewReader(long), func(n wire.VoiceNews) error {
@@ -429,24 +432,24 @@ func sound() {
 			return nil
 		})
 		stop()
-		w.hangsUp(name, "speaking", hungUp)
-		if n := len(w.at.Texts()) - asked; n > 20 {
-			Wrong("%s was asked for %d pieces of a text that was stopped at once", name, n)
+		w.hangsUp(by.provider, "speaking", hungUp)
+		if all := w.at.Texts()[asked:]; len(all) > 20 || len(strings.Join(all, "")) > 8000 {
+			Wrong("%s was asked for %d pieces with %d letters of a text that was stopped at once", by, len(all), len(strings.Join(all, "")))
 		}
 		for end := time.Now().Add(5 * time.Second); Must(w.C.Usage(bg, ""))[0].Steps == counted; time.Sleep(10 * time.Millisecond) {
 			if time.Now().After(end) { // it is, a moment after hanging up
-				Wrong("%s: a text that was stopped was not counted", name)
+				Wrong("%s: a text that was stopped was not counted", by)
 				break
 			}
 		}
-	}
-	// No words are no sound, and cost nothing.
-	before := Must(w.C.Usage(bg, ""))[0].Steps
-	if err := w.C.Speak(bg, strings.NewReader(" \n"), func(wire.VoiceNews) error { return nil }); err != nil {
-		Wrong("an empty text: %v", err)
-	}
-	if after := Must(w.C.Usage(bg, ""))[0].Steps; after != before {
-		Wrong("an empty text was counted")
+		// No words are no sound, and cost nothing.
+		before := Must(w.C.Usage(bg, ""))[0].Steps
+		if err := w.C.Speak(bg, strings.NewReader(" \n"), func(wire.VoiceNews) error { return nil }); err != nil {
+			Wrong("%s: an empty text: %v", by, err)
+		}
+		if after := Must(w.C.Usage(bg, ""))[0].Steps; after != before {
+			Wrong("%s: an empty text was counted", by)
+		}
 	}
 }
 
@@ -467,14 +470,19 @@ func faults() {
 		{script.Break, "busy", "was cut"},
 		{string(standin.Trouble), "busy", "trouble"},
 	} {
-		for _, name := range append([]string{"script"}, network...) {
+		for _, by := range append(slices.Clone(speakers), speaker{"openai", ""}, speaker{"script", ""}) {
+			name := by.provider
 			w.at.Play(name, standin.Voice{Words: "one two", Fault: f.fault})
-			speaks := name == "script" || slices.Contains(speaking, name)
+			speaks := name != "openai"
 			if name == "script" && f.fault == string(standin.Trouble) {
 				continue
 			}
-			model := map[string]string{"script": "words=one+two&fault=" + strings.ReplaceAll(f.fault, " ", "+")}[name]
-			w.use(wire.Hear, name, model)
+			hearing, model := "", by.model
+			if name == "script" {
+				hearing = "words=one+two&fault=" + strings.ReplaceAll(f.fault, " ", "+")
+				model = hearing
+			}
+			w.use(wire.Hear, name, hearing)
 			h := w.hear(bg, 0, script.Tone(), script.Pause(time.Second))
 			ends := map[string]error{wire.Hear: h.err}
 			var pcm []byte
@@ -488,11 +496,16 @@ func faults() {
 			middle := f.fault == script.Break || f.fault == string(standin.Trouble)
 			for what, err := range ends {
 				var e *client.VoiceFailed
-				if !errors.As(err, &e) || e.Kind != f.kind || !strings.Contains(e.Error(), f.say) || strings.Contains(e.Error(), "made-up") {
-					Wrong("%s, %s, %s: %v (%s)", name, f.fault, what, err, kind(err))
-				} else if left := time.Until(time.UnixMilli(e.Until)); name == "google" && e.Until != 0 {
-					Wrong("google, %s: it does not say when a limit ends, but Swarm says in %v", what, left)
-				} else if f.fault == script.Limit && name != "google" && (left < 5*time.Second || left > 13*time.Second) {
+				say := f.say
+				if what == wire.Speak && by.model == flash && middle {
+					say = "was cut" // a sound alone cannot say why it ends
+				}
+				silent := name == "google" || name == "elevenlabs" // about when a limit ends
+				if !errors.As(err, &e) || e.Kind != f.kind || !strings.Contains(e.Error(), say) || strings.Contains(e.Error(), "made-up") {
+					Wrong("%s, %s, %s: %v (%s)", by, f.fault, what, err, kind(err))
+				} else if left := time.Until(time.UnixMilli(e.Until)); silent && e.Until != 0 {
+					Wrong("%s, %s: it does not say when a limit ends, but Swarm says in %v", name, what, left)
+				} else if f.fault == script.Limit && !silent && (left < 5*time.Second || left > 13*time.Second) {
 					Wrong("%s, %s: the limit ends in %v", name, what, left)
 				}
 			}
@@ -515,9 +528,10 @@ func faults() {
 func silence() {
 	fmt.Println("silence: 30 seconds without a word")
 	var all sync.WaitGroup
-	for _, name := range speaking { // the part openai has its own
+	for _, name := range []string{"played", "google"} { // the part openai has its own
 		all.Go(func() { silent(name) })
 	}
+	all.Go(elevenSilence)
 	all.Wait()
 }
 
@@ -623,6 +637,7 @@ func cost() {
 		Wrong("cost: the steps are %+v", steps)
 	}
 	googles(w)
+	w.elevenCost()
 	// A price that changes on a day.
 	for day, dollars := range map[string]float64{"2026-12-31": 9.5, "2027-01-01": 19} {
 		if got, ok := prices.VoiceCost(wire.Speak, "google", "gemini-3.8-flash-tts", Must(time.Parse(time.DateOnly, day)), provider.VoiceUsage{TextIn: 1e6, SoundOut: 1e6}); !ok || got != int64(dollars*1e9) {

@@ -144,14 +144,14 @@ func (c *Core) VoiceState(ctx context.Context, what string) (s wire.VoiceState, 
 	word := voiceWords[what]
 	if s.Provider == "" {
 		var names []string
-		limited := ""
+		limited, why := "", ""
 		for _, p := range c.voiced(ctx, what) {
 			if p.Ready && len(voiceModels(p, what)) > 0 {
 				s.Do, s.Problem = wire.Choose, "Nobody is chosen yet to "+word.can+". Choose a provider and a model in the settings."
 				return s, nil
 			}
 			if p.Ready { // the key is good, but not for this
-				limited = p.Name
+				limited, why = p.Name, p.Problem
 				continue
 			}
 			if p.Connected && p.Problem != "" {
@@ -161,7 +161,9 @@ func (c *Core) VoiceState(ctx context.Context, what string) (s wire.VoiceState, 
 		}
 		slices.Sort(names)
 		s.Do = wire.Connect
-		if len(names) == 0 && limited != "" {
+		if why != "" {
+			s.Problem = limited + " cannot " + word.can + " yet. " + ended(why)
+		} else if len(names) == 0 && limited != "" {
 			s.Problem = "Your key for " + limited + " does not allow it to " + word.can + ". Connect it with another key in the settings, under Providers."
 		} else if len(names) == 0 {
 			s.Problem = "No provider of this Swarm can " + word.can + " yet."
@@ -182,7 +184,7 @@ func (c *Core) VoiceState(ctx context.Context, what string) (s wire.VoiceState, 
 	}
 	if s.Model == "" {
 		if s.Model, s.Ready = recommendedVoice(p, what); !s.Ready {
-			s.Do, s.Problem = wire.Choose, p.Name+" cannot "+word.can+" with the recommended model. Your key may not allow it. Choose another model or provider in the settings."
+			s.Do, s.Problem = wire.Choose, p.Name+" cannot "+word.can+" with the recommended model. "+ended(cmp.Or(p.Problem, "Your key may not allow it"))+" Choose another model or provider in the settings."
 			return s, nil
 		}
 	}

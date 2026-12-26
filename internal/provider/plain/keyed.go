@@ -30,7 +30,8 @@ type Keyed struct {
 	About   string // see wire.Provider
 	KeyPage string
 	// Check asks the service something that is free, to see if the key works. It gives a status with
-	// only the Models, and if there are any the Hears, Speaks and Voices that this key can use.
+	// only the Models, and if there are any the Hears, Speaks and Voices that this key can use. Its Problem is
+	// what a good key cannot do, such as for want of a right.
 	Check func(ctx context.Context, s *Service) (provider.Status, error)
 	// VoiceOnly is for a service without models for agents.
 	VoiceOnly bool
@@ -84,7 +85,7 @@ func (k *Keyed) try(ctx context.Context, key string) (provider.Status, error) {
 
 func (k *Keyed) note(key string, can provider.Status, err error) {
 	k.of, k.checked, k.keep = key, time.Now(), recheckReady
-	k.status = provider.Status{Connected: true, Ready: err == nil, Models: can.Models, Hears: can.Hears, Speaks: can.Speaks, Voices: can.Voices}
+	k.status = provider.Status{Connected: true, Ready: err == nil, Models: can.Models, Hears: can.Hears, Speaks: can.Speaks, Voices: can.Voices, Problem: can.Problem}
 	if err != nil {
 		k.status.Problem, k.keep = err.Error(), recheckBusy
 		var e *provider.Error

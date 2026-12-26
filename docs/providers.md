@@ -153,13 +153,13 @@ A provider can also hear and speak: `provider.Hearer` and `provider.Speaker` in 
 [api.md](api.md#hearing-and-speaking) has what clients see. `internal/provider/script/played.go` is the example: a whole provider with a key and only voice, in 140 lines.
 
 1. **What it has.** `Check` of `plain.Keyed` gives `Hears`, `Speaks` and `Voices` with the `Models`. `plain.Hears` and `plain.Speaks` make the lists from the
-   price list; `has` says which of them this code and this key can use. If a key allows only one of the two, leave the other list empty. It is normal that a provider can do only one of the two; then it has only that interface. Without models for agents set `VoiceOnly`: then it can be connected and never be in use.
+   price list; `has` says which of them this code and this key can use. If a key allows only one of the two, leave the other list empty, and say in `Problem` which right it lacks. It is normal that a provider can do only one of the two; then it has only that interface. Without models for agents set `VoiceOnly`: then it can be connected and never be in use.
 2. **Hearing.** `Hear` opens a `plain.Socket` with `Service.Dial`, which puts the key into the head as with every request. `Rate` is what the service wants to get.
    `Next` gives each guess as all that was said since the last final piece, not only what is new, and puts the space between two final pieces at the beginning of the second.
    `End` tells the service to finish. Give `io.EOF` only when it has said everything: if it hangs up before that, return `Service.Broken()`.
    Swarm waits ten seconds for the last words. A `Hearing` can have more than one `Socket`, one after the other, and Swarm sets no limit for the whole time. So if a service ends a
    connection after some minutes (Google's `gemini-transcribe-live-1` after 10), open the next one before that and send new sound there, while `Next` still takes the last words of the old one. No sound may get lost or be sent twice.
-3. **Speaking.** If a request takes a whole text, `plain.ReadAloud` does all of it: it cuts at the ends of sentences, and you write one request, with `Service.Stream` or `Dial`.
+3. **Speaking.** If a request takes a whole text, `plain.ReadAloud` does all of it: it cuts at the ends of sentences, and you write one request, with `Service.Stream`, with `Service.Bytes` if the answer is the sound as it is, or with `Dial`.
    If the service takes text as it grows, implement `provider.Speaking` over a `Socket`. A provider can do both, by the model: ElevenLabs has `eleven_v4_turbo` over a socket and `eleven_flash_v2_5` with a request.
 4. **Errors** are those [above](#errors), before the first word or in the middle. Nothing is tried again: the person is there and does it. `Dial`
    and `Socket.Read` sort what comes with a status or with the end of a socket. For an error in a message use `Socket.Failed`, which also takes the key out. If a service has words of its own, add them in `failure.go`.
@@ -329,6 +329,33 @@ may not match the text word for word. Read on 2026-12-26.
 - Texts, images and files can go in, but no audio, no video and no upload of files.
 - OpenAI does not tell Swarm when the person disconnects it: the next request or renewal shows it.
 - For a server without a browser, OpenAI describes only signing in elsewhere and copying the tokens. Swarm does not need that: the app waits for the browser.
+
+## ElevenLabs
+
+Only voice, with a key. **Nothing has been tried with the real service yet, only with the stand-in.** That is no proof: nobody has used it with a real
+key. It follows the documentation as it was on 2026-12-26.
+
+- **Hearing** is `/v1/speech-to-text/realtime`, with `scribe_v3_live` or `scribe_v2_realtime`. `scribe_v3` only takes whole recordings, so it is not shown. A piece becomes final
+  after a pause of 1.5 seconds (`commit_strategy=vad`), or when the person ends it. The service begins after the first two seconds of sound.
+- **Speaking** with the models of v3 and v4 is `/v1/text-to-dialogue/stream-input`, which takes the text while it grows and begins at about 40 letters and 8 words.
+  The others, such as `eleven_flash_v2_5`, get a request to `/v1/text-to-speech/VOICE/stream` for each piece of the text.
+- Text costs money once it is sent. So only about 1000 letters go ahead of the sound, and more as the sound comes.
+- **A key** needs the rights Speech to Text, Text to Speech and Voices (Read). To see what it may do, Swarm lists the voices and opens both sockets for a moment, without
+  sound or text. With only some of the rights Swarm does what they allow, and `Problem` names the others. Without Voices (Read) it cannot speak.
+- The voices are those of the account, at most 2000. Without a choice the first one of the list speaks.
+- ElevenLabs keeps sound and text in the history of the account. Only enterprise customers can turn that off, so Swarm does not ask for it.
+
+Not documented, so it can be different:
+
+- What a key without a right gets over a socket. The page of errors has `insufficient_permissions` with 403. Swarm also knows the words "missing the permission", and takes a
+  socket that refuses a key which the list of voices took for a missing right. The names of the rights in the settings of a key are only documented for Text to Speech.
+- That opening a socket without sound or text costs nothing. What is documented is that sound and letters are paid for.
+- The words for errors of a dialogue, except `authentication_required` and `too_many_concurrent_requests`. An unknown one is `Busy`.
+- When a limit ends. The person is told that there is one, without a time.
+- Whether the end of the sound can be told with `vad` as with `manual`, and whether an answer comes if nothing is new. Swarm waits three seconds for it if all was final before,
+  and 0.3 seconds after each final piece at the end, because one from a pause can come first.
+- How long one connection may hear (`session_time_limit_exceeded`). Hearing then ends with an error; Swarm opens no second one. It also ends if a client sends no sound for 15 seconds, not even silence.
+- How long a text one dialogue takes with `eleven_v4_turbo`, and whether the first voice of the list stays the same.
 
 ## Claude Code
 

@@ -26,6 +26,7 @@ import (
 	"swarm/internal/keys"
 	"swarm/internal/provider"
 	"swarm/internal/provider/claudecode"
+	"swarm/internal/provider/elevenlabs"
 	"swarm/internal/provider/fireworks"
 	"swarm/internal/provider/google"
 	"swarm/internal/provider/openai"
@@ -291,6 +292,7 @@ func main() {
 	all = provider.Set{
 		"chatgpt":    openai.NewPlan(safe, ""),
 		"claude":     claudecode.New(filepath.Join(dir, "claude")),
+		"elevenlabs": elevenlabs.New(safe.Of("elevenlabs"), ""),
 		"fireworks":  fireworks.New(safe.Of("fireworks"), ""),
 		"google":     google.New(safe.Of("google"), ""),
 		"openai":     openai.New(safe.Of("openai"), ""),

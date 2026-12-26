@@ -102,6 +102,7 @@ var places = map[string]func(s *Server, service string, w http.ResponseWriter, r
 	"google":     interactions,
 	"openai":     responses,
 	"chatgpt":    responses,
+	"elevenlabs": elevenlabs,
 	"played":     voiced,
 	"played-too": voiced,
 }

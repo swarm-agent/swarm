@@ -28,6 +28,7 @@ import (
 	"swarm/internal/orchestrator"
 	"swarm/internal/provider"
 	"swarm/internal/provider/claudecode"
+	"swarm/internal/provider/elevenlabs"
 	"swarm/internal/provider/fireworks"
 	"swarm/internal/provider/google"
 	"swarm/internal/provider/openai"
@@ -190,6 +191,7 @@ func daemon(dir, home string, scripted, notify bool, standIn string, playedVoice
 	providers := provider.Set{
 		"chatgpt":    openai.NewPlan(safe, at("chatgpt")),
 		"claude":     claudecode.New(filepath.Join(dir, "claude")),
+		"elevenlabs": elevenlabs.New(safe.Of("elevenlabs"), at("elevenlabs")),
 		"fireworks":  fireworks.New(safe.Of("fireworks"), at("fireworks")),
 		"google":     google.New(safe.Of("google"), at("google")),
 		"openai":     openai.New(safe.Of("openai"), at("openai")),
