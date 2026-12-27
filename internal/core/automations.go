@@ -573,11 +573,16 @@ func (t *Tx) begins(a *wire.Automation, due int64, in *arrived) error {
 // hinders says why a run cannot begin now. The run itself may be there
 // already, and another automation may have just woken its chat.
 func (t *Tx) hinders(a wire.Automation, wanted bool, run string, woke bool) (string, error) {
+	model, setting := "", "orchestrator" // what would answer: the model, or the setting that a new one gets it from
+	if a.Project != "" {
+		setting = "tasks"
+	}
 	if a.Same {
 		chat, err := scanSession(t.row(sessionCols+" where id=?", a.Chat))
 		if err != nil {
 			return "", err
 		}
+		model = chat.Model
 		if chat.Status == wire.Running && (a.Every > 0 || a.After != "") && !woke {
 			return "its chat was busy", nil
 		}
@@ -598,7 +603,7 @@ func (t *Tx) hinders(a wire.Automation, wanted bool, run string, woke bool) (str
 	if a.Most > 0 && a.Today >= a.Most && a.Day == time.UnixMilli(t.now).Format(time.DateOnly) {
 		return "it reached its limit of runs for the day", nil
 	}
-	return t.beyond()
+	return t.beyond(model, setting)
 }
 
 func (t *Tx) paused() (string, error) {
@@ -613,16 +618,35 @@ func (t *Tx) paused() (string, error) {
 	return "", nil
 }
 
-// beyond says so if something that begins by itself would cost money although there is a plan.
-func (t *Tx) beyond() (string, error) {
-	// A sign-in that always pays has no plan that could be used up.
+// beyond says so if something that begins by itself would cost money although there is a plan. Only the provider
+// that would answer counts, and only what agents used there: hearing and speaking have no plan.
+func (t *Tx) beyond(model, setting string) (string, error) {
+	name, err := t.answersNow(model, setting)
+	if err != nil {
+		return "", err
+	}
+	// A sign-in that always pays has no plan that could be used up. If nobody knows who would answer, all count.
 	var beyond bool
-	err := t.row(`select exists(select 1 from usage where paid=? and at>=?) and exists(select 1 from usage where paid=? and at>=?)`,
-		wire.Money, t.now-planBack.Milliseconds(), wire.Plan, t.now-7*24*time.Hour.Milliseconds()).Scan(&beyond)
+	err = t.row(`with its as (select paid, at from usage where at>=?1 and result not in (?2,?3) and ?4 in ('',substr(model,1,instr(model,'/')-1)))
+		select exists(select 1 from its where paid=?5 and at>=?6) and exists(select 1 from its where paid=?7)`,
+		t.now-7*24*time.Hour.Milliseconds(), wire.Hear, wire.Speak, name, wire.Money, t.now-planBack.Milliseconds(), wire.Plan).Scan(&beyond)
 	if err != nil || !beyond {
 		return "", err
 	}
 	return "the plan was used up and it would have cost money", nil
+}
+
+// answersNow is the provider of a model. Without one it is that of the setting, or else the one in use.
+func (t *Tx) answersNow(model, setting string) (name string, err error) {
+	if model == "" {
+		err = t.row("select coalesce((select value->>'model' from settings where key=?),'')", setting).Scan(&model)
+	}
+	if err == nil && model == "" {
+		err = t.row("select coalesce((select value->>'$' from settings where key=?),'')", wire.InUse).Scan(&name)
+		return name, err
+	}
+	name, _, _ = strings.Cut(model, "/")
+	return name, err
 }
 
 // works says whether a run still has something to do, also if it only waits to go in.

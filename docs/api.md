@@ -295,7 +295,7 @@ if it waits itself. When a number changes, the event `counts` has both: `{"worki
 **What wakes it.** A thread that it began has ended and nothing in it works any more, has failed, waits for the person to allow a risky command, or works
 for longer than its `minutes` (then it has `late`). What happens within two seconds, or while the companion works, is one message with the role `update`. Each thing is told once,
 also if Swarm is killed. Nothing wakes it while it is `stopped`, nor while the rules for [automations](#automations) hold them back: paused, or beyond the
-limit for plans or money. Then `held` in `GET /v1/companion` says why, if there is something to tell. It is told when that is over.
+limit for plans or money at the provider that it uses. Then `held` in `GET /v1/companion` says why, if there is something to tell. It is told when that is over.
 
 **What the app shows.**
 

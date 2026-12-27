@@ -96,7 +96,8 @@ together, so a crash never doubles or loses one.
 - **Limits.** Runs of one automation never overlap; a run counts until its work is in. If it
   is a chat, that means every task that it started, wherever that is now, and every task that it took over
   from another chat, until one takes it away again. There are at most 24 runs a day unless it says otherwise. After three failures in a row it pauses.
-  Nothing starts for five hours after a step that cost money although there is a plan. A turn
+  Nothing starts for five hours after a step of an agent that cost money although there is a plan. Only the provider
+  that would answer counts, not another one, and never hearing and speaking. A turn
   by the clock that is left out says why. The setting `automations` `{"paused":true}` stops all.
 - **Who may make them.** The Orchestrator, in answer to the person, also without being asked
   for one if it serves what they want. A run of an automation can never make, change or start

@@ -164,7 +164,7 @@ func (c *Core) attend() {
 }
 
 // held says why the companion is not told now what was noted, if that is so.
-func (t *Tx) held() (string, error) {
+func (t *Tx) held(companion sessionRow) (string, error) {
 	var some bool
 	if err := t.row("select exists(select 1 from tidings)").Scan(&some); err != nil || !some {
 		return "", err
@@ -172,7 +172,7 @@ func (t *Tx) held() (string, error) {
 	if why, err := t.paused(); err != nil || why != "" {
 		return why, err
 	}
-	return t.beyond()
+	return t.beyond(companion.Model, "orchestrator")
 }
 
 func (t *Tx) tellCompanion() error {
@@ -184,7 +184,7 @@ func (t *Tx) tellCompanion() error {
 	if err != nil || s.Status == wire.Running || s.Status == wire.Stopped {
 		return err
 	}
-	if why, err := t.held(); err != nil || why != "" {
+	if why, err := t.held(s); err != nil || why != "" {
 		return err
 	}
 	type note struct{ thread, what string }

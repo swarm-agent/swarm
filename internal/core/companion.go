@@ -322,7 +322,7 @@ func (c *Core) Now(ctx context.Context) (o wire.Now, err error) {
 		s.spend(t.now)
 		o.Session, o.Follows = s.Session, s.follows
 		if o.Counts, err = t.counts(); err == nil {
-			o.Held, err = t.held()
+			o.Held, err = t.held(s)
 		}
 		return err
 	})
