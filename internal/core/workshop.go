@@ -41,7 +41,7 @@ type Job struct {
 	Lost        string            // what became of the environment it had, if it is not there any more
 	Check       string            // what Swarm runs on the finished work before it pushes it, if it does
 
-	Waits func(bool) // is told when a command waits for its turn, and when it has it
+	Waits func(bool) // is told when the agent waits for a command that has not begun, and when that is over
 }
 
 // Bench is the place of one agent. One goroutine uses it at a time.
@@ -52,10 +52,20 @@ type Bench interface {
 	// Judged gives the command that a call would run, if it is one that can do harm
 	// outside of the place.
 	Judged(call provider.Call) (permit.Command, bool)
-	// Run does what the model asks. A failure is an answer too.
+	// Setup gives what makes the place ready, if that can begin now beside the agent. It
+	// does so once. Whoever finds that it may run calls Begin, from any goroutine.
+	Setup() (permit.Command, bool)
+	Begin(ctx context.Context)
+	// Run does what the model asks. A failure is an answer too. A command can go on after
+	// its answer, until ctx ends or the place is saved, given back or closed.
 	Run(ctx context.Context, call provider.Call) provider.Result
 	// Unfinished says whether the agent said so since the last time it was asked.
 	Unfinished() bool
+	// Open tells an agent that wants to end what it does not know yet of its commands, and
+	// which go on. It is empty if there is nothing, or if the agent has heard it before.
+	Open() string
+	// Close ends what still runs. The place stays.
+	Close()
 	// Save makes the work safe on its branch, and says whether there is any.
 	Save(ctx context.Context) (bool, error)
 	// Leave gives the place back. What was not saved is lost.
@@ -124,6 +134,7 @@ func (c *Core) answer(ctx context.Context, id string, step int, calls []provider
 				return false, err
 			}
 			if yes {
+				c.prepare(ctx, id, bench)
 				r = bench.Run(ctx, call)
 			}
 		}

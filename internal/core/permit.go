@@ -132,6 +132,32 @@ func (c *Core) permitted(ctx context.Context, id string, call provider.Call, ben
 	return answer == allowed, no, nil, err
 }
 
+// prepare lets the setup of an agent's place begin beside the agent, if it may run without
+// asking the person. Otherwise it begins with the first command that needs it, which is
+// judged together with it.
+func (c *Core) prepare(ctx context.Context, id string, bench Bench) {
+	cmd, ok := bench.Setup()
+	if !ok {
+		return
+	}
+	go func() {
+		if free, err := c.bypass(ctx); err != nil {
+			return
+		} else if !free && !permit.Harmless(cmd) {
+			risk, asked, failed := c.judge.Look(ctx, cmd)
+			if asked.Reply.Usage != (provider.Usage{}) {
+				if err := c.insist(nil, id, func(t *Tx) error { return t.countBeside(id, c.place, "check", asked) }); err != nil {
+					return
+				}
+			}
+			if failed != nil || risk.High {
+				return
+			}
+		}
+		bench.Begin(ctx)
+	}()
+}
+
 // look judges a command. If the model has no room now, it waits like the agent itself.
 func (c *Core) look(ctx context.Context, s *sessionRow, cmd permit.Command, idle func()) (risk permit.Risk, owes bill, err error) {
 	for rests := 0; ; rests++ {

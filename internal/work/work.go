@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +25,7 @@ const (
 	keepOpen  = 4                // full copies kept for each command that always can run
 	saveTime  = 5 * time.Minute  // the most that putting work on a branch takes
 	goTime    = 30 * time.Second // the most that a command waits for files of others to go
+	lookTime  = time.Second      // the most that a light command that runs holds up others
 )
 
 // Workshop is where all agents on this computer work.
@@ -36,6 +39,8 @@ type Workshop struct {
 	waits int           // of these, those that are not filled yet because others have to go first
 	going int           // copies that are not in full any more, but whose files are still being deleted
 	gone  chan struct{} // closed when one of them is done, and then made new
+
+	looks chan struct{} // light commands whose copy was small; see look
 }
 
 // New makes the workshop. dir is a folder that only Swarm uses.
@@ -57,7 +62,7 @@ func New(dir string) (*Workshop, error) {
 			return nil, err
 		}
 	}
-	return &Workshop{dir: dir, runner: r, turns: newTurns(), gone: make(chan struct{})}, nil
+	return &Workshop{dir: dir, runner: r, turns: newTurns(), gone: make(chan struct{}), looks: make(chan struct{}, max(4, runtime.NumCPU()/2))}, nil
 }
 
 // Check finds the repository of a folder, the branch that work goes into and the
@@ -91,6 +96,7 @@ func (w *Workshop) Open(ctx context.Context, job core.Job) (core.Bench, error) {
 	if b.copy, err = r.Open(ctx, w.runner, filepath.Join(w.dir, "copies", job.Session), branch(job), job.Base); err != nil {
 		return nil, fmt.Errorf("make a copy of %s: %w", r.Root, err)
 	}
+	b.recall()
 	b.system = system(ctx, b.copy, job)
 	return b, nil
 }
@@ -131,11 +137,18 @@ func (w *Workshop) room() error {
 
 // place counts a copy that is about to be full, and shrinks those that were not used for
 // the longest time if there are too many. Until their files are gone they take room too, so
-// if many are on their way it waits for one of them. The lock of b is held. Nobody waits for
-// each other here: what shrinks a copy needs neither a turn nor another lock.
-func (w *Workshop) place(ctx context.Context, b *bench) error {
+// if many are on their way it waits for one of them. It stays full until b.uses is
+// lowered again. Nobody waits for each other here: what shrinks a copy needs neither a turn nor
+// a lock that a command holds.
+func (w *Workshop) place(ctx context.Context, b *bench) (err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	b.uses++
+	defer func() {
+		if err != nil {
+			b.uses--
+		}
+	}()
 	had := w.forget(b)
 	w.full = append(w.full, b)
 	if had {
@@ -166,12 +179,30 @@ func (w *Workshop) place(ctx context.Context, b *bench) error {
 	}
 }
 
+// look is for a command without a turn. If its copy is small, only a few of those begin at the
+// same time, or many agents that look for a moment would fill the disk. One that takes longer
+// than lookTime once its files are there should call done by then, so it holds up no others.
+func (w *Workshop) look(ctx context.Context, b *bench) (done func(), err error) {
+	w.mu.Lock()
+	full := slices.Contains(w.full, b)
+	w.mu.Unlock()
+	if full {
+		return func() {}, nil
+	}
+	select {
+	case w.looks <- struct{}{}:
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	}
+	return sync.OnceFunc(func() { <-w.looks }), nil
+}
+
 // shrink makes copies small until only so many are full. One that is in use stays: its
 // command can run for long.
 func (w *Workshop) shrink(most int) { // mu is held
 	for i := 0; i < len(w.full) && len(w.full) > most; {
 		old := w.full[i]
-		if !old.mu.TryLock() {
+		if old.uses > 0 || !old.mu.TryLock() {
 			i++
 			continue
 		}

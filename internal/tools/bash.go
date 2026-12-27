@@ -28,10 +28,10 @@ func Line(call provider.Call) (string, bool) {
 	return in.Command, true
 }
 
-var bash = New("bash", "Run a shell command at the top of the repository, such as a build or a test. Each one starts fresh: cd, variables and programs left in the background end with it.",
+var bash = New("bash", "Run a shell command at the top of the repository, such as a build or a test. Each one starts fresh: cd, variables and programs left in the background end with it. One that takes over a minute, or that waits for something that can take long, goes on by itself: you are told its number and what it waits for, and can do something else. What it wrote comes with a later answer. Commands that only look or edit always run at once; the others run one after another.",
 	`{"type":"object","properties":{
 		"command":{"type":"string"},
-		"seconds":{"type":"integer","description":"how long it may take; 120 if left out, at most 1800"}},
+		"seconds":{"type":"integer","description":"how long it may take once it has begun; 120 if left out, at most 1800"}},
 	"required":["command"],"additionalProperties":false}`,
 	func(ctx context.Context, at Place, in bashInput) (string, error) {
 		if strings.TrimSpace(in.Command) == "" {

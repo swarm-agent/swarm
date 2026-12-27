@@ -43,7 +43,7 @@ func (s *sessionRow) spend(now int64) {
 	s.counted = max(s.counted, now)
 }
 
-// queue notes that a command of a session waits for its turn, or that it has it.
+// queue notes that a session waits for a command that has not begun, or that this is over.
 func (c *Core) queue(id string, waits bool) {
 	err := c.write(context.Background(), nil, func(t *Tx) error {
 		_, err := t.change(id, func(s *sessionRow) error {

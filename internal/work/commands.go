@@ -1,0 +1,603 @@
+package work
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"swarm/internal/permit"
+)
+
+// No command holds up its agent for long. One that only looks or edits runs at once. The
+// others run one after another, each when the setup is done and it has its turn. If that or
+// the command itself takes long, the agent is told and goes on, and what the command wrote
+// comes with a later answer. What the agent has to hear is in a file beside its copy until
+// the answer with it is saved, so it hears it also if Swarm is killed.
+
+const (
+	setupTime = 20 * time.Minute
+	noteWait  = time.Second     // after which a wait is worth to be noted
+	holdWait  = 5 * time.Second // the most that an agent is held by something that can take long
+	holdMost  = time.Minute     // and by a command that runs or waits for room
+)
+
+// commands are those of one agent, with the setup of its environment.
+type commands struct {
+	cmu   sync.Mutex
+	list  []*command // that have not ended, or whose agent has gone on and has to hear of it
+	last  *command   // the newest that is not light
+	setup *setup     // while it waits or runs
+	asked bool       // a command that brings the setup with it was judged, so it begins with that
+	early bool       // a light command ran, so the setup can begin beside the agent
+	tried bool       // that was looked at
+	told  bool       // the agent knows that the setup goes on
+	outs  int        // outputs that were kept in full
+
+	ctx    context.Context // of all that runs; nil if nothing did
+	end    context.CancelCauseFunc
+	run    sync.WaitGroup
+	halted bool // nothing begins until the agent does something again
+
+	moved chan struct{} // closed when a command begins, ends or waits for something else, and then made new
+	keep  kept
+	given int // the first of the news are in the last answer, which may not be saved yet
+}
+
+// kept is what is in the file.
+type kept struct {
+	Last int // number of a command
+	Open []open
+	News []news
+}
+
+// open is a command that goes on by itself.
+type open struct {
+	N     int
+	Line  string
+	Begun bool
+}
+
+// news is what the agent has to hear.
+type news struct {
+	Text  string
+	Setup bool // it is about the setup, which matters only to an agent that goes on
+}
+
+type command struct {
+	n      int // 0 as long as the agent waits for it
+	line   string
+	ctx    context.Context
+	stop   context.CancelCauseFunc
+	ended  chan struct{}
+	text   string
+	err    error
+	begun  bool
+	over   bool
+	warned bool // the agent wanted to end and heard that this one goes on
+
+	waits func() (what string, long bool) // what it waits for; nil when it runs
+}
+
+type setup struct {
+	done  chan struct{}
+	since time.Time // when it got its turn
+	err   error     // it could not even be tried
+}
+
+var (
+	errHalted = errors.New("your turn has ended")
+	errEnded  = errors.New("(stopped, as you wanted)")
+)
+
+// Command runs a line of shell in the whole copy.
+func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (string, error) {
+	light := permit.Light(line)
+	b.cmu.Lock()
+	c := &command{line: line, ended: make(chan struct{})}
+	c.ctx, c.stop = context.WithCancelCause(b.live(ctx))
+	var before *command
+	if !light {
+		before, b.last = b.last, c
+		b.begin(ctx)
+	}
+	s := b.setup
+	b.list = append(b.list, c)
+	b.run.Add(1)
+	b.cmu.Unlock()
+	go func() {
+		defer b.run.Done()
+		if light {
+			defer b.w.turns.pass()()
+			var done func()
+			if done, c.err = b.w.look(c.ctx, b); c.err == nil {
+				c.text, c.err = b.inside(c.ctx, func() (string, error) {
+					time.AfterFunc(lookTime, done)
+					return b.shell(c.ctx, line, limit)
+				})
+				done()
+			}
+		} else {
+			c.text, c.err = b.inTurn(c, before, s, limit)
+		}
+		c.stop(nil)
+		b.over(c)
+	}()
+	ended, instead := b.await(true, c)
+	if ended == nil {
+		return instead, nil
+	}
+	text := c.text
+	if light && ctx.Err() == nil {
+		text = strings.TrimPrefix(text+b.remark(), "\n")
+	}
+	return text, c.err
+}
+
+// inTurn runs a command when nothing is in its way any more. Its limit begins only then.
+func (b *bench) inTurn(c, before *command, s *setup, limit time.Duration) (string, error) {
+	if before != nil {
+		b.move(c, func() (string, bool) { return "your command before it, " + short(before.line), true })
+		select {
+		case <-before.ended:
+		case <-c.ctx.Done():
+			return "", context.Cause(c.ctx)
+		}
+	}
+	if s != nil {
+		b.move(c, func() (string, bool) { return b.about(s), true })
+		select {
+		case <-s.done:
+		case <-c.ctx.Done():
+			return "", context.Cause(c.ctx)
+		}
+		if s.err != nil {
+			return "", s.err
+		}
+	}
+	b.move(c, b.w.turns.why)
+	done, err := b.w.turns.take(c.ctx)
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	b.move(c, nil)
+	return b.inside(c.ctx, func() (string, error) { return b.shell(c.ctx, c.line, limit) })
+}
+
+// inside does something in the copy while every file is there.
+func (b *bench) inside(ctx context.Context, do func() (string, error)) (string, error) {
+	if err := b.w.place(ctx, b); err != nil {
+		return "", err
+	}
+	defer func() {
+		b.w.mu.Lock()
+		b.uses--
+		b.w.mu.Unlock()
+	}()
+	if err := b.w.room(); err != nil {
+		return "", err
+	}
+	if err := b.fill(ctx); err != nil {
+		return "", err
+	}
+	return do()
+}
+
+func (b *bench) fill(ctx context.Context) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.copy.Fill(ctx)
+}
+
+// await waits until one of these commands has ended, and gives it. For one that takes long and
+// can go on without the agent, it gives what to tell the agent instead.
+func (b *bench) await(goesOn bool, these ...*command) (ended *command, instead string) {
+	began, noted := time.Now(), false
+	note := func(waits bool) {
+		if waits != noted && b.waits != nil {
+			noted = waits
+			b.waits(waits)
+		}
+	}
+	defer func() { note(false) }()
+	look := time.NewTicker(noteWait)
+	defer look.Stop()
+	for {
+		b.cmu.Lock()
+		moved, waiting := b.moved, true
+		var waits func() (string, bool)
+		for _, c := range these {
+			if c.over {
+				b.cmu.Unlock()
+				return c, ""
+			}
+			waits = c.waits
+			waiting = waiting && waits != nil
+		}
+		b.cmu.Unlock()
+		took := time.Since(began)
+		note(waiting && (noted || took >= noteWait))
+		if goesOn {
+			what, long := "", false
+			if waiting {
+				what, long = waits()
+			}
+			if took >= holdMost || long && took >= holdWait {
+				if text := b.letGo(these[0], what); text != "" {
+					return nil, text
+				}
+			}
+		}
+		select {
+		case <-moved:
+		case <-look.C:
+		}
+	}
+}
+
+// letGo gives a command its number, unless it has ended just now.
+func (b *bench) letGo(c *command, what string) string {
+	b.cmu.Lock()
+	defer b.cmu.Unlock()
+	if c.over || c.ctx.Err() != nil {
+		return ""
+	}
+	how := "still runs"
+	if what != "" && !c.begun {
+		how = "has not begun: it waits for " + what + ". It begins by itself, and only then its time counts"
+	}
+	b.keep.Last++
+	c.n = b.keep.Last
+	b.keep.Open = append(b.keep.Open, open{c.n, c.line, c.begun})
+	b.write()
+	return fmt.Sprintf("(This is your command %d now. It %s. What it wrote comes with a later answer, so go on with something else: read, search, edit, write and commands that only look or edit work meanwhile. If nothing is left to do, call wait.)", c.n, how)
+}
+
+// move notes what a command waits for now, or that it runs.
+func (b *bench) move(c *command, waits func() (string, bool)) {
+	b.cmu.Lock()
+	defer b.cmu.Unlock()
+	c.waits = waits
+	if waits == nil {
+		c.begun = true
+		for i := range b.keep.Open {
+			if b.keep.Open[i].N == c.n {
+				b.keep.Open[i].Begun = true
+				b.write()
+			}
+		}
+	}
+	b.stir()
+}
+
+func (b *bench) stir() { // cmu is held
+	close(b.moved)
+	b.moved = make(chan struct{})
+}
+
+// over notes that a command has ended.
+func (b *bench) over(c *command) {
+	b.cmu.Lock()
+	defer b.cmu.Unlock()
+	c.over = true
+	close(c.ended)
+	b.stir()
+	b.list = slices.DeleteFunc(b.list, func(o *command) bool { return o == c })
+	if b.last == c {
+		b.last = nil
+	}
+	if c.n == 0 || b.ctx.Err() != nil { // the agent hears it now, or is ended with it: then the file still has it as open
+		return
+	}
+	text := c.text
+	if c.err != nil {
+		text = strings.TrimPrefix(text+"\n"+c.err.Error(), "\n")
+	}
+	if text == "" {
+		text = "(no output)"
+	}
+	b.keep.Open = slices.DeleteFunc(b.keep.Open, func(o open) bool { return o.N == c.n })
+	b.keep.News = append(b.keep.News, news{Text: fmt.Sprintf("(your command %d, %s, has ended:)\n%s", c.n, short(c.line), text)})
+	b.write()
+}
+
+// Wait gives nothing by itself: what a command wrote comes with every answer.
+func (b *bench) Wait(ctx context.Context, n int, stop bool) (string, error) {
+	b.cmu.Lock()
+	var these []*command
+	for _, c := range b.list {
+		if c.n > 0 && (n == 0 || c.n == n) {
+			these = append(these, c)
+		}
+	}
+	ready := len(b.keep.News) > 0
+	b.cmu.Unlock()
+	switch {
+	case len(these) == 0 && !ready:
+		return "", errors.New("no command of yours goes on, or not the one with this number. They end when you are stopped or Swarm is restarted")
+	case len(these) == 0 || n == 0 && ready && !stop:
+	case stop:
+		for _, c := range these {
+			c.stop(errEnded)
+		}
+		for _, c := range these {
+			<-c.ended
+		}
+	default:
+		b.await(false, these...)
+	}
+	return "", context.Cause(ctx)
+}
+
+// Judged and Setup share out who begins the setup: a command that needs it and is judged
+// together with it, or, if only light ones came so far, whoever asks for Setup.
+
+// brings says whether the setup begins with this line.
+func (b *bench) brings(line string) bool {
+	b.cmu.Lock()
+	defer b.cmu.Unlock()
+	if b.setup != nil || b.isSetUp() {
+		return false
+	}
+	if permit.Light(line) {
+		b.early = true
+		return false
+	}
+	b.asked = true
+	return true
+}
+
+func (b *bench) Setup() (permit.Command, bool) {
+	b.cmu.Lock()
+	defer b.cmu.Unlock()
+	if !b.early || b.asked || b.tried || b.setup != nil || b.isSetUp() {
+		return permit.Command{}, false
+	}
+	b.tried = true
+	return b.judged(b.env.Setup), true
+}
+
+func (b *bench) Begin(ctx context.Context) {
+	b.cmu.Lock()
+	defer b.cmu.Unlock()
+	if !b.asked && !b.halted && ctx.Err() == nil {
+		b.begin(ctx)
+	}
+}
+
+// begin lets the setup of the environment run, once in a new copy. If that fails, the agent
+// hears why, together with what its own command did: it may be able to help.
+func (b *bench) begin(ctx context.Context) { // cmu is held
+	if b.setup != nil || b.isSetUp() {
+		return
+	}
+	s := &setup{done: make(chan struct{})}
+	ctx = b.live(ctx)
+	b.setup = s
+	b.run.Add(1)
+	go func() {
+		defer b.run.Done()
+		s.err = b.setUp(ctx, s)
+		b.cmu.Lock()
+		defer b.cmu.Unlock()
+		b.setup = nil
+		close(s.done)
+	}()
+}
+
+func (b *bench) setUp(ctx context.Context, s *setup) error {
+	done, err := b.w.turns.take(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
+	b.cmu.Lock()
+	s.since = time.Now()
+	b.cmu.Unlock()
+	_, err = b.inside(ctx, func() (string, error) {
+		text, failed := b.shell(ctx, b.env.Setup, setupTime)
+		if ctx.Err() != nil {
+			return "", context.Cause(ctx)
+		}
+		if failed != nil {
+			b.cmu.Lock()
+			b.keep.News = append(b.keep.News, news{Setup: true, Text: fmt.Sprintf("(the setup of the environment %s failed: %v)\n%s", b.env.Name, failed, text)})
+			b.write()
+			b.cmu.Unlock()
+		}
+		return "", os.WriteFile(b.setupMark(), []byte(b.env.Setup), 0o600)
+	})
+	return err
+}
+
+// setupMark is a file beside what the agent works with, gone with the copy.
+func (b *bench) setupMark() string { return b.copy.Tmp + ".setup" }
+
+func (b *bench) isSetUp() bool {
+	if b.env == nil || b.env.Setup == "" {
+		return true
+	}
+	done, err := os.ReadFile(b.setupMark())
+	return err == nil && string(done) == b.env.Setup
+}
+
+// about says how it is with the setup.
+func (b *bench) about(s *setup) string {
+	b.cmu.Lock()
+	since := s.since
+	b.cmu.Unlock()
+	text := "the setup of the environment " + b.env.Name
+	if since.IsZero() {
+		what, _ := b.w.turns.why()
+		return text + ", which itself waits for " + what
+	}
+	return fmt.Sprintf("%s, which runs since %v", text, time.Since(since).Round(time.Second))
+}
+
+// remark tells an agent once that its copy is not ready yet.
+func (b *bench) remark() string {
+	b.cmu.Lock()
+	defer b.cmu.Unlock()
+	if b.setup == nil || b.told {
+		return ""
+	}
+	b.told = true
+	return "\n(The setup of the environment " + b.env.Name + " goes on beside you, so what it makes is not all there yet.)"
+}
+
+// live is for all that runs beside the agent.
+func (b *bench) live(ctx context.Context) context.Context { // cmu is held
+	if b.ctx == nil {
+		b.ctx, b.end = context.WithCancelCause(ctx)
+	}
+	return b.ctx
+}
+
+// halt ends all of it, and waits until nothing changes the copy any more.
+func (b *bench) halt() {
+	b.cmu.Lock()
+	b.halted = true
+	if b.end != nil {
+		b.end(errHalted)
+	}
+	b.cmu.Unlock()
+	b.run.Wait()
+	b.cmu.Lock()
+	defer b.cmu.Unlock()
+	b.ctx, b.end = nil, nil
+	b.asked, b.tried = false, false
+	b.cut()
+}
+
+func (b *bench) Close() { b.halt() }
+
+// cut makes news of commands that were ended with their agent.
+func (b *bench) cut() { // cmu is held
+	if len(b.keep.Open) == 0 {
+		return
+	}
+	for _, o := range b.keep.Open {
+		how := "before it began. Run it again if you still need it"
+		if o.Begun {
+			how = "while it ran, so it is not known how far it got. Look before you do it again"
+		}
+		b.keep.News = append(b.keep.News, news{Text: fmt.Sprintf("(your command %d, %s, was ended with your turn or because Swarm was restarted, %s)", o.N, short(o.Line), how)})
+	}
+	b.keep.Open = nil
+	b.write()
+}
+
+// heard notes that the last answer is saved, with the news in it.
+func (b *bench) heard() {
+	b.cmu.Lock()
+	defer b.cmu.Unlock()
+	b.halted = false
+	if b.given > 0 {
+		b.keep.News, b.given = b.keep.News[b.given:], 0
+		b.write()
+	}
+}
+
+// withNews puts what the agent has to hear before an answer.
+func (b *bench) withNews(text string) string {
+	b.cmu.Lock()
+	defer b.cmu.Unlock()
+	b.given = len(b.keep.News)
+	if b.given == 0 {
+		return text
+	}
+	if text != "" {
+		text = "(the answer to this call:)\n" + text
+	}
+	for _, n := range slices.Backward(b.keep.News) {
+		text = n.Text + "\n" + text
+	}
+	return strings.TrimSuffix(text, "\n")
+}
+
+func (b *bench) Open() string {
+	b.heard()
+	b.cmu.Lock()
+	defer b.cmu.Unlock()
+	var parts []string
+	for _, n := range b.keep.News {
+		if !n.Setup { // that matters only to one that goes on
+			parts = append(parts, n.Text)
+		}
+	}
+	on := 0
+	for _, c := range b.list {
+		if c.n > 0 && !c.warned {
+			c.warned = true
+			on++
+			parts = append(parts, fmt.Sprintf("Your command %d, %s, has not ended.", c.n, short(c.line)))
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	b.given = len(b.keep.News)
+	text := "You wanted to end your turn, but there is something of your commands that you do not know yet.\n\n" + strings.Join(parts, "\n\n") + "\n\n"
+	if on > 0 {
+		text += "Call wait to get what it wrote, or stop it with wait. If you end your turn once more before it has ended, it is stopped."
+	} else {
+		text += "Do what follows from it, if anything does, and then end with your whole report."
+	}
+	return text + " If your task is not finished, call not_done again before you end."
+}
+
+// The file is gone with the copy, like the mark of the setup.
+func (b *bench) file() string { return b.copy.Tmp + ".commands" }
+
+func (b *bench) write() { // cmu is held
+	text, err := json.Marshal(b.keep)
+	if err == nil {
+		err = os.WriteFile(b.file()+".new", text, 0o600)
+	}
+	if err == nil {
+		err = os.Rename(b.file()+".new", b.file())
+	}
+	if err != nil {
+		log.Printf("note the commands of the agent in %s: %v", b.copy.Dir, err)
+	}
+}
+
+// recall reads what the last Swarm left.
+func (b *bench) recall() {
+	b.moved = make(chan struct{})
+	text, err := os.ReadFile(b.file())
+	if err == nil {
+		err = json.Unmarshal(text, &b.keep)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Printf("what the commands of the agent in %s did is not known: %v", b.copy.Dir, err)
+	}
+	b.cut()
+}
+
+func (b *bench) nextOut() int {
+	b.cmu.Lock()
+	defer b.cmu.Unlock()
+	b.outs++
+	return b.outs
+}
+
+// short names a command.
+func short(line string) string {
+	first, _, more := strings.Cut(strings.TrimSpace(line), "\n")
+	if r := []rune(first); len(r) > 80 {
+		first, more = string(r[:80]), true
+	}
+	if more {
+		first += "..."
+	}
+	return "`" + first + "`"
+}

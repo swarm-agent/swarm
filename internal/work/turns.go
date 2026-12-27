@@ -2,6 +2,7 @@ package work
 
 import (
 	"context"
+	"fmt"
 	"runtime"
 	"sync"
 	"time"
@@ -23,7 +24,8 @@ type turns struct {
 
 	mu    sync.Mutex
 	runs  int
-	begun int           // since Swarm started
+	begun int           // since Swarm started, also those that need no turn
+	light int           // that run now and need no turn
 	line  []waiter      // the longest wait first
 	asks  bool          // somebody looks for room for them
 	still chan struct{} // while nobody begins; it is closed when nobody runs any more. See alone.go
@@ -37,7 +39,6 @@ type waiter struct {
 const (
 	between   = 200 * time.Millisecond // two commands that begin beyond those that always can
 	patience  = 3 * time.Second        // with processors that are busy
-	longWait  = time.Second            // after which a wait is worth to be noted
 	busyMost  = 0.6                    // of the processors: commands never get more than 0.75
 	freeLeast = 0.25                   // of the memory: what one command can take at most
 )
@@ -51,9 +52,8 @@ func newTurns() *turns {
 	}}
 }
 
-// take waits for a turn. done gives it back. waits, if there is one, hears when that takes
-// long, and when it is over.
-func (t *turns) take(ctx context.Context, waits func(bool)) (done func(), err error) {
+// take waits for a turn. done gives it back.
+func (t *turns) take(ctx context.Context) (done func(), err error) {
 	t.mu.Lock()
 	if t.runs < t.always && t.still == nil {
 		t.runs++
@@ -68,15 +68,6 @@ func (t *turns) take(ctx context.Context, waits func(bool)) (done func(), err er
 		go t.serve()
 	}
 	t.mu.Unlock()
-	if waits != nil {
-		select {
-		case <-mine:
-		case <-ctx.Done():
-		case <-time.After(longWait):
-			waits(true)
-			defer waits(false)
-		}
-	}
 	select {
 	case <-mine:
 		return t.done, nil
@@ -93,6 +84,29 @@ func (t *turns) take(ctx context.Context, waits func(bool)) (done func(), err er
 	t.runs-- // it got its turn just now
 	t.next()
 	return nil, context.Cause(ctx)
+}
+
+// pass counts a command that only looks or edits. It waits for nobody.
+func (t *turns) pass() (done func()) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.light++
+	t.begun++
+	return func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		t.light--
+	}
+}
+
+// why says what those in the line wait for, and whether that is known to take long.
+func (t *turns) why() (what string, long bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.still != nil {
+		return "the check of a commit, which is done without other commands beside it", true
+	}
+	return fmt.Sprintf("room on this computer, where %d other commands run", t.runs), false
 }
 
 func (t *turns) done() {

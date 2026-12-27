@@ -16,8 +16,8 @@ wants remembered. Nothing else is saved from one chat to the next.
   what an agent has to know and cannot see in the code. Every task gets the notes.
 - An **environment** says how a fresh copy of a project is made ready: a setup script,
   a command that checks it, and variables. The setup runs once in each new copy,
-  before the task's first command, and is judged like a command of the agent. If it fails, the agent
-  sees its output with the answer of that command.
+  beside the agent, and is judged like a command of it. Only what builds, tests or runs something waits for it: see
+  [agents.md](agents.md#nothing-holds-up-an-agent). If it fails, the agent sees its output with its next answer.
 - Removing a card never touches a file.
 - Keys of the usual forms, and addresses with a password in them, are refused in cards,
   briefs and notes. This finds what looks like one, not every secret. What the person

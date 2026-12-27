@@ -28,11 +28,13 @@ type bench struct {
 	system string
 	env    *wire.Environment // nil without one
 	tools  []tools.Tool[tools.Place]
-	waits  func(bool) // is told when a command waits for its turn, and when it has it
+	waits  func(bool) // is told when the agent waits for a command that has not begun, and when that is over
 
-	mu   sync.Mutex // the copy is also shrunk while the agent thinks
+	mu   sync.Mutex // the copy is also filled and shrunk beside the agent. No command holds it while it runs
 	copy *repo.Copy
-	outs int // outputs that were kept in full
+	uses int // commands that run in the copy or are about to; the lock of the workshop is for this
+
+	commands // what runs beside the agent
 
 	unfinished bool // the agent says so
 }
@@ -41,20 +43,29 @@ func (b *bench) Branch() string         { return b.copy.Branch }
 func (b *bench) System() string         { return b.system }
 func (b *bench) Tools() []provider.Tool { return tools.Offer(b.tools) }
 
-// Judged gives the command of a call, with the setup if that runs before it.
+// Judged gives the command of a call, with the setup if that begins because of it.
 func (b *bench) Judged(call provider.Call) (permit.Command, bool) {
 	line, ok := tools.Line(call)
 	if !ok {
 		return permit.Command{}, false
 	}
-	if !b.isSetUp() {
+	if b.brings(line) {
 		line = b.env.Setup + "\n" + line
 	}
-	return permit.Command{Line: line, Title: b.title, Repo: b.copy.Repo.Root, Copy: b.copy.Dir, Tmp: b.copy.Tmp}, true
+	return b.judged(line), true
+}
+
+func (b *bench) judged(line string) permit.Command {
+	return permit.Command{Line: line, Title: b.title, Repo: b.copy.Repo.Root, Copy: b.copy.Dir, Tmp: b.copy.Tmp}
 }
 
 func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
-	return tools.Run[tools.Place](ctx, b.tools, b, call)
+	b.heard()
+	r := tools.Run[tools.Place](ctx, b.tools, b, call)
+	if ctx.Err() == nil {
+		r.Text = b.withNews(r.Text)
+	}
+	return r
 }
 
 func (b *bench) Unfinished() bool {
@@ -70,6 +81,7 @@ func (b *bench) NotDone() { b.unfinished = true }
 func (b *bench) Save(ctx context.Context) (bool, error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, saveTime, errors.New("it took too long"))
 	defer cancel()
+	b.halt()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	some, err := b.copy.Save(ctx, heading(b.title))
@@ -89,6 +101,7 @@ func heading(title string) string {
 
 // Leave deletes the copy. Save it first.
 func (b *bench) Leave() error {
+	b.halt()
 	b.w.mu.Lock()
 	if b.w.forget(b) {
 		b.w.going++
@@ -193,68 +206,9 @@ func (b *bench) Search(ctx context.Context, pattern, p, files string) ([]string,
 	return list, err
 }
 
-// Command waits for its turn and for room, opens the whole copy and runs a line of shell.
-func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (string, error) {
-	done, err := b.w.turns.take(ctx, b.waits)
-	if err != nil {
-		return "", err
-	}
-	defer done()
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if err := b.w.place(ctx, b); err != nil {
-		return "", err
-	}
-	if err := b.w.room(); err != nil {
-		return "", err
-	}
-	if err := b.copy.Fill(ctx); err != nil {
-		return "", err
-	}
-	problem, err := b.setUp(ctx)
-	if err != nil {
-		return "", err
-	}
-	text, err := b.shell(ctx, line, limit)
-	return problem + text, err
-}
-
-const setupTime = 20 * time.Minute
-
-// setUp runs the setup of the environment once in a new copy. If that fails, the
-// agent hears why, together with what its own command did: it may be able to help.
-func (b *bench) setUp(ctx context.Context) (problem string, err error) {
-	if b.isSetUp() {
-		return "", nil
-	}
-	text, failed := b.shell(ctx, b.env.Setup, setupTime)
-	if ctx.Err() != nil {
-		return "", context.Cause(ctx)
-	}
-	if err := os.WriteFile(b.setupMark(), []byte(b.env.Setup), 0o600); err != nil {
-		return "", err
-	}
-	if failed != nil {
-		problem = fmt.Sprintf("(the setup of the environment %s failed: %v)\n%s\n(your command:)\n", b.env.Name, failed, text)
-	}
-	return problem, nil
-}
-
-// setupMark is a file beside what the agent works with, gone with the copy.
-func (b *bench) setupMark() string { return b.copy.Tmp + ".setup" }
-
-func (b *bench) isSetUp() bool {
-	if b.env == nil || b.env.Setup == "" {
-		return true
-	}
-	done, err := os.ReadFile(b.setupMark())
-	return err == nil && string(done) == b.env.Setup
-}
-
 // shell runs lines in a copy that is open.
 func (b *bench) shell(ctx context.Context, line string, limit time.Duration) (string, error) {
-	b.outs++
-	out, err := newOutput(b.copy.Tmp, fmt.Sprintf("output-%d.txt", b.outs))
+	out, err := newOutput(b.copy.Tmp, fmt.Sprintf("output-%d.txt", b.nextOut()))
 	if err != nil {
 		return "", err
 	}

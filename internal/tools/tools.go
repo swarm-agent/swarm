@@ -23,8 +23,12 @@ type Place interface {
 	Reader
 	Write(ctx context.Context, path, text string) error
 	// Command runs a line of shell. It gives what the line wrote, and an error if
-	// the line failed or did not run.
+	// the line failed or did not run. If it has to wait or takes long, it says so
+	// instead, and the line goes on by itself.
 	Command(ctx context.Context, line string, limit time.Duration) (string, error)
+	// Wait waits for a command that goes on by itself, or for the first of them if n is 0.
+	// With stop it ends it, or all of them.
+	Wait(ctx context.Context, n int, stop bool) (string, error)
 	// NotDone notes that the agent ends without having finished.
 	NotDone()
 }
@@ -45,7 +49,7 @@ type Tool[P any] struct {
 }
 
 // Task is what an agent on a task has.
-var Task = []Tool[Place]{Lend(Read, "", reader), Lend(Search, "", reader), edit, write, bash}
+var Task = []Tool[Place]{Lend(Read, "", reader), Lend(Search, "", reader), edit, write, bash, wait}
 
 func reader(p Place) Reader { return p }
 

@@ -508,16 +508,16 @@ func environment() {
 		id := strings.Fields(a)[1]
 		return id, w.answers(id)
 	}
-	id, got := run("ready", bash(`cat made/setup; echo "$COLOR${EMPTY-unset}"`), bash("cat made/setup"))
+	id, got := run("ready", bash(`sh -c 'cat made/setup; echo "$COLOR${EMPTY-unset}"'`), bash("cat made/setup"))
 	if len(got) != 2 || got[0] != "run\na b'c" || got[1] != "run" {
 		Wrong("in the environment the commands said %q", got)
 	}
-	w.yes(c, "message_task", in{"task": id, "text": script.Calls(bash("cat made/setup"))})
+	w.yes(c, "message_task", in{"task": id, "text": script.Calls(bash("sh -c 'cat made/setup'"))})
 	w.hears(c, 2)
 	if got := w.answers(id); got[len(got)-1] != "run" { // a new copy, and so a new setup
 		Wrong("after going on, the setup had left %q", got[len(got)-1])
 	}
-	if _, got = run("broken", bash("echo mine"), bash("echo mine")); len(got) != 2 || !strings.Contains(got[0], "no such package") || !strings.Contains(got[0], "mine") || got[1] != "mine" {
+	if _, got = run("broken", bash("sh -c 'echo mine'"), bash("echo mine")); len(got) != 2 || !strings.Contains(got[0], "no such package") || !strings.Contains(got[0], "mine") || got[1] != "mine" {
 		Wrong("with a broken setup the commands said %q", got)
 	}
 }

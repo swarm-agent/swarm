@@ -10,9 +10,9 @@
 // on every computer. An agent's command sees only the processors that commands get, so
 // when an agent starts this on a computer with 8, it counts 6, and the limit is 54 s.
 //
-//	go run ./bench/work          every part, one to two minutes
+//	go run ./bench/work          every part, about four minutes
 //	go run ./bench/work auto     one part: files, place, auto, service, limits, slow,
-//	                             waiting, crash, torn, odd or many
+//	                             waiting, beside, crash, torn, odd or many
 package main
 
 import (
@@ -48,6 +48,7 @@ func main() {
 		Part{Name: "limits", Run: limits},
 		Part{Name: "slow", Run: slow},
 		Part{Name: "waiting", Run: waiting},
+		Part{Name: "beside", Run: beside},
 		Part{Name: "crash", Run: crash},
 		Part{Name: "torn", Run: torn},
 		Part{Name: "odd", Run: odd},
@@ -713,11 +714,11 @@ func waiting() {
 	ids := make([]string, n)
 	Each(n, func(i int) {
 		ids[i] = w.agent(fmt.Sprint("Waits ", i))
-		w.send(ids[i], bash("sleep 25"))
+		w.send(ids[i], heavy("sleep 25", 60)) // sleep alone needs no turn
 	})
 	time.Sleep(time.Second)
 	began := time.Now()
-	w.do(w.agent("Short"), bash("echo done"))
+	w.do(w.agent("Short"), heavy("echo done", 60))
 	Number("waiting: until a short command has run, s", time.Since(began).Seconds(), 15)
 	for _, id := range ids {
 		Must(w.C.Stop(bg, id))
@@ -744,7 +745,7 @@ func waiting() {
 	}
 	time.Sleep(time.Second)
 	began = time.Now()
-	w.do(w.agent("Short too"), bash("echo done"))
+	w.do(w.agent("Short too"), heavy("echo done", 60))
 	Number("waiting: beside long builds, s", time.Since(began).Seconds(), 15)
 	for _, id := range ids {
 		Must(w.C.Stop(bg, id))

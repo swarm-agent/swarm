@@ -77,4 +77,8 @@ func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
 
 func (b *bench) Save(context.Context) (bool, error) { return false, nil }
 func (b *bench) Unfinished() bool                   { return false }
+func (b *bench) Setup() (permit.Command, bool)      { return permit.Command{}, false }
+func (b *bench) Begin(context.Context)              {}
+func (b *bench) Open() string                       { return "" }
+func (b *bench) Close()                             {}
 func (b *bench) Leave() error                       { return nil }

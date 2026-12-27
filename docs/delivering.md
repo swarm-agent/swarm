@@ -70,7 +70,8 @@ Commands of agents can make a check late, and one that measures time then fails 
   ones wait for their turn, and only this second answer counts.
 
 Nothing is cut off, and the time that a command may take begins with its turn. A second try costs the agents one
-wait, in which they can think, read and edit, but start no command: until the longest command that runs has ended, at most
+wait for commands that build or test. They are [told so and go on](agents.md#nothing-holds-up-an-agent): thinking, reading, editing and commands that only look or edit go on
+as always, also beside the check. The wait lasts until the longest command that runs has ended, at most
 30 minutes, and then as long as the check takes, at most `--minutes`. If the first answer counts, it costs them nothing but their share of
 the processors.
 

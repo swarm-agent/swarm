@@ -198,7 +198,7 @@ Each `data` line is one update. Apply `text` first, then `events`.
     `since` is when it came into its status, so for a running one how long it works. `cost_nanos`
     is what its steps have cost so far, of a chat without its tasks; `unpriced` steps are missing in it.
     `spent` is where its time went while it was `running`, in all its turns, in milliseconds: `thinking` (the
-    model), `commands` (and other tools) and `waiting` (for the person, the plan, the turn of a command, its work to go
+    model), `commands` (and other tools) and `waiting` (for the person, the plan, a command that has not begun, its work to go
     in, or Swarm to be there again). Together they are its whole time. An event counts up to that event, an answer to a request up
     to now. What was before Swarm counted this is missing.
   - `message`: a finished message without its text. If your live copy has the
@@ -380,4 +380,5 @@ A message of the `assistant` can have `calls`: the tools it wants, each with `id
 `name` and `input`. Each answer is a message of its own with the role `tools`: its
 `text` is the answer, and its one entry in `calls` says which call it belongs to and
 whether it `failed`. Events leave out inputs over 1,000 bytes; load the message to
-see them. A call without an answer is running or waits for its turn.
+see them. A call without an answer is running or waits for its turn. The answer of a command that takes long
+says only that it goes on; what it wrote is in the answer to a later call, or in an `update` if the agent wanted to end.

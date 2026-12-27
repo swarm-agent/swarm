@@ -71,6 +71,7 @@ does not work, the person decides. Choosing Bypass lets everything run that wait
   at once if the processors are under 60 %, and after 3 seconds if they are busy. So neither one
   that only waits, such as for a server, nor a long build holds up the others.
   The others wait for their turn. All wait while a commit is [checked alone](delivering.md#while-agents-work).
+  Commands that only look or edit need no turn, see below.
 - What a command starts ends with it, and all of it ends with Swarm.
 - `$TMPDIR` is a scratch folder of the agent, deleted when it ends.
 - Reading, searching and changing files with the other tools stays inside the copy and
@@ -78,6 +79,25 @@ does not work, the person decides. Choosing Bypass lets everything run that wait
 
 Git runs programs that settings in a repository can name. Swarm turns these off
 whenever it looks at files that an agent can change.
+
+## Nothing holds up an agent
+
+- **What only looks or edits runs at once**: `ls`, `cat`, `grep`, `sed`, `git diff`, `mv` and the like, also joined with pipes and `&&`. It waits
+  for no turn, no check, no setup and no other command. `internal/permit/light.go` has the list. What is not understood completely, such as a loop
+  or `$(...)`, counts as one that builds. This says nothing about risk: that is judged as above.
+  Only if many agents begin at the same moment, a few copies are filled at a time, so that they do not fill the disk.
+- **The setup of the environment goes on beside the agent.** It begins with the first command, and only what is not in that list waits for it. With Auto it is judged
+  first, beside the agent too. If it is risky, it waits for the first command that needs it, and the person is asked about both together. If it
+  fails, the agent hears so with its next answer. A setup that itself waits, such as for a lock, still has a turn, so a check that is done alone waits for its end.
+- **A command that takes long goes on by itself.** After 5 seconds of waiting for a check that is done alone, for the setup or for a command of its own, and after a minute
+  otherwise, the agent gets a number for it and hears what it waits for. Meanwhile it can do something else. What the command wrote comes with a later answer. The tool
+  `wait` waits for it or stops it.
+- **Other commands of one agent run one after another**, in the order it asked. One that waits works with the files as they are when it begins, so with what the
+  agent changed meanwhile. This also holds for one that the person allowed.
+- **Waiting is not counted** against the time that a command may take. If the agent itself waits, it is `waiting` in [`spent`](api.md).
+- **An agent that ends its turn too early** hears once which of its commands go on. If it ends again, they are stopped.
+- **If Swarm is ended**, so are the commands. The agent then hears which had begun and which had not. None is run again by itself. After a stop
+  by the person it does not hear that, unless it calls `wait`.
 
 ## Who speaks
 

@@ -199,6 +199,9 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 	}
 	defer func() {
 		hangUp()
+		if bench != nil {
+			bench.Close()
+		}
 		c.hub.mu.Lock()
 		delete(c.hub.lives, id)
 		c.hub.mu.Unlock()
@@ -341,9 +344,12 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			reply.Calls, reply.More = nil, false
 		}
 		// The work is safe before anybody hears that the agent is done.
-		auto := false
+		auto, open := false, ""
 		var work saved
-		if len(reply.Calls) == 0 && !reply.More {
+		if len(reply.Calls) == 0 && !reply.More && failed == nil && bench != nil {
+			open = bench.Open()
+		}
+		if len(reply.Calls) == 0 && !reply.More && open == "" {
 			work = put(bench)
 			hand, err := c.byHand(context.WithoutCancel(ctx), s)
 			if err != nil {
@@ -362,7 +368,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		for _, k := range reply.Calls {
 			m.Calls = append(m.Calls, wire.Call{ID: k.ID, Name: k.Name, Input: k.Input})
 		}
-		more, err := c.endStep(l, m, reply, failed, work, auto, started)
+		more, err := c.endStep(l, m, reply, failed, work, open, auto, started)
 		if err != nil {
 			return err
 		}
@@ -407,14 +413,15 @@ func (o out) Restart() {
 
 // endStep saves the message, the session's state and the usage together, and
 // says whether the agent has more to do. If the disk refuses, it keeps the step
-// in memory and tries again.
-func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed error, work saved, auto bool, started time.Time) (more bool, err error) {
+// in memory and tries again. With open the agent does not end yet, but hears that first.
+func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed error, work saved, open string, auto bool, started time.Time) (more bool, err error) {
 	err = c.insist(l, m.Session, func(t *Tx) error {
 		_, err := t.change(m.Session, func(s *sessionRow) error {
 			var waiting bool // a message came in while the agent was busy
 			if err := t.row("select exists(select 1 from messages where session=? and step=?)", m.Session, m.Step+1).Scan(&waiting); err != nil {
 				return err
 			}
+			waiting = waiting || open != ""
 			result := "ok"
 			s.Error, s.Rests = "", 0
 			switch {
@@ -446,6 +453,12 @@ func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed err
 				s.Messages++
 				m.N = s.Messages
 				if err := t.addMessage(&m, "", reply.State); err != nil {
+					return err
+				}
+			}
+			if open != "" {
+				s.Messages++
+				if err := t.addMessage(&wire.Message{Session: s.ID, N: s.Messages, Step: m.Step + 1, Role: update, Text: open}, "", nil); err != nil {
 					return err
 				}
 			}
