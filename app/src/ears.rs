@@ -78,6 +78,8 @@ const MAYBE: f32 = 0.45;
 const NOTICED: usize = SECOND / 10;
 const LASTS: usize = SECOND * 65 / 100;
 const BETWEEN: usize = SECOND * 4 / 10;
+/// It lasts only if it is there for so many pieces in a row: after a cough one piece alone can be Swarm's.
+const AGAIN: usize = 2;
 /// The words of such a voice can be known this much later.
 const KNOWN: Duration = Duration::from_secs(6);
 /// If they are louder than the echo ever was, only what is louder than the echo of that moment goes to who makes words of it, with so much before
@@ -132,6 +134,8 @@ pub struct Ears {
     /// How much of the person's voice there was over Swarm's, how much came since then, and when that was last.
     theirs: usize,
     lasts: usize,
+    /// So many pieces in a row were theirs.
+    in_a_row: usize,
     apart_for: usize,
     clear_at: Option<Instant>,
     /// They stopped what Swarm said last.
@@ -210,6 +214,7 @@ impl Ears {
             looked: 0,
             theirs: 0,
             lasts: 0,
+            in_a_row: 0,
             apart_for: 0,
             clear_at: None,
             stopped: false,
@@ -483,7 +488,9 @@ impl Ears {
         if above {
             self.clear_at = Some(now);
         }
-        if above || self.is_quiet() && !doubt && voiced > 0 && speaks && self.sign(PIECES) > SURE {
+        let is = above || self.is_quiet() && !doubt && voiced > 0 && speaks && self.sign(PIECES) > SURE;
+        self.in_a_row = if is { self.in_a_row + 1 } else { 0 };
+        if is {
             self.lasts = if self.theirs == 0 { 0 } else { self.lasts + self.apart_for } + clean.len();
             (self.theirs, self.apart_for) = (self.theirs + clean.len(), 0);
         } else {
@@ -524,11 +531,12 @@ impl Ears {
         } else if echoes && !plays && speaks && !own {
             self.open = true;
         }
-        if self.theirs >= NOTICED && self.lasts >= LASTS && self.is_strong() {
+        let lasts = self.theirs >= NOTICED && self.lasts >= LASTS && self.in_a_row >= AGAIN && self.is_strong();
+        if lasts {
             self.lasted = Some(now);
         }
         // Without words only a voice that is louder than the echo ever was says it surely enough.
-        if self.is_quiet() && self.theirs >= NOTICED && self.lasts >= LASTS && self.is_strong() {
+        if self.is_quiet() && lasts {
             self.theirs = 0;
             news = Some(News::Turn);
         }

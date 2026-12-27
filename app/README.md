@@ -380,7 +380,7 @@ after a "hmm", a cough, a noise or nothing. Who hears words here does not mind w
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | wanted | all where the person is not softer than the echo | 0 | 0 | - | 0 | 0 | 0 |
 | echo -60, person -35 | 48 of 48 | 0 | 0 | 46 | 0 of 60 (54) | 0 of 96 (0) | 0 of 108 |
-| echo -60, person -45 | 48 of 48 | 0 | 0 | 46 | 1 of 60 (50) | 4 of 96 (0) | 1 of 108 |
+| echo -60, person -45 | 48 of 48 | 0 | 0 | 46 | 0 of 60 (50) | 4 of 96 (0) | 0 of 108 |
 | echo -60, person -52 | 32 of 48 | 0 | 16 | 20 | 0 of 60 (26) | - | 0 of 108 |
 | echo -60, nobody speaks | - | - | - | - | 0 of 8 (0) | - | 0 of 8 |
 | echo -51, person -35 | 48 of 48 | 0 | 0 | 46 | 0 of 60 (51) | 0 of 96 (0) | 0 of 108 |
@@ -437,8 +437,8 @@ after a "hmm", a cough, a noise or nothing. Who hears words here does not mind w
 - Before an interruption was the next turn Swarm spoke again after 94 of 192 single words in their room and 60 of 96 times after "yes" and "okay", and none of those two was ever sent.
 - If the person speaks more than 2 decibels louder than the echo ever was, 2 above the echo of that moment are enough: `STRONGER` and `NEARER` in `ears.rs`. Before that it was always 6 above the loudest within a third of a second, and of the 144 "two short words" 51 were noticed by the sound, 21 of them within half a second. Now it is 105 and 93.
   Without the 2 of `STRONGER` it is 126 and 111, but then Swarm was silent for nothing once in the eight answers with an echo of -42 where nobody speaks. In the five minutes above nothing changed.
-- It costs a few more moments of silence after a "hmm" or a cough: 26 instead of 15 of 60 with an echo of -60 and a person of -52, 4 more in two other lines. One answer of 60 was lost.
-- A soft "okay" of 0.4 seconds at -42 to -45 is missed in about one of four, at any moment: it is no louder than the loudest moments of the echo.
+- It costs a few more moments of silence after a "hmm" or a cough: 26 instead of 15 of 60 with an echo of -60 and a person of -52, 4 more in two other lines.
+- A soft "okay" of 0.4 seconds at -42 to -45 fails in 36 of 144: 30 are not noticed, and after 6 no word was heard. It is no louder than the loudest moments of the echo. With a `STRONGER` of 1 or 0 only 14 or 12 fail, but then Swarm is silent for nothing once in the eight answers with an echo of -42 where nobody speaks, also if such a voice has to be there twice as long.
 - At -60 it depends on what who hears can still understand, which is a guess here: down to -62. With FAINT=-56 it is the same but for "echo -51, person -52", where 12 are not noticed instead of 8.
 - One message after "two short words" had a word of Swarm's behind those of the person.
 - The voices here are clearer than a real one. Of 60 real interruptions a version before `STRONGER` noticed 41, and the one before that 16.
@@ -458,12 +458,12 @@ every second sentence of its answer is that one, whole or without its first two 
 | over Swarm, which says the end of it too, -37 | 34 of 42 | 1 | 7 | 0 | 2 | 0 | 0 |
 | over Swarm, which says the end of it too, -45 | 25 of 42 | 4 | 11 | 14 | 4 | 2 | 0 |
 | over Swarm, which says all of it too, -37 | 36 of 42 | 4 | 1 | 26 | 0 | 1 | 0 |
-| over Swarm, which says all of it too, -45 | 27 of 42 | 7 | 4 | 41 | 1 | 4 | 0 |
+| over Swarm, which says all of it too, -45 | 26 of 42 | 8 | 4 | 46 | 1 | 4 | 0 |
 
 - That Swarm said the same words is no proof of whose they are. If a voice louder than the echo ever was lasts as long as a turn, all words since it began are the person's: `Ears::is_theirs`. For that time the app sends only what is louder than the echo of the moment, up to 2 seconds of it from before the voice was noticed.
   Without that rule 36 and 31 of 42 arrived whole over Swarm, 1 and 1 if it said the end of the sentence too, and 3 and 3 if it said all of it.
 - What is still missing: a voice that is not surely louder than the echo, as many at -45, or that was noticed only by its words, is still compared with what Swarm said. Doing so without this condition sent Swarm's own words after a cough and with a loud echo.
-- It costs one message: with an echo of -60 and a person of -45, one of 108 after a "hmm" or a cough was a word of Swarm's. Before there was none.
+- A voice lasts only if it is there for two pieces in a row, `AGAIN`: after a cough one piece of 25 milliseconds was Swarm's, which made the cough a turn and sent "page,". This costs one of 42 sentences, at -45 where Swarm says all of it too.
 - In the first second, before the echo is known, the last step of AEC3 still takes parts of the first words: "which one" at 0.64 seconds.
 
 ## The avatar
