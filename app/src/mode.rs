@@ -145,12 +145,12 @@ impl Mode {
         let Some(heard) = self.mouth.take().and_then(|(mouth, _)| mouth.heard()) else { return };
         let end = word(&self.saying, heard);
         let from = (0..=end.saturating_sub(TAILS)).rev().find(|i| self.saying.is_char_boundary(*i)).unwrap_or(0);
-        let (apart, later) = {
+        let (theirs, later) = {
             let e = self.ears();
-            (e.is_apart(), e.late())
+            (e.is_theirs(Instant::now()), e.late())
         };
         let stopped = std::mem::take(&mut self.stopped);
-        self.over.ends(&self.saying[from..end], apart, later, Instant::now());
+        self.over.ends(&self.saying[from..end], theirs, later, Instant::now());
         if stopped { self.ears().stopped(Instant::now()) } else { self.ears().ends(Instant::now()) }
     }
 
@@ -159,16 +159,16 @@ impl Mode {
         let now = Instant::now();
         // Before the first sound nobody hears Swarm, so all is still theirs.
         if self.turns.phase != Phase::Speaking || !self.sounds {
-            let spoke = self.ears().spoke(now);
-            return Some(self.over.rest(text, last, spoke, now));
+            let (spoke, all) = { let e = self.ears(); (e.spoke(now), e.is_theirs(now)) };
+            return Some(self.over.rest(text, last, spoke, all, now));
         }
         let quiet = self.over.is_quiet();
-        let (apart, whose, clearly) = {
+        let (theirs, whose, clearly) = {
             let e = self.ears();
-            (e.is_apart(), e.whose(now), e.is_clearly(now))
+            (e.is_theirs(now), e.whose(now), e.is_clearly(now))
         };
         let heard = self.mouth.as_ref().and_then(|(mouth, _)| mouth.heard());
-        let said = if apart { String::new() } else { about(&self.saying, heard.unwrap_or(0), quiet) };
+        let said = if theirs { String::new() } else { about(&self.saying, heard.unwrap_or(0), quiet) };
         let own = self.over.words(text, last, &said, whose, clearly, now)?;
         if quiet {
             self.turns.talks_over();

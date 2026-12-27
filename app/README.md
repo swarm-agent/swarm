@@ -365,7 +365,7 @@ after a "hmm", a cough, a noise or nothing. Who hears words here does not mind w
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | wanted | all where the person is not softer than the echo | 0 | 0 | - | 0 | 0 | 0 |
 | echo -60, person -35 | 48 of 48 | 0 | 0 | 46 | 0 of 60 (54) | 0 of 96 (0) | 0 of 108 |
-| echo -60, person -45 | 48 of 48 | 0 | 0 | 46 | 1 of 60 (50) | 4 of 96 (0) | 0 of 108 |
+| echo -60, person -45 | 48 of 48 | 0 | 0 | 46 | 1 of 60 (50) | 4 of 96 (0) | 1 of 108 |
 | echo -60, person -52 | 32 of 48 | 0 | 16 | 20 | 0 of 60 (26) | - | 0 of 108 |
 | echo -60, nobody speaks | - | - | - | - | 0 of 8 (0) | - | 0 of 8 |
 | echo -51, person -35 | 48 of 48 | 0 | 0 | 46 | 0 of 60 (51) | 0 of 96 (0) | 0 of 108 |
@@ -438,15 +438,18 @@ every second sentence of its answer is that one, whole or without its first two 
 | wanted | all | 0 | 0 | 0 | 0 | 0 | 0 |
 | in silence, -37 | 42 of 42 | 0 | 0 | 0 | 0 | 0 | 0 |
 | in silence, -45 | 42 of 42 | 0 | 0 | 0 | 0 | 0 | 0 |
-| over Swarm, -37 | 36 of 42 | 4 | 2 | 3 | 2 | 0 | 0 |
-| over Swarm, -45 | 31 of 42 | 4 | 6 | 3 | 2 | 1 | 0 |
-| over Swarm, which says the end of it too, -37 | 1 of 42 | 3 | 38 | 22 | 2 | 0 | 0 |
-| over Swarm, which says the end of it too, -45 | 1 of 42 | 7 | 32 | 49 | 6 | 2 | 0 |
-| over Swarm, which says all of it too, -37 | 3 of 42 | 25 | 11 | 159 | 1 | 3 | 0 |
-| over Swarm, which says all of it too, -45 | 3 of 42 | 23 | 10 | 151 | 5 | 6 | 0 |
+| over Swarm, -37 | 39 of 42 | 3 | 0 | 2 | 2 | 0 | 0 |
+| over Swarm, -45 | 32 of 42 | 3 | 6 | 2 | 2 | 1 | 0 |
+| over Swarm, which says the end of it too, -37 | 34 of 42 | 1 | 7 | 0 | 2 | 0 | 0 |
+| over Swarm, which says the end of it too, -45 | 25 of 42 | 4 | 11 | 14 | 4 | 2 | 0 |
+| over Swarm, which says all of it too, -37 | 36 of 42 | 4 | 1 | 26 | 0 | 1 | 0 |
+| over Swarm, which says all of it too, -45 | 27 of 42 | 7 | 4 | 41 | 1 | 4 | 0 |
 
-- Nearly all first words that are missing were heard, and `over.rs` took them for Swarm's, because Swarm had said the same words, or some like them.
-- The others were not heard, for two reasons. If the echo is known, the app sends silence until it notices a voice, and then only the last 0.6 seconds: `BEFORE` in `ears.rs`. If it is not known yet, all is sent after the last step of AEC3, which takes parts of the person's words as well.
+- That Swarm said the same words is no proof of whose they are. If a voice louder than the echo ever was lasts as long as a turn, all words since it began are the person's: `Ears::is_theirs`. For that time the app sends only what is louder than the echo of the moment, up to 2 seconds of it from before the voice was noticed.
+  Without that rule 36 and 31 of 42 arrived whole over Swarm, 1 and 1 if it said the end of the sentence too, and 3 and 3 if it said all of it.
+- What is still missing: a voice that is not surely louder than the echo, as many at -45, or that was noticed only by its words, is still compared with what Swarm said. Doing so without this condition sent Swarm's own words after a cough and with a loud echo.
+- It costs one message: with an echo of -60 and a person of -45, one of 108 after a "hmm" or a cough was a word of Swarm's. Before there was none.
+- In the first second, before the echo is known, the last step of AEC3 still takes parts of the first words: "which one" at 0.64 seconds.
 
 ## The avatar
 

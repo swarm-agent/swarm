@@ -44,6 +44,9 @@ struct Piece {
     past: String,
     /// What Swarm said, or nothing if that cannot be in it.
     said: String,
+    /// All that was heard since the voice, in final words, and what was in the guess before it. That is theirs if the voice lasts.
+    all: String,
+    before: String,
 }
 
 #[derive(Default)]
@@ -80,6 +83,8 @@ struct Tail {
     said: String,
     /// What was heard before the person said anything.
     known: String,
+    /// And what was in the guess before their voice.
+    before: String,
 }
 
 fn small(text: &str) -> Vec<String> {
@@ -239,10 +244,10 @@ impl Over {
         // Later guesses have the same words at their beginning, and the person's can be heard better then. More of Swarm's can come too.
         self.rest = (!last).then(|| {
             if sure {
-                return Piece { own: raw, past: text.to_string(), said: said.to_string() };
+                return Piece { all: raw.clone(), own: raw, past: text.to_string(), said: said.to_string(), before: text.to_string() };
             }
             // Swarm's words before the person's first one stay its own, whatever follows.
-            Piece { own: part(&self.sure, said), past: join(&past, lead(&new, &own)), said: said.to_string() }
+            Piece { own: part(&self.sure, said), past: join(&past, lead(&new, &own)), said: said.to_string(), all: self.sure.clone(), before: past.clone() }
         });
         (self.since, self.sure, self.early) = (None, String::new(), None);
         Some(own)
@@ -272,26 +277,32 @@ impl Over {
     /// It is heard so much later than it is played.
     pub fn ends(&mut self, said: &str, apart: bool, later: Duration, now: Instant) {
         let said = self.lately(said, now);
+        let mut before = self.past.clone();
         if self.since.take().is_none() {
             // It was Swarm, or nothing that counts.
             self.past = std::mem::take(&mut self.raw);
+            before = self.past.clone();
         } else if !apart {
             let new = after(&self.raw, &self.past);
             self.past = join(&self.past, lead(&new, &part(&new, &said)));
         }
         self.sure.clear();
         self.early = None;
-        self.tail = (!apart).then(|| Tail { until: now + later + self.usual() + SPARE, said, known: String::new() });
+        self.tail = (!apart).then(|| Tail { until: now + later + self.usual() + SPARE, said, known: String::new(), before });
         self.late = false;
     }
 
     /// The person's part of what is heard now that it is their turn. `spoke`: there was a voice of theirs since Swarm began to
-    /// speak. Without one nothing is theirs, however late it comes.
-    pub fn rest(&mut self, text: &str, last: bool, spoke: bool, now: Instant) -> String {
+    /// speak. Without one nothing is theirs, however late it comes. `all`: it lasted, so all that was heard since then is.
+    pub fn rest(&mut self, text: &str, last: bool, spoke: bool, all: bool, now: Instant) -> String {
         let new = after(text, &self.past);
         // What began in time stays late until it is final.
         self.late |= self.tail.as_ref().is_some_and(|t| now < t.until);
-        let out = if let Some(r) = &self.rest {
+        let out = if let (Some(r), true) = (&self.rest, all) {
+            join(&r.all, &after(text, &r.before))
+        } else if let (Some(t), true) = (&self.tail, all) {
+            after(text, &t.before)
+        } else if let Some(r) = &self.rest {
             join(&r.own, &part(&after(text, &r.past), &r.said))
         } else if let Some(t) = &mut self.tail {
             if !spoke {
@@ -311,6 +322,7 @@ impl Over {
         };
         if last {
             self.late = false;
+            self.tail.iter_mut().for_each(|t| t.before.clear());
             (self.rest, self.past, self.raw) = (None, String::new(), String::new());
         } else {
             self.raw = text.to_string();

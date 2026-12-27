@@ -73,8 +73,8 @@ const CLEARLY: f64 = 0.5;
 const BADLY: f64 = 0.2;
 /// Two of them say stop.
 const WRONG: [&str; 12] = ["next", "you", "an", "is", "no", "processed", "I", "think", "wait", "the", "want", "to"];
-/// The app sends nothing that is older than this, in samples. It is more than `BEFORE` in `ears.rs`.
-const HELD: usize = R * 7 / 10;
+/// The app sends nothing that is older than this, in samples. It is more than `LONGEST` in `ears.rs`.
+const HELD: usize = R * 21 / 10;
 fn long() -> f64 {
     std::env::var("LONG").ok().and_then(|l| l.parse().ok()).unwrap_or(300.)
 }
@@ -568,7 +568,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                 ears.ends(when(t));
             } else if let Some(News::Turn) = news && speaks {
                 // It lasts, so it is a turn whatever the words are.
-                over.ends(tail(&said, course.heard().unwrap_or(0)), ears.is_apart(), ears.late(), when(t));
+                over.ends(tail(&said, course.heard().unwrap_or(0)), ears.is_theirs(when(t)), ears.late(), when(t));
                 ears.stopped(when(t));
                 (speaks, pause) = (false, if more(t) { t + if talk.is_some() { NEXT } else { 5. } } else { f64::MAX });
                 f.did.push((t, Did::Stopped));
@@ -633,13 +633,13 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
         if news || last_words {
             if speaks {
                 let heard = course.heard().unwrap_or(0);
-                if let Some(own) = over.words(&known, last_words, &if ears.is_apart() { String::new() } else { over::about(&said, heard, over.is_quiet()) }, ears.whose(when(t)), ears.is_clearly(when(t)), when(t)) {
+                if let Some(own) = over.words(&known, last_words, &if ears.is_theirs(when(t)) { String::new() } else { over::about(&said, heard, over.is_quiet()) }, ears.whose(when(t)), ears.is_clearly(when(t)), when(t)) {
                     if std::env::var("SHOW").is_ok() {
                         println!("  {t:6.2} stopped: {own:?} of {known:?}, trusted {}, quiet {}", ears.is_trusted(), ears.is_quiet());
                     }
                     message.theirs |= spoke;
                     message.hears(own, last_words);
-                    over.ends(tail(&said, heard), ears.is_apart(), ears.late(), when(t));
+                    over.ends(tail(&said, heard), ears.is_theirs(when(t)), ears.late(), when(t));
                     ears.stopped(when(t));
                     (speaks, pause) = (false, if more(t) { t + if talk.is_some() { NEXT } else { 5. } } else { f64::MAX });
                     f.did.push((t, Did::Stopped));
@@ -653,7 +653,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                     }
                 }
             } else {
-                let own = over.rest(&known, last_words, ears.spoke(when(t)), when(t));
+                let own = over.rest(&known, last_words, ears.spoke(when(t)), ears.is_theirs(when(t)), when(t));
                 message.theirs |= spoke;
                 message.hears(own, last_words);
             }
