@@ -62,8 +62,8 @@ pub struct Over {
     times: usize,
     /// Nothing of Swarm is in the microphone, so whatever is heard is no mistake.
     apart: bool,
-    /// Words of the person were heard since it is quiet.
-    theirs: bool,
+    /// When words of the person were heard last. They can be known a moment before one is told that it is quiet for them.
+    theirs: Option<Instant>,
     /// Words were not taken, because nobody knows whose they are: when that was counted last, and that of these it was.
     refused: Option<Instant>,
     counted: bool,
@@ -162,7 +162,8 @@ impl Over {
 
     /// Swarm became quiet, because there is a voice. `apart`: it cannot have been its own.
     pub fn quiet(&mut self, apart: bool, now: Instant) {
-        (self.since, self.apart, self.theirs) = (Some(now), apart, false);
+        (self.since, self.apart) = (Some(now), apart);
+        self.theirs = self.theirs.filter(|t| now < *t + NOTHING);
     }
 
     pub fn is_quiet(&self) -> bool {
@@ -182,7 +183,9 @@ impl Over {
         let surely = whose == Whose::Persons;
         let all = small(&own);
         // One word that says nothing can be Swarm's, wrongly heard.
-        self.theirs |= surely && (all.len() > 1 || all.iter().any(|w| has(LISTENS, w)));
+        if surely && (all.len() > 1 || all.iter().any(|w| has(LISTENS, w))) {
+            self.theirs = Some(now);
+        }
         let wanted = wants(&own) || early && all.iter().any(|w| !has(LISTENS, w));
         let stops = wanted && (surely || whose == Whose::Maybe && self.since.is_some() && surely_stops(&own, said));
         let stops = stops || surely && says_stop(&raw, said) && {
@@ -218,7 +221,7 @@ impl Over {
         if now < voice.map_or(since, |v| v.max(since)) + wait && (now < since + MOST || !heard.is_empty()) {
             return false;
         }
-        self.times += usize::from(!self.theirs && !self.apart);
+        self.times += usize::from(self.theirs.take().is_none() && !self.apart);
         self.refused = Some(now);
         (self.since, self.sure, self.past) = (None, String::new(), self.raw.clone());
         true

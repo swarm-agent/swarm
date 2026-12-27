@@ -35,7 +35,7 @@ const (
 	HearRate  = 16000 // of the sound that the script and the stand-in take
 	SpeakRate = 24000 // and give
 	toneTime  = 100 * time.Millisecond
-	loud      = 1000
+	loud      = 2000 // Swarm's own voice in the microphone is softer, also when it swings higher without what is deep
 )
 
 // Tone is one word for Ear, as sound, and Pause is no word.
