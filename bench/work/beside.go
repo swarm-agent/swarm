@@ -146,26 +146,37 @@ func beside() {
 	}
 
 	// What the person allowed runs with the files as they were at the question. Nothing of the agent may
-	// change them before it has begun: no edit, no command, and none that was there before.
+	// change them before it has ended: no edit, no command, and none that was there before.
 	run := func(n string) []provider.Call { return bash("sh ignored/" + n + ".sh " + mark(n) + " # RISKY") }
 	good := func(n string) []provider.Call {
 		return use("write", in{"path": "ignored/" + n + ".sh", "text": "echo good > $1\n"})
 	}
 	bad := func(n string) string { return "echo bad > ignored/" + n + ".sh" }
-	id = w.task("wants", "Allowed", good("one"), run("one"), use("write", in{"path": "ignored/one.sh", "text": "echo bad > $1\n"}),
-		use("edit", in{"path": "ignored/one.sh", "old": "good", "new": "bad"}), bash(bad("one")), bash("cp run.sh $TMPDIR/x"),
-		use("read", in{"path": "ignored/one.sh"}), bash("cat ignored/one.sh"), use("wait", in{}), use("write", in{"path": "ignored/one.sh", "text": "later\n"}))
+	tries := func(n string) [][]provider.Call {
+		return [][]provider.Call{use("write", in{"path": "ignored/" + n + ".sh", "text": "echo bad > $1\n"}),
+			use("edit", in{"path": "ignored/" + n + ".sh", "old": "good", "new": "bad"}), bash(bad(n)), bash("cp run.sh $TMPDIR/x")}
+	}
+	refused := func(a []wire.Message) {
+		for _, m := range a {
+			if !m.Calls[0].Failed || !strings.Contains(m.Text, "nothing was changed: the person allowed") {
+				Wrong("a change before an allowed command ended: %.300q", m.Text)
+			}
+		}
+	}
+	// This one runs for over a minute, so it goes on by itself, and comes to its script only then. The others go on beside it.
+	long := w.task("", "Runs long", append(append([][]provider.Call{good("three"), bash("sleep 68 && sh ignored/three.sh " + mark("three") + " # RISKY")}, tries("three")...),
+		use("read", in{"path": "ignored/three.sh"}), use("wait", in{}), use("write", in{"path": "ignored/three.sh", "text": "later\n"}))...)
+	Must(w.C.Answer(bg, long, w.asks(long).Call, true))
+
+	id = w.task("wants", "Allowed", append(append([][]provider.Call{good("one"), run("one")}, tries("one")...),
+		use("read", in{"path": "ignored/one.sh"}), bash("cat ignored/one.sh"), use("wait", in{}), use("write", in{"path": "ignored/one.sh", "text": "later\n"}))...)
 	Must(w.C.Answer(bg, id, w.asks(id).Call, true))
 	if _, a = w.done(id, 0); len(a) != 10 {
 		Wrong("beside a command that was allowed: %d answers", len(a))
 	} else {
-		has("a command that was allowed and waits", a[1].Text, "your command 1", "waits for the setup", "you can change nothing until it has begun")
-		for _, m := range a[2:6] {
-			if !m.Calls[0].Failed || !strings.Contains(m.Text, "nothing was changed: the person allowed") {
-				Wrong("a change before an allowed command began: %.300q", m.Text)
-			}
-		}
-		has("reading before it began", a[6].Text+a[7].Text, "good > $1\necho good")
+		has("a command that was allowed and waits", a[1].Text, "your command 1", "waits for the setup", "you can change nothing until it has ended")
+		refused(a[2:6])
+		has("reading before it ended", a[6].Text+a[7].Text, "good > $1\necho good")
 		says("a change after it", a[9], false, "done")
 	}
 	id = w.task("slow", "Goes on", good("two"), heavy("sleep 2; "+bad("two"), 20), run("two"), use("wait", in{}), good("two"), run("two"))
@@ -174,7 +185,24 @@ func beside() {
 	if _, a = w.done(id, 0); len(a) != 6 || !a[2].Calls[0].Failed || !strings.Contains(a[2].Text, "was not asked yet") {
 		Wrong("a question while an own command can still change files: %+v", a)
 	}
-	for _, n := range []string{"one", "two"} {
+	id = w.task("wants", "Stops it", bash("sh -c 'sleep 100' # RISKY"), use("write", in{"path": "ignored/x", "text": "x\n"}), use("wait", in{"stop": true}), use("write", in{"path": "ignored/x", "text": "x\n"}))
+	Must(w.C.Answer(bg, id, w.asks(id).Call, true))
+	if _, a = w.done(id, 0); len(a) != 4 {
+		Wrong("an allowed command that is stopped: %d answers", len(a))
+	} else {
+		refused(a[1:2])
+		has("an allowed command that is stopped", a[2].Text, "your command 1", "stopped, as you wanted")
+		says("a change after a stop", a[3], false, "done")
+	}
+	if _, a = w.done(long, 0); len(a) != 9 {
+		Wrong("beside an allowed command that runs: %d answers", len(a))
+	} else {
+		has("an allowed command that runs long", a[1].Text, "your command 1", "still runs", "until it has ended")
+		refused(a[2:6])
+		says("reading while it runs", a[6], false, "echo good > $1\n")
+		says("a change after it ended", a[8], false, "done")
+	}
+	for _, n := range []string{"one", "two", "three"} {
 		if got, _ := os.ReadFile(mark(n)); string(got) != "good\n" {
 			Wrong("the person allowed good, and %q ran in %s", got, n)
 		}

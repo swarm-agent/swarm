@@ -27,7 +27,6 @@ const (
 	setupTime = 20 * time.Minute
 	noteWait  = time.Second     // after which a wait is worth to be noted
 	holdWait  = 5 * time.Second // the most that an agent is held by something that can take long
-	startTime = time.Second     // until a command that was started has surely begun
 	holdMost  = time.Minute     // and by a command that runs or waits for room
 )
 
@@ -49,7 +48,8 @@ type commands struct {
 	halted bool // nothing begins until the agent does something again
 
 	moved chan struct{} // closed when a command begins, ends or waits for something else, and then made new
-	// From the question to the person until the command has begun, the agent changes nothing.
+	// From the question to the person until the command has ended, the agent changes nothing:
+	// a shell reads a script while it runs, and the next one only when it comes to it.
 	hold bool
 	held *command // the one that was allowed, as soon as it is there
 
@@ -133,7 +133,6 @@ func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (
 			if done, c.err = b.w.look(c.ctx, b); c.err == nil {
 				c.text, c.err = b.inside(c.ctx, func() (string, error) {
 					time.AfterFunc(lookTime, done)
-					time.AfterFunc(startTime, func() { b.release(c) })
 					return b.shell(c.ctx, line, limit)
 				})
 				done()
@@ -183,10 +182,7 @@ func (b *bench) inTurn(c, before *command, s *setup, limit time.Duration) (strin
 	}
 	defer done()
 	b.move(c, nil)
-	return b.inside(c.ctx, func() (string, error) {
-		time.AfterFunc(startTime, func() { b.release(c) })
-		return b.shell(c.ctx, c.line, limit)
-	})
+	return b.inside(c.ctx, func() (string, error) { return b.shell(c.ctx, c.line, limit) })
 }
 
 // inside does something in the copy while every file is there.
@@ -269,7 +265,7 @@ func (b *bench) letGo(c *command, what string) string {
 	}
 	how, can := "still runs", "read, search, edit, write and commands that only look or edit work meanwhile"
 	if b.held == c {
-		can = "read and search. The person allowed it for the files as they are, so you can change nothing until it has begun"
+		can = "read and search. The person allowed it for the files as they are, so you can change nothing until it has ended"
 	}
 	if what != "" && !c.begun {
 		how = "has not begun: it waits for " + what + ". It begins by itself, and only then its time counts"
@@ -431,17 +427,9 @@ func (b *bench) Unhold() {
 	}
 }
 
-func (b *bench) release(c *command) {
-	b.cmu.Lock()
-	defer b.cmu.Unlock()
-	if b.held == c {
-		b.hold, b.held = false, nil
-	}
-}
-
 // stays says why the agent can change nothing now.
 func (b *bench) stays() error { // cmu is held
-	return fmt.Errorf("nothing was changed: the person allowed %s for the files as they are, and it has not begun yet. Until then you can only read and search. Do this again later, or call wait", short(b.held.line))
+	return fmt.Errorf("nothing was changed: the person allowed %s for the files as they are, and it has not ended yet. Until then you can only read and search. Do this again later, or call wait, which can also stop it", short(b.held.line))
 }
 
 // mayChange says why not, if the agent cannot change files now.

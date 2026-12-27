@@ -57,7 +57,7 @@ type Bench interface {
 	Setup() (permit.Command, bool)
 	Begin(ctx context.Context)
 	// Hold is called before the person is asked about a command. From then on nothing changes
-	// what the command could use, until it has begun or Unhold is called. If something still
+	// what the command could use, until it has ended or Unhold is called. If something still
 	// runs that could, it says so, for the agent, and the person is not asked.
 	Hold() (why string)
 	Unhold()

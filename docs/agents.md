@@ -94,9 +94,9 @@ whenever it looks at files that an agent can change.
   `wait` waits for it or stops it.
 - **Other commands of one agent run one after another**, in the order it asked. One that waits works with the files as they are when it begins, so with what the
   agent changed meanwhile.
-- **What the person has to allow runs with the files as they were at the question.** The agent stands still until the answer. If the command then waits for its turn or the setup, the agent
-  can read and search, but every change is refused with the reason until a second after the command was started. If another command of the agent or
-  the setup still goes on, the person is not asked yet: the agent hears why, and runs it again when that is over. What a command that runs for long reads later can be changed by then.
+- **What the person has to allow runs with the files as they were at the question.** The agent stands still until the answer. If the command then waits or runs for long, the agent
+  can read and search, but every change is refused with the reason until the command has ended: a script is read while it runs, and the next one only when its turn comes. `wait` waits for it or stops it. If another command of the agent or
+  the setup still goes on, the person is not asked yet: the agent hears why, and runs it again when that is over.
 - **Waiting is not counted** against the time that a command may take. If the agent itself waits, it is `waiting` in [`spent`](api.md).
 - **An agent that ends its turn too early** hears once which of its commands go on. If it ends again, they are stopped.
 - **If Swarm is ended**, so are the commands. The agent then hears which had begun and which had not. None is run again by itself. After a stop
