@@ -8,7 +8,7 @@
 //! is louder than all else in what the app sends, of the person and of Swarm, a third of a second later. When Swarm's
 //! voice is overdriven, it also gets those of it that are less clear, but as another word. What the app would send as the person's is counted.
 //!
-//! After that `first.rs` has somebody talk over the first answer; FIRST=1 does only that.
+//! After that `first.rs` has somebody talk over the first answer; FIRST=1 does only that. And `whole.rs` has them say a whole sentence, WHOLE=1.
 //!
 //! The microphone has an offset and a rumble that nobody hears, as a real one had. STILL=1 leaves them out.
 
@@ -32,6 +32,7 @@ mod over;
 mod own;
 #[path = "../../src/reel.rs"]
 mod reel;
+mod whole;
 
 use std::collections::VecDeque;
 use std::f64::consts::PI;
@@ -62,6 +63,8 @@ const BELOW: f64 = 20.;
 const SWELL: (f64, f64) = (12., 4.);
 /// Who hears words hears nothing below so many hertz.
 const DEEP: f64 = 60.;
+/// In a talk they compare from here on: the filters of the app move the waves of a deep voice, which no ear minds, and a word like "okay" is little more.
+const WAVES: f64 = 200.;
 /// From the end of a word until it is known.
 const KNOWN: f64 = 0.35;
 /// A word of which more than this is in the sound is heard, and one of Swarm's from the second on as one of these: a real
@@ -152,7 +155,11 @@ impl Low {
 
 /// Without what is too deep to be heard.
 fn audible(sound: &[f32]) -> Vec<f32> {
-    let w = 2. * PI * DEEP / R as f64;
+    above(sound, DEEP)
+}
+
+fn above(sound: &[f32], hertz: f64) -> Vec<f32> {
+    let w = 2. * PI * hertz / R as f64;
     let (cos, a) = (w.cos(), w.sin() / 2f64.sqrt());
     let first = sound.first().copied().unwrap_or(0.) as f64;
     let (mut x1, mut x2, mut y1, mut y2) = (0., 0., 0., 0.);
@@ -580,7 +587,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
             // Whoever hears knows a word a moment after its end.
             let mut hears = |w: &Heard, extra: f64| {
                 let (a, b) = (w.from, w.to.min(end));
-                let part = |s: &[f32]| audible(&s[a..b]);
+                let part = |s: &[f32]| above(&s[a..b], if talk.is_some() { WAVES } else { DEEP });
                 let (s, m, p) = (part(&sent), part(&mine), part(&theirs));
                 let share = |x: &[f32], late: usize| {
                     let (sx, xx) = s.iter().skip(late).zip(x).fold((0f64, 1e-9f64), |(a, b), (s, x)| (a + (*s * *x) as f64, b + (*x * *x) as f64));
@@ -752,6 +759,9 @@ fn main() {
         c.words.clear();
         c
     };
+    if std::env::var("WHOLE").is_ok() {
+        return whole::all(&swarm, &get);
+    }
     if std::env::var("FIRST").is_ok() {
         return first::all(&swarm, &get, &cough, &dir.join("noises").join("fan-1.flac"));
     }
@@ -791,5 +801,6 @@ fn main() {
     }
     if only.is_none() {
         first::all(&swarm, &get, &cough, &dir.join("noises").join("fan-1.flac"));
+        whole::all(&swarm, &get);
     }
 }

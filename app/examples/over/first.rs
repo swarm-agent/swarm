@@ -17,7 +17,7 @@ const PEAK: f64 = 9.;
 /// So long after what was said it is looked at.
 const REST: f64 = 9.;
 /// The room of the person who said that Swarm speaks on: the echo, how late it is, how loud each interruption is, and when six of them came in one talk.
-const ROOM: (f64, f64) = (-51., 0.779);
+pub const ROOM: (f64, f64) = (-51., 0.779);
 const WORDS: [(&str, f64); 7] = [("a58.flac", -35.), ("a14.flac", -38.), ("b40.flac", -36.5), ("a60.flac", -36.), ("a13.flac", -38.), ("a57.flac", -38.), ("a14.flac", -45.)];
 const SIX: [f64; 6] = [12.9, 16.1, 18.1, 20.7, 23., 25.6];
 /// Two short words over it at so many moments: seconds of each and between them, how much louder than the echo of that moment, and what the person's
@@ -28,10 +28,13 @@ const GAP: (f64, f64) = (0.1, 0.2);
 const ABOVE: (f64, f64) = (6., 10.);
 const VOICE: (f64, f64) = (-46., -34.);
 const SOON: f64 = 0.5;
+/// A single "okay" that is so soft and so long, at as many moments.
+const SOFT: (f64, f64) = (-45., -42.);
+const LONG: f64 = 0.4;
 /// Another first answer and another room each time.
 const SEEDS: u64 = 2;
 
-fn way(echo: f64, late: f64) -> Way {
+pub fn way(echo: f64, late: f64) -> Way {
     Way { name: "", late: late - HOLDS, uneven: 0., clock: 0., jumps: None, louder: echo - PERSON, over: 0. }
 }
 
@@ -276,6 +279,26 @@ pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip, cough: &dyn Fn(&str)
         for late in [ROOM.1, 0.985] {
             let line = two[usize::from(*t >= 1.)];
             jobs.push(Job { line, way: way(echo, late), swarm: &swarm[n % 8..], talk: Talk { hello, over: vec![(*t, Kind::Stop, c)], later: 1.5, long: super::ANSWERS + t + 5., lines: 20 }, clear: false, seed: n as u64 });
+        }
+    }
+    // A soft "okay", at other moments of the answer.
+    let okay = at("a57.flac", -23.);
+    let slower = okay.sound.len() as f64 / (LONG * R as f64);
+    let sound: std::collections::VecDeque<f32> = okay.sound.iter().copied().collect();
+    let okays: Vec<(f64, Clip)> = (0..MOMENTS)
+        .map(|n| {
+            let mut chance = Chance(4000 + 53 * n);
+            (0..9).for_each(|_| _ = chance.next());
+            let mut c = Clip { sound: (0..(LONG * R as f64) as usize).map(|i| super::at(&sound, i as f64 * slower)).collect(), ..okay.clone() };
+            set(&mut c.sound, SOFT.0 + (SOFT.1 - SOFT.0) * chance.next());
+            c.words = vec![("Okay.".into(), 0, c.sound.len())];
+            (0.3 + 13.7 * chance.next(), c)
+        })
+        .collect();
+    let soft = line(format!("their room: a soft \"okay\", {} to {}", SOFT.1, SOFT.0));
+    for (n, (t, c)) in okays.iter().enumerate() {
+        for late in [ROOM.1, 0.985] {
+            jobs.push(Job { line: soft, way: way(echo, late), swarm: &swarm[n % 8..], talk: Talk { hello, over: vec![(*t, Kind::Says, c)], later: 1., long: super::ANSWERS + t + 7., lines: 20 }, clear: false, seed: n as u64 });
         }
     }
     if let Ok(only) = std::env::var("LINE") {
