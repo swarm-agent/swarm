@@ -4,6 +4,7 @@ mod aloud;
 mod app;
 mod chat;
 mod computers;
+mod deep;
 mod ears;
 mod echo;
 mod example;

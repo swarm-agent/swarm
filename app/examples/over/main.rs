@@ -11,6 +11,8 @@
 //! The microphone has an offset and a rumble that nobody hears, as a real one had. STILL=1 leaves them out.
 
 #![allow(dead_code)] // not everything is measured
+#[path = "../../src/deep.rs"]
+mod deep;
 #[path = "../../src/ears.rs"]
 mod ears;
 #[path = "../../src/echo.rs"]
@@ -31,6 +33,7 @@ use std::f64::consts::PI;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use deep::Deep;
 use ears::{Ears, News};
 use heard::Course;
 use over::Over;
@@ -315,7 +318,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
     let mut f = Found::default();
     let clock = Instant::now();
     let when = |t: f64| clock + Duration::from_secs_f64(t + 1.);
-    let (mut ears, mut over) = (Ears::new(), Over::default());
+    let (mut ears, mut over, mut deep) = (Ears::new(), Over::default(), Deep::new(R as u32));
     // The air: what the loudspeaker gives at each moment, and that in the room, from `gone` on.
     let mut air: Vec<f32> = vec![0.; room.len()];
     let by = 10f64.powf((PERSON + way.louder + 23.) / 20.) as f32;
@@ -469,9 +472,11 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
             coming.push_back((last, piece, took));
         }
         while coming.front().is_some_and(|c| c.0 <= t) {
-            let Some((_, piece, end)) = coming.pop_front() else { break };
+            let Some((_, mut piece, end)) = coming.pop_front() else { break };
             let begun = Instant::now();
             let was = ears.how();
+            // As `voice.rs` does it.
+            deep.out(&mut piece);
             let (out, news) = ears.heard(&piece, when(t));
             f.took += begun.elapsed().as_secs_f64();
             trusted += usize::from(ears.is_trusted());

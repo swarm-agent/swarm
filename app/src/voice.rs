@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use futures::channel::mpsc::UnboundedSender;
 use serde::Deserialize;
 
+use crate::deep::Deep;
 use crate::ears::{self, Ears};
 use crate::finished::RATE;
 use crate::finished::voiced::{VOICE, Voiced};
@@ -327,10 +328,12 @@ fn record(rate: u32, room: Option<Room>, call: &Arc<Call>, broken: &Arc<Mutex<Op
         let mut piece = vec![0i16; rate as usize / if room.is_some() { 2 * PIECES } else { PIECES }];
         let mut silence = Silence { last: [f32::MIN; 3], voice: f32::MIN };
         let mut voiced = Voiced::new();
+        let mut deep = Deep::new(rate);
         while !own.is_over() && !own.finished.load(Relaxed) {
             match microphone.read(&mut piece) {
                 Ok(0) => {}
                 Ok(n) => {
+                    deep.out(&mut piece[..n]);
                     if let Some(room) = &room {
                         let mut e = ears(room);
                         let (out, news) = e.heard(&piece[..n], Instant::now());
