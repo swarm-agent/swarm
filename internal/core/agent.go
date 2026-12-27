@@ -449,7 +449,7 @@ func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed err
 					return err
 				}
 			}
-			if m.Text != "" || m.Think != "" || reply.State != nil || len(m.Calls) > 0 {
+			if m.Text != "" || m.Think != "" || reply.State != nil || len(m.Calls) > 0 || s.News > s.Messages {
 				s.Messages++
 				m.N = s.Messages
 				if err := t.addMessage(&m, "", reply.State); err != nil {

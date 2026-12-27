@@ -300,9 +300,7 @@ func (t *Tx) saidBy(s *sessionRow, m *wire.Message, failed error) error {
 	} else if m.Quiet = saysNothing(said); m.Quiet {
 		return nil
 	}
-	if failed == nil {
-		s.News = s.Messages + 1
-	}
+	s.News = s.Messages + 1 // endStep saves that one also if it is empty
 	var by string
 	err := t.row("select coalesce((select role from messages where session=? and role in ('user','update') order by n desc limit 1),'')", s.ID).Scan(&by)
 	if err == nil && by == update {

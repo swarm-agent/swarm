@@ -39,6 +39,7 @@ func attends() {
 	w.theirOwn(me, id)
 	w.asksThem(me, id)
 	w.goesWrong(me, id)
+	w.fails(me, id)
 }
 
 // plays lets the companion do and say something for each message that it has got since the beginning. before is how many
@@ -296,4 +297,61 @@ func (w *world) goesWrong(me client.AsCompanion, id string) {
 		Wrong("the companion heard of a thread that takes long: %q", got[had+1])
 	}
 	Must(me.Stop(bg, t))
+}
+
+// fails: a turn of the companion that failed is news, also without a word. One that was stopped or waits is not.
+func (w *world) fails(me client.AsCompanion, id string) {
+	const silent = "script/rate=0" // it fails before it writes
+	uses := func(model string) { Must(w.C.SetModel(bg, id, wire.Agent{Model: model})) }
+	isNews := func(what string, empty bool) {
+		s, m := w.wait(id), w.last(id)
+		if s.Status != wire.Failed || s.Error == "" || s.News != m.N || m.Role != "assistant" || !m.Cut || (m.Text == "") != empty {
+			Wrong("%s: the companion is %s (%q) with news %d, and its last message is %+v", what, s.Status, s.Error, s.News, m)
+		}
+	}
+	w.saysTo(id, "go on")
+	uses(silent)
+	w.saysTo(id, "hello")
+	isNews("it failed without a word", true)
+	w.saysTo(id, "hello again")
+	isNews("it failed again", true)
+	uses("script/tokens=4&fail=1")
+	w.saysTo(id, "hello")
+	isNews("it failed halfway", false)
+
+	// By itself: the person is told once, and it stays news when the next turn has nothing for them.
+	uses(silent)
+	had, told := len(w.updates(id)), w.toldNews()
+	Must(me.Start(bg, wire.NewThread{Text: "x"}))
+	w.hears(id, had+1)
+	isNews("it was woken and failed", true)
+	w.until("the person is told of the failure", func() bool { return w.toldNews() > told })
+	was := w.now().Session.News
+	same := func(what string) {
+		if now := w.now().Session.News; now != was {
+			Wrong("%s: the news of the companion went from %d to %d", what, was, now)
+		}
+	}
+	w.plays(id, nil, quietly)
+	w.saysTo(id, "go on")
+	same("nothing to report")
+	if n := w.toldNews(); n != told+1 {
+		Wrong("the person was told %d times of one failure", n-told)
+	}
+
+	uses("script/tokens=5000&rate=10")
+	Must(w.C.Send(bg, id, "", "hello"))
+	time.Sleep(300 * time.Millisecond)
+	if s := Must(w.C.Stop(bg, id)); s.Status != wire.Stopped {
+		Wrong("the companion was stopped and is %s", s.Status)
+	}
+	same("stopped")
+
+	uses(fmt.Sprintf("script/tokens=1&full=%d", time.Now().Add(2*time.Second).UnixMilli()))
+	Must(w.C.Send(bg, id, "", "hello"))
+	w.until("the companion waits for its limit", func() bool { return w.now().Session.Rests > 0 })
+	same("waiting for a limit")
+	if s, m := w.wait(id), w.last(id); s.Status != wire.Idle || s.News != m.N || m.Cut {
+		Wrong("after the limit the companion is %s with news %d, and its last message is %+v", s.Status, s.News, m)
+	}
 }
