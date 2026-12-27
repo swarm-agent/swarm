@@ -70,6 +70,11 @@ const MORE: f32 = 1.5;
 /// Somebody speaks if there is a voice this many decibels louder than Swarm's can be. Swarm is quiet for them after so many samples of
 /// that, and if it goes on for so many, from its beginning, it is a turn, whatever the words are. A pause of so many between two words is no end.
 const ABOVE: f32 = 6.;
+/// If the person speaks so much louder than the echo ever was, so many above the echo of that moment are enough, and it need not be so sure
+/// that it is a voice: beside Swarm's that is hard to tell.
+const STRONGER: f32 = 2.;
+const NEARER: f32 = 2.;
+const MAYBE: f32 = 0.45;
 const NOTICED: usize = SECOND / 10;
 const LASTS: usize = SECOND * 65 / 100;
 const BETWEEN: usize = SECOND * 4 / 10;
@@ -404,10 +409,11 @@ impl Ears {
             _ if self.apart => (self.person - 2. * SOFTER).max(NEAR),
             _ => (self.person - SOFTER).max(FAINT),
         };
-        let mut voiced = 0;
+        let (mut voiced, mut maybe) = (0, 0);
         for v in self.voiced.hear(&plain) {
             let is = v >= VOICE && self.loud > least;
             voiced += u32::from(is);
+            maybe += u32::from(v >= MAYBE);
             self.voices = self.voices << 1 | u32::from(is);
         }
         let run = |(least, of): (u32, u32)| (self.voices & ((1 << of) - 1)).count_ones() >= least;
@@ -443,10 +449,13 @@ impl Ears {
             self.person += (self.loud - self.person) * if self.loud > self.person { 0.3 } else { 0.02 };
         }
         // Whether that is the person is known without the echo: it is louder than that can be.
-        let least = self.louder.most(clean.len()).unwrap_or(if self.apart { FAINT } else { f32::MAX });
+        let nobody = if self.apart { FAINT } else { f32::MAX };
+        let (most, near) = self.louder.most(clean.len()).unwrap_or((nobody, nobody));
+        let stronger = self.person > self.louder.ever() + STRONGER;
+        let (least, voice) = if stronger { (near + NEARER, maybe) } else { (most + ABOVE, voiced) };
         let doubt = self.doubt.is_some_and(|d| now < d);
-        let louder = echoes && !doubt && before > least + ABOVE;
-        let above = louder && voiced > 0 && self.loud > (self.person - SOFTER).max(FAINT);
+        let louder = echoes && !doubt && before > least;
+        let above = louder && voice > 0 && self.loud > (self.person - SOFTER).max(FAINT);
         if above {
             self.clear_at = Some(now);
         }

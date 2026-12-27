@@ -343,8 +343,11 @@ What would be sent, and after how many seconds it does not listen any more while
 ### Over the first answer
 
 `examples/over/first.rs` has a question, the answer to it, and one thing that is said over that: 0.3 to 8 seconds after the first echo, with words that are known 0.5 to 3 seconds after they were said, but never before their sound
-has arrived. The person comes through the same microphone as the echo, so both are as late; the loudspeaker holds the echo 80 milliseconds more. That is so in the cases above too. The echo is 985 milliseconds late there, and 779 in "their room", which has the loudness that was measured
+has arrived. The answer begins when all of the question has arrived, as in the app. The person comes through the same microphone as the echo, so both are as late; the loudspeaker holds the echo 80 milliseconds more. That is so in the cases above too. The echo is 985 milliseconds late there, and 779 in "their room", which has the loudness that was measured
 with a real person who talked over Swarm: an echo of -51 with moments of up to -43 (there -42), and single words. The steady noise is 1.5 seconds of a fan or of hiss at -52. Each has two different answers and rooms, and eight where nobody speaks.
+
+"Two short words" are what a real person did most: two pieces of 0.2 to 0.4 seconds out of real sentences with a gap of 0.1 to 0.2, 6 to 10 decibels above the echo of that moment, between -46 and -34. Length, gap, loudness and moment are different each time: 72 times with each delay,
+12 of them in the first second. Their words are known 1.5 seconds later, so what is noticed before was noticed by the sound.
 
 Quiet by the sound or stopped by words counts as noticed. It stayed quiet if it did not go on in the 9 seconds after. An answer is lost for nothing if it does not go on
 after a "hmm", a cough, a noise or nothing. Words are counted if the person is more than 9 decibels louder than the echo, so louder than it ever was.
@@ -352,49 +355,67 @@ after a "hmm", a cough, a noise or nothing. Words are counted if the person is m
 | | stayed quiet | spoke again | not noticed | noticed without words | answers lost for nothing (quiet for a moment or for good) | words not sent (heard, and thrown away) | own words sent |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | wanted | all where the person is not softer than the echo | 0 | 0 | - | 0 | 0 | 0 |
-| echo -60, person -35 | 48 of 48 | 0 | 0 | 44 | 0 of 60 (45) | 4 of 96 (0) | 4 of 108 |
-| echo -60, person -45 | 48 of 48 | 0 | 0 | 42 | 0 of 60 (44) | 0 of 96 (0) | 4 of 108 |
-| echo -60, person -52 | 18 of 48 | 2 | 28 | 12 | 0 of 60 (12) | - | 0 of 108 |
+| echo -60, person -35 | 48 of 48 | 0 | 0 | 46 | 0 of 60 (54) | 4 of 96 (0) | 0 of 108 |
+| echo -60, person -45 | 48 of 48 | 0 | 0 | 46 | 1 of 60 (50) | 4 of 96 (0) | 0 of 108 |
+| echo -60, person -52 | 32 of 48 | 0 | 16 | 20 | 0 of 60 (26) | - | 0 of 108 |
 | echo -60, nobody speaks | - | - | - | - | 0 of 8 (0) | - | 0 of 8 |
-| echo -51, person -35 | 48 of 48 | 0 | 0 | 44 | 0 of 60 (45) | 4 of 96 (0) | 0 of 108 |
-| echo -51, person -45 | 48 of 48 | 0 | 0 | 32 | 0 of 60 (26) | - | 0 of 108 |
-| echo -51, person -52 | 44 of 48 | 0 | 4 | 24 | 0 of 60 (16) | - | 0 of 108 |
+| echo -51, person -35 | 48 of 48 | 0 | 0 | 46 | 0 of 60 (51) | 0 of 96 (0) | 0 of 108 |
+| echo -51, person -45 | 48 of 48 | 0 | 0 | 30 | 0 of 60 (27) | - | 0 of 108 |
+| echo -51, person -52 | 40 of 48 | 0 | 8 | 20 | 0 of 60 (17) | - | 0 of 108 |
 | echo -51, nobody speaks | - | - | - | - | 0 of 8 (0) | - | 0 of 8 |
-| echo -42, person -35 | 48 of 48 | 0 | 0 | 32 | 0 of 60 (26) | - | 0 of 108 |
-| echo -42, person -45 | 44 of 48 | 0 | 4 | 26 | 0 of 60 (20) | - | 0 of 108 |
-| echo -42, person -52 | 32 of 48 | 4 | 12 | 24 | 0 of 60 (16) | - | 0 of 108 |
+| echo -42, person -35 | 44 of 48 | 4 | 0 | 40 | 0 of 60 (32) | - | 0 of 108 |
+| echo -42, person -45 | 40 of 48 | 0 | 8 | 30 | 0 of 60 (21) | - | 0 of 108 |
+| echo -42, person -52 | 32 of 48 | 0 | 16 | 26 | 0 of 60 (16) | - | 0 of 108 |
 | echo -42, nobody speaks | - | - | - | - | 0 of 8 (0) | - | 0 of 8 |
-| their room: "no", "stop", "wait", "why", -35 to -38 | 163 of 192 | 0 | 29 | 160 | - | 29 of 192 (9) | 0 of 192 |
-| their room: "yes", "okay", -38 | 80 of 96 | 0 | 16 | 80 | - | 16 of 96 (4) | 0 of 96 |
-| their room: "stop", -45 | 28 of 48 | 0 | 20 | 16 | - | - | 0 of 48 |
-| their room: "hmm" and a cough | - | - | - | - | 0 of 60 (50) | - | 0 of 60 |
+| their room: "no", "stop", "wait", "why", -35 to -38 | 192 of 192 | 0 | 0 | 192 | - | 0 of 192 (0) | 0 of 192 |
+| their room: "yes", "okay", -38 | 88 of 96 | 8 | 0 | 96 | - | 8 of 96 (0) | 0 of 96 |
+| their room: "stop", -45 | 48 of 48 | 0 | 0 | 48 | - | - | 0 of 48 |
+| their room: "hmm" and a cough | - | - | - | - | 0 of 60 (56) | - | 0 of 60 |
 | their room: steady noise | - | - | - | - | 0 of 24 (0) | - | 0 of 24 |
-| their room: six in one talk | 46 of 48 | 0 | 2 | 32 | - | 0 of 48 (0) | 0 of 8 |
+| their room: six in one talk | 46 of 48 | 0 | 2 | 31 | - | 0 of 48 (0) | 0 of 8 |
 | their room: an answer that begins with "One." | - | - | - | - | 0 of 16 (0) | - | 0 of 16 |
+| their room: two short words, in the first second | 24 of 24 | 0 | 0 | 21 | - | - | 1 of 24 |
+| their room: two short words, later | 108 of 120 | 0 | 12 | 84 | - | - | 0 of 120 |
+
+| noticed by the sound alone | all | of | in 0.5 s | the middle one and the longest, s |
+| --- | --- | --- | --- | --- |
+| echo -51, person -35 | 46 | 48 | 44 | 0.12 (1.18) |
+| echo -51, person -45 | 30 | 48 | 20 | 0.18 (1.18) |
+| echo -51, person -52 | 20 | 48 | 12 | 0.19 (1.18) |
+| their room: "no", "stop", "wait", "why", -35 to -38 | 192 | 192 | 192 | 0.12 (0.20) |
+| their room: "yes", "okay", -38 | 96 | 96 | 96 | 0.12 (0.22) |
+| their room: "stop", -45 | 48 | 48 | 48 | 0.15 (0.42) |
+| their room: six in one talk | 14 | 48 | 14 | 0.15 (0.35) |
+| their room: two short words, in the first second | 21 | 24 | 19 | 0.21 (0.88) |
+| their room: two short words, later | 84 | 120 | 74 | 0.15 (0.83) |
 
 | stayed quiet / spoke again / all, seconds from the first echo | 0.3 | 1 | 1.5 | 3 | 5 | 8 |
 | --- | --- | --- | --- | --- | --- | --- |
 | echo -51, person -35 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 |
 | echo -51, person -45 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 |
-| echo -51, person -52 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 4 / 0 / 8 |
-| their room: "no", "stop", "wait", "why", -35 to -38 | 3 / 0 / 32 | 32 / 0 / 32 | 32 / 0 / 32 | 32 / 0 / 32 | 32 / 0 / 32 | 32 / 0 / 32 |
-| their room: "yes", "okay", -38 | 0 / 0 / 16 | 16 / 0 / 16 | 16 / 0 / 16 | 16 / 0 / 16 | 16 / 0 / 16 | 16 / 0 / 16 |
-| their room: "stop", -45 | 0 / 0 / 8 | 4 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 4 / 0 / 8 | 4 / 0 / 8 |
+| echo -51, person -52 | 4 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 4 / 0 / 8 |
+| their room: "no", "stop", "wait", "why", -35 to -38 | 32 / 0 / 32 | 32 / 0 / 32 | 32 / 0 / 32 | 32 / 0 / 32 | 32 / 0 / 32 | 32 / 0 / 32 |
+| their room: "yes", "okay", -38 | 12 / 4 / 16 | 12 / 4 / 16 | 16 / 0 / 16 | 16 / 0 / 16 | 16 / 0 / 16 | 16 / 0 / 16 |
+| their room: "stop", -45 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 |
 
 | stayed quiet / spoke again / all, seconds until words are known | 0.5 | 1 | 2 | 3 |
 | --- | --- | --- | --- | --- |
 | echo -51, person -35 | 12 / 0 / 12 | 12 / 0 / 12 | 12 / 0 / 12 | 12 / 0 / 12 |
 | echo -51, person -45 | 12 / 0 / 12 | 12 / 0 / 12 | 12 / 0 / 12 | 12 / 0 / 12 |
-| echo -51, person -52 | 11 / 0 / 12 | 11 / 0 / 12 | 11 / 0 / 12 | 11 / 0 / 12 |
-| their room: "no", "stop", "wait", "why", -35 to -38 | 42 / 0 / 48 | 40 / 0 / 48 | 40 / 0 / 48 | 41 / 0 / 48 |
-| their room: "yes", "okay", -38 | 20 / 0 / 24 | 20 / 0 / 24 | 20 / 0 / 24 | 20 / 0 / 24 |
-| their room: "stop", -45 | 7 / 0 / 12 | 7 / 0 / 12 | 7 / 0 / 12 | 7 / 0 / 12 |
+| echo -51, person -52 | 10 / 0 / 12 | 10 / 0 / 12 | 10 / 0 / 12 | 10 / 0 / 12 |
+| their room: "no", "stop", "wait", "why", -35 to -38 | 48 / 0 / 48 | 48 / 0 / 48 | 48 / 0 / 48 | 48 / 0 / 48 |
+| their room: "yes", "okay", -38 | 22 / 2 / 24 | 22 / 2 / 24 | 22 / 2 / 24 | 22 / 2 / 24 |
+| their room: "stop", -45 | 12 / 0 / 12 | 12 / 0 / 12 | 12 / 0 / 12 | 12 / 0 / 12 |
 | their room: six in one talk | 12 / 0 / 12 | 12 / 0 / 12 | 10 / 0 / 12 | 12 / 0 / 12 |
 
 - Before an interruption was the next turn Swarm spoke again after 94 of 192 single words in their room and 60 of 96 times after "yes" and "okay", and none of those two was ever sent.
-- 0.3 seconds after the first echo a single word is still hardly ever noticed: how loud the echo is, is not known then.
-- At -60 it depends on what who hears can still understand, which is a guess here: down to -62. With FAINT=-56 none of Swarm's own words are sent.
-- The voices here are clearer than a real one: of 60 real interruptions, two short words 8 decibels above the echo of that moment, a version of this noticed 41, and the one before it 16.
+- If the person speaks more than 2 decibels louder than the echo ever was, 2 above the echo of that moment are enough: `STRONGER` and `NEARER` in `ears.rs`. Before that it was always 6 above the loudest within a third of a second, and of the 144 "two short words" 51 were noticed by the sound, 21 of them within half a second. Now it is 105 and 93.
+  Without the 2 of `STRONGER` it is 126 and 111, but then Swarm was silent for nothing once in the eight answers with an echo of -42 where nobody speaks. In the five minutes above nothing changed.
+- It costs a few more moments of silence after a "hmm" or a cough: 26 instead of 15 of 60 with an echo of -60 and a person of -52, 4 more in two other lines. One answer of 60 was lost.
+- "Yes" and "okay" in the first second: 8 of 96 were noticed, but no words came of them, and Swarm spoke again.
+- At -60 it depends on what who hears can still understand, which is a guess here: down to -62. With FAINT=-56 it is the same but for "echo -51, person -52", where 12 are not noticed instead of 8.
+- One message after "two short words" had a word of Swarm's behind those of the person.
+- The voices here are clearer than a real one. Of 60 real interruptions a version before `STRONGER` noticed 41, and the one before that 16.
 
 ## In a fresh copy
 

@@ -271,8 +271,8 @@ struct Talk<'a> {
     lines: usize,
 }
 
-/// When Swarm answers in a talk, and so long after it was stopped the next answer comes, if more is said.
-const ANSWERS: f64 = 4.;
+/// When Swarm answers in a talk, after all of the question has arrived, and so long after it was stopped the next answer comes, if more is said.
+const ANSWERS: f64 = 6.;
 const NEXT: f64 = 1.5;
 /// Who hears needs at least this long, and this is too soft for them in a talk. The echo there is softer than in the five minutes.
 const LEAST: f64 = 0.1;
@@ -425,7 +425,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
     let mut words = vec![];
     // Which sample of the answer the loudspeaker gives, for each piece, and the words that were in the air.
     let mut spoken: VecDeque<Heard> = VecDeque::new();
-    let mut pause = ANSWERS;
+    let mut pause = if talk.is_some() { ANSWERS } else { 4. };
     let mut speaks = false;
     // The microphone: what it heard, not yet there.
     let mut coming: VecDeque<(f64, Vec<i16>, usize)> = VecDeque::new();

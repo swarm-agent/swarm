@@ -20,6 +20,14 @@ const REST: f64 = 9.;
 const ROOM: (f64, f64) = (-51., 0.779);
 const WORDS: [(&str, f64); 7] = [("a58.flac", -35.), ("a14.flac", -38.), ("b40.flac", -36.5), ("a60.flac", -36.), ("a13.flac", -38.), ("a57.flac", -38.), ("a14.flac", -45.)];
 const SIX: [f64; 6] = [12.9, 16.1, 18.1, 20.7, 23., 25.6];
+/// Two short words over it at so many moments: seconds of each and between them, how much louder than the echo of that moment, and what the person's
+/// voice never leaves. It is to be noticed so many seconds after it is there.
+const MOMENTS: u64 = 72;
+const BURST: (f64, f64) = (0.2, 0.4);
+const GAP: (f64, f64) = (0.1, 0.2);
+const ABOVE: (f64, f64) = (6., 10.);
+const VOICE: (f64, f64) = (-46., -34.);
+const SOON: f64 = 0.5;
 /// Another first answer and another room each time.
 const SEEDS: u64 = 2;
 
@@ -54,6 +62,8 @@ struct Line {
     others: usize,
     briefly: usize,
     lost: usize,
+    /// How long after the voice was there it was noticed by the sound alone.
+    after: Vec<f64>,
     /// Of who is clearly louder than the echo: all words, those that were in no message, and those of them that were heard.
     words: usize,
     gone: usize,
@@ -77,6 +87,9 @@ impl Line {
         for (i, o) in over.iter().enumerate() {
             let did: Vec<Did> = f.did.iter().filter(|d| d.0 >= from(i) && d.0 < from(i + 1)).map(|d| d.1).collect();
             let quiet = did.iter().position(|d| matches!(d, Did::Quiet | Did::Stopped));
+            if let Some(d) = f.did.iter().find(|d| d.0 >= from(i) && d.0 < from(i + 1)).filter(|d| d.1 == Did::Quiet) {
+                self.after.push(d.0 - from(i) - job.way.late);
+            }
             let again = quiet.is_some_and(|q| did[q..].contains(&Did::GoesOn));
             let stayed = quiet.is_some() && !again;
             self.turns += 1;
@@ -172,6 +185,38 @@ pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip, cough: &dyn Fn(&str)
     };
     let ones: Vec<Vec<Clip>> = (0..SEEDS as usize).map(|n| [one.clone()].into_iter().chain(swarm[n * 5..].iter().take(20).cloned()).collect()).collect();
 
+    // Pieces of what somebody says, as short as real interruptions were.
+    let words: Vec<Clip> = ["a51.flac", "a52.flac", "b34.flac", "b31.flac", "a21.flac", "b36.flac"].iter().map(|f| at(f, -23.)).collect();
+    let bursts: Vec<(f64, Clip)> = (0..MOMENTS)
+        .map(|n| {
+            let mut chance = Chance(9000 + 77 * n);
+            (0..9).for_each(|_| _ = chance.next());
+            let mut one = |(a, b): (f64, f64)| a + (b - a) * chance.next();
+            // The first ones are where the echo has just begun.
+            let t = if n % 6 == 0 { one((0.1, 1.)) } else { one((1., 14.)) };
+            let (a, gap, b, above, place) = (one(BURST), one(GAP), one(BURST), one(ABOVE), one((0., 0.4)));
+            let whole = &words[n as usize % words.len()].sound;
+            let from = (place * whole.len() as f64) as usize;
+            let loudest = |sound: &[f32], from: usize, long: usize| (from..sound.len().saturating_sub(long)).step_by(R / 50).max_by(|x, y| db(&sound[*x..*x + long]).total_cmp(&db(&sound[*y..*y + long]))).unwrap_or(0);
+            let (a, b) = ((a * R as f64) as usize, (b * R as f64) as usize);
+            let (x, y) = (loudest(&whole[..from + whole.len() / 2], from, a), loudest(whole, from + whole.len() / 4, b));
+            let mut sound = whole[x..x + a].to_vec();
+            let second = a + (gap * R as f64) as usize;
+            sound.resize(second, 0.);
+            sound.extend(&whole[y..y + b]);
+            for (at, long) in [(0, a), (second, b)] {
+                (0..R / 100).for_each(|i| { sound[at + i] *= i as f32 / 160.; sound[at + long - 1 - i] *= i as f32 / 160.; });
+            }
+            // The echo of that moment, as loud as what is played then.
+            let answer: Vec<f32> = swarm[(n % 8) as usize..].iter().take(20).flat_map(|c| c.sound.iter().copied().chain(std::iter::repeat_n(0., R * 3 / 10))).collect();
+            let at = (t * R as f64) as usize;
+            let echo = db(&answer[at..at + sound.len()]) + 23. + ROOM.0;
+            set(&mut sound, (echo + above).clamp(VOICE.0, VOICE.1));
+            let words = vec![("Wait.".to_string(), 0, a), ("Stop.".to_string(), second, second + b)];
+            (t, Clip { text: "Wait. Stop.".into(), sound, words })
+        })
+        .collect();
+
     let mut lines: Vec<Line> = vec![];
     let mut jobs: Vec<Job> = vec![];
     let of = |seed: u64| &swarm[seed as usize * 5 % swarm.len()..];
@@ -226,6 +271,13 @@ pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip, cough: &dyn Fn(&str)
         }
     }
 
+    let two = ["in the first second", "later"].map(|n| line(format!("their room: two short words, {n}")));
+    for (n, (t, c)) in bursts.iter().enumerate() {
+        for late in [ROOM.1, 0.985] {
+            let line = two[usize::from(*t >= 1.)];
+            jobs.push(Job { line, way: way(echo, late), swarm: &swarm[n % 8..], talk: Talk { hello, over: vec![(*t, Kind::Stop, c)], later: 1.5, long: super::ANSWERS + t + 5., lines: 20 }, clear: false, seed: n as u64 });
+        }
+    }
     if let Ok(only) = std::env::var("LINE") {
         jobs.retain(|j| lines[j.line].name.contains(&only));
     }
@@ -254,6 +306,10 @@ pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip, cough: &dyn Fn(&str)
     println!("\nSomebody talks over the first answer. The words of {:?} take {:?} seconds.\n", short.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), short.iter().map(|c| (c.sound.len() as f64 / R as f64 * 100.).round() / 100.).collect::<Vec<_>>());
     println!("| | stayed quiet | spoke again | not noticed | noticed without words | answers lost for nothing (quiet for a moment or for good) | words not sent (heard, and thrown away) | own words sent |\n| --- | --- | --- | --- | --- | --- | --- | --- |");
     lines.iter().for_each(Line::show);
+    println!("\n| noticed by the sound alone | all | of | in {SOON} s | the middle one and the longest, s |\n| --- | --- | --- | --- | --- |");
+    for l in lines.iter().filter(|l| l.turns > 0) {
+        println!("| {} | {} | {} | {} | {} |", l.name, l.after.len(), l.turns, l.after.iter().filter(|a| **a <= SOON).count(), super::middle(&l.after));
+    }
     let table = |what: &str, names: &[f64], of: &dyn Fn(&Line) -> Vec<[usize; 3]>| {
         println!("\n| stayed quiet / spoke again / all, {what} | {} |\n| --- |{}", names.iter().map(f64::to_string).collect::<Vec<_>>().join(" | "), " --- |".repeat(names.len()));
         for l in lines.iter().filter(|l| of(l).iter().any(|c| c[2] > 0)) {

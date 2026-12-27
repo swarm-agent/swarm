@@ -10,6 +10,9 @@ const PIECE: usize = RATE as usize / 100;
 const KEPT: usize = LATEST / 10 + 40;
 /// An echo is looked for around the time at which it was found: a room makes it longer, and a network moves it.
 const AROUND: (usize, usize) = (8, 25);
+/// Where it surely comes at that time it is not earlier than this, and in a room each piece after it is so many decibels softer.
+const EARLY: usize = 1;
+const FADES: f32 = 1.5;
 
 pub struct Louder {
     /// How loud each piece was that was played, in decibels, and what is no whole piece yet: samples and their squares.
@@ -47,15 +50,19 @@ impl Louder {
         self.echo = Some((was + (louder - was) * if louder > was { 0.3 } else { 0.1 }, late / 10));
     }
 
-    /// How loud the echo can be in the last so many samples. None if it was not found yet.
-    pub fn most(&mut self, samples: usize) -> Option<f32> {
+    /// How loud the echo can be in the last so many samples, and how loud it is if it comes when it was found. None if it was not found yet.
+    pub fn most(&mut self, samples: usize) -> Option<(f32, f32)> {
         let (louder, late) = self.echo?;
         let to = self.played.len().saturating_sub(late.saturating_sub(AROUND.0));
         let from = self.played.len().saturating_sub(late + AROUND.1 + samples / PIECE);
         let most = self.played.range(from..to).copied().fold(-90., f32::max) + louder;
         // A decibel less in 10 seconds: somebody can have made it softer.
         self.ever = most.max(self.ever - samples as f32 / RATE as f32 / 10.);
-        Some(most)
+        let last = (self.played.len() + EARLY).saturating_sub(late).min(self.played.len());
+        // The pieces that are heard now are as loud as they were played, and those before them fade.
+        let now = samples / PIECE + 2 * EARLY;
+        let near = (from.min(last)..last).map(|i| self.played[i] - FADES * (last - 1 - i).saturating_sub(now) as f32).fold(-90., f32::max) + louder;
+        Some((most, near))
     }
 
     /// How loud it ever was.
