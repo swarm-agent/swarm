@@ -135,7 +135,7 @@ func (c *Core) land(ctx context.Context, id string) error {
 				_, err := t.change(id, func(s *sessionRow) error {
 					if s.landing {
 						s.landing, s.settles, s.Status = false, nil, wire.Stopped
-						s.knows = errors.Is(cause, errDropped)
+						s.knows, s.ledTo = errors.Is(cause, errDropped), errors.Is(cause, errLed)
 					}
 					return nil
 				})
@@ -206,7 +206,7 @@ func (c *Core) tryLand(ctx context.Context, s sessionRow) (held bool, err error)
 		if back {
 			_, err = t.hear(s.ID, update, "", settle(now, *l.Clash), true)
 		} else if late && l.Wait == "" && now.Chat != "" {
-			err = t.tell(now)
+			err = t.tell(sessionRow{Session: now})
 		}
 		return err
 	})

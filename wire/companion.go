@@ -9,17 +9,19 @@ type Counts struct {
 
 // Now is the companion and how things are.
 type Now struct {
-	Seq     int64   `json:"seq"`     // follow from here
-	Session Session `json:"session"` // the companion itself
-	Follows bool    `json:"follows"` // it uses the model of the setting "orchestrator"
+	Seq     int64   `json:"seq"`            // follow from here
+	Session Session `json:"session"`        // the companion itself
+	Follows bool    `json:"follows"`        // it uses the model of the setting "orchestrator"
+	Held    string  `json:"held,omitempty"` // why it is not told now what happened in its threads
 	Counts
 }
 
 // NewThread is a chat that the companion begins.
 type NewThread struct {
-	Key    string `json:"key,omitempty"`
-	Title  string `json:"title,omitempty"` // empty: the beginning of the text
-	Text   string `json:"text"`
-	Model  string `json:"model,omitempty"`
-	Effort string `json:"effort,omitempty"`
+	Key     string `json:"key,omitempty"`
+	Title   string `json:"title,omitempty"` // empty: the beginning of the text
+	Text    string `json:"text"`
+	Minutes int    `json:"minutes,omitempty"` // the companion is told when it works for longer; 0: 60
+	Model   string `json:"model,omitempty"`
+	Effort  string `json:"effort,omitempty"`
 }

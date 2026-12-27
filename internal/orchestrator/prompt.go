@@ -72,14 +72,21 @@ func (b *bench) prompt(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	s.WriteString(rules + "\nProjects\n")
+	leads := b.chat.Kind == wire.Companion
+	if leads {
+		s.WriteString(companionRules + "\nProjects\n")
+	} else {
+		s.WriteString(rules + "\nProjects\n")
+	}
 	for _, p := range projects {
 		s.WriteString("- " + b.card(p) + goesOn(p, delivered) + "\n")
 	}
-	if len(projects) == 0 {
+	if len(projects) == 0 && leads {
+		s.WriteString("(none yet: a thread can set them up)\n")
+	} else if len(projects) == 0 {
 		s.WriteString("(none yet)\n" + begin)
 	}
-	if slices.ContainsFunc(projects, func(p wire.Project) bool { return goesOn(p, delivered) != "" }) {
+	if !leads && slices.ContainsFunc(projects, func(p wire.Project) bool { return goesOn(p, delivered) != "" }) {
 		s.WriteString(delivers)
 	}
 	if len(envs) > 0 {

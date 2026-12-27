@@ -220,6 +220,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 	}
 	var used, holds int64 // tokens; 0 while that is not known
 	guess := false        // another model answered last, and this one has counted nothing
+	var state knowledge   // what the companion was told last of how things are
 	stuck := false        // it cannot get shorter before the service says that it has to
 	for step := s.Steps + 1; ; {
 		failed := noBench
@@ -291,9 +292,18 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			}
 			set.History, set.Shorter = history, h.n
 			chat, failed = c.providers.Open(ctx, set)
+			state = knowledge{} // it is in no message, so a new connection does not know it
 		}
 		if failed == nil {
+			if s.Kind == wire.Companion {
+				if news, err = c.knows(ctx, &state, news); err != nil {
+					return err
+				}
+			}
 			reply, failed = chat.Step(ctx, news, out{&c.hub, l})
+			if failed != nil {
+				state = knowledge{}
+			}
 		}
 		if isFull(failed) && ctx.Err() == nil {
 			t := tight{step: step, used: used, holds: holds, full: failed}
@@ -410,7 +420,7 @@ func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed err
 			switch {
 			case errors.Is(failed, errStopped):
 				s.Status, result = wire.Stopped, "stopped"
-				s.knows = errors.Is(failed, errDropped)
+				s.knows, s.ledTo = errors.Is(failed, errDropped), errors.Is(failed, errLed)
 			case failed != nil:
 				s.Error, result = failed.Error(), "failed"
 				if !waiting {
@@ -427,6 +437,11 @@ func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed err
 			}
 			s.pending = len(reply.Calls)
 			s.Steps, s.try = m.Step, 1
+			if s.Kind == wire.Companion {
+				if err := t.saidBy(s, &m, failed); err != nil {
+					return err
+				}
+			}
 			if m.Text != "" || m.Think != "" || reply.State != nil || len(m.Calls) > 0 {
 				s.Messages++
 				m.N = s.Messages

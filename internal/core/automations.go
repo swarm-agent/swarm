@@ -592,6 +592,16 @@ func (t *Tx) hinders(a wire.Automation, wanted bool, run string, woke bool) (str
 	if wanted {
 		return "", nil
 	}
+	if why, err := t.paused(); err != nil || why != "" {
+		return why, err
+	}
+	if a.Most > 0 && a.Today >= a.Most && a.Day == time.UnixMilli(t.now).Format(time.DateOnly) {
+		return "it reached its limit of runs for the day", nil
+	}
+	return t.beyond()
+}
+
+func (t *Tx) paused() (string, error) {
 	var all struct{ Paused bool }
 	var value string
 	if err := t.row("select coalesce((select value from settings where key=?),'{}')", Pause).Scan(&value); err != nil {
@@ -600,9 +610,11 @@ func (t *Tx) hinders(a wire.Automation, wanted bool, run string, woke bool) (str
 	if json.Unmarshal([]byte(value), &all); all.Paused {
 		return "all automations are paused", nil
 	}
-	if a.Most > 0 && a.Today >= a.Most && a.Day == time.UnixMilli(t.now).Format(time.DateOnly) {
-		return "it reached its limit of runs for the day", nil
-	}
+	return "", nil
+}
+
+// beyond says so if something that begins by itself would cost money although there is a plan.
+func (t *Tx) beyond() (string, error) {
 	// A sign-in that always pays has no plan that could be used up.
 	var beyond bool
 	err := t.row(`select exists(select 1 from usage where paid=? and at>=?) and exists(select 1 from usage where paid=? and at>=?)`,

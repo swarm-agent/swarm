@@ -131,6 +131,9 @@ func (c *chat) hear(news []provider.Message) {
 		c.heard++
 		switch m.Role {
 		case provider.User:
+			if strings.HasSuffix(m.Text, provider.StateEnds) {
+				continue
+			}
 			c.asked++
 			if c.plan.Calls == 0 {
 				c.to, c.step, c.calls = m.Text, 0, nil

@@ -251,6 +251,18 @@ alter table messages add column cut_at text;                        -- what they
 create unique index sessions_companion on sessions(kind) where kind = 'companion';
 alter table sessions add column follows integer not null default 0; -- of the companion: it uses the model of the setting orchestrator
 alter table sessions add column lead text not null default '';      -- of a thread: what the companion has to do with it, as JSON
+`, `
+-- What happened in threads that the companion has to look at, until it was told: see attend.go.
+create table tidings(
+	thread text not null,
+	what text not null, -- ended, failed, asks or late
+	at integer not null,
+	primary key(thread, what)
+) without rowid;
+create index sessions_lead on sessions(updated desc) where lead <> '';
+update sessions set minutes=60 where lead <> '';
+alter table sessions add column news integer not null default 0;  -- of the companion: the number of its last message that is for the person
+alter table messages add column quiet integer not null default 0; -- it only says that there is nothing to report
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

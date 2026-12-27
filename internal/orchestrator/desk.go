@@ -41,14 +41,15 @@ type bench struct {
 	pc     pc // like the desk's, and with the projects that are elsewhere
 	core   *core.Core
 	chat   wire.Session
+	can    []tools.Tool[*bench]
 	system string
 }
 
 func (d *Desk) Open(ctx context.Context, c *core.Core, chat wire.Session) (core.Bench, error) {
+	b := &bench{Desk: d, pc: d.pc, core: c, chat: chat, can: all}
 	if chat.Kind == wire.Companion {
-		return companion{}, nil
+		b.can = companionTools
 	}
-	b := &bench{Desk: d, pc: d.pc, core: c, chat: chat}
 	b.pc.elsewhere = func(ctx context.Context) (folders []string) {
 		list, _ := c.Projects(ctx) // without them, less can be read
 		for _, p := range list {
@@ -63,13 +64,13 @@ func (d *Desk) Open(ctx context.Context, c *core.Core, chat wire.Session) (core.
 
 func (b *bench) Branch() string         { return "" }
 func (b *bench) System() string         { return b.system }
-func (b *bench) Tools() []provider.Tool { return tools.Offer(all) }
+func (b *bench) Tools() []provider.Tool { return tools.Offer(b.can) }
 
 // Judged is never needed: these tools change only what Swarm itself keeps.
 func (b *bench) Judged(provider.Call) (permit.Command, bool) { return permit.Command{}, false }
 
 func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
-	return tools.Run(ctx, all, b, call)
+	return tools.Run(ctx, b.can, b, call)
 }
 
 // Everything a chat does is saved at once, so there is nothing to clean up.

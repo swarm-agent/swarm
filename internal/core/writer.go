@@ -21,7 +21,9 @@ type Tx struct {
 	evs      []wire.Event
 	wake     []string  // sessions whose agents start once this is saved
 	freed    bool      // somebody no longer settles files
-	recount  bool      // how many work or wait can be different now
+	moved    bool      // how many work or wait can be different now
+	recount  bool      // it is time to count them
+	happened bool      // the companion can have something to look at
 	rouse    bool      // an automation can be due now, or no longer has to wait
 	deliver  bool      // there can be something to deliver, or no longer
 	tellings []telling // what the person hears once this is saved
@@ -139,6 +141,10 @@ func (c *Core) write(ctx context.Context, live *Live, do func(*Tx) error) error 
 // every saveEvery does too, so a crash loses no more. A longer wait makes settings slower.
 const stepsWait = 8 * time.Millisecond
 
+// countWait is how late clients can hear how many work. To count looks at all who do, which is
+// too much for each of hundreds that begin.
+const countWait = 50 * time.Millisecond
+
 // writer is the only code that changes the database. It saves everything that
 // is waiting in one go, with one disk sync.
 func (c *Core) writer() {
@@ -149,11 +155,15 @@ func (c *Core) writer() {
 			s.Close()
 		}
 	}()
+	var count <-chan time.Time // when to count who works
 	for {
 		var batch []*op
 		select {
 		case o := <-c.ops:
 			batch = append(batch, o)
+		case <-count:
+			count = nil
+			batch = append(batch, &op{do: func(t *Tx) error { t.recount = true; return nil }, done: make(chan error, 1)})
 		case <-c.quit:
 			select {
 			case o := <-c.ops:
@@ -193,6 +203,12 @@ func (c *Core) writer() {
 		counts, err := tx.commit(batch, c.counts)
 		if err == nil {
 			c.counts = counts
+			if tx.happened {
+				select {
+				case c.happened <- struct{}{}:
+				default:
+				}
+			}
 			var ended []*Live
 			for _, o := range batch {
 				if o.err == nil && o.live != nil {
@@ -220,6 +236,9 @@ func (c *Core) writer() {
 			for _, id := range tx.wake {
 				c.start(id, nil)
 			}
+		}
+		if count == nil && (tx.moved || tx.recount && err != nil) {
+			count = time.After(countWait)
 		}
 		for _, o := range batch {
 			if err != nil {

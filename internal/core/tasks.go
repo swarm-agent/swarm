@@ -251,7 +251,7 @@ const mostReport = 6000 // bytes of a task's last words that its chat gets
 // tell lets the chat of a task know that the task has ended. It is part of the
 // change that ends the task, so neither a crash nor a busy chat can lose it. One
 // that the person stopped is only noted, for when the chat works again.
-func (t *Tx) tell(s wire.Session) error {
+func (t *Tx) tell(s sessionRow) error {
 	// What it said before it was sent back is no report about what it did since. If it
 	// had to settle something, there is one from before that and one from after.
 	var report string
@@ -269,9 +269,11 @@ func (t *Tx) tell(s wire.Session) error {
 	case wire.Failed:
 		how = "failed (" + strings.Join(strings.Fields(s.Error), " ") + ")"
 	case wire.Stopped:
-		how = "been stopped by the person"
+		if how = "been stopped by the person"; s.ledTo {
+			how = "been stopped by the companion"
+		}
 	}
-	news := fmt.Sprintf("The task %s, %q, has %s. %s", s.ID, s.Title, how, Where(s))
+	news := fmt.Sprintf("The task %s, %q, has %s. %s", s.ID, s.Title, how, Where(s.Session))
 	if s.Status != wire.Stopped { // what it said halfway is no report, and many can be stopped at once
 		if report = tail(report); report == "" {
 			report = "(none)"

@@ -270,8 +270,8 @@ ended, works for too long or was stopped by the person, or an automation.
 ## The companion
 
 The companion is one conversation that never ends. It runs chats, here called threads, for the person. Each Swarm has exactly one: it makes it
-by itself, and `POST /v1/sessions` with the kind `companion` is refused. So far it only answers: it has no tools, starts no thread by
-itself and is not woken by one.
+by itself, and `POST /v1/sessions` with the kind `companion` is refused. It begins threads, reads all of
+them, writes to its own, and is woken when something happens there.
 
     GET /v1/companion
     {"seq": 812, "session": {"id": "s…", "kind": "companion", "title": "Companion", "status": "idle", …},
@@ -292,7 +292,22 @@ It is not in `GET /v1/sessions`, but its `session` events come like all others, 
 one, and only in `waits` if anything in it waits. A run of an automation, an agent without a chat and each task of the companion count one by one. The companion counts only
 if it waits itself. When a number changes, the event `counts` has both: `{"working": 2, "waits": 1}`. Load `GET /v1/companion` once and follow from its `seq`.
 
-**In a thread.** A chat that the companion began has `"lead": {"started": true}`. More can be in `lead` later, also in chats that it did not begin.
+**What wakes it.** A thread that it began has ended and nothing in it works any more, has failed, waits for the person to allow a risky command, or works
+for longer than its `minutes` (then it has `late`). What happens within two seconds, or while the companion works, is one message with the role `update`. Each thing is told once,
+also if Swarm is killed. Nothing wakes it while it is `stopped`, nor while the rules for [automations](#automations) hold them back: paused, or beyond the
+limit for plans or money. Then `held` in `GET /v1/companion` says why, if there is something to tell. It is told when that is over.
+
+**What the app shows.**
+
+- **News.** `news` of its session is the number of its last message that is for the person. If it is above the last one they saw, there is something new. Swarm sends
+  the message to their devices too if it was woken and they did not ask.
+- **Quiet turns.** If nothing matters, its turn ends with a message that has `quiet`. Leave out all from the `update` that began the turn up to it. While such a turn goes on, show at most that it
+  works: whether it is for the person is known at the end.
+- **A risky command** in a thread is in `asks` of the task that waits, as always. The companion only tells of it. Show the command itself with the buttons: only
+  `POST /v1/sessions/{id}/answer` by the person allows it.
+
+**In a thread.** A chat that the companion began has `"lead": {"started": true}`, and `stopped` in it after the person stopped the chat: then it goes on there only if they say so. `asked` is in a
+chat of the person's own in which they had it write, until that has ended. More can be in `lead` later.
 What the companion wrote has the role `companion` in place of `user`, with the `text` as it wrote it. The model is told that this is
 what to do, but not the person's word or permission. Tasks that the chat starts because of it get it as the words of the companion.
 Such a message never answers a risky command: only `POST /v1/sessions/{id}/answer` does.
@@ -301,8 +316,12 @@ Such a message never answers a risky command: only `POST /v1/sessions/{id}/answe
 
 | Request | What it does |
 | --- | --- |
-| `POST /v1/companion/threads` `{key, title, text, model, effort}` | begins a thread with a first message, and returns its session. Without a `title` it is called after the text, and without a `model` it gets that of a new chat |
-| `POST /v1/companion/threads/{id}/messages` `{key, text}` | writes to a thread that it began. A thread of the person's own is refused |
+| `POST /v1/companion/threads` `{key, title, text, minutes, model, effort}` | begins a thread with a first message, and returns its session. `minutes` is 60 if left out. Without a `title` it is called after the text, and without a `model` it gets that of a new chat |
+| `POST /v1/companion/threads/{id}/messages` `{key, text}` | writes to a thread that it began, or to one of the person's own in a turn in which they spoke to the companion |
+| `POST /v1/companion/threads/{id}/stop` | stops a thread with its tasks, where it may write |
+
+At most five of its messages go to one thread until the person says something, there or to the companion. In turns that no message of the person began, it begins at most five threads
+until they write to it again. What is beyond that is refused, and it has to go to the person.
 
 ## Automations
 

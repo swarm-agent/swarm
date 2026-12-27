@@ -25,3 +25,8 @@ func (a AsCompanion) Write(ctx context.Context, thread, key, text string) (m wir
 	err = a.C.call(ctx, "POST", "/companion/threads/"+url.PathEscape(thread)+"/messages", wire.NewMessage{Key: key, Text: text}, &m)
 	return
 }
+
+func (a AsCompanion) Stop(ctx context.Context, thread string) (s wire.Session, err error) {
+	err = a.C.call(ctx, "POST", "/companion/threads/"+url.PathEscape(thread)+"/stop", nil, &s)
+	return
+}

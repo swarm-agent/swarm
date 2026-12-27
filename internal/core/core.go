@@ -33,6 +33,7 @@ var (
 	ErrNotFound = errors.New("not found")
 	errStopped  = errors.New("stopped")
 	errDropped  = fmt.Errorf("%w by its chat", errStopped)
+	errLed      = fmt.Errorf("%w by the companion", errStopped)
 	errClosing  = errors.New("closing")
 )
 
@@ -51,6 +52,7 @@ type Core struct {
 	quit      chan struct{} // the writer finishes what is queued and ends
 	written   chan struct{} // the writer has ended
 	closed    chan struct{} // Close has begun: stop trying again
+	happened  chan struct{} // there can be something to tell the companion
 	bell      chan struct{} // a new automation may be the next one
 	companion string        // the ID of its session, see companion.go
 	counts    wire.Counts   // what clients were told last; only the writer changes it
@@ -87,7 +89,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	}
 	place, _ := os.Hostname()
 	c := &Core{w: w, wdb: wdb, r: r, providers: providers, workshop: workshop, desk: desk, tell: tell, place: place, ops: make(chan *op, 1024),
-		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), bell: make(chan struct{}, 1), runs: map[string]*run{}, lanes: map[string]chan struct{}{}, free: make(chan struct{}), asked: map[string]chan struct{}{},
+		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), bell: make(chan struct{}, 1), happened: make(chan struct{}, 1), runs: map[string]*run{}, lanes: map[string]chan struct{}{}, free: make(chan struct{}), asked: map[string]chan struct{}{},
 		later: map[string]*Live{}, quiet: map[string]bool{}, called: map[string]bool{}, busy: map[string]int{}, Deliver: make(chan struct{}, 1)}
 	if held {
 		c.held = make(chan struct{})
@@ -111,14 +113,12 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 		err = c.write(context.Background(), nil, func(t *Tx) error { return t.wasOff(ids) })
 	}
 	if err == nil {
-		var now wire.Counts // clients that come back know these
+		c.counts.Working = -1 // so that clients that come back hear of them
 		err = c.write(context.Background(), nil, func(t *Tx) (err error) {
-			if c.companion, err = t.makeCompanion(); err == nil {
-				now, err = t.counts()
-			}
+			t.recount = true
+			c.companion, err = t.makeCompanion()
 			return err
 		})
-		c.counts = now // nobody else writes yet
 	}
 	if err != nil {
 		c.Close()
@@ -137,6 +137,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	go c.ring()
 	go c.late()
 	go c.again()
+	go c.attend()
 	return c, nil
 }
 
@@ -198,11 +199,14 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 	if s.Status != was {
 		s.Since = t.now
 	}
+	if s.Lead != nil && was == wire.Running && s.Status == wire.Stopped && !s.ledTo {
+		s.Lead.Stopped = true
+	}
 	if s.Status != wire.Running {
 		s.Rests, s.asking, s.queued = 0, nil, false
 	}
 	s.Asks = s.asking.waits()
-	t.recount = t.recount || s.Status != was || s.Chat != chat || (s.Asks != nil) != asked
+	t.moved = t.moved || s.Status != was || s.Chat != chat || (s.Asks != nil) != asked
 	t.freed = t.freed || held && !s.holds()
 	settles, asks, lead := "", "", ""
 	if s.Lead != nil {
@@ -227,15 +231,15 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		settles = string(b)
 	}
 	// The cost is what the steps say, also those that f has just counted.
-	if err := t.row("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,tries=?,asks=?,since=?,thinking=?,commands=?,waiting=?,counted=?,queued=?,late=?,follows=?,lead=? where id=? returning cost,unpriced",
-		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, s.Tries && s.Rests > 0, asks, s.Since, s.Spent.Thinking, s.Spent.Commands, s.Spent.Waiting, s.counted, s.queued, s.Late, s.follows, lead, id).Scan(&s.Cost, &s.Unpriced); err != nil {
+	if err := t.row("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,tries=?,asks=?,since=?,thinking=?,commands=?,waiting=?,counted=?,queued=?,late=?,follows=?,lead=?,news=? where id=? returning cost,unpriced",
+		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, s.Tries && s.Rests > 0, asks, s.Since, s.Spent.Thinking, s.Spent.Commands, s.Spent.Waiting, s.counted, s.queued, s.Late, s.follows, lead, s.News, id).Scan(&s.Cost, &s.Unpriced); err != nil {
 		return wire.Session{}, err
 	}
 	if err := t.event(wire.Event{Session: &s.Session}); err != nil {
 		return wire.Session{}, err
 	}
 	if s.Chat != "" && was == wire.Running && s.Status != wire.Running && !s.knows {
-		if err = t.tell(s.Session); err != nil {
+		if err = t.tell(s); err != nil {
 			return s.Session, err
 		}
 	}
@@ -246,7 +250,12 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 	}
 	if s.Merged != "" && s.Merged != merged {
 		t.deliver = true
-		err = t.arrives(s.Session)
+		if err = t.arrives(s.Session); err != nil {
+			return s.Session, err
+		}
+	}
+	if ended, asks := was == wire.Running && s.Status != wire.Running, s.Asks != nil && !asked; ended || asks {
+		err = t.happens(s.Session, ended, asks)
 	}
 	t.rouse = t.rouse || was == wire.Running && s.Status != wire.Running || waits != s.Waits
 	return s.Session, err
@@ -284,6 +293,9 @@ func (t *Tx) hearAs(m wire.Message, key string, wake bool) (wire.Message, error)
 		}
 		if s.Kind == wire.Companion && role != "user" && s.Status == wire.Stopped {
 			wake = false // only the person lets it go on
+		}
+		if s.Lead != nil && (role == "user" || role == wire.Companion) { // its time begins anew
+			s.Lead.Stopped, s.Late = false, false
 		}
 		if wake {
 			s.Unfinished = false
@@ -327,8 +339,8 @@ func (t *Tx) addMessage(m *wire.Message, key string, state []byte) error {
 		}
 		calls = string(b)
 	}
-	if _, err := t.exec("insert into messages(session,n,step,try,role,model,text,think,calls,cut,spoken,goes_on,cut_at,at,key,state) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-		m.Session, m.N, m.Step, m.Try, m.Role, m.Model, m.Text, m.Think, calls, m.Cut, m.Spoken, m.GoesOn, m.CutAt, m.At, nullable(key), state); err != nil {
+	if _, err := t.exec("insert into messages(session,n,step,try,role,model,text,think,calls,cut,spoken,goes_on,cut_at,quiet,at,key,state) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		m.Session, m.N, m.Step, m.Try, m.Role, m.Model, m.Text, m.Think, calls, m.Cut, m.Spoken, m.GoesOn, m.CutAt, m.Quiet, m.At, nullable(key), state); err != nil {
 		return err
 	}
 	e := *m
@@ -481,8 +493,18 @@ func (c *Core) StopAll(ctx context.Context, chat string) (stopped int, err error
 	if chat == "" || chat == c.companion { // the companion begins nothing by itself either
 		defer func() { err = errors.Join(err, c.rests(ctx)) }()
 	}
+	return c.stopEach(ctx, which, args, errStopped, nil)
+}
+
+// stopEach stops what fits until nothing of it works. may is asked before each round.
+func (c *Core) stopEach(ctx context.Context, which string, args []any, why error, may func() error) (int, error) {
 	seen := map[string]bool{}
 	for {
+		if may != nil {
+			if err := may(); err != nil {
+				return len(seen), err
+			}
+		}
 		var ids []string
 		rows, err := c.r.QueryContext(ctx, "select id from sessions where status=?"+which+" order by kind", args...)
 		if err != nil {
@@ -502,7 +524,7 @@ func (c *Core) StopAll(ctx context.Context, chat string) (stopped int, err error
 		}
 		failed := make(chan error, len(ids))
 		for _, id := range ids {
-			go func() { failed <- c.stop(ctx, id, errStopped) }()
+			go func() { failed <- c.stop(ctx, id, why) }()
 		}
 		for range ids {
 			err = errors.Join(err, <-failed)

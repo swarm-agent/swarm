@@ -56,8 +56,9 @@ type Session struct {
 	Unpriced    int    `json:"unpriced,omitempty"` // steps that are missing in it, because their price is not known
 	Since       int64  `json:"since"`              // when it came into its status
 	Spent       Spent  `json:"spent"`              // where its time went while it was running, in every turn
-	Minutes     int    `json:"minutes,omitempty"`  // of a task: its chat is told when it works for longer
+	Minutes     int    `json:"minutes,omitempty"`  // of a task, or a chat that the companion began: who began it is told when it works for longer
 	Late        bool   `json:"late,omitempty"`     // that was done
+	News        int    `json:"news,omitempty"`     // of the companion: the number of its last message that is for the person
 	Created     int64  `json:"created"`            // milliseconds since 1970, like every time here
 	Updated     int64  `json:"updated"`
 }
@@ -65,6 +66,8 @@ type Session struct {
 // Lead says what the companion has to do with a chat.
 type Lead struct {
 	Started bool `json:"started,omitempty"` // it began the chat
+	Asked   bool `json:"asked,omitempty"`   // the person had it write there, and it hears when that has ended
+	Stopped bool `json:"stopped,omitempty"` // the person stopped the chat, so it does not go on there by itself
 }
 
 // Spent is the time that a session was running, in milliseconds. Together the parts are all
@@ -220,6 +223,8 @@ type Message struct {
 	Cut   bool   `json:"cut,omitempty"` // stopped or failed before the end
 	// Spoken is a message that the person said and did not type, so the answer is read aloud.
 	Spoken bool `json:"spoken,omitempty"`
+	// Quiet is the end of a turn of the companion in which nothing was for the person.
+	Quiet bool `json:"quiet,omitempty"`
 	// GoesOn and CutAt are as they were sent, see NewMessage.
 	GoesOn bool    `json:"goes_on,omitempty"`
 	CutAt  *string `json:"cut_at,omitempty"`

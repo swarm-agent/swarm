@@ -26,6 +26,7 @@ func companion() {
 	defer w.end()
 	me := client.AsCompanion{C: w.C}
 	w.oneOnly()
+	Must(0, w.C.Set(bg, "automations", in{"paused": true})) // what its threads do does not wake it: that is in attends
 	w.followsModel()
 	w.leads(me)
 	w.risky(me)

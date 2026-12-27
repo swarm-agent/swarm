@@ -34,4 +34,5 @@ func companion(c *core.Core, all func(pattern string, f func(r *http.Request) (a
 		}
 		return c.WriteThread(r.Context(), r.PathValue("id"), in)
 	})
+	on("POST /v1/companion/threads/{id}/stop", func(r *http.Request) (any, error) { return c.StopThread(r.Context(), r.PathValue("id")) })
 }

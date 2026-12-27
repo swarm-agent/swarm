@@ -109,6 +109,9 @@ func (c *Core) late() {
 				err = c.write(context.Background(), nil, func(t *Tx) error { return t.tellLate(id) })
 			}
 		}
+		if err == nil {
+			err = c.lateThreads()
+		}
 		if err != nil && err != ErrClosed && !c.isClosing() {
 			log.Printf("tasks that take long: %v", err)
 		}

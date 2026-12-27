@@ -1,11 +1,13 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
 
+	"swarm/internal/provider"
 	"swarm/wire"
 )
 
@@ -13,12 +15,20 @@ import (
 // what it is and what it may do to a thread; its rules and tools are in internal/orchestrator. All that it
 // does to a thread goes through this file, so that no prompt is needed to keep it in its limits:
 //
-//   - It writes only to threads that it began.
+//   - It writes to threads that it began and stops them. In a thread of the person's own it does that
+//     only in a turn in which they spoke to it.
+//   - At most mostSaid messages go to one thread, and it begins at most mostAlone threads by itself, until the
+//     person says something again.
 //   - Its messages have a role of their own. Nothing that looks for the words of the person finds them.
 //   - After a stop only the person lets it go on: see hearAs.
 //
-// Its own tasks tell it how they ended, like those of a chat. Not there yet: what else wakes it. A thread can
-// end in change, fail there, and ask in ask. says is where to count its messages to a thread.
+// What wakes it, and what it knows at each step, is in attend.go.
+
+const (
+	mostSaid     = 5
+	mostAlone    = 5
+	mostTogether = 60 // minutes for a thread with its tasks, if nobody says another number
+)
 
 // talks says whether the person has a conversation with this kind of session.
 func talks(kind string) bool { return kind == wire.Chat || kind == wire.Companion }
@@ -143,6 +153,9 @@ func (c *Core) StartThread(ctx context.Context, in wire.NewThread) (wire.Session
 	if strings.TrimSpace(in.Text) == "" {
 		return wire.Session{}, refuse("the message has no text")
 	}
+	if in.Minutes < 0 || in.Minutes > mostMinutes {
+		return wire.Session{}, refuse("minutes is from 1 to %d, or 0 for the usual %d", mostMinutes, mostTogether)
+	}
 	title, err := line("the title", in.Title, 200)
 	if err == nil {
 		err = noSecret(title, in.Text)
@@ -151,6 +164,12 @@ func (c *Core) StartThread(ctx context.Context, in wire.NewThread) (wire.Session
 		return wire.Session{}, err
 	}
 	s, err := c.create(ctx, wire.NewSession{Key: in.Key, Kind: wire.Chat, Title: title, Model: in.Model, Effort: in.Effort}, "", func(t *Tx, id string) error {
+		if err := t.mayBegin(c.companion); err != nil {
+			return err
+		}
+		if _, err := t.exec("update sessions set minutes=? where id=?", cmp.Or(in.Minutes, mostTogether), id); err != nil {
+			return err
+		}
 		if _, err := t.change(id, func(s *sessionRow) error { s.Lead = &wire.Lead{Started: true}; return nil }); err != nil {
 			return err
 		}
@@ -194,13 +213,88 @@ func (c *Core) WriteThread(ctx context.Context, id string, in wire.NewMessage) (
 		if err != nil {
 			return err
 		}
-		if s.Lead == nil || !s.Lead.Started {
-			return refuse("the thread %s is the person's own, so only they write in it", id)
+		if err := t.mayLead(s); err != nil {
+			return err
+		}
+		if n, err := t.saidTo(c.companion, id); err != nil {
+			return err
+		} else if n >= mostSaid {
+			return refuse("you wrote to the thread %s %d times since the person last said something, and that is the most. Now it is for them: tell them how it stands and what they have to decide", id, n)
+		}
+		if s.Lead == nil {
+			if _, err := t.change(id, func(s *sessionRow) error { s.Lead = &wire.Lead{Asked: true}; return nil }); err != nil {
+				return err
+			}
 		}
 		m, err = t.says(c.companion, id, in.Key, in.Text)
 		return err
 	})
 	return m, err
+}
+
+// StopThread stops a thread with its tasks for the companion. It looks before each round whether it
+// may, as a message of the person lets the thread work again.
+func (c *Core) StopThread(ctx context.Context, id string) (wire.Session, error) {
+	_, err := c.stopEach(ctx, " and (id=? or chat=?)", []any{wire.Running, id, id}, errLed, func() error {
+		return c.write(ctx, nil, func(t *Tx) error {
+			s, err := t.thread(id)
+			if err != nil {
+				return err
+			}
+			return t.mayLead(s)
+		})
+	})
+	if err != nil {
+		return wire.Session{}, err
+	}
+	return c.Session(ctx, id)
+}
+
+// mayLead refuses what the companion wants with a thread that is not for it to direct.
+func (t *Tx) mayLead(s sessionRow) error {
+	if s.Lead != nil && s.Lead.Started && !s.Lead.Stopped {
+		return nil
+	}
+	if yes, err := t.spokeNow(); err != nil || yes {
+		return err
+	}
+	if s.Lead != nil && s.Lead.Started {
+		return refuse("the person stopped the thread %s, so it goes on only if they say so", s.ID)
+	}
+	return refuse("the thread %s is the person's own, and they did not ask you now to do something there. You can only read it", s.ID)
+}
+
+// spokeNow says whether the person said something in the turn that the companion works on.
+func (t *Tx) spokeNow() (bool, error) {
+	id, err := t.companion()
+	if err != nil {
+		return false, err
+	}
+	s, err := scanSession(t.row(sessionCols+" where id=?", id))
+	if err != nil || s.Status != wire.Running {
+		return false, err
+	}
+	var text string
+	err = t.row(askedQuery, id, string(provider.User)).Scan(&text)
+	return text != "", err
+}
+
+// saidTo counts the messages of the companion to a thread since the person said something in either.
+func (t *Tx) saidTo(companion, thread string) (n int, err error) {
+	const last = "coalesce((select at from messages where session=%s and role='user' order by n desc limit 1),0)"
+	err = t.row("select count(*) from messages where session=?2 and role='companion' and at>=max("+fmt.Sprintf(last, "?1")+","+fmt.Sprintf(last, "?2")+")", companion, thread).Scan(&n)
+	return
+}
+
+// mayBegin keeps the companion from beginning one thread after the other without the person.
+func (t *Tx) mayBegin(companion string) error {
+	var n int
+	err := t.row(`select count(*) from sessions where lead like '%"started":true%' and created>=(select min(at) from messages where session=?1 and role='update'
+		and n>coalesce((select n from messages where session=?1 and role='user' order by n desc limit 1),0)) and lead<>''`, companion).Scan(&n)
+	if err == nil && n >= mostAlone {
+		return refuse("you began %d threads since the person last said something to you, and that is the most. Tell them how it stands and what you would do next", n)
+	}
+	return err
 }
 
 // counts says how much goes on. The companion itself counts only when it waits for the person.
@@ -227,7 +321,9 @@ func (c *Core) Now(ctx context.Context) (o wire.Now, err error) {
 		}
 		s.spend(t.now)
 		o.Session, o.Follows = s.Session, s.follows
-		o.Counts, err = t.counts()
+		if o.Counts, err = t.counts(); err == nil {
+			o.Held, err = t.held()
+		}
 		return err
 	})
 	return o, err

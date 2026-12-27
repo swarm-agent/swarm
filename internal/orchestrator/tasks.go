@@ -74,7 +74,7 @@ var taskTools = []tools.Tool[*bench]{
 			Project, Status string
 		}) (string, error) {
 			chat := b.chat.ID
-			if in.Every {
+			if in.Every || b.chat.Kind == wire.Companion { // which has none of its own
 				chat = ""
 			}
 			id := ""

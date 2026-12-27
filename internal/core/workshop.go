@@ -138,7 +138,7 @@ func (c *Core) answer(ctx context.Context, id string, step int, calls []provider
 			} else {
 				r.Text = ""
 			}
-			r.Text += "(stopped by the person)"
+			r.Text += "(stopped by the " + map[bool]string{true: "companion", false: "person"}[errors.Is(cause, errLed)] + ")"
 		}
 		left := len(calls) - i - 1
 		unfinished := left == 0 && bench != nil && bench.Unfinished()
@@ -157,7 +157,7 @@ func (c *Core) answer(ctx context.Context, id string, step int, calls []provider
 				}
 				if left == 0 && cause != nil {
 					s.Status = wire.Stopped
-					s.knows = errors.Is(cause, errDropped)
+					s.knows, s.ledTo = errors.Is(cause, errDropped), errors.Is(cause, errLed)
 					work.note(s)
 				}
 				return t.addAnswer(s, step+1, r)

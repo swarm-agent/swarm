@@ -82,6 +82,10 @@ type Setup struct {
 	Shorter int // how often the history was made shorter; 0 if it is whole
 }
 
+// StateEnds is the last line of what the companion is told of how things are. A message that ends
+// with it asks for nothing.
+const StateEnds = "[End of how things are.]"
+
 type Role string
 
 const (
