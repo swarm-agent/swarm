@@ -18,7 +18,7 @@ import (
 // does to a thread goes through this file, so that no prompt is needed to keep it in its limits:
 //
 //   - It writes to threads that it began and stops them. In a thread of the person's own it does that
-//     only in a turn in which they spoke to it.
+//     only in a turn in which they spoke to it. While one is on an open goal it may write there: see goals.go.
 //   - A thread that it began is the person's as soon as they write there. Then it only reads it, until they
 //     give it back, or tell it to go on with it: see GiveBack and LeadThread.
 //   - At most mostSaid messages go to one thread, and it begins at most mostAlone threads by itself, until the
@@ -177,6 +177,11 @@ func (c *Core) StartThread(ctx context.Context, in wire.NewThread) (wire.Session
 		if _, err := t.change(id, func(s *sessionRow) error { s.Lead = &wire.Lead{Started: true}; return nil }); err != nil {
 			return err
 		}
+		if in.Goal != "" {
+			if err := t.beginsFor(in.Goal, id); err != nil {
+				return err
+			}
+		}
 		_, err := t.says(c.companion, id, "", in.Text)
 		return err
 	})
@@ -217,8 +222,12 @@ func (c *Core) WriteThread(ctx context.Context, id string, in wire.NewMessage) (
 		if err != nil {
 			return err
 		}
-		if err := t.mayLead(s); err != nil {
+		if yes, err := t.handed(s); err != nil {
 			return err
+		} else if !yes {
+			if err := t.mayLead(s); err != nil {
+				return err
+			}
 		}
 		if n, err := t.saidTo(c.companion, id); err != nil {
 			return err

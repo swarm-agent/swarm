@@ -104,7 +104,7 @@ whenever it looks at files that an agent can change.
 
 ## Who speaks
 
-A command of an agent can ask Swarm how things are. It can change nothing there, with Auto and with Bypass: write to a
+A command of an agent can ask Swarm how things are, except for the [goals](api.md#goals) of the person. It can change nothing there, with Auto and with Bypass: write to a
 chat, a task or the companion, start or stop an agent, answer a command that waits, or change a setting. This also holds for the
 command `swarm`, and for what a command leaves running. There is no key or password that it could copy:
 
@@ -115,7 +115,7 @@ command `swarm`, and for what a command leaves running. There is no key or passw
   systemd says about it, also if the person started it. With `--scope` it works for the person. Desktops start apps in such services too, with
   names that begin with `app-`, and those are let in.
 - **The database.** While Swarm runs, another program that wants to write hears `database is locked`. One that tries until it gets in between two
-  changes is noticed at once: its messages, answers and settings are undone, and the person gets a notification. See `internal/core/own.go`.
+  changes is noticed at once: its messages, answers, settings and goals are undone, and the person gets a notification. See `internal/core/own.go`.
 
 A Swarm that an agent starts in a folder of its own, such as for a test, takes that agent's commands for its person.
 

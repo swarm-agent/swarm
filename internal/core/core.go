@@ -49,15 +49,16 @@ type Core struct {
 	tell      func(title, text string) // shows the person something outside the app
 	hub       hub
 	ops       chan *op
-	quit      chan struct{} // the writer finishes what is queued and ends
-	written   chan struct{} // the writer has ended
-	closed    chan struct{} // Close has begun: stop trying again
-	happened  chan struct{} // there can be something to tell the companion
-	bell      chan struct{} // a new automation may be the next one
-	companion string        // the ID of its session, see companion.go
-	counts    wire.Counts   // what clients were told last; only the writer changes it
-	seen      int64         // this and the next: see begin in own.go; only the writer uses them
-	last      int64         // the newest message that Swarm wrote
+	quit      chan struct{}      // the writer finishes what is queued and ends
+	written   chan struct{}      // the writer has ended
+	closed    chan struct{}      // Close has begun: stop trying again
+	happened  chan struct{}      // there can be something to tell the companion
+	bell      chan struct{}      // a new automation may be the next one
+	companion string             // the ID of its session, see companion.go
+	counts    wire.Counts        // what clients were told last; only the writer changes it
+	seen      int64              // this and the next: see begin in own.go; only the writer uses them
+	last      int64              // the newest message that Swarm wrote
+	kept      map[string]goalRow // the goals, which only the writer uses; see own.go
 
 	mu      sync.Mutex
 	runs    map[string]*run
@@ -110,7 +111,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 		r.Close()
 		return nil, err
 	}
-	if err = c.readSettings(); err != nil {
+	if err = errors.Join(c.readSettings(), c.readGoals()); err != nil {
 		wdb.Close()
 		r.Close()
 		return nil, err

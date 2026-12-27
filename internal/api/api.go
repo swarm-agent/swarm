@@ -179,6 +179,7 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	})
 	cards(c, on)
 	companion(c, on, byAgent)
+	goals(c, on, byAgent)
 	on("GET /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) { return deliver.Get(r.Context(), r.PathValue("ref")) })
 	on("PATCH /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) {
 		var in wire.DeliveryChange
@@ -217,6 +218,8 @@ func whose(r *http.Request) string {
 		return "only the person writes to chats and agents, and starts and stops them"
 	case "companion":
 		return "only the companion does this"
+	case "goals":
+		return ownGoals
 	case "settings":
 		switch rest {
 		case wire.InUse:

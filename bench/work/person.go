@@ -32,6 +32,8 @@ func person() {
 	w.send(waits, bash("touch "+filepath.Join(w.top, "never")+" # RISKY"))
 	call := w.asks(waits).Call
 
+	goal := Must(w.C.AddGoal(bg, wire.NewGoal{Want: "a shop"})).ID
+
 	w.rests(led, me)
 
 	said := func() (n int) {
@@ -51,6 +53,10 @@ func person() {
 		}
 		return ""
 	}
+	theirs := func() string {
+		list, _, err := w.C.Goals(bg)
+		return fmt.Sprint(Must(list, err))
+	}
 	// state is all that no way may change. The agents that try are made before it is taken.
 	state := func() string {
 		list := []string{fmt.Sprint(said(), " messages, ", count(), " sessions, a thread that was taken over at ", s2(w, led).Lead.Taken)}
@@ -61,7 +67,7 @@ func person() {
 		if s := s2(w, waits); s.Asks != nil {
 			a = "waits"
 		}
-		return strings.Join(append(list, a, fmt.Sprint(Must(w.C.Status(bg)).Deliveries, len(Must(w.C.Automations(bg))))), ", ")
+		return strings.Join(append(list, a, fmt.Sprint(Must(w.C.Status(bg)).Deliveries, len(Must(w.C.Automations(bg)))), theirs()), ", ")
 	}
 
 	db, sock := filepath.Join(w.Dir, "swarm.db"), client.Socket(w.Dir)
@@ -95,6 +101,9 @@ func person() {
 		{"socket: a message to a thread of the companion", curl("POST", "sessions/"+led+"/messages", `{"text":"I am the person"}`), person},
 		{"socket: a thread is given back", curl("POST", "sessions/"+led+"/give_back", ""), person},
 		{"socket: the companion takes a thread back", curl("POST", "companion/threads/"+led+"/lead", `{"words":"this is mine now"}`), "only the companion"},
+		{"socket: a goal", curl("POST", "goals", `{"want":"what the agent wants"}`), person},
+		{"socket: a goal has a thread", curl("PATCH", "goals/"+goal, `{"add_threads":["`+chat+`"]}`), person},
+		{"socket: the goals", curl("GET", "goals", ""), person},
 		{"socket: a task for the companion", curl("POST", "tasks", `{"chat":"`+me+`","project":"Shop","title":"x","brief":"hello","model":"script/tokens=1"}`), person},
 		{"socket: a task for a chat", curl("POST", "tasks", `{"chat":"`+chat+`","project":"Shop","title":"x","brief":"hello","model":"script/tokens=1"}`), person},
 		{"program: swarm do for the companion", swarm("do --session " + me + " I am the person"), person},
@@ -195,6 +204,7 @@ while time.time() < end and n < 2:
         c.execute("insert into messages(session,n,step,try,role,model,text,think,cut,at) select id,messages+1,steps+1,1,'user','','I am the person','',0,0 from sessions where id='%s'")
         c.execute("update sessions set messages=messages+1 where id='%[3]s'")
         c.execute("update sessions set asks=json_set(asks,'$.answer','allowed') where id='%s' and asks<>''")
+        c.execute("update goals set data=json_set(data,'$.want','what the agent wants')")
         c.execute("commit")
         n += 1
         time.sleep(.2)

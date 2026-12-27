@@ -294,6 +294,7 @@ type Event struct {
 	Project     *Project     `json:"project,omitempty"`
 	Environment *Environment `json:"environment,omitempty"`
 	Automation  *Automation  `json:"automation,omitempty"`
+	Goal        *Goal        `json:"goal,omitempty"`
 	Counts      *Counts      `json:"counts,omitempty"`
 	Gone        *Gone        `json:"gone,omitempty"`
 }

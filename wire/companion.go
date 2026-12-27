@@ -26,6 +26,7 @@ type NewThread struct {
 	Key     string `json:"key,omitempty"`
 	Title   string `json:"title,omitempty"` // empty: the beginning of the text
 	Text    string `json:"text"`
+	Goal    string `json:"goal,omitempty"`    // the ID of the goal that it is for
 	Minutes int    `json:"minutes,omitempty"` // the companion is told when it works for longer; 0: 60
 	Model   string `json:"model,omitempty"`
 	Effort  string `json:"effort,omitempty"`

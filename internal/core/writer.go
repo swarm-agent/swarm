@@ -28,6 +28,7 @@ type Tx struct {
 	deliver  bool           // there can be something to deliver, or no longer
 	tellings []telling      // what the person hears once this is saved
 	set      []wire.Setting // that count once this is saved
+	goals    []goalRow      // the same
 	last     int64          // the newest message
 	now      int64
 }
@@ -219,7 +220,7 @@ func (c *Core) writer() {
 		if err == nil {
 			c.counts = counts
 			c.last = tx.last
-			c.keep(tx.set)
+			c.keep(tx.set, tx.goals)
 		}
 		held = c.hold(st)
 		if err == nil {
@@ -282,9 +283,9 @@ func (t *Tx) commit(batch []*op, was wire.Counts) (counts wire.Counts, err error
 		if _, err = t.exec("savepoint one"); err != nil {
 			return
 		}
-		mark, wakes, tellings, set := len(t.evs), len(t.wake), len(t.tellings), len(t.set)
+		mark, wakes, tellings, set, goals := len(t.evs), len(t.wake), len(t.tellings), len(t.set), len(t.goals)
 		if o.err = o.do(t); o.err != nil {
-			t.evs, t.wake, t.tellings, t.set = t.evs[:mark], t.wake[:wakes], t.tellings[:tellings], t.set[:set]
+			t.evs, t.wake, t.tellings, t.set, t.goals = t.evs[:mark], t.wake[:wakes], t.tellings[:tellings], t.set[:set], t.goals[:goals]
 			if _, err = t.exec("rollback to one"); err != nil {
 				return
 			}

@@ -1,7 +1,7 @@
 # Swarm API
 
 HTTP over the socket `~/.swarm/swarm.sock`. Only the same user can open it, so
-there is no key. A command of an agent is only answered with `GET`: see [Who speaks](agents.md#who-speaks). Bodies and answers are JSON. Times are milliseconds since 1970.
+there is no key. A command of an agent is only answered with `GET`, and not for goals: see [Who speaks](agents.md#who-speaks). Bodies and answers are JSON. Times are milliseconds since 1970.
 
     curl --unix-socket ~/.swarm/swarm.sock http://swarm/v1/status
 
@@ -9,6 +9,7 @@ there is no key. A command of an agent is only answered with `GET`: see [Who spe
 | --- | --- |
 | `GET /v1/status` | version, agents working, clients connected; the `commit` that Swarm was built from, if it knows, and whether there was more in it (`changed`); `dev`, see [Dev mode](#dev-mode); and `deliveries`, see [Delivering](#delivering) |
 | `GET /v1/companion` | the companion, how many work and how many wait for the person; see [The companion](#the-companion) |
+| `GET /v1/goals?limit=100`, `POST /v1/goals`, `PATCH /v1/goals/{id}` | what the person wants to get done; see [Goals](#goals) |
 | `GET /v1/sessions?limit=100` | sessions without the companion, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
 | `GET /v1/computer` | the computer Swarm runs on: `name`, `system`, `cores`, how busy it is (`cpu`, from 0 to 1) and its `memory` and `memory_used` in bytes. What the system does not tell is `null` |
 | `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and the `fix` (a `label`, and a `command` to run or a `link` to open), how to [connect](#connecting-a-provider) it, what a person reads (`name`, `about`), the `recommended` model and effort for `orchestrator` and `tasks`, and its `models` with the `efforts` they know, their `price`, the seller and name in the price list, and `context`, the tokens they hold, which is missing if Swarm does not have to care |
@@ -209,6 +210,7 @@ Each `data` line is one update. Apply `text` first, then `events`.
   - `project`, `environment` or `automation`: the card or automation as it is now.
   - `gone`: the `kind` and `id` of a project, environment or automation that was removed.
   - `setting`: the new value.
+  - `goal`: the goal as it is now, after each change of it; see [Goals](#goals).
   - `counts`: how many work and wait now, whenever that changes; see [The companion](#the-companion).
 - `reset`: you are too far behind (changes are kept for 7 days). Load
   everything again and go on from this update's `id`.
@@ -294,7 +296,7 @@ one, and only in `waits` if anything in it waits. A run of an automation, an age
 if it waits itself. When a number changes, the event `counts` has both: `{"working": 2, "waits": 1}`. Load `GET /v1/companion` once and follow from its `seq`.
 
 **What wakes it.** A thread that it began has ended and nothing in it works any more, has failed, waits for the person to allow a risky command, or works
-for longer than its `minutes` (then it has `late`). What happens within two seconds, or while the companion works, is one message with the role `update`. Each thing is told once,
+for longer than its `minutes` (then it has `late`). It hears of a thread of the person's own too, except how long it takes, while that is `own` on an open [goal](#goals). What it hears names the goals of the thread and what counts as done there. What happens within two seconds, or while the companion works, is one message with the role `update`. Each thing is told once,
 also if Swarm is killed. Nothing wakes it while it is `stopped`, nor while the rules for [automations](#automations) hold them back: paused, or beyond the
 limit for plans or money at the provider that it uses. Then `held` in `GET /v1/companion` says why, if there is something to tell. It is told when that is over.
 
@@ -335,13 +337,38 @@ the thread, and sees how it is, but nothing in it wakes it.
 
 | Request | What it does |
 | --- | --- |
-| `POST /v1/companion/threads` `{key, title, text, minutes, model, effort}` | begins a thread with a first message, and returns its session. `minutes` is 60 if left out. Without a `title` it is called after the text, and without a `model` it gets that of a new chat |
+| `POST /v1/companion/threads` `{key, title, text, goal, minutes, model, effort}` | begins a thread with a first message, and returns its session. With `goal`, the ID of an open goal, it is on that from the start. `minutes` is 60 if left out. Without a `title` it is called after the text, and without a `model` it gets that of a new chat |
 | `POST /v1/companion/threads/{id}/lead` `{words}` | takes back a thread that the person took over. `words` are what they said to it for that, word for word |
-| `POST /v1/companion/threads/{id}/messages` `{key, text}` | writes to a thread that it began and that is not the person's now, or to one of the person's own in a turn in which they spoke to the companion |
-| `POST /v1/companion/threads/{id}/stop` | stops a thread with its tasks, where it may write |
+| `POST /v1/companion/threads/{id}/messages` `{key, text}` | writes to a thread that it began and that is not the person's now, or to one of the person's own in a turn in which they spoke to the companion or while it is `own` on an open [goal](#goals) |
+| `POST /v1/companion/threads/{id}/stop` | stops a thread that it began and that is not the person's now, or in a turn in which they spoke to it one of the person's own, with its tasks |
 
 At most five of its messages go to one thread until the person says something, there or to the companion. In turns that no message of the person began, it begins at most five threads
 until they write to it again. What is beyond that is refused, and it has to go to the person.
+
+### Goals
+
+A goal is something that the person wants to get done. The companion keeps them apart from its conversation, which gets shorter for the model: at each step it is told all open
+goals with the newest state of their threads, and in short up to five that were done in the last seven days. The person can do the same with these requests:
+
+    GET /v1/goals
+    {"seq": 812, "goals": [{"id": "g…", "want": "a shop for my tea", "done_when": "somebody can buy", "stands": "It has no till", "waits": "choose a bank",
+      "threads": [{"id": "s…"}, {"id": "s…", "own": true}], "status": "open", "created": …, "updated": …}]}
+
+- `want` is what they want, in their words, and `done_when` what counts as done; each has at most 1,000 bytes. `stands` is where it stands, in one sentence, and
+  `waits` what waits on the person; each has at most 400. Only `want` is needed. What is not known is empty, and `waits` is missing then.
+- `status` is `open` or `done`, and `ended` is when it was done. The list has all open goals, the oldest first, and then up to `limit` that are done, the last one first.
+- `threads` are the chats on it, at most 20. Their state, cost and time are in their sessions and tasks.
+- `POST` `{key, want, done_when, stands, waits, threads}` adds an open goal, with `threads` as a list of IDs. At most 30 can be open.
+- `PATCH` changes only what it has: `want`, `done_when`, `stands`, `waits`, `status`, `add_threads` and `remove_threads`. So two clients at once lose nothing of each other. `{"status": "done"}`
+  finishes a goal and empties `waits`, and `{"status": "open"}` opens it again. Nothing removes a goal.
+- Each change is an event `goal` with all of the goal. Follow from the `seq` of the list. A change by the person does not wake the companion: it knows at its next step.
+
+**What a goal allows.** `own` says that the thread was the person's own when it was put on the goal. While the goal is open, the companion may write there without being asked each time, at most
+five messages as everywhere, and it hears when that thread has ended, failed or asks something. So only these put such a thread on a goal, or open a goal again that has one: the person with a request, and the companion in a turn in
+which they spoke to it. The same holds for a thread that they took over. Its own threads it puts on a goal at any time. One that it began is never `own`, so a goal does not give it back after the person stopped or [took it over](#the-companion): only what is said there does.
+What the person stopped rests until they say something. A goal never allows a risky command.
+
+Commands of agents can neither read nor change goals with these requests.
 
 ## Automations
 

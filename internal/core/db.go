@@ -263,6 +263,15 @@ create index sessions_lead on sessions(updated desc) where lead <> '';
 update sessions set minutes=60 where lead <> '';
 alter table sessions add column news integer not null default 0;  -- of the companion: the number of its last message that is for the person
 alter table messages add column quiet integer not null default 0; -- it only says that there is nothing to report
+`, `
+-- What the person wants, as the companion remembers it: see goals.go.
+create table goals(
+	id text primary key,
+	key text unique,        -- given by the client, so a retry makes no second one
+	ended integer not null, -- when it was done; 0: it is open
+	data text not null      -- as JSON
+) without rowid;
+create index goals_ended on goals(ended);
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
