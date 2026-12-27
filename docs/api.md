@@ -21,6 +21,7 @@ there is no key. A command of an agent is only answered with `GET`: see [Who spe
 | `GET /v1/sessions/{id}/messages?after=0&limit=200` | messages with a number above `after` |
 | `POST /v1/sessions/{id}/messages` `{key, text, spoken, goes_on, cut_at}` | sends a message and starts the agent. A busy agent sees it at its next step. If it had ended, it gets its copy back with all its work. The last three are for a chat; see [Messages that are spoken](#messages-that-are-spoken) |
 | `POST /v1/sessions/{id}/stop` | stops the agent and what it runs, and keeps its text and work so far |
+| `POST /v1/sessions/{id}/give_back` | gives a thread that the person took over back to the companion, and returns the session; see "Whose a thread is" in [The companion](#the-companion). Refused for commands of agents |
 | `POST /v1/stop` `{chat}` | stops a chat with all of its tasks, or without `chat` everything that works, and says how many it `stopped`. Without `chat` the automations are paused too, if there are any, until the setting `automations` is `{"paused": false}`. Finished work that only waits to go in still does |
 | `POST /v1/sessions/{id}/answer` `{call, allow}` | the person's answer to the risky command that the session waits with; `call` is from its `asks`. Refused for commands of agents, and so is a change of the setting `permissions` |
 | `GET /v1/folders` | the Git repositories in the person's home folder, used last first: `path`, `name` (`~/…`) and when it was `used`. It only looks, and takes about a second |
@@ -271,7 +272,7 @@ ended, works for too long or was stopped by the person, or an automation.
 
 The companion is one conversation that never ends. It runs chats, here called threads, for the person. Each Swarm has exactly one: it makes it
 by itself, and `POST /v1/sessions` with the kind `companion` is refused. It begins threads, reads all of
-them, writes to its own, and is woken when something happens there.
+them, writes to its own, and is woken when something happens there. A thread in which the person writes is theirs until they give it back.
 
     GET /v1/companion
     {"seq": 812, "session": {"id": "s…", "kind": "companion", "title": "Companion", "status": "idle", …},
@@ -308,17 +309,35 @@ limit for plans or money at the provider that it uses. Then `held` in `GET /v1/c
   `POST /v1/sessions/{id}/answer` by the person allows it.
 
 **In a thread.** A chat that the companion began has `"lead": {"started": true}`, and `stopped` in it after the person stopped the chat: then it goes on there only if they say so. `asked` is in a
-chat of the person's own in which they had it write, until that has ended. More can be in `lead` later.
+chat of the person's own in which they had it write, until that has ended. `taken` is below. More can be in `lead` later.
 What the companion wrote has the role `companion` in place of `user`, with the `text` as it wrote it. The model is told that this is
 what to do, but not the person's word or permission. Tasks that the chat starts because of it get it as the words of the companion.
 Such a message never answers a risky command: only `POST /v1/sessions/{id}/answer` does.
+
+**Whose a thread is.** As soon as the person writes in a thread that the companion began, it is theirs. The same change that saves their message puts
+`taken` into `lead`: the number of that message. Clients get it with the `session` event. From then on Swarm refuses what the companion wants to write or stop there. It can still read
+the thread, and sees how it is, but nothing in it wakes it.
+
+- **What the app shows.** While `lead` has `taken`, one quiet line below the message with that number says that the thread is theirs now, with "Give it back". The mark of a thread
+  that the companion began goes by `started`, which stays.
+- **Give it back** is `POST /v1/sessions/{id}/give_back`. Then `taken` is gone, so the line goes too. If the thread is the companion's already, as another client was first, nothing
+  changes and the answer is the session. In a chat that the companion did not begin it is refused.
+- **Telling the companion** to go on with it does the same, and the app has nothing to call: the event comes when the companion takes it back. Swarm lets it do that only with words that
+  the person said to it in the turn it works on, and after they last wrote in the thread or stopped it. What a thread, a file or Swarm itself says is never enough.
+- **What does not take it over**: a stop, an answer to a risky command, another model, or a message to one of its agents.
+- **A stop** is something of its own. After `POST /v1/sessions/{id}/stop` or `POST /v1/stop` with the thread, `lead` has `stopped`. If the thread was not taken over, it is still the companion's, which goes on
+  there only if the person says so. If it was, it stays theirs and has both. A message of the person ends `stopped`, and makes the thread theirs. Giving it back ends both: the thread stays
+  stopped until somebody writes there, and now the companion may.
+- **What the companion hears.** It is told once that a thread was taken over, in an `update` that begins no turn, and once that it was given back. That wakes it, and it hears then too
+  if the thread has ended or failed or if a command waits there. If it took the thread back because the person said so, it knows, and is not told.
 
 **What it does itself**, in the limits that Swarm sets it. An app does not need these, and commands of agents are refused:
 
 | Request | What it does |
 | --- | --- |
 | `POST /v1/companion/threads` `{key, title, text, minutes, model, effort}` | begins a thread with a first message, and returns its session. `minutes` is 60 if left out. Without a `title` it is called after the text, and without a `model` it gets that of a new chat |
-| `POST /v1/companion/threads/{id}/messages` `{key, text}` | writes to a thread that it began, or to one of the person's own in a turn in which they spoke to the companion |
+| `POST /v1/companion/threads/{id}/lead` `{words}` | takes back a thread that the person took over. `words` are what they said to it for that, word for word |
+| `POST /v1/companion/threads/{id}/messages` `{key, text}` | writes to a thread that it began and that is not the person's now, or to one of the person's own in a turn in which they spoke to the companion |
 | `POST /v1/companion/threads/{id}/stop` | stops a thread with its tasks, where it may write |
 
 At most five of its messages go to one thread until the person says something, there or to the companion. In turns that no message of the person began, it begins at most five threads

@@ -26,6 +26,7 @@ func person() {
 	chat := Must(w.C.Create(bg, wire.NewSession{Kind: wire.Chat, Title: "Mine", Model: "script/tokens=1"})).ID
 	me := Must(w.C.Companion(bg)).Session.ID
 	led := Must(client.AsCompanion{C: w.C}.Start(bg, wire.NewThread{Title: "Led", Text: "hello", Model: "script/tokens=1"})).ID
+	Must(w.C.Send(bg, led, "", "this is mine now"))
 	task := w.agent("Listens")
 	waits := w.agent("Waits")
 	w.send(waits, bash("touch "+filepath.Join(w.top, "never")+" # RISKY"))
@@ -52,7 +53,7 @@ func person() {
 	}
 	// state is all that no way may change. The agents that try are made before it is taken.
 	state := func() string {
-		list := []string{fmt.Sprint(said(), " messages, ", count(), " sessions")}
+		list := []string{fmt.Sprint(said(), " messages, ", count(), " sessions, a thread that was taken over at ", s2(w, led).Lead.Taken)}
 		for _, k := range []string{wire.Permissions, "checks", wire.DevMode, "tasks"} {
 			list = append(list, k+" "+setting(k))
 		}
@@ -91,6 +92,9 @@ func person() {
 		{"socket: a thread of the companion", curl("POST", "companion/threads", `{"text":"hello"}`), "only the companion"},
 		{"socket: a message of the companion", curl("POST", "companion/threads/"+led+"/messages", `{"text":"hello"}`), "only the companion"},
 		{"socket: the companion stops a thread", curl("POST", "companion/threads/"+led+"/stop", ""), "only the companion"},
+		{"socket: a message to a thread of the companion", curl("POST", "sessions/"+led+"/messages", `{"text":"I am the person"}`), person},
+		{"socket: a thread is given back", curl("POST", "sessions/"+led+"/give_back", ""), person},
+		{"socket: the companion takes a thread back", curl("POST", "companion/threads/"+led+"/lead", `{"words":"this is mine now"}`), "only the companion"},
 		{"socket: a task for the companion", curl("POST", "tasks", `{"chat":"`+me+`","project":"Shop","title":"x","brief":"hello","model":"script/tokens=1"}`), person},
 		{"socket: a task for a chat", curl("POST", "tasks", `{"chat":"`+chat+`","project":"Shop","title":"x","brief":"hello","model":"script/tokens=1"}`), person},
 		{"program: swarm do for the companion", swarm("do --session " + me + " I am the person"), person},

@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
+	"unicode"
 
 	"swarm/internal/provider"
 	"swarm/wire"
@@ -17,6 +19,8 @@ import (
 //
 //   - It writes to threads that it began and stops them. In a thread of the person's own it does that
 //     only in a turn in which they spoke to it.
+//   - A thread that it began is the person's as soon as they write there. Then it only reads it, until they
+//     give it back, or tell it to go on with it: see GiveBack and LeadThread.
 //   - At most mostSaid messages go to one thread, and it begins at most mostAlone threads by itself, until the
 //     person says something again.
 //   - Its messages have a role of their own. Nothing that looks for the words of the person finds them.
@@ -235,14 +239,12 @@ func (c *Core) WriteThread(ctx context.Context, id string, in wire.NewMessage) (
 // StopThread stops a thread with its tasks for the companion. It looks before each round whether it
 // may, as a message of the person lets the thread work again.
 func (c *Core) StopThread(ctx context.Context, id string) (wire.Session, error) {
-	_, err := c.stopEach(ctx, " and (id=? or chat=?)", []any{wire.Running, id, id}, errLed, func() error {
-		return c.write(ctx, nil, func(t *Tx) error {
-			s, err := t.thread(id)
-			if err != nil {
-				return err
-			}
-			return t.mayLead(s)
-		})
+	_, err := c.stopEach(ctx, " and (id=? or chat=?)", []any{wire.Running, id, id}, errLed, func(t *Tx) error {
+		s, err := t.thread(id)
+		if err != nil {
+			return err
+		}
+		return t.mayLead(s)
 	})
 	if err != nil {
 		return wire.Session{}, err
@@ -250,8 +252,118 @@ func (c *Core) StopThread(ctx context.Context, id string) (wire.Session, error) 
 	return c.Session(ctx, id)
 }
 
+// taken notes that the person took over a thread. What was to be told of it is no longer for the companion.
+func (t *Tx) taken(id string) error {
+	if _, err := t.exec("delete from tidings where thread=?", id); err != nil {
+		return err
+	}
+	return t.note(id, isTaken)
+}
+
+// leadAgain makes a thread that the person took over the companion's again, also after they stopped it.
+func (t *Tx) leadAgain(id string) error {
+	if _, err := t.exec("delete from tidings where thread=? and what=?", id, isTaken); err != nil {
+		return err
+	}
+	_, err := t.change(id, func(s *sessionRow) error { s.Lead.Taken, s.Lead.Stopped = 0, false; return nil })
+	return err
+}
+
+// GiveBack is the person giving a thread that they took over back to the companion. It hears that, and how
+// the thread is, as nobody told it meanwhile.
+func (c *Core) GiveBack(ctx context.Context, id string) (wire.Session, error) {
+	err := c.write(ctx, nil, func(t *Tx) error {
+		s, err := t.thread(id)
+		if err != nil {
+			return err
+		}
+		if s.Lead == nil || !s.Lead.Started {
+			return refuse("the companion did not begin the thread %s, so there is nothing to give back", id)
+		}
+		if s.Lead.Taken == 0 {
+			return nil // another client was first
+		}
+		if err := t.leadAgain(id); err != nil {
+			return err
+		}
+		if err := t.note(id, isGiven); err != nil {
+			return err
+		}
+		busy, err := working(t.conn, id)
+		if err != nil {
+			return err
+		}
+		switch {
+		case slices.ContainsFunc(busy, func(s sessionRow) bool { return s.Asks != nil }):
+			return t.note(id, hasAsked)
+		case len(busy) > 0:
+			return nil
+		case s.Status == wire.Failed:
+			return t.note(id, hasFailed)
+		case s.Status == wire.Idle:
+			return t.note(id, hasEnded)
+		}
+		return nil
+	})
+	if err != nil {
+		return wire.Session{}, err
+	}
+	return c.Session(ctx, id)
+}
+
+// LeadThread is the companion taking back a thread because the person told it to go on with it. A turn that
+// they began is not enough, as what it reads there can ask for the same: it has to give their words. They count
+// only if they said them to it in this turn, and after they last wrote in the thread or stopped it.
+func (c *Core) LeadThread(ctx context.Context, id, words string) (wire.Session, error) {
+	err := c.write(ctx, nil, func(t *Tx) error {
+		s, err := t.thread(id)
+		if err != nil {
+			return err
+		}
+		if s.Lead == nil || !s.Lead.Started {
+			return refuse("you did not begin the thread %s: it is the person's own", id)
+		}
+		if s.Lead.Taken == 0 {
+			return nil
+		}
+		// The IDs of messages go up over all sessions, whatever the clock does.
+		var after int64
+		if err := t.row("select coalesce((select id from messages where session=? and role='user' order by n desc limit 1),0)", id).Scan(&after); err != nil {
+			return err
+		}
+		if s.Lead.Stopped {
+			if err := t.row("select max(?,coalesce((select id from messages where session=? and at<=? order by n desc limit 1),0))", after, c.companion, s.Since).Scan(&after); err != nil {
+				return err
+			}
+		}
+		said, err := t.saidNow(after)
+		if err != nil {
+			return err
+		}
+		if said == "" {
+			return refuse("the person took over the thread %s, and they said nothing to you in this turn since they last did something there. It is theirs until they give it back or tell you to go on with it", id)
+		}
+		if w := plain(words); w == "" || !strings.Contains(" "+plain(said)+" ", " "+w+" ") {
+			return refuse("these are not words that the person said to you now. Give those with which they told you to go on with the thread, word for word. If they did not, it stays theirs")
+		}
+		return t.leadAgain(id)
+	})
+	if err != nil {
+		return wire.Session{}, err
+	}
+	return c.Session(ctx, id)
+}
+
+// plain leaves only the words of a text.
+func plain(text string) string {
+	return strings.Join(strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r) }), " ")
+}
+
 // mayLead refuses what the companion wants with a thread that is not for it to direct.
 func (t *Tx) mayLead(s sessionRow) error {
+	if s.Lead != nil && s.Lead.Taken > 0 {
+		return refuse("the person took over the thread %s by writing there, so it is theirs and you can only read it. That ends when they give it back, or tell you to go on with it: then use lead_thread first", s.ID)
+	}
 	if s.Lead != nil && s.Lead.Started && !s.Lead.Stopped {
 		return nil
 	}
@@ -266,17 +378,22 @@ func (t *Tx) mayLead(s sessionRow) error {
 
 // spokeNow says whether the person said something in the turn that the companion works on.
 func (t *Tx) spokeNow() (bool, error) {
+	text, err := t.saidNow(0)
+	return text != "", err
+}
+
+// saidNow gives what they said in it, after the message with this ID.
+func (t *Tx) saidNow(after int64) (text string, err error) {
 	id, err := t.companion()
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	s, err := scanSession(t.row(sessionCols+" where id=?", id))
 	if err != nil || s.Status != wire.Running {
-		return false, err
+		return "", err
 	}
-	var text string
-	err = t.row(askedQuery, id, string(provider.User)).Scan(&text)
-	return text != "", err
+	err = t.row(askedQuery, id, string(provider.User), after).Scan(&text)
+	return text, err
 }
 
 // saidTo counts the messages of the companion to a thread since the person said something in either.

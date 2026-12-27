@@ -379,13 +379,13 @@ func (c *Core) AskedByCompanion(ctx context.Context, chat string) (string, error
 }
 
 func (c *Core) askedBy(ctx context.Context, chat, role string) (text string, err error) {
-	err = c.r.QueryRowContext(ctx, askedQuery, chat, role).Scan(&text)
+	err = c.r.QueryRowContext(ctx, askedQuery, chat, role, 0).Scan(&text)
 	return withoutSecrets(text), err
 }
 
-// askedQuery gives what somebody said in the turn that a chat is working on.
+// askedQuery gives what somebody said in the turn that a chat is working on, after the message with the ID ?3 of the database.
 const askedQuery = `with now as (select steps from sessions where id=?1)
-	select coalesce(group_concat(text,char(10)),'') from (select text from messages where session=?1 and role=?2 and step<=(select steps from now)
+	select coalesce(group_concat(text,char(10)),'') from (select text from messages where session=?1 and role=?2 and id>?3 and step<=(select steps from now)
 	and n>coalesce((select max(n) from messages where session=?1 and role='assistant' and calls='' and step<(select steps from now)),0) order by n)`
 
 // Work names the commit before a session's work and the one with it. The first is
@@ -466,7 +466,7 @@ func (c *Core) StopTask(ctx context.Context, chat, task string) (wire.Session, e
 			return s, err
 		}
 	}
-	if err := c.stop(ctx, task, errDropped); err != nil {
+	if err := c.stop(ctx, task, errDropped, nil); err != nil {
 		return s, err
 	}
 	return c.Session(ctx, task)

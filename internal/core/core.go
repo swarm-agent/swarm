@@ -207,8 +207,19 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 	if s.Status != was {
 		s.Since = t.now
 	}
-	if s.Lead != nil && was == wire.Running && s.Status == wire.Stopped && !s.ledTo {
-		s.Lead.Stopped = true
+	if s.Lead != nil && was == wire.Running && s.Status == wire.Stopped {
+		if !s.ledTo {
+			s.Lead.Stopped = true
+		} else if s.Lead.Taken > 0 { // the person wrote while the companion's stop was on its way: they get their answer
+			var waiting bool
+			if err := t.row("select exists(select 1 from messages where session=? and role='user' and step>?)", id, s.Steps).Scan(&waiting); err != nil {
+				return wire.Session{}, err
+			}
+			if waiting {
+				s.Status = wire.Running
+				t.wake = append(t.wake, id)
+			}
+		}
 	}
 	if s.Status != wire.Running {
 		s.Rests, s.asking, s.queued = 0, nil, false
@@ -304,6 +315,12 @@ func (t *Tx) hearAs(m wire.Message, key string, wake bool) (wire.Message, error)
 		}
 		if s.Lead != nil && (role == "user" || role == wire.Companion) { // its time begins anew
 			s.Lead.Stopped, s.Late = false, false
+			if role == "user" && s.Lead.Started && s.Lead.Taken == 0 {
+				s.Lead.Taken = m.N
+				if err := t.taken(id); err != nil {
+					return err
+				}
+			}
 		}
 		if wake {
 			s.Unfinished = false
@@ -465,7 +482,7 @@ func (c *Core) Send(ctx context.Context, session string, in wire.NewMessage) (m 
 
 // Stop ends the step that is running and keeps what it wrote so far.
 func (c *Core) Stop(ctx context.Context, session string) error {
-	if err := c.stop(ctx, session, errStopped); err != nil || session != c.companion {
+	if err := c.stop(ctx, session, errStopped, nil); err != nil || session != c.companion {
 		return err
 	}
 	return c.rests(ctx)
@@ -504,12 +521,13 @@ func (c *Core) StopAll(ctx context.Context, chat string) (stopped int, err error
 	return c.stopEach(ctx, which, args, errStopped, nil)
 }
 
-// stopEach stops what fits until nothing of it works. may is asked before each round.
-func (c *Core) stopEach(ctx context.Context, which string, args []any, why error, may func() error) (int, error) {
+// stopEach stops what fits until nothing of it works. may is asked before each round, and once more in
+// the same change as each stop, so that nothing the person does comes between the two.
+func (c *Core) stopEach(ctx context.Context, which string, args []any, why error, may func(*Tx) error) (int, error) {
 	seen := map[string]bool{}
 	for {
 		if may != nil {
-			if err := may(); err != nil {
+			if err := c.write(ctx, nil, may); err != nil {
 				return len(seen), err
 			}
 		}
@@ -532,7 +550,7 @@ func (c *Core) stopEach(ctx context.Context, which string, args []any, why error
 		}
 		failed := make(chan error, len(ids))
 		for _, id := range ids {
-			go func() { failed <- c.stop(ctx, id, why) }()
+			go func() { failed <- c.stop(ctx, id, why, may) }()
 		}
 		for range ids {
 			err = errors.Join(err, <-failed)
@@ -543,7 +561,7 @@ func (c *Core) stopEach(ctx context.Context, which string, args []any, why error
 	}
 }
 
-func (c *Core) stop(ctx context.Context, session string, why error) error {
+func (c *Core) stop(ctx context.Context, session string, why error, may func(*Tx) error) error {
 	var r *run
 	for r == nil {
 		s, err := c.Session(ctx, session)
@@ -560,7 +578,17 @@ func (c *Core) stop(ctx context.Context, session string, why error) error {
 			time.Sleep(5 * time.Millisecond)
 		}
 	}
-	r.cancel(why)
+	if may == nil {
+		r.cancel(why)
+	} else if err := c.write(ctx, nil, func(t *Tx) error {
+		err := may(t)
+		if err == nil {
+			r.cancel(why)
+		}
+		return err
+	}); err != nil {
+		return err
+	}
 	select {
 	case <-r.done:
 		return nil

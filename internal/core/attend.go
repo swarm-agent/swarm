@@ -33,6 +33,8 @@ const (
 	hasFailed = "failed"
 	hasAsked  = "asks"
 	isLate    = "late"
+	isTaken   = "taken" // the person took it over
+	isGiven   = "given" // and gave it back
 )
 
 func (t *Tx) note(thread, what string) error {
@@ -52,7 +54,7 @@ func (t *Tx) happens(s wire.Session, ended, asks bool) error {
 		id = s.Chat
 	}
 	th, err := scanSession(t.row(sessionCols+" where id=?", id))
-	if err == ErrNotFound || err == nil && th.Lead == nil {
+	if err == ErrNotFound || err == nil && (th.Lead == nil || th.Lead.Taken > 0) {
 		return nil
 	} else if err != nil {
 		return err
@@ -111,7 +113,7 @@ func working(q lister, thread string) ([]sessionRow, error) {
 
 // lateThreads notes the threads that work for longer than they should since they were last asked something.
 func (c *Core) lateThreads() error {
-	const which = `select id from sessions s where lead<>'' and late=0 and exists(select 1 from sessions where status='running' and (id=s.id or chat=s.id))
+	const which = `select id from sessions s where lead<>'' and json_extract(lead,'$.taken') is null and late=0 and exists(select 1 from sessions where status='running' and (id=s.id or chat=s.id))
 		and (select max(at) from messages where session=s.id and role in ('user','companion'))+max(minutes,1)*60000<=unixepoch('subsec')*1000`
 	ids, err := c.ids(which)
 	if err != nil || len(ids) == 0 {
@@ -121,7 +123,7 @@ func (c *Core) lateThreads() error {
 		for _, id := range ids {
 			late := false
 			if _, err := t.change(id, func(s *sessionRow) error {
-				late = !s.Late && s.Lead != nil
+				late = !s.Late && s.Lead != nil && s.Lead.Taken == 0
 				s.Late = s.Late || late
 				return nil
 			}); err != nil {
@@ -205,6 +207,7 @@ func (t *Tx) tellCompanion() error {
 		return err
 	}
 	var news, from []string
+	wake := false
 	for _, n := range notes {
 		if _, err := t.exec("delete from tidings where thread=? and what=?", n.thread, n.what); err != nil {
 			return err
@@ -219,6 +222,7 @@ func (t *Tx) tellCompanion() error {
 		}
 		if text != "" {
 			news, from = append(news, text), append(from, n.thread)
+			wake = wake || n.what != isTaken // that leaves it nothing to do
 		}
 		if n.what == hasEnded || n.what == hasFailed {
 			if err := t.answered(th); err != nil {
@@ -229,8 +233,13 @@ func (t *Tx) tellCompanion() error {
 	if len(news) == 0 {
 		return nil
 	}
-	text := "This happened in your threads:\n\n" + strings.Join(news, "\n\n") + "\n\nThe person did not write this and may not be here. Look at it as your rules say. End with what they have to know, in a few short sentences. " + ifNothing
-	if _, err := t.hear(id, update, "", text, true); err != nil {
+	text := "This happened in your threads:\n\n" + strings.Join(news, "\n\n") + "\n\nThe person did not write this"
+	if wake {
+		text += " and may not be here. Look at it as your rules say. End with what they have to know, in a few short sentences. " + ifNothing
+	} else {
+		text += ", and there is nothing to do about it."
+	}
+	if _, err := t.hear(id, update, "", text, wake); err != nil {
 		return err
 	}
 	for _, th := range from {
@@ -249,6 +258,14 @@ func (t *Tx) noted(companion string, th sessionRow, what string) (string, error)
 	}
 	name := fmt.Sprintf("- The thread %s, %q, ", th.ID, th.Title)
 	switch what {
+	case isTaken:
+		return name + "is the person's now, because they wrote there. You still see it, but you do not write there or stop it, and do not hear when it ends.", nil
+	case isGiven:
+		text := name + "is yours again: the person gave it back to you."
+		if len(busy) == 0 && th.Status == wire.Stopped {
+			text += " It is stopped. See whether something is left to do there."
+		}
+		return text, nil
 	case hasAsked:
 		var asks []string
 		for _, s := range busy {
@@ -282,7 +299,7 @@ func (t *Tx) noted(companion string, th sessionRow, what string) (string, error)
 		return "", err
 	}
 	text := name + "has ended, and nothing in it works any more."
-	if by == string(provider.User) {
+	if by == string(provider.User) && (th.Lead == nil || !th.Lead.Started) { // in one that it began they gave it back since
 		text += " The person wrote there last."
 	}
 	n, err := t.saidTo(companion, th.ID)
@@ -405,7 +422,9 @@ func threadLine(th sessionRow, busy []sessionRow, cost, unpriced int64) (still, 
 			still += fmt.Sprintf("; %q waits until %s, because: %q", s.Title, time.UnixMilli(s.Rests).Format("Monday 15:04"), middle(s.Error, 200))
 		}
 	}
-	if th.Lead != nil && !th.Lead.Started {
+	if th.Lead != nil && th.Lead.Taken > 0 {
+		still += "; the person took it over, so it is theirs and you only read it"
+	} else if th.Lead != nil && !th.Lead.Started {
 		still += "; the person's own, where they had you write"
 	}
 	if len(busy) > 0 {

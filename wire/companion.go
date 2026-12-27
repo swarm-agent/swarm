@@ -16,6 +16,11 @@ type Now struct {
 	Counts
 }
 
+// Words are what the person said to the companion, word for word.
+type Words struct {
+	Words string `json:"words"`
+}
+
 // NewThread is a chat that the companion begins.
 type NewThread struct {
 	Key     string `json:"key,omitempty"`

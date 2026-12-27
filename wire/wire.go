@@ -68,6 +68,9 @@ type Lead struct {
 	Started bool `json:"started,omitempty"` // it began the chat
 	Asked   bool `json:"asked,omitempty"`   // the person had it write there, and it hears when that has ended
 	Stopped bool `json:"stopped,omitempty"` // the person stopped the chat, so it does not go on there by itself
+	// Taken is the number of the message with which the person took over a chat that it began. While it
+	// is there, the companion only reads the chat.
+	Taken int `json:"taken,omitempty"`
 }
 
 // Spent is the time that a session was running, in milliseconds. Together the parts are all

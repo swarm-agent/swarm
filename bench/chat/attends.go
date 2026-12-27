@@ -148,11 +148,12 @@ func (w *world) limits(me client.AsCompanion, id, t string) {
 		Wrong("while automations are paused the companion heard %d things, held: %q", n-had, w.now().Held)
 	}
 	Must(w.C.Send(bg, t, "", "I am here")) // the person, in either
+	Must(w.C.GiveBack(bg, t))
 	Must(me.Write(bg, t, "", "more"))
 	w.wait(t)
 	w.plays(id, nil, quietly)
 	Must(0, w.C.Set(bg, "automations", in{"paused": false}))
-	if got := w.hears(id, had+1); strings.Count(got[had], "The thread ") != 1 {
+	if got := w.hears(id, had+1); strings.Count(got[had], "The thread ") != 2 || !strings.Contains(got[had], "is yours again") || !strings.Contains(got[had], "has ended") {
 		Wrong("after the pause the companion heard %q", got[had])
 	}
 }

@@ -119,6 +119,7 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		}
 		return c.Session(r.Context(), r.PathValue("id"))
 	})
+	on("POST /v1/sessions/{id}/give_back", func(r *http.Request) (any, error) { return c.GiveBack(r.Context(), r.PathValue("id")) })
 	on("POST /v1/stop", func(r *http.Request) (any, error) {
 		var in struct{ Chat string }
 		if err := body(r, &in); err != nil {
@@ -208,6 +209,8 @@ func whose(r *http.Request) string {
 		switch {
 		case strings.HasSuffix(rest, "/answer"):
 			return "only the person allows a risky command"
+		case strings.HasSuffix(rest, "/give_back"):
+			return "only the person gives a thread back to the companion"
 		case strings.HasSuffix(rest, "/model"):
 			return "only the person changes the model of a session"
 		}
