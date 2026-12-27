@@ -70,8 +70,8 @@ pub struct Connecting {
     pub fresh: Option<String>,
     /// Until when to look often.
     away: i64,
-    /// Goes up when an answer is newer than what was asked before.
-    news: usize,
+    /// How often the list was asked for, and up to which time an answer is too old to be shown.
+    asked: (u64, u64),
 }
 
 /// Only pages: what Swarm on another computer says must not start a program here.
@@ -148,12 +148,13 @@ impl Swarm {
     }
 
     pub fn look_at_providers(&mut self, cx: &mut Context<Self>) -> Task<()> {
-        let news = self.connecting.news;
+        self.connecting.asked.0 += 1;
+        let n = self.connecting.asked.0;
         self.look_at_voices(cx);
         self.asked(cx, |api| api.providers(), move |s, got, _| {
-            // A key that was given meanwhile counts more.
-            if let Ok(all) = got && news == s.connecting.news {
-                s.providers = all;
+            // Answers can overtake each other, and a key that was given meanwhile counts more.
+            if let Ok(all) = got && n > s.connecting.asked.1 {
+                (s.connecting.asked.1, s.providers) = (n, all);
                 let done = |x: &Signing| s.providers.get(&x.provider).is_some_and(|p| p.ready && p.connect != "page");
                 if !s.signed_out && s.connecting.signing.as_ref().is_some_and(done) {
                     s.connecting.fresh = s.connecting.signing.take().map(|x| x.provider.clone());
@@ -172,7 +173,7 @@ impl Swarm {
     fn took(&mut self, name: &str, got: Result<Provider, String>, cx: &mut Context<Self>) {
         self.look_at_voices(cx);
         self.connecting.asking = None;
-        self.connecting.news += 1;
+        self.connecting.asked.1 = self.connecting.asked.0;
         match got {
             Ok(p) => {
                 self.signed_out = false;
