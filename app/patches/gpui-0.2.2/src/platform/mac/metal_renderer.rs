@@ -522,6 +522,7 @@ impl MetalRenderer {
                     viewport_size,
                     command_encoder,
                 ),
+                PrimitiveBatch::Avatars(_) => true, // only Blade draws them so far
             };
             if !ok {
                 command_encoder.end_encoding();

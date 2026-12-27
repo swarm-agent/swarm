@@ -1,0 +1,368 @@
+//! The avatar of the companion: how it moves, and what it does in each state. It is told its state, how loud
+//! who speaks is and how many agents work, and knows no thread and no sound. The picture itself is
+//! drawn in patches/gpui-0.2.2: src/avatar.rs there says how.
+//!
+//! It moves without any view being built again, and only while it is on the screen. So make one view
+//! for each place, give it a box of a fixed size, and tell it what is new.
+
+use std::f32::consts::PI;
+use std::time::{Duration, Instant};
+
+use gpui::prelude::*;
+use gpui::{App, AvatarHandle, AvatarPicture, AvatarState, Bounds, Context, Corners, Hsla, Pixels, Rgba, WeakEntity, Window, avatar_state, canvas, px};
+
+/// Between two pictures: about 30 in a second while it does something, and 12 while it only stands there.
+const FRAME: Duration = Duration::from_millis(33);
+const SLOW: Duration = Duration::from_millis(80);
+/// It looks so often whether the graphics are ready.
+const LOOKS: Duration = Duration::from_millis(100);
+/// The graphics draw it at most this part of the time, so slow ones get fewer pictures.
+const SHARE: u32 = 4;
+/// After so many seconds in a state it has arrived there, or a silence is one.
+const ARRIVED: f32 = 2.5;
+/// Less is no voice.
+const SILENT: f32 = 0.06;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Idle,
+    Listening,
+    Thinking,
+    Speaking,
+    Working,
+    /// Something waits for the person.
+    Needs,
+    Done,
+    Trouble,
+    Asleep,
+}
+
+/// Everything that glides from one state to the next.
+macro_rules! manner {
+    ($($name:ident)*) => {
+        #[derive(Clone, Copy)]
+        struct Manner { $($name: f32),* }
+        const PLAIN: Manner = Manner { open: 1., ..Manner { $($name: 0.),* } };
+        impl Manner {
+            fn glide(&mut self, to: &Manner, k: f32) { $(self.$name = mix(self.$name, to.$name, k);)* }
+        }
+    };
+}
+manner!(open happy frown think work scatter bob roll yaw pitch ring cubes tinted talk wave jump shake slow dim);
+
+/// What a state looks like.
+struct Pose {
+    manner: Manner,
+    look: Option<[f32; 2]>,
+    tint: Option<u32>,
+    /// How fast the cubes go round.
+    spin: f32,
+    hands: [[f32; 3]; 2],
+}
+
+fn pose(state: State) -> Pose {
+    let is = |manner, hands| Pose { manner, look: None, tint: None, spin: 1.1, hands };
+    match state {
+        State::Idle => is(PLAIN, [[-1.22, -0.55, 0.35], [1.22, -0.55, 0.35]]),
+        State::Listening => is(Manner { open: 1.18, roll: -0.13, yaw: 0.12, ring: 1., ..PLAIN }, [[-1.2, -0.6, 0.4], [1.24, 0.2, 0.35]]),
+        State::Thinking => Pose {
+            look: Some([0.75, 0.8]),
+            ..is(Manner { open: 0.8, think: 1., roll: 0.1, yaw: 0.22, pitch: -0.12, ..PLAIN }, [[-1.1, -0.75, 0.4], [0.38, -0.88, 1.02]])
+        },
+        State::Speaking => is(Manner { talk: 1., ..PLAIN }, [[-1.25, -0.35, 0.6], [1.25, -0.35, 0.6]]),
+        State::Working => Pose { look: Some([0., -0.75]), ..is(Manner { open: 0.62, work: 1., pitch: 0.13, cubes: 1., ..PLAIN }, [[-0.55, -0.98, 1.], [0.55, -0.98, 1.]]) },
+        State::Needs => Pose { tint: Some(0xff9f1c), ..is(Manner { open: 1.2, wave: 1., roll: 0.12, tinted: 0.35, ..PLAIN }, [[-1.22, -0.5, 0.4], [1.36, 0.72, 0.3]]) },
+        State::Done => Pose { spin: 3., ..is(Manner { happy: 1., jump: 1., cubes: 0.8, scatter: 0.35, ..PLAIN }, [[-1.22, 0.92, 0.3], [1.22, 0.92, 0.3]]) },
+        State::Trouble => Pose { tint: Some(0xff2f3f), ..is(Manner { open: 0.85, frown: 1., shake: 1., tinted: 0.55, ..PLAIN }, [[-0.96, -0.12, 0.72], [0.96, -0.12, 0.72]]) },
+        State::Asleep => is(Manner { open: 0., bob: -0.16, roll: 0.16, pitch: 0.16, slow: 1., dim: 1., ..PLAIN }, [[-1.02, -0.92, 0.4], [1.02, -0.92, 0.4]]),
+    }
+}
+
+/// How it is made. So far there is one, and only its colors are its own.
+struct Design {
+    color: u32,
+    light: u32,
+    energy: f32,
+    glow: f32,
+}
+
+const PIP: Design = Design { color: 0x2f7bff, light: 0xa8f0ff, energy: 1., glow: 0.6 };
+
+/// One body in motion.
+struct Life {
+    time: f32,
+    since: f32,
+    manner: Manner,
+    spin: f32,
+    turn: f32,
+    squash: f32,
+    look: [f32; 2],
+    glance: [f32; 2],
+    hands: [[f32; 3]; 2],
+    tint: [f32; 4],
+    blink: f32,
+    voice: f32,
+    chance: u32,
+}
+
+impl Life {
+    fn new() -> Self {
+        let hands = pose(State::Idle).hands;
+        // Two of them do not blink together.
+        let chance = Instant::now().elapsed().subsec_nanos() ^ &hands as *const _ as usize as u32 | 1;
+        Self { time: 0., since: 0., manner: PLAIN, spin: 0., turn: 0., squash: 1., look: [0.; 2], glance: [0.; 2], hands, tint: linear(0xff9f1c), blink: 2., voice: 0., chance }
+    }
+
+    /// From 0 to 1.
+    fn chance(&mut self) -> f32 {
+        self.chance ^= self.chance << 13;
+        self.chance ^= self.chance >> 17;
+        self.chance ^= self.chance << 5;
+        (self.chance >> 8) as f32 / (1 << 24) as f32
+    }
+
+    /// Goes on by this many seconds. `loud` is the voice that counts in this state.
+    fn step(&mut self, dt: f32, state: State, loud: f32, agents: usize, design: &Design) -> AvatarPicture {
+        let to = pose(state);
+        let energy = design.energy;
+        let soon = |rate: f32| 1. - (-dt * rate).exp();
+        self.since += dt;
+        self.time += dt * (1. - 0.6 * self.manner.slow) * (0.6 + 0.4 * energy);
+        let t = self.time;
+        self.manner.glide(&to.manner, soon(7.));
+        let v = self.manner;
+        self.voice = mix(self.voice, loud, soon(22.));
+
+        self.blink -= dt;
+        if self.blink < -0.16 {
+            self.blink = 1.6 + self.chance() * 3.4;
+        }
+        let lids = if self.blink < 0. && v.slow < 0.3 { (self.blink + 0.08).abs() / 0.08 } else { 1. };
+        if self.chance() < dt * 0.45 {
+            self.glance = if self.chance() < 0.45 { [0.; 2] } else { [(self.chance() - 0.5) * 1.5, (self.chance() - 0.5) * 0.8] };
+        }
+        let aim = to.look.unwrap_or(self.glance);
+        for (x, aim) in self.look.iter_mut().zip(aim) {
+            *x = mix(*x, aim * (1. - v.slow), soon(9.));
+        }
+        if let Some(tint) = to.tint {
+            self.tint = linear(tint);
+        }
+
+        self.spin += dt * to.spin * energy;
+        self.turn = if v.think > 0.02 {
+            let beat = (t * 0.75).fract();
+            let e = if beat < 0.55 { beat / 0.55 } else { 1. };
+            let much = if v.think > 0.95 { (v.think * 1.05).min(1.) } else { v.think * (v.think * 1.05).min(1.) };
+            ((t * 0.75).floor() + e * e * (3. - 2. * e)) * PI / 2. * much
+        } else {
+            0.
+        };
+        let hop = v.jump * (t * 5.2).sin().abs();
+        let breath = (t * (1.8 - 0.7 * v.slow)).sin();
+        self.squash = mix(self.squash, 1. + breath * 0.012 + (hop - 0.35 * v.jump) * 0.12 + self.voice * 0.05 * v.talk, soon(12.));
+
+        let quick = soon(if matches!(state, State::Working | State::Needs) { 18. } else { 8. });
+        for (i, (hand, mut to)) in self.hands.iter_mut().zip(to.hands).enumerate() {
+            let (n, side) = (i as f32, if i == 0 { -1. } else { 1. });
+            to[1] += (t * 1.9 + n).sin() * 0.05 * energy;
+            match state {
+                State::Listening if i == 1 => to[0] += (t * 5.).sin() * 0.02,
+                State::Speaking => {
+                    to[1] += (t * 4.4 + n * 2.1).sin() * 0.2;
+                    to[0] += side * (t * 3.1 + n).sin() * 0.08;
+                }
+                State::Working => to[1] += (t * 13. + n * PI).sin().max(0.) * 0.17,
+                State::Needs if i == 1 => {
+                    to[0] += (t * 8.).sin() * 0.2;
+                    to[1] += (t * 8.).cos() * 0.03;
+                }
+                State::Done => to[1] += hop * 0.35,
+                _ => {}
+            }
+            for (x, to) in hand.iter_mut().zip(to) {
+                *x = mix(*x, to, quick);
+            }
+        }
+
+        let [left, right] = self.hands.map(|[x, y, z]| [x, y, z, 0.]);
+        AvatarPicture {
+            time: t,
+            glow: design.glow * (1. - 0.7 * v.dim),
+            agents: agents as f32,
+            tinted: v.tinted * (0.75 + 0.25 * (t * 5.).sin()),
+            squash: self.squash,
+            ring: v.ring,
+            spin: self.spin,
+            turn: self.turn,
+            cubes: if agents > 0 { v.cubes } else { 0. },
+            color: linear(design.color),
+            light: linear(design.light),
+            tint: self.tint,
+            left,
+            right,
+            face: [v.open * lids, v.happy, v.talk * (self.voice * 1.15).min(1.), v.frown],
+            mood: [self.voice, v.think, v.work, v.scatter * (1. + 0.4 * (t * 5.).sin()) + 0.12 * v.work],
+            pose: [
+                v.bob + breath * 0.05 * energy + hop * 0.3 - 0.02,
+                v.roll + (t * 0.9).sin() * 0.03 * energy + v.wave * (t * 6.).sin() * 0.04 + v.talk * (t * 2.6).sin() * 0.05,
+                v.yaw + self.look[0] * 0.34 + (t * 0.6).sin() * 0.05 * energy + v.shake * (t * 17.).sin() * 0.07,
+                v.pitch - self.look[1] * 0.2 + v.talk * (t * 3.7).sin() * 0.04,
+            ],
+            look: [self.look[0], self.look[1], 0., 0.],
+            ..Default::default()
+        }
+    }
+}
+
+/// The view. It fills the box that it is in.
+pub struct Avatar {
+    life: Life,
+    state: State,
+    agents: usize,
+    heard: f32,
+    said: f32,
+    /// When there was a voice last.
+    voice: Instant,
+    ground: [f32; 4],
+    fades: bool,
+    handle: AvatarHandle,
+    /// The shorter side, in pixels of the window and in dots of the screen.
+    side: [f32; 2],
+    stepped: Instant,
+    runs: bool,
+}
+
+impl Avatar {
+    /// `ground` is the color behind it. Small ones have round corners; one that `fades` has no edge, for
+    /// a large place on that color.
+    pub fn new(ground: impl Into<Hsla>, fades: bool) -> Self {
+        let now = Instant::now();
+        Self { life: Life::new(), state: State::Idle, agents: 0, heard: 0., said: 0., voice: now, ground: linear_of(ground.into().into()), fades, handle: AvatarHandle::default(), side: [0.; 2], stepped: now, runs: false }
+    }
+
+    /// The theme is another one.
+    pub fn on(&mut self, ground: impl Into<Hsla>, cx: &mut Context<Self>) {
+        self.ground = linear_of(ground.into().into());
+        self.life.since = 0.;
+        cx.notify();
+    }
+
+    /// It goes over to this state, with so many agents at work. The same again changes nothing.
+    pub fn is(&mut self, state: State, agents: usize, cx: &mut Context<Self>) {
+        if self.state != state {
+            self.state = state;
+            self.life.since = 0.;
+            self.life.squash = 0.9;
+            cx.notify();
+        }
+        self.agents = agents;
+    }
+
+    /// How loud the person is, from 0 to 1. It counts while it listens.
+    pub fn hears(&mut self, loud: f32) {
+        self.heard = loud.clamp(0., 1.);
+    }
+
+    /// How loud its own voice is, from 0 to 1. It counts while it speaks.
+    pub fn says(&mut self, loud: f32) {
+        self.said = loud.clamp(0., 1.);
+    }
+
+    fn step(&mut self) {
+        let dt = self.stepped.elapsed().as_secs_f32().min(0.25);
+        self.stepped = Instant::now();
+        let loud = match self.state {
+            State::Listening => self.heard,
+            State::Speaking => self.said,
+            _ => 0.,
+        };
+        if loud > SILENT {
+            self.voice = self.stepped;
+        }
+        // Who listens moves less than who speaks.
+        let loud = if self.state == State::Listening { loud * 0.5 } else { loud };
+        let mut picture = self.life.step(dt, self.state, loud, self.agents, &PIP);
+        let near = match self.side[0] {
+            s if s <= 28. => 1.9,
+            s if s <= 64. => 1.5,
+            s if s <= 200. => 1.2,
+            _ => 1.02,
+        };
+        // The cubes go round farther out than a small place shows.
+        picture.zoom = mix(near, near.min(1.28), picture.cubes);
+        picture.ground = self.ground;
+        picture.fade = f32::from(self.fades);
+        self.handle.set(picture);
+    }
+
+    /// How long until the next picture, or nothing while it stands still.
+    fn pace(&self) -> Option<Duration> {
+        let took = match avatar_state() {
+            AvatarState::Making => return Some(LOOKS),
+            AvatarState::Failed => return None,
+            AvatarState::Ready(took) => took.mul_f32(self.side[1] * self.side[1] / 10_000.),
+        };
+        let arrived = self.life.since > ARRIVED;
+        let wait = match self.state {
+            State::Asleep if arrived => return None,
+            State::Idle if arrived => SLOW,
+            State::Listening if arrived && self.voice.elapsed().as_secs_f32() > ARRIVED => SLOW,
+            _ => FRAME,
+        };
+        Some(wait.max(took * SHARE))
+    }
+
+    fn paint(&mut self, place: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let side = place.size.width.min(place.size.height);
+        self.side = [f32::from(side), f32::from(side) * window.scale_factor()];
+        let round = if self.fades { px(0.) } else { side * 0.22 };
+        window.paint_avatar(place, Corners::all(round), &self.handle);
+        if !self.runs {
+            self.runs = true;
+            next(cx.weak_entity(), window);
+        }
+    }
+}
+
+/// With the next picture of the window it moves on. A hidden window has none, so then nothing happens.
+fn next(avatar: WeakEntity<Avatar>, window: &mut Window) {
+    window.on_next_frame(move |window, cx: &mut App| {
+        let wait = avatar.update(cx, |a, _| {
+            let wait = a.pace().filter(|_| a.handle.is_painted());
+            a.runs = wait.is_some();
+            if a.runs {
+                a.step();
+                window.present_again();
+            }
+            wait
+        });
+        let Ok(Some(wait)) = wait else { return };
+        window
+            .spawn(cx, async move |cx| {
+                // The window has a picture every 16 ms or so, and this is to come before one.
+                cx.background_executor().timer(wait.saturating_sub(Duration::from_millis(8))).await;
+                let _ = cx.update(|window, _| next(avatar, window));
+            })
+            .detach();
+    });
+}
+
+impl Render for Avatar {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let this = cx.entity();
+        canvas(|_, _, _| {}, move |place, _, window, cx| this.update(cx, |a, cx| a.paint(place, window, cx))).size_full()
+    }
+}
+
+fn mix(a: f32, b: f32, k: f32) -> f32 {
+    a + (b - a) * k
+}
+
+fn linear(color: u32) -> [f32; 4] {
+    linear_of(gpui::rgb(color))
+}
+
+fn linear_of(c: Rgba) -> [f32; 4] {
+    [c.r.powf(2.2), c.g.powf(2.2), c.b.powf(2.2), 1.]
+}

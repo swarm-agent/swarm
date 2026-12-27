@@ -1,10 +1,10 @@
 // Doing `if let` gives you nice scoping with passes/encoders
 #![allow(irrefutable_let_patterns)]
 
-use super::{BladeAtlas, BladeContext};
+use super::{BladeAtlas, BladeContext, blade_avatar::BladeAvatars};
 use crate::{
-    Background, Bounds, DevicePixels, GpuSpecs, MonochromeSprite, Path, Point, PolychromeSprite,
-    PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size, Underline,
+    AtlasTextureId, AtlasTextureKind, AtlasTile, Background, Bounds, DevicePixels, GpuSpecs, MonochromeSprite, Path, Point, PolychromeSprite,
+    PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size, TileId, Underline, point, size,
 };
 use blade_graphics as gpu;
 use blade_util::{BufferBelt, BufferBeltDescriptor};
@@ -334,6 +334,7 @@ pub struct BladeRenderer {
     instance_belt: BufferBelt,
     atlas: Arc<BladeAtlas>,
     atlas_sampler: gpu::Sampler,
+    avatars: BladeAvatars,
     #[cfg(target_os = "macos")]
     core_video_texture_cache: CVMetalTextureCache,
     path_intermediate_texture: gpu::Texture,
@@ -420,6 +421,7 @@ impl BladeRenderer {
             instance_belt,
             atlas,
             atlas_sampler,
+            avatars: BladeAvatars::new(context.avatar.clone()),
             #[cfg(target_os = "macos")]
             core_video_texture_cache,
             path_intermediate_texture,
@@ -624,6 +626,7 @@ impl BladeRenderer {
     pub fn destroy(&mut self) {
         self.wait_for_gpu();
         self.atlas.destroy();
+        self.avatars.destroy(&self.gpu);
         self.gpu.destroy_sampler(self.atlas_sampler);
         self.instance_belt.destroy(&self.gpu);
         self.gpu.destroy_command_encoder(&mut self.command_encoder);
@@ -641,8 +644,14 @@ impl BladeRenderer {
     }
 
     pub fn draw(&mut self, scene: &Scene) {
+        if self.avatars.lets_go(&scene.avatars) {
+            self.wait_for_gpu();
+        }
         self.command_encoder.start();
         self.atlas.before_frame(&mut self.command_encoder);
+        self.avatars
+            .prepare(&scene.avatars, &self.gpu, &mut self.command_encoder);
+        let mut avatars_drawn = 0;
 
         let frame = {
             profiling::scope!("acquire frame");
@@ -812,6 +821,53 @@ impl BladeRenderer {
                         },
                     );
                     encoder.draw(0, 4, 0, sprites.len() as u32);
+                }
+                PrimitiveBatch::Avatars(avatars) => {
+                    // Each is a picture by now, so it is drawn as one.
+                    let mut encoder = pass.with(&self.pipelines.poly_sprites);
+                    for avatar in avatars {
+                        let picture = self.avatars.picture(avatars_drawn);
+                        avatars_drawn += 1;
+                        let Some((view, [width, height])) = picture else {
+                            continue;
+                        };
+                        let sprite = PolychromeSprite {
+                            order: avatar.order,
+                            pad: 0,
+                            grayscale: false,
+                            opacity: avatar.opacity,
+                            bounds: avatar.bounds.map(|v| ScaledPixels(v.0.round())),
+                            content_mask: avatar.content_mask.clone(),
+                            corner_radii: avatar.corner_radii,
+                            tile: AtlasTile {
+                                texture_id: AtlasTextureId {
+                                    index: 0,
+                                    kind: AtlasTextureKind::Polychrome,
+                                },
+                                tile_id: TileId(0),
+                                padding: 0,
+                                bounds: Bounds {
+                                    origin: point(DevicePixels(0), DevicePixels(0)),
+                                    size: size(
+                                        DevicePixels(width as i32),
+                                        DevicePixels(height as i32),
+                                    ),
+                                },
+                            },
+                        };
+                        let instance_buf =
+                            unsafe { self.instance_belt.alloc_typed(&[sprite], &self.gpu) };
+                        encoder.bind(
+                            0,
+                            &ShaderPolySpritesData {
+                                globals,
+                                t_sprite: view,
+                                s_sprite: self.atlas_sampler,
+                                b_poly_sprites: instance_buf,
+                            },
+                        );
+                        encoder.draw(0, 4, 0, 1);
+                    }
                 }
                 PrimitiveBatch::Surfaces(surfaces) => {
                     let mut _encoder = pass.with(&self.pipelines.surfaces);

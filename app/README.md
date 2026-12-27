@@ -448,6 +448,21 @@ every second sentence of its answer is that one, whole or without its first two 
 - Nearly all first words that are missing were heard, and `over.rs` took them for Swarm's, because Swarm had said the same words, or some like them.
 - The others were not heard, for two reasons. If the echo is known, the app sends silence until it notices a voice, and then only the last 0.6 seconds: `BEFORE` in `ears.rs`. If it is not known yet, all is sent after the last step of AEC3, which takes parts of the person's words as well.
 
+## The avatar
+
+The companion has a body that moves. So far there is one, Pip, and no place in the app shows it yet: `cargo run --release --example avatar` does.
+
+- `src/avatar.rs` has the nine states, and how it glides from one to the next. A place for it is a view of its own in a box of a fixed size:
+  `cx.new(|_| Avatar::new(color_behind_it, false))`, or `true` for a large one without an edge. `is(state, agents, cx)` says what it does and how many cubes go
+  round it while it works, `hears(loud)` and `says(loud)` how loud the person and its own voice are, from 0 to 1.
+- `patches/gpui-0.2.2/src/avatar.rs` is the thing to paint, and `src/platform/blade/blade_avatar.rs` with `avatar.wgsl` there draws it, so far only on Linux. On other systems the place stays empty.
+- A thread beside the one that draws makes the pipeline, when the first avatar has a place. Until then that place is empty, and the app goes on.
+- It moves without any view being built again, but the window is put on the screen anew. Its picture is drawn again only when it has changed, not when something else moves.
+- About 30 pictures a second while it does something, 12 when idle or while nobody speaks, none asleep, in a hidden window or without a place. The graphics are tried
+  first with a small picture, and get fewer if drawing would take them more than a quarter of the time.
+- On software graphics with 8 busy cores one picture took 1.4 to 2 ms at 40 px, 5 ms at 112 and 17 to 25 at 260. In a window of 300 by 300 dots an idle one used 6 to 15 % of one core,
+  asleep and hidden less than 1 %.
+
 ## In a fresh copy
 
 From nothing, Cargo builds the app's libraries for minutes and fills gigabytes, in every copy.
@@ -520,6 +535,8 @@ environment for agents that work on Swarm has
 | `src/text_input.rs` | the text field |
 | `src/update.rs` | a newer build of the app: seeing it, and going over to it |
 | `libs.sh` | the libraries for a fresh copy, already built |
+| `src/avatar.rs` | the avatar of the companion: its states and how it moves; no place in the app has it yet |
 | `examples/over` | measures `src/ears.rs`, `src/over.rs` and `src/reel.rs`; not part of the app |
+| `examples/avatar.rs` | shows `src/avatar.rs` in all states, and measures it; not part of the app |
 | `examples/echo.rs`, `examples/own.rs` | measure `src/echo.rs` and `src/own.rs`; not part of the app |
-| `patches` | GPUI 0.2.2 and two libraries of it, with a small fix each; see `Cargo.toml` |
+| `patches` | GPUI 0.2.2 and two libraries of it, with a small fix each, and in GPUI the drawing of the avatar; see `Cargo.toml` |

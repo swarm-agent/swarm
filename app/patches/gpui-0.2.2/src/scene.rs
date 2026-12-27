@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, Hsla, Pixels,
-    Point, Radians, ScaledPixels, Size, bounds_tree::BoundsTree, point,
+    PaintAvatar, Point, Radians, ScaledPixels, Size, bounds_tree::BoundsTree, point,
 };
 use std::{
     fmt::Debug,
@@ -32,6 +32,7 @@ pub(crate) struct Scene {
     pub(crate) monochrome_sprites: Vec<MonochromeSprite>,
     pub(crate) polychrome_sprites: Vec<PolychromeSprite>,
     pub(crate) surfaces: Vec<PaintSurface>,
+    pub(crate) avatars: Vec<PaintAvatar>,
 }
 
 impl Scene {
@@ -46,6 +47,7 @@ impl Scene {
         self.monochrome_sprites.clear();
         self.polychrome_sprites.clear();
         self.surfaces.clear();
+        self.avatars.clear();
     }
 
     pub fn len(&self) -> usize {
@@ -109,6 +111,10 @@ impl Scene {
                 surface.order = order;
                 self.surfaces.push(surface.clone());
             }
+            Primitive::Avatar(avatar) => {
+                avatar.order = order;
+                self.avatars.push(avatar.clone());
+            }
         }
         self.paint_operations
             .push(PaintOperation::Primitive(primitive));
@@ -134,6 +140,7 @@ impl Scene {
         self.polychrome_sprites
             .sort_by_key(|sprite| (sprite.order, sprite.tile.tile_id));
         self.surfaces.sort_by_key(|surface| surface.order);
+        self.avatars.sort_by_key(|avatar| avatar.order);
     }
 
     #[cfg_attr(
@@ -166,6 +173,9 @@ impl Scene {
             surfaces: &self.surfaces,
             surfaces_start: 0,
             surfaces_iter: self.surfaces.iter().peekable(),
+            avatars: &self.avatars,
+            avatars_start: 0,
+            avatars_iter: self.avatars.iter().peekable(),
         }
     }
 }
@@ -187,6 +197,7 @@ pub(crate) enum PrimitiveKind {
     MonochromeSprite,
     PolychromeSprite,
     Surface,
+    Avatar,
 }
 
 pub(crate) enum PaintOperation {
@@ -204,6 +215,7 @@ pub(crate) enum Primitive {
     MonochromeSprite(MonochromeSprite),
     PolychromeSprite(PolychromeSprite),
     Surface(PaintSurface),
+    Avatar(PaintAvatar),
 }
 
 impl Primitive {
@@ -216,6 +228,7 @@ impl Primitive {
             Primitive::MonochromeSprite(sprite) => &sprite.bounds,
             Primitive::PolychromeSprite(sprite) => &sprite.bounds,
             Primitive::Surface(surface) => &surface.bounds,
+            Primitive::Avatar(avatar) => &avatar.bounds,
         }
     }
 
@@ -228,6 +241,7 @@ impl Primitive {
             Primitive::MonochromeSprite(sprite) => &sprite.content_mask,
             Primitive::PolychromeSprite(sprite) => &sprite.content_mask,
             Primitive::Surface(surface) => &surface.content_mask,
+            Primitive::Avatar(avatar) => &avatar.content_mask,
         }
     }
 }
@@ -261,6 +275,9 @@ struct BatchIterator<'a> {
     surfaces: &'a [PaintSurface],
     surfaces_start: usize,
     surfaces_iter: Peekable<slice::Iter<'a, PaintSurface>>,
+    avatars: &'a [PaintAvatar],
+    avatars_start: usize,
+    avatars_iter: Peekable<slice::Iter<'a, PaintAvatar>>,
 }
 
 impl<'a> Iterator for BatchIterator<'a> {
@@ -289,6 +306,10 @@ impl<'a> Iterator for BatchIterator<'a> {
             (
                 self.surfaces_iter.peek().map(|s| s.order),
                 PrimitiveKind::Surface,
+            ),
+            (
+                self.avatars_iter.peek().map(|a| a.order),
+                PrimitiveKind::Avatar,
             ),
         ];
         orders_and_kinds.sort_by_key(|(order, kind)| (order.unwrap_or(u32::MAX), *kind));
@@ -420,6 +441,22 @@ impl<'a> Iterator for BatchIterator<'a> {
                     &self.surfaces[surfaces_start..surfaces_end],
                 ))
             }
+            PrimitiveKind::Avatar => {
+                let avatars_start = self.avatars_start;
+                let mut avatars_end = avatars_start + 1;
+                self.avatars_iter.next();
+                while self
+                    .avatars_iter
+                    .next_if(|avatar| (avatar.order, batch_kind) < max_order_and_kind)
+                    .is_some()
+                {
+                    avatars_end += 1;
+                }
+                self.avatars_start = avatars_end;
+                Some(PrimitiveBatch::Avatars(
+                    &self.avatars[avatars_start..avatars_end],
+                ))
+            }
         }
     }
 }
@@ -446,6 +483,7 @@ pub(crate) enum PrimitiveBatch<'a> {
         sprites: &'a [PolychromeSprite],
     },
     Surfaces(&'a [PaintSurface]),
+    Avatars(&'a [PaintAvatar]),
 }
 
 #[derive(Default, Debug, Clone)]

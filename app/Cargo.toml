@@ -37,4 +37,5 @@ cosmic-text = { path = "patches/cosmic-text-0.14.2" }
 # On X11 a window could stay black until the mouse moved, because the app slept on events that it
 # had read already. Now it handles them first (see X11Client::run in the patched
 # src/platform/linux/x11/client.rs). Its docs, examples and tests are left out.
+# It also has one more thing to paint, the avatar of the companion: src/avatar.rs there.
 gpui = { path = "patches/gpui-0.2.2" }
