@@ -2,12 +2,12 @@
 // a screen that nobody sees, with a Swarm, a home folder and a repository of its own, and
 // does with mouse and keyboard what a person does:
 //
-//	go run ./bench/app [pictures|far|voice|over]
+//	go run ./bench/app [pictures|far|voice|over|itself]
 //
 // After each step it asks Swarm whether the right thing happened, and looks at the screen.
 // With "pictures" it keeps one of every step, and says where. With "far" it only talks with a Swarm on another
 // computer, with "voice" it does only voice mode, with pictures, and with "over" somebody talks
-// over Swarm, which takes 12 minutes. A script plays the model, and
+// over Swarm, which takes 12 minutes, and with "itself" Swarm hears its own voice. A script plays the model, and
 // a Claude Code that is signed out stands before the real one, so no plan is used.
 package main
 
@@ -35,8 +35,9 @@ func main() {
 	onlyFar := len(os.Args) == 2 && os.Args[1] == "far"
 	onlyVoice := len(os.Args) == 2 && os.Args[1] == "voice"
 	onlyOver := len(os.Args) == 2 && os.Args[1] == "over"
-	if len(os.Args) > 1 && !pictures && !onlyFar && !onlyVoice && !onlyOver {
-		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [pictures|far|voice|over]")
+	onlyItself := len(os.Args) == 2 && os.Args[1] == "itself"
+	if len(os.Args) > 1 && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {
+		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [pictures|far|voice|over|itself]")
 		os.Exit(2)
 	}
 	os.Args = os.Args[:1]
@@ -49,6 +50,10 @@ func main() {
 	Main("app", Part{Name: "app", Run: func() {
 		if onlyFar {
 			newRun(r.tmp).distant(true, "")
+			return
+		}
+		if onlyItself {
+			newRun(r.tmp).all("itself: ", echoes, "")
 			return
 		}
 		if onlyOver {
@@ -64,6 +69,7 @@ func main() {
 			newRun(r.tmp).all("words: ", looking, all)
 			newRun(r.tmp).all("voice: ", talking, all)
 			newRun(r.tmp).all("over: ", over, all)
+			newRun(r.tmp).all("itself: ", echoes, all)
 			return
 		}
 		r.both(pictures)
@@ -77,7 +83,8 @@ var bg = context.Background()
 
 // both goes through all steps in one window, and beside it through voice mode in another, with a
 // Swarm, a home and a screen of its own: for most of its time that waits for somebody to speak. So does
-// a third one, whose Swarm is far away, a fourth looks at what voice mode looks like, and in a fifth somebody talks over Swarm.
+// a third one, whose Swarm is far away, a fourth looks at what voice mode looks like, in a fifth somebody talks over Swarm,
+// and in a sixth Swarm hears itself.
 func (r *run) both(pictures bool) {
 	limit, cancel := context.WithTimeout(bg, 5*time.Minute)
 	defer cancel()
@@ -92,6 +99,7 @@ func (r *run) both(pictures bool) {
 	beside.Go(func() { newRun(r.tmp).all("voice: ", talking, all) })
 	beside.Go(func() { newRun(r.tmp).all("words: ", looking, all) })
 	beside.Go(func() { newRun(r.tmp).all("over: ", over, all) })
+	beside.Go(func() { newRun(r.tmp).all("itself: ", echoes, all) })
 	beside.Go(func() { newRun(r.tmp).distant(false, all) })
 	r.goes("", steps, all) // its folder has the Swarm that the others use too, so it ends last
 	beside.Wait()

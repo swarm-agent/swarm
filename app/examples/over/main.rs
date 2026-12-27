@@ -5,7 +5,8 @@
 //!     cargo run --release --example over -- ../bench/finished
 //!
 //! The voices are those of `bench/finished`, made by a computer. Who hears words is made up too: it gets a word if that
-//! is louder than all else in what the app sends, of the person and of Swarm, a third of a second later.
+//! is louder than all else in what the app sends, of the person and of Swarm, a third of a second later. When Swarm's
+//! voice is overdriven, it also gets those of it that are less clear, but as another word. What the app would send as the person's is counted.
 
 #![allow(dead_code)] // not everything is measured
 #[path = "../../src/ears.rs"]
@@ -44,6 +45,11 @@ const PERSON: f64 = -30.;
 const NOISE: f64 = -65.;
 /// From the end of a word until it is known.
 const KNOWN: f64 = 0.35;
+/// A word of which more than this is in the sound is heard, and one of Swarm's from the second on as one of these: a real
+/// recognizer made them of Swarm's voice when that was overdriven.
+const CLEARLY: f64 = 0.5;
+const BADLY: f64 = 0.2;
+const WRONG: [&str; 10] = ["next", "you", "an", "is", "processed", "I", "think", "the", "want", "to"];
 /// The app sends nothing that is older than this, in samples. It is more than `BEFORE` in `ears.rs`.
 const HELD: usize = R * 7 / 10;
 fn long() -> f64 {
@@ -59,16 +65,20 @@ struct Way {
     clock: f64,
     jumps: Option<(f64, f64)>,
     louder: f64,
+    /// The microphone makes all of it so many decibels louder, and cuts off what is more than 16 bits hold.
+    over: f64,
 }
 
-const WAYS: [Way; 6] = [
+const WAYS: [Way; 7] = [
     // Nothing of Swarm gets into the microphone.
-    Way { name: "headphones", late: 0.15, uneven: 0., clock: 0., jumps: None, louder: f64::NEG_INFINITY },
-    Way { name: "good: 150 ms late, as loud", late: 0.15, uneven: 0., clock: 0., jumps: None, louder: 0. },
-    Way { name: "good, 10 dB louder", late: 0.15, uneven: 0., clock: 0., jumps: None, louder: 10. },
-    Way { name: "over the network, as loud", late: 0.25, uneven: 0.2, clock: -2e-4, jumps: Some((60., 0.06)), louder: 0. },
-    Way { name: "over the network, 6 dB louder", late: 0.25, uneven: 0.2, clock: -2e-4, jumps: Some((60., 0.06)), louder: 6. },
-    Way { name: "over the network, 12 dB louder", late: 0.25, uneven: 0.2, clock: -2e-4, jumps: Some((60., 0.06)), louder: 12. },
+    Way { name: "headphones", late: 0.15, uneven: 0., clock: 0., jumps: None, louder: f64::NEG_INFINITY, over: 0. },
+    Way { name: "good: 150 ms late, as loud", late: 0.15, uneven: 0., clock: 0., jumps: None, louder: 0., over: 0. },
+    Way { name: "good, 10 dB louder", late: 0.15, uneven: 0., clock: 0., jumps: None, louder: 10., over: 0. },
+    Way { name: "over the network, as loud", late: 0.25, uneven: 0.2, clock: -2e-4, jumps: Some((60., 0.06)), louder: 0., over: 0. },
+    Way { name: "over the network, 6 dB louder", late: 0.25, uneven: 0.2, clock: -2e-4, jumps: Some((60., 0.06)), louder: 6., over: 0. },
+    Way { name: "over the network, 12 dB louder", late: 0.25, uneven: 0.2, clock: -2e-4, jumps: Some((60., 0.06)), louder: 12., over: 0. },
+    // A loud loudspeaker, or a microphone that is too near.
+    Way { name: "overdriven: 250 ms late, 6 dB louder", late: 0.25, uneven: 0., clock: 0., jumps: None, louder: 6., over: 26. },
 ];
 
 struct Chance(u64);
@@ -186,7 +196,40 @@ struct Found {
     trusted: f64,
     /// When it would have stopped to listen while it speaks.
     deaf: Option<f64>,
+    /// The messages that would have been sent, and those with words that nobody but Swarm said.
+    sent: usize,
+    own: Vec<String>,
     took: f64,
+}
+
+/// What the app has of a message: the words that stay, and the guess.
+#[derive(Default)]
+struct Message {
+    sure: String,
+    guess: String,
+}
+
+impl Message {
+    fn hears(&mut self, text: String, last: bool) {
+        self.guess = text;
+        if last {
+            self.sure = over::join(&self.sure, &std::mem::take(&mut self.guess));
+        }
+    }
+
+    /// It is sent. `theirs` is all that the person said lately.
+    fn goes(&mut self, theirs: &str, f: &mut Found) {
+        let text = over::join(&self.sure, &self.guess).split_whitespace().collect::<Vec<_>>().join(" ");
+        *self = Message::default();
+        if text.is_empty() {
+            return;
+        }
+        f.sent += 1;
+        let bare = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+        if text.split(' ').map(bare).any(|w| !w.is_empty() && !theirs.split_whitespace().any(|t| bare(t) == w)) {
+            f.own.push(text);
+        }
+    }
 }
 
 struct Heard {
@@ -206,6 +249,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
     // The air: what the loudspeaker gives at each moment, and that in the room, from `gone` on.
     let mut air: Vec<f32> = vec![0.; room.len()];
     let by = 10f64.powf((PERSON + way.louder + 23.) / 20.) as f32;
+    let gain = 10f64.powf(way.over / 20.) as f32;
     let samples = (long() * R as f64) as usize;
     let mut echo: VecDeque<f32> = VecDeque::new();
     let mut voice: Vec<f32> = vec![0.; samples + R];
@@ -256,8 +300,11 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
     let mut sent: Vec<f32> = vec![0.; samples + R];
     let mut mine: Vec<f32> = vec![0.; samples + R];
     let mut theirs: Vec<f32> = vec![0.; samples + R];
-    let mut to_know: Vec<(f64, String)> = vec![];
+    let mut to_know: Vec<(f64, String, bool)> = vec![];
     let mut known = String::new();
+    // A word of the person is in it. Without one it is no answer to them that Swarm stops.
+    let mut spoke = false;
+    let mut for_them = false;
     let mut ends: Option<f64> = None;
     let mut now_quiet: Option<f64> = None;
     let mut event = 0;
@@ -270,10 +317,14 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
         }
     }
     let mut trusted = 0usize;
+    let mut message = Message::default();
+    let said_by = |plan: &[(f64, Kind, Clip)], t: f64| plan.iter().filter(|p| p.0 < t && t < p.0 + 20.).flat_map(|p| p.2.words.iter().map(|w| w.0.as_str())).collect::<Vec<_>>().join(" ");
     for tick in 0..(long() * 100.) as usize {
         let t = tick as f64 / 100.;
         // The loudspeaker takes a piece, which is in the air when what it holds is played.
         if !speaks && t >= pause {
+            // The app waits for the person's turn, and sends what it has.
+            message.goes(&said_by(&plan, t), &mut f);
             (reel, course, said, words) = begin(n);
             (n, speaks) = (n + 1, true);
             over.begins(ears.voice(), false, when(t));
@@ -301,7 +352,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
             }
             if reel.left() == 0 && !ears.is_quiet() {
                 (speaks, pause) = (false, t + 1.5);
-                over.ends(&said, ears.is_trusted(), when(t));
+                over.ends(tail(&said, said.len()), ears.is_apart() || ears.is_quiet(), when(t));
                 ears.ends(when(t));
             }
         }
@@ -331,8 +382,12 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                 let place = i as f64 * (1. + way.clock) + shift;
                 let e = at(&echo, place - HOLDS * R as f64);
                 let own = voice.get(place.max(0.) as usize).copied().unwrap_or(0.);
-                (mine[i], theirs[i]) = (e, own);
-                piece.push(((e + own + (chance.noise() * 10f64.powf(NOISE / 20.)) as f32) * 32768.).clamp(-32768., 32767.) as i16);
+                let (e, own) = (e * gain, own * gain);
+                let sum = e + own + (chance.noise() * 10f64.powf(NOISE / 20.)) as f32;
+                // What is cut off is missing in the louder one.
+                let less = sum - sum.clamp(-1., 1.);
+                (mine[i], theirs[i]) = if e.abs() > own.abs() { (e - less, own) } else { (e, own - less) };
+                piece.push((sum * 32768.).clamp(-32768., 32767.) as i16);
             }
             let mut comes = (took + PIECE) as f64 / R as f64 + way.late;
             if chance.next() < 0.15 {
@@ -379,8 +434,9 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                 let whole: f64 = s.iter().map(|s| (*s as f64).powi(2)).sum();
                 let part = of.0.powi(2) * of.1;
                 let loud = 10. * (part / (b - a).max(1) as f64).max(1e-12).log10();
-                if part > 0.5 * whole && loud > -52. {
-                    to_know.push((t + extra, w.word.clone()));
+                let badly = w.own && part <= CLEARLY * whole;
+                if part > if w.own && way.over > 0. { BADLY } else { CLEARLY } * whole && loud > -52. {
+                    to_know.push((t + extra, if badly { WRONG[w.from / PIECE % WRONG.len()].into() } else { w.word.clone() }, w.own));
                     return true;
                 }
                 false
@@ -393,8 +449,9 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
         }
         // The words come.
         let mut news = false;
-        to_know.retain(|(at, w)| {
+        to_know.retain(|(at, w, own)| {
             if *at <= t {
+                spoke |= !own;
                 known = over::join(&known, w);
                 news = true;
                 ends = Some(t + 1.);
@@ -412,19 +469,26 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                     if std::env::var("SHOW").is_ok() {
                         println!("  {t:6.2} stopped: {own:?} of {known:?}, trusted {}, quiet {}", ears.is_trusted(), ears.is_quiet());
                     }
+                    message.hears(own, last_words);
+                    over.ends(tail(&said, heard), ears.is_apart() || ears.is_quiet(), when(t));
                     ears.stopped(when(t));
                     (speaks, pause) = (false, t + 5.);
                     f.stops += 1;
+                    if state.1.is_none() {
+                        for_them = spoke;
+                    }
                     state.1 = state.1.or(Some(t + HOLDS));
                     if now_quiet.is_none() {
                         now_quiet = Some(t + HOLDS);
                     }
                 }
             } else {
-                over.rest(&known, last_words, when(t));
+                let own = over.rest(&known, last_words, when(t));
+                message.hears(own, last_words);
             }
             if last_words {
                 known.clear();
+                spoke = false;
             }
         }
         if over.is_quiet() && over.goes_on(ears.voice(), when(t)) {
@@ -454,7 +518,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                 match kind {
                     Kind::Stop | Kind::Says => {
                         f.tried += 1;
-                        match state.1 {
+                        match state.1.filter(|_| for_them) {
                             Some(s) => {
                                 f.quiet.push(state.0.unwrap_or(s) - at);
                                 if *kind == Kind::Stop { f.stop.push(s - at) } else { f.says.push(s - at) }
@@ -476,8 +540,16 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
             }
         }
     }
+    message.goes(&said_by(&plan, long()), &mut f);
     f.trusted = trusted as f64 / (long() * R as f64 / PIECE as f64);
     f
+}
+
+/// The last words that Swarm said when it was heard up to there, as `mode.rs` takes them.
+fn tail(said: &str, heard: usize) -> &str {
+    let end = heard::word(said, heard);
+    let from = (0..=end.saturating_sub(60)).rev().find(|i| said.is_char_boundary(*i)).unwrap_or(0);
+    &said[from..end]
 }
 
 fn middle(list: &[f64]) -> String {
@@ -538,6 +610,9 @@ fn main() {
         println!("  would not listen any more after: {:?}", runs.iter().map(|r| r.0.deaf.map(|d| d as u64)).collect::<Vec<_>>());
         println!("  \"wait, stop\" and others: quiet {}, stopped {}, others stopped {}, missed {} of {}", middle(&of(&|f| &f.quiet)), middle(&of(&|f| &f.stop)), middle(&of(&|f| &f.says)), sum(&|r| r.1.missed as f64), sum(&|r| r.1.tried as f64));
         println!("  \"okay\", \"yes\" and coughs: back after {}, stopped for {} of {}", middle(&of(&|f| &f.back)), sum(&|r| r.1.wrongly as f64), sum(&|r| r.1.listens as f64));
+        let own = |f: &dyn Fn(&(Found, Found)) -> Vec<String>| runs.iter().flat_map(f).collect::<Vec<_>>();
+        let (alone, beside) = (own(&|r| r.0.own.clone()), own(&|r| r.1.own.clone()));
+        println!("  Swarm's own words sent as the person's: {} of {} messages while nobody spoke, {} of {} while somebody did{}", alone.len(), sum(&|r| r.0.sent as f64), beside.len(), sum(&|r| r.1.sent as f64), alone.iter().chain(&beside).take(6).map(|t| format!("\n    {t:?}")).collect::<String>());
         println!("  one core: {:.1} %", 100. * sum(&|r| r.0.took + r.1.took) / k / long() / 2.);
     }
 }

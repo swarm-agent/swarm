@@ -216,6 +216,7 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app pictures    # also keeps a picture of every step
     go run ./bench/app voice       # only voice mode, with pictures
     go run ./bench/app over        # only talking over Swarm, with five minutes in which nobody does; it takes 12 minutes
+    go run ./bench/app itself      # only Swarm that hears its own voice; it takes two minutes
 
 Starts the app on a screen that nobody sees and does with mouse and keyboard what a person does:
 the first start with a wrong key at the last provider, a thread, copying text from it into the box, a task whose work goes in, another model for its agent, a command that
@@ -241,6 +242,8 @@ or FAIL and the reason.
   first finished sentence to the request to speak.
 - In one more window somebody talks over Swarm, first with headphones and then with a microphone that hears the loudspeaker: "wait, stop", a whole sentence, which has to arrive as the next message with every word, "uh-huh", nothing, and noises like a voice until it does not listen any more while it
   speaks. The person's words sound like a voice there. Who hears them takes each louder sound for the next word of the person, so the loudspeaker is softer than that: louder ones are only in `examples/over`.
+- In another window nobody speaks, and Swarm hears its own voice out of a loudspeaker that is overdriven. Who hears there does not listen to the sound: it gives the words that a real one made of Swarm's voice, some of them wrong, right after Swarm
+  began and after it stopped for them. None of them may be sent. Then there are noises like a voice, and with each one a piece of what Swarm says with one wrong word: that is for nothing too, so in the end it does not listen any more while it speaks.
 - A third window talks with a Swarm that is far away: 0.2 seconds for each way, and a whole way there and back for a new connection, as with `ssh`. The service and the model take as long as
   real ones did. It says when the message, the first words, the first sentence and the first sound came after the last sound of the person, with Google and both ways of ElevenLabs. It also
   breathes for 0.8 seconds, has steady noise, which must not hold an answer back, and answers that take a minute or never come. `go run ./bench/app far` does only this, and there the first sound has a limit of 4.5 seconds.
@@ -279,19 +282,24 @@ The second needs no sound: it gives `src/own.rs` Swarm's words with mistakes, an
 `examples/over` has Swarm speak for five minutes into a made-up room, with a microphone that is late, uneven and has another clock, and somebody who says "wait, stop", "okay" and coughs. It uses the files of the app: `ears.rs` notices a voice
 over Swarm's, `reel.rs` makes Swarm softer or silent, and `over.rs` decides from the words. `cmd/check` does not run it.
 
+In the last case the microphone is overdriven: the echo is 250 milliseconds late and 6 decibels louder than the person, and the sum of both is cut off at the largest number of 16 bits. There who hears also makes wrong words of what is not clear of Swarm's voice.
+Each case counts the messages that have words of Swarm which the person did not say. There should be none.
+
 Each case has four different runs of five minutes in which nobody says anything, and four in which somebody does. The seconds are from the beginning of the voice, the middle one and the longest. Nobody spoke when it
 became softer or silent for nothing:
 
-| | missed | silent for nothing in 5 minutes | softer for nothing | stopped for nothing | silent after | stopped after "wait, stop" | after other words |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| wanted | 1 of 55 with headphones | 1 | 5 | 0 | 0.5 | 1.2 | 1.2 |
-| headphones | 0 of 55 | 0 | 0 | 0 | 0.4 (1.3) | 1.0 (1.9) | 0.8 (1.3) |
-| good, as loud | 1 of 55 | 0 | 0 | 0 | 1.0 (3.2) | 1.0 (2.0) | 1.3 (3.2) |
-| good, 10 dB louder | 13 of 55 | 0 | 3.0 | 0 | 0.9 (3.2) | 1.0 (2.9) | 1.3 (3.2) |
-| network, as loud | 4 of 55 | 1.8 | 3.8 | 0 | 1.1 (3.5) | 1.2 (3.0) | 1.7 (3.5) |
-| network, 6 dB louder | 21 of 55 | 3.8 | 6.5 | 0 | 1.2 (3.3) | 1.7 (3.1) | 1.9 (3.3) |
-| network, 12 dB louder | 23 of 55 | 5.2 | 11.5 | 0 | 1.2 (3.3) | 2.0 (2.1) | 1.7 (3.3) |
+| | missed | silent for nothing in 5 minutes | softer for nothing | stopped for nothing | silent after | stopped after "wait, stop" | after other words | own words sent while nobody speaks | while somebody does |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| wanted | 1 of 55 with headphones | 1 | 5 | 0 | 0.5 | 1.2 | 1.2 | 0 | 0 |
+| headphones | 0 of 55 | 0 | 0 | 0 | 0.4 (1.3) | 1.0 (1.9) | 0.8 (1.3) | 0 of 0 | 0 of 56 |
+| good, as loud | 1 of 55 | 0 | 0 | 0 | 1.0 (3.2) | 1.0 (2.0) | 1.3 (3.2) | 0 of 0 | 0 of 58 |
+| good, 10 dB louder | 13 of 55 | 0 | 3.0 | 0 | 0.9 (3.2) | 1.0 (2.9) | 1.3 (3.2) | 0 of 0 | 3 of 48 |
+| network, as loud | 4 of 55 | 1.8 | 3.8 | 0 | 1.1 (3.5) | 1.2 (3.0) | 1.7 (3.5) | 0 of 0 | 11 of 57 |
+| network, 6 dB louder | 21 of 55 | 3.8 | 6.5 | 0 | 1.2 (3.3) | 1.7 (3.1) | 1.9 (3.3) | 0 of 0 | 8 of 41 |
+| network, 12 dB louder | 23 of 55 | 5.2 | 11.5 | 0 | 1.2 (3.3) | 2.0 (2.1) | 1.7 (3.3) | 0 of 0 | 4 of 37 |
+| overdriven, 6 dB louder | 17 of 55 | 9.2 | 10.5 | 8.2 | 1.1 (3.3) | 1.1 (3.0) | 1.4 (3.3) | 36 of 36 | 74 of 88 |
 
+- When Swarm stops only for words of its own, the person was missed.
 - It counts on after the third time for nothing, when the app does not listen any more while it speaks. With 12 decibels that was after 1 to 3 minutes in each run, with 6 in three of four, over the network as loud in one of four.
 - A voice shows best in how loud it still is after all steps of AEC3, together with how much more there is before the last step than the echo that was found, and with how little that is like what was played. The numbers in `Ears::evidence` were found with other rooms than those of this table, but the same few voices.
 - The last step of AEC3 can take all of a voice, now and then even with a soft echo. So far more sound than the echo that was found, nearly as loud as the person, is a voice too. This changes nothing in the table; without it `bench/app` failed to notice a voice in about one of eight runs with a loudspeaker.

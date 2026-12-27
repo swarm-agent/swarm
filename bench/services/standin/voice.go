@@ -19,6 +19,7 @@ import (
 // listens with Ear and speaks with script.Sound at script.SpeakRate, or the same at its own rate.
 type Voice struct {
 	Words string        // one for each script.Tone
+	Says  chan Piece    // in place of Words: ElevenLabs hears just this, whatever the sound is
 	Fault string        // one of package script, or Trouble
 	Lasts time.Duration // of one connection to hear, if the service ends it; then the next one hears the words that are left
 	Slow  time.Duration // before it takes a connection to hear
@@ -28,6 +29,12 @@ type Voice struct {
 	Drawl int           // each letter of what ElevenLabs says in answer to a request sounds so many times as long, with loud and soft words and pauses, see Drawn
 	Tires time.Duration // of a dialogue: it hangs up after this long without a text
 	Lacks string        // rights that the key does not have, as the service calls them
+}
+
+// Piece is what a service hears next: a guess, which takes the place of the one before, or final words.
+type Piece struct {
+	Text  string
+	Final bool
 }
 
 // Play says what a service does from now on when it is to hear or speak.

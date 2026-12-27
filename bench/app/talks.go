@@ -170,8 +170,26 @@ func (p *person) talks() {
 // alone is how long nobody says anything while Swarm speaks.
 var alone = 10 * time.Second
 
-// overIt begins a talk in which somebody talks over Swarm.
+// overIt is a talk in which somebody talks over Swarm.
 func (p *person) overIt() {
+	p.talksOver(p.greets(), alone)
+	p.leaves()
+}
+
+// itself is one in which nobody does, and Swarm hears its own voice.
+func (p *person) itself() {
+	p.answersItself(p.greets())
+	p.leaves()
+}
+
+func (p *person) leaves() {
+	p.key("Escape")
+	p.isThread()
+	need(p.C.SetKey(bg, voice, ""))
+}
+
+// greets begins a talk.
+func (p *person) greets() (chat string) {
 	need(p.C.SetKey(bg, voice, p.good))
 	p.set(wire.Hear, wire.VoiceSetting{Provider: voice})
 	p.set(wire.Speak, wire.VoiceSetting{Provider: voice, Model: voiceTalk})
@@ -187,10 +205,7 @@ func (p *person) overIt() {
 	p.until("the first answer was not said", func() bool { return p.played.loud() > 0 })
 	time.Sleep(2 * time.Second) // until then Escape only cuts it off
 	p.listens()
-	p.talksOver(p.sessions()[0].ID, alone)
-	p.key("Escape")
-	p.isThread()
-	need(p.C.SetKey(bg, voice, ""))
+	return p.sessions()[0].ID
 }
 
 // rounds speaks, waits and hears the answer, some times, and measures what Swarm adds.
@@ -779,6 +794,121 @@ func (p *person) talksOver(chat string, alone time.Duration) {
 			need(p.C.Stop(bg, chat))
 		}
 	}
+}
+
+// own is Swarm's voice as a real recognizer heard it out of an overdriven loudspeaker, while nobody spoke: what
+// Swarm said, and the pieces of that. The first ones stopped it, and the others came after that.
+var own = []struct {
+	says   string
+	pieces []standin.Piece
+}{
+	{"A compiler translates the text you write into instructions a processor can run. ", []standin.Piece{
+		{Text: "Next you write"}, {Text: "The text you write"}, {Text: "The text you write into"}, {Text: "text you write into an", Final: true},
+		{Text: "an is processed"}, {Text: "an is processed", Final: true}, {Text: "a processor can run.", Final: true}}},
+	{"A compiler takes the text a programmer writes and makes a program of it. ", []standin.Piece{
+		{Text: "I want to"}, {Text: "I want to", Final: true}}},
+	{"Go ahead, I'm listening. What do you want to know? ", []standin.Piece{
+		{Text: "I think the"}, {Text: "I think the", Final: true}, {Text: "You want to"}, {Text: "You want to", Final: true},
+		{Text: "I'm listening. What do you want to", Final: true}}},
+	{"That was my own voice coming back through the microphone, so I stopped for nothing. Shall I go on with the compiler story? ", []standin.Piece{
+		{Text: "That was my own voice coming back through the microphone, so I stopped for"},
+		{Text: "That was nothing. Shall I go on?"}, {Text: "That was nothing. Shall I go on?", Final: true}}},
+}
+
+// overdriven is an echo louder than 16 bits can hold, in hundredths.
+const overdriven = 1000
+
+// answersItself has nobody speak, and who hears makes wrong words of Swarm's own voice. None of them may be sent. If Swarm
+// becomes quiet for them, that is for nothing, and after three times it does not listen any more while it speaks.
+func (p *person) answersItself(chat string) {
+	p.human.Store(true)
+	defer p.human.Store(false)
+	defer p.echo.Store(0)
+	n := 0
+	begins := func(text string, echo int32) chan standin.Piece {
+		says := make(chan standin.Piece)
+		need(p.C.SetModel(bg, chat, plays(strings.TrimSpace(strings.Repeat(text, 40)))))
+		p.echo.Store(0)
+		p.hears(standin.Voice{Says: says, Drawl: drawl})
+		p.pauses()
+		n = p.count(chat)
+		says <- standin.Piece{Text: "tell me more", Final: true}
+		n = p.said(chat, n).N
+		p.echo.Store(echo)
+		p.speaksNow()
+		return says
+	}
+	ends := func() {
+		p.key("Escape")
+		p.listens()
+		need(p.C.Stop(bg, chat))
+	}
+	// hear is false if nobody listens any more.
+	hear := func(says chan standin.Piece, x standin.Piece) bool {
+		select {
+		case says <- x:
+			time.Sleep(300 * time.Millisecond)
+			return true
+		case <-time.After(2 * time.Second):
+			return false
+		}
+	}
+	var sent []string
+	look := func() {
+		for _, m := range need(p.C.Messages(bg, chat, n, 1000)) {
+			if m.Role == "user" {
+				sent = append(sent, m.Text)
+			}
+		}
+	}
+	for _, o := range own {
+		was := p.played.loud()
+		says := begins(o.says, overdriven)
+		p.until("nothing was said", func() bool { return p.played.loud() > was })
+		time.Sleep(1500 * time.Millisecond) // so all pieces come before it can have been quiet for nothing three times
+		for _, x := range o.pieces {
+			if !hear(says, x) {
+				break
+			}
+		}
+		time.Sleep(most + time.Second) // what is not finished is sent by then
+		look()
+		was = p.played.loud()
+		time.Sleep(time.Second)
+		if len(sent) == 0 && p.played.loud() == was {
+			fail("Swarm stopped for its own words, and does not go on")
+		}
+		ends()
+	}
+
+	// Here it becomes quiet for a noise, and then its own last words come, with a wrong one.
+	says := begins(own[0].says, 6)
+	alone, given, pieces := false, false, 0
+	for i := 0; i < 7 && !alone; i++ {
+		if i > 0 { // by then it knows how much of itself it hears
+			p.words <- 3
+		}
+		for end := time.Now().Add(6 * time.Second); time.Now().Before(end) && !alone; time.Sleep(30 * time.Millisecond) {
+			quiet := time.Since(p.played.sounded()) > 500*time.Millisecond // longer than its pauses
+			if quiet && !given || !quiet && time.Until(end) < 100*time.Millisecond {
+				// The same words again and again count as silence, for which the microphone goes off too.
+				alone = !hear(says, standin.Piece{Text: []string{"text you write into an", "The text you write into an"}[pieces%2], Final: true})
+				pieces++
+			}
+			given = quiet
+		}
+	}
+	look()
+	if len(sent) > 0 {
+		Wrong("%s: nobody spoke, and Swarm's own words were sent as the person's: %q", p.step, sent)
+	}
+	if !alone {
+		Wrong("%s: Swarm was quiet for six noises, with its own words in the microphone, and still listens while it speaks", p.step)
+	}
+	if len(sent) > 0 || !alone {
+		fail("Swarm answers itself")
+	}
+	ends()
 }
 
 // hasBlue says whether the newest bars are the person's.

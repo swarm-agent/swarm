@@ -41,6 +41,14 @@ var over = []doing{
 	{"close the window", (*person).closes},
 }
 
+// echoes is Swarm that hears itself, in one more window.
+var echoes = []doing{
+	{"first start", (*person).firstStart},
+	{"first project", (*person).firstProject},
+	{"its own voice", (*person).itself},
+	{"close the window", (*person).closes},
+}
+
 // looking is what goes on in one more: what voice mode looks like.
 var looking = []doing{
 	{"first start", (*person).firstStart},
