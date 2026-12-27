@@ -37,46 +37,38 @@ func interrupted() (context.Context, context.CancelFunc) {
 	return ctx, func() { cancel(); stop() }
 }
 
-// alone waits until no other check runs on this computer. The name is not a file: it is free
-// again when the last program that holds it has ended, however that was.
-func alone(ctx context.Context) (*os.File, error) {
-	for told := false; ; {
-		l, err := net.Listen("unix", "@swarm-check")
-		if err == nil {
-			defer l.Close()
-			return l.(*net.UnixListener).File()
-		}
-		if !errors.Is(err, syscall.EADDRINUSE) {
-			return nil, err
-		}
-		if !told {
-			told = true
-			say("another check runs on this computer: waiting for its end, so that neither disturbs the other")
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(time.Second):
-		}
-	}
-}
-
-// place is where the folder of the check goes. Only one runs at a time, so the name can always
-// be the same, and what a killed one left is found again.
-func place(ctx context.Context) (string, error) {
+// place finds a folder for the check that no other one has, and holds it. Several can run at the same
+// time, each in a folder of its own. What holds it is no file: it is free again when the last program
+// that has it has ended, however that was. The names are always the same few, so what a killed check
+// left is found again.
+func place(ctx context.Context) (dir string, lock *os.File, err error) {
 	const longest = "/b99/swarm-app4294967295/swarm/swarm.sock" // the name of a socket has at most 107 letters
 	for _, in := range []string{os.TempDir(), "/tmp"} {
 		in, err := filepath.EvalSymlinks(in)
 		if err != nil {
 			continue
 		}
-		dir := filepath.Join(in, "swarm-check")
 		// The benchmarks also need a folder that is in no repository.
-		if _, err := git(ctx, in, "rev-parse", "--git-dir"); err != nil && len(dir)+len(longest) <= 107 {
-			return dir, nil
+		if _, err := git(ctx, in, "rev-parse", "--git-dir"); err == nil {
+			continue
+		}
+		for n := 1; n < 100; n++ {
+			dir := filepath.Join(in, fmt.Sprint("swarm-chk", n))
+			if len(dir)+len(longest) > 107 {
+				break
+			}
+			l, err := net.Listen("unix", "@"+dir)
+			if errors.Is(err, syscall.EADDRINUSE) {
+				continue
+			} else if err != nil {
+				return "", nil, err
+			}
+			defer l.Close()
+			lock, err := l.(*net.UnixListener).File()
+			return dir, lock, err
 		}
 	}
-	return "", errors.New("the benchmarks need a folder with a short name outside of any repository, and neither TMPDIR nor /tmp is one")
+	return "", nil, errors.New("the benchmarks need a folder with a short name outside of any repository, and neither TMPDIR nor /tmp is one")
 }
 
 const marker = "made-by-cmd-check"
@@ -84,21 +76,18 @@ const marker = "made-by-cmd-check"
 // begin makes the folder and starts the keeper. From here on nothing is left behind, however
 // this process ends.
 func (c *check) begin(ctx context.Context) (end func() error, err error) {
-	lock, err := alone(ctx)
-	if err != nil {
+	var lock *os.File
+	if c.dir, lock, err = place(ctx); err != nil {
 		return nil, err
 	}
 	defer lock.Close()
-	if c.dir, err = place(ctx); err != nil {
-		return nil, err
-	}
 	c.src = filepath.Join(c.dir, "src")
 	if err := remove(c.dir); err != nil {
 		return nil, err
 	}
 	keeper := exec.Command("/proc/self/exe", keeps, c.dir)
 	keeper.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // Ctrl+C is not for it
-	keeper.ExtraFiles = []*os.File{lock}                    // the next check waits for it
+	keeper.ExtraFiles = []*os.File{lock}                    // and it has the folder until it ends
 	alive, err := keeper.StdinPipe()
 	if err != nil {
 		return nil, err

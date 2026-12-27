@@ -133,8 +133,11 @@ and every benchmark that uses no plan. It ends with a few lines: the commit, **G
 - `-part changed` runs only the parts that look at what differs from `$SWARM_BASE` or `@{upstream}`: the list is
   in `cmd/check/part.go`. It leaves out the longest ones and names all that it did not run. `-part work/auto,chat`
   runs these. It never says GOOD, and says NOT CHECKED when a commit is to be delivered.
-- A second check on the same computer waits until the first has ended. Other work on the computer can
-  still make a benchmark late, so a late one is shown with how busy the computer was.
+- Several checks can run on the same computer at once, each in a folder of its own. None waits for another.
+  Other work on the computer can still make a benchmark late, so a late one is shown with how busy the computer was.
+- `core speed`, `fast` and `one` and `usage live` time each answer by a clock that stands still while other programs have the
+  processors or the disk: `bench/kit/clock.go`. What Swarm does itself, and waits for, counts in full. When others write a lot,
+  saving can still be too late there. All other parts use the real clock.
 - Nothing stays behind, also when it is interrupted, and `bench/results` of your folder does not change.
 - It needs what `bench/app` needs, and Claude Code, which can be signed out. Without them it says
   NOT CHECKED: a commit that was only partly checked is not called good.

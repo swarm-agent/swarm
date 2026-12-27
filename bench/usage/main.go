@@ -107,6 +107,7 @@ func live() {
 			fmt.Sprintf("script/tokens=20&rate=40&steps=100000&as=%s&paid=%s&in=%d&cached=9000&stored=700&long=300&out=321", m, []string{"plan", "money"}[i%2], 10007+i))...)
 	}
 	done := Quiet()
+	end := Clock()
 	Each(len(ids), func(i int) { Must(s.C.Send(bg, ids[i], "", "go")) })
 	ctx, stop := context.WithCancel(bg)
 	defer stop()
@@ -124,23 +125,24 @@ func live() {
 	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	var delay, took []float64
+	var delay, took []Took
+	each := make([]sync.Mutex, clients) // of their own, as one client does not wait for another
 	sums := make([]map[key]wire.Usage, clients)
 	upTo := make([]int64, clients)
 	for i := range clients {
 		wg.Go(func() {
 			time.Sleep(time.Duration(i) * 700 * time.Millisecond) // each comes at another moment
-			var mine []float64
+			var mine []Took
 			sums[i], upTo[i] = load()
 			err := s.C.Follow(ctx, upTo[i], "none", func(f wire.Frame, at int64) error {
-				now := time.Now().UnixMilli()
-				mu.Lock()
-				defer mu.Unlock()
+				now := Since(time.Now()).To
+				each[i].Lock()
+				defer each[i].Unlock()
 				for _, e := range f.Events {
 					if e.Step == nil {
 						continue
 					}
-					mine = append(mine, float64(now-e.Step.Ended))
+					mine = append(mine, Took{From: time.UnixMilli(e.Step.Ended), To: now})
 					k := key{e.Step.Session, e.Step.Served, e.Step.Paid}
 					u := sums[i][k]
 					u.Steps++
@@ -170,7 +172,7 @@ func live() {
 		for ctx.Err() == nil {
 			t := time.Now()
 			Must(s.C.Usage(bg, "day,provider,served"))
-			took = append(took, MS(t))
+			took = append(took, Since(t))
 			time.Sleep(50 * time.Millisecond)
 		}
 	})
@@ -180,18 +182,19 @@ func live() {
 	Each(len(ids), func(i int) { Must(s.C.Stop(bg, ids[i])) })
 	truth, seq := load()
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-		mu.Lock()
 		all := true
-		for _, n := range upTo {
-			all = all && n >= seq
+		for i := range upTo {
+			each[i].Lock()
+			all = all && upTo[i] >= seq
+			each[i].Unlock()
 		}
-		mu.Unlock()
 		if all {
 			break
 		}
 	}
 	stop()
 	wg.Wait()
+	end()
 	done()
 	steps := int64(0)
 	for _, u := range truth {
@@ -207,8 +210,8 @@ func live() {
 		Wrong("live: only %d steps ended", steps)
 	}
 	Number("live cpu cores", cpu, 2)
-	Number("live step to client p99 ms", P99(delay), 100)
-	Number("live totals p99 ms", P99(took), 50)
+	Number("live step to client p99 ms", P99Of(delay), 100)
+	Number("live totals p99 ms", P99Of(took), 50)
 }
 
 // history is a database with a million made-up steps of 90 days. It says how long

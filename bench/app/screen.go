@@ -32,6 +32,7 @@ type person struct {
 	screen string // the number of its X server
 	app    *exec.Cmd
 	words  chan int      // so many words the microphone hears next
+	more   chan int      // and so many after a breath, if they are there before the words
 	noise  atomic.Int32  // how loud it is where the person is, besides what they say
 	echo   atomic.Int32  // how much of the loudspeaker it hears too, in hundredths
 	human  atomic.Bool   // the words sound like a voice, and not only like a tone

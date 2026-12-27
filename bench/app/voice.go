@@ -19,6 +19,9 @@ import (
 	"swarm/wire"
 )
 
+// The pause after each word, and the one of somebody who breathes in the middle of a sentence.
+const between, breath = 100 * time.Millisecond, 800 * time.Millisecond
+
 // The pipes through which ALSA of the app gets and gives sound.
 const micFile, speakerFile = "microphone", "loudspeaker"
 
@@ -37,7 +40,7 @@ func (p *person) sound() {
 pcm.mic { type plug slave.pcm { type file slave.pcm "null" file "/dev/null" infile "%s" format "raw" } }
 pcm.speaker { type plug slave.pcm { type file slave.pcm "null" file "%s" format "raw" } }
 `, p.path(micFile), p.path(speakerFile)), 0o600))
-	p.words, p.played = make(chan int, 1), &played{}
+	p.words, p.more, p.played = make(chan int, 1), make(chan int, 1), &played{}
 	air := make(chan []byte, 100) // what the loudspeaker played, on its way through the room
 	pipe := func(name string) *os.File {
 		f := Must(os.OpenFile(p.path(name), os.O_RDWR, 0))
@@ -52,14 +55,23 @@ pcm.speaker { type plug slave.pcm { type file slave.pcm "null" file "%s" format 
 		var next []byte
 		way := script.Pause(micLate)
 		for range time.Tick(piece) {
-			select {
-			case n := <-p.words:
+			say := func(n int) {
 				for range n {
 					word := script.Tone()
 					if p.human.Load() {
 						word = syllable()
 					}
-					next = append(append(next, word...), script.Pause(100*time.Millisecond)...)
+					next = append(append(next, word...), script.Pause(between)...)
+				}
+			}
+			select {
+			case n := <-p.words:
+				say(n)
+				select {
+				case n := <-p.more:
+					next = append(next, script.Pause(breath-between)...)
+					say(n)
+				default:
 				}
 			default:
 			}

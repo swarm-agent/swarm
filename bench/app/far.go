@@ -96,6 +96,7 @@ func (r *run) distant(alone bool, pictures string) {
 	}
 	p := r.sit()
 	p.all, p.alone = pictures, alone
+	p.env = append(p.env, "SWARM_APP_JUDGES_LATER="+p.path("later"))
 	p.step = "voice from far away"
 	for _, name := range []string{"google", voice} {
 		p.shop.Take(name, p.good)
@@ -255,16 +256,16 @@ func (p *person) times(chat, name string) {
 
 // breathes stops for a moment in the middle, and speaks where it is never quiet.
 func (p *person) breathes(chat string) {
-	p.shop.Play("google", standin.Voice{Words: "what is new today what is new today", Rest: 300 * time.Millisecond}) // final words come long before the pause is over. The microphone can stay on beside a short answer: then the next words follow these
+	p.shop.Play("google", standin.Voice{Words: "what is new today what is new today", Rest: 150 * time.Millisecond}) // the first words are final before it is known whether the person has finished, and that is long before the breath is over. The microphone can stay on beside a short answer: then the next words follow these
 	p.pauses()
 	n := p.count(chat)
+	need(0, os.WriteFile(p.path("later"), []byte("400"), 0o600)) // the final words come first then
+	p.more <- 2                                                  // the breath is in the sound, so it is as long on a busy computer
 	p.speak(2)
-	first := p.end()
-	time.Sleep(time.Until(first.Add(800 * time.Millisecond)))
-	p.words <- 2
 	if m := p.said(chat, n); m.Text != "what is new today" {
 		fail("a breath of 0.8 seconds sent %q", m.Text)
 	}
+	need(0, os.Remove(p.path("later")))
 	p.hearsOut("the answer after a breath", thoughtOut)
 	calm := p.played.first().Sub(time.UnixMilli(need(p.C.Messages(bg, chat, n, 1))[0].At))
 

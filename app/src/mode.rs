@@ -31,6 +31,9 @@ use crate::voice::{self, Heard, Hearing, Room, Speaking, Spoke, Trouble};
 
 /// In seconds, in place of `FORGOTTEN`: bench/app cannot wait that long.
 const SOONER: &str = "SWARM_APP_FORGOTTEN";
+/// A file with so many ms, by which it is known later whether the person has finished, as on a busy computer: also for
+/// bench/app, which has it there only for a while.
+const LATER: &str = "SWARM_APP_JUDGES_LATER";
 /// A microphone can be late: what is heard after Swarm spoke can still be its own, from so many bytes of its text.
 const TAILS: usize = 60;
 /// Without a voice for so long the person pauses, see `ears.rs`.
@@ -318,7 +321,11 @@ impl App {
         });
         // It ends with the judge.
         cx.spawn(async move |this, cx| {
+            let later = std::env::var_os(LATER);
             while let Some(x) = answers.next().await {
+                if let Some(ms) = later.as_ref().and_then(|f| std::fs::read_to_string(f).ok()?.parse().ok()) {
+                    cx.background_executor().timer(Duration::from_millis(ms)).await;
+                }
                 if this.update(cx, |a, cx| a.voice_judged(x, cx)).is_err() {
                     return;
                 }
@@ -610,6 +617,7 @@ impl App {
         m.turns.voiced(voice);
         let finished = x.wrong.is_none().then_some(x.sure >= 0.5);
         self.turn(cx, |t, now| t.judged(finished, now));
+        self.judge_words(cx); // more can have come since it was asked
         self.voice_when_due(cx);
     }
 

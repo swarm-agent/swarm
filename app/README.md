@@ -267,7 +267,7 @@ or FAIL and the reason.
   began and after it stopped for them. None of them may be sent. When that goes on it does not listen any more while it speaks. With headphones words stop it of which nothing is left at the end: it stays quiet, and Space has the rest read from where it was.
 - A third window talks with a Swarm that is far away: 0.2 seconds for each way, and a whole way there and back for a new connection, as with `ssh`. The service and the model take as long as
   real ones did. It says when the message, the first words, the first sentence and the first sound came after the last sound of the person, with Google and both ways of ElevenLabs. It also
-  breathes for 0.8 seconds, has steady noise, which must not hold an answer back, and answers that take a minute or never come. `go run ./bench/app far` does only this, and there the first sound has a limit of 4.5 seconds.
+  breathes for 0.8 seconds after "what is", while the app knows late (`SWARM_APP_JUDGES_LATER`) whether the person has finished, has steady noise, which must not hold an answer back, and answers that take a minute or never come. `go run ./bench/app far` does only this, and there the first sound has a limit of 4.5 seconds.
   What the loudspeaker holds back is not in it: the made-up one takes everything at once.
 - Ctrl Alt Space is pressed while another window has the keyboard: beside it, from another workspace, with the app hidden, and with Caps Lock and Num Lock. Each time it opens the companion, and with somebody who hears and speaks it is in voice mode then. What is written
   then has to arrive at the companion, and none of it in the other window. Held down it counts as pressed once. While i3 has the key the app starts without it, and gets it when i3 gives it back.

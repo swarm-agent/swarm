@@ -107,17 +107,19 @@ func load(name string, agents, rate, secs int, limits [6]float64, fits int) {
 	const steps = 4
 	script := fmt.Sprintf("script/tokens=%d&think=%d&rate=%d&steps=%d", rate*secs/steps*3/4, rate*secs/steps/4, rate, steps)
 	ids := s.sessions(agents, "agent", script)
+	end := Clock()
 	ctx, stop := context.WithCancel(bg)
 	var wg sync.WaitGroup
-	var delay, set, list []float64
-	var got atomic.Int64
+	var delay, set, list []Took
+	came := map[string][]piece{}
 	wg.Go(func() {
 		err := s.C.Follow(ctx, -1, "all", func(f wire.Frame, _ int64) error {
+			now := time.Now()
 			if f.At > 0 {
-				delay = append(delay, float64(time.Now().UnixMicro()-f.At)/1000)
+				delay = append(delay, Since(time.UnixMicro(f.At)))
 			}
 			for _, d := range f.Text {
-				got.Add(int64(strings.Count(d.Text, " ")))
+				came[d.Session] = append(came[d.Session], piece{now, strings.Count(d.Text, " ")})
 			}
 			return nil
 		})
@@ -126,29 +128,30 @@ func load(name string, agents, rate, secs int, limits [6]float64, fits int) {
 		}
 	})
 	Each(agents, func(i int) { Must(s.C.Send(bg, ids[i], "go", fmt.Sprint("a", i))) })
-	probe := func(into *[]float64, f func(i int) error) {
+	probe := func(into *[]Took, f func(i int) error) {
 		wg.Go(func() {
 			for i := 0; ctx.Err() == nil; i++ {
 				t := time.Now()
 				if err := f(i); err != nil {
 					Wrong("%s: %v", name, err)
 				}
-				*into = append(*into, MS(t))
+				*into = append(*into, Since(t))
 				time.Sleep(50 * time.Millisecond)
 			}
 		})
 	}
 	probe(&set, func(i int) error { return s.C.Set(bg, "theme", i) })
 	probe(&list, func(int) error { _, _, err := s.C.Sessions(bg, 500); return err })
-	c0, w0, t0, g0 := s.CPU(), Field(s.Proc("io"), "write_bytes"), time.Now(), got.Load()
+	c0, w0, t0 := s.CPU(), Field(s.Proc("io"), "write_bytes"), time.Now()
 	time.Sleep(time.Duration(secs)*time.Second - 700*time.Millisecond)
 	took := time.Since(t0).Seconds()
-	cpu, wrote, rate2 := (s.CPU()-c0)/took, (Field(s.Proc("io"), "write_bytes")-w0)/took/1e6, float64(got.Load()-g0)/took
+	cpu, wrote := (s.CPU()-c0)/took, (Field(s.Proc("io"), "write_bytes")-w0)/took/1e6
 	mem := Field(s.Proc("status"), "RssAnon") / 1000
 	s.WaitIdle(5 * time.Second)
 	time.Sleep(50 * time.Millisecond)
 	stop()
 	wg.Wait()
+	end()
 	if fits != none {
 		work := max(before, sorting())
 		done()
@@ -159,6 +162,10 @@ func load(name string, agents, rate, secs int, limits [6]float64, fits int) {
 	} else {
 		done()
 	}
+	rate2 := 0.
+	for _, c := range came {
+		rate2 += pace(c, rate)
+	}
 	Number(name+" tokens/s seen", rate2, 0)
 	if rate2 < float64(agents*rate)*.95 {
 		Wrong("%s: only %.0f of %d tokens a second arrived", name, rate2, agents*rate)
@@ -166,14 +173,40 @@ func load(name string, agents, rate, secs int, limits [6]float64, fits int) {
 	Number(name+" cpu cores", cpu, limits[0])
 	Number(name+" memory MB", mem, limits[1])
 	Number(name+" disk MB/s", wrote, limits[2])
-	Number(name+" text to client p99 ms", P99(delay), limits[3])
-	Number(name+" setting p99 ms", P99(set), limits[4])
-	Number(name+" list of 500 p99 ms", P99(list), limits[5])
+	Number(name+" text to client p99 ms", P99Of(delay), limits[3])
+	Number(name+" setting p99 ms", P99Of(set), limits[4])
+	Number(name+" list of 500 p99 ms", P99Of(list), limits[5])
 	Each(agents, func(i int) { verify(s, ids[i], script, []string{fmt.Sprint("a", i)}) })
 	u := Must(s.C.Usage(bg, ""))
 	if want := int64(agents * steps); len(u) != 1 || u[0].Steps != want || u[0].Output != int64(agents*(rate*secs/steps*3/4+rate*secs/steps/4)*steps) {
 		Wrong("%s: usage does not add up: %+v", name, u)
 	}
+}
+
+// piece is some words of an agent, and when they came.
+type piece struct {
+	at    time.Time
+	words int
+}
+
+// pace is how many words a second came from one agent. Beside other programs words are late, and
+// that is forgiven as far as the clock of the kit stood still. The script makes up for it when it
+// can, and what it made up for needs no forgiving: so nobody seems faster than the script.
+func pace(list []piece, rate int) float64 {
+	from := list[0].at
+	words, forgiven, last := 0, 0., from
+	for _, p := range list[1:] {
+		words += p.words
+		gap := float64(p.at.Sub(last).Microseconds()) / 1000
+		late := gap - 1000*float64(p.words)/float64(rate)
+		if late > 0 {
+			forgiven += min(late, gap-Took{From: last, To: p.at}.MS())
+		} else {
+			forgiven = max(0, forgiven+late)
+		}
+		last = p.at
+	}
+	return float64(words) / max(float64(last.Sub(from).Microseconds())/1000-forgiven, 1) * 1000
 }
 
 type text struct{ text, think string }
