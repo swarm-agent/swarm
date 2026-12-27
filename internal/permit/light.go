@@ -24,6 +24,34 @@ func Light(line string) bool {
 	return true
 }
 
+// Reads says that a line is light and changes no file at all.
+func Reads(line string) bool {
+	parts, ok := split(line, map[string]string{"SWARM_BASE": "HEAD", "TMPDIR": "tmp", "HOME": "home", "PWD": ".", "?": "0"})
+	if !ok || len(parts) == 0 {
+		return false
+	}
+	for _, p := range parts {
+		for _, f := range p.files { // it is not known which way it goes
+			if f != "/dev/null" {
+				return false
+			}
+		}
+		if len(p.words) == 0 {
+			continue
+		}
+		name, args := p.words[0], p.words[1:]
+		if !slices.Contains(readers, name) || !known[name](args) || name == "find" && slices.Contains(args, "-delete") {
+			return false
+		}
+	}
+	return true
+}
+
+// readers are of those that Harmless knows, with the options that it knows. Uniq is not one:
+// its second file is written.
+var readers = strings.Fields(`ls cat head tail wc grep egrep fgrep rg echo printf pwd cut tr nl sort diff cmp comm stat du df file basename dirname
+	realpath which sleep seq true false test [ exit date sha256sum md5sum nproc column tac rev paste find sed jq git cd`)
+
 var light = func() map[string]func([]string) bool {
 	m := map[string]func([]string) bool{
 		"find": known["find"], "rg": known["rg"], "sort": known["sort"],

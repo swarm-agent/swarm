@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ const (
 	setupTime = 20 * time.Minute
 	noteWait  = time.Second     // after which a wait is worth to be noted
 	holdWait  = 5 * time.Second // the most that an agent is held by something that can take long
+	startTime = time.Second     // until a command that was started has surely begun
 	holdMost  = time.Minute     // and by a command that runs or waits for room
 )
 
@@ -47,6 +49,10 @@ type commands struct {
 	halted bool // nothing begins until the agent does something again
 
 	moved chan struct{} // closed when a command begins, ends or waits for something else, and then made new
+	// From the question to the person until the command has begun, the agent changes nothing.
+	hold bool
+	held *command // the one that was allowed, as soon as it is there
+
 	keep  kept
 	given int // the first of the news are in the last answer, which may not be saved yet
 }
@@ -101,12 +107,19 @@ var (
 func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (string, error) {
 	light := permit.Light(line)
 	b.cmu.Lock()
+	if b.held != nil && !permit.Reads(line) && (light || permit.Light(b.held.line)) { // others come after it anyway
+		defer b.cmu.Unlock()
+		return "", b.stays()
+	}
 	c := &command{line: line, ended: make(chan struct{})}
 	c.ctx, c.stop = context.WithCancelCause(b.live(ctx))
 	var before *command
 	if !light {
 		before, b.last = b.last, c
 		b.begin(ctx)
+	}
+	if b.hold && b.held == nil {
+		b.held = c
 	}
 	s := b.setup
 	b.list = append(b.list, c)
@@ -120,6 +133,7 @@ func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (
 			if done, c.err = b.w.look(c.ctx, b); c.err == nil {
 				c.text, c.err = b.inside(c.ctx, func() (string, error) {
 					time.AfterFunc(lookTime, done)
+					time.AfterFunc(startTime, func() { b.release(c) })
 					return b.shell(c.ctx, line, limit)
 				})
 				done()
@@ -169,7 +183,10 @@ func (b *bench) inTurn(c, before *command, s *setup, limit time.Duration) (strin
 	}
 	defer done()
 	b.move(c, nil)
-	return b.inside(c.ctx, func() (string, error) { return b.shell(c.ctx, c.line, limit) })
+	return b.inside(c.ctx, func() (string, error) {
+		time.AfterFunc(startTime, func() { b.release(c) })
+		return b.shell(c.ctx, c.line, limit)
+	})
 }
 
 // inside does something in the copy while every file is there.
@@ -250,7 +267,10 @@ func (b *bench) letGo(c *command, what string) string {
 	if c.over || c.ctx.Err() != nil {
 		return ""
 	}
-	how := "still runs"
+	how, can := "still runs", "read, search, edit, write and commands that only look or edit work meanwhile"
+	if b.held == c {
+		can = "read and search. The person allowed it for the files as they are, so you can change nothing until it has begun"
+	}
 	if what != "" && !c.begun {
 		how = "has not begun: it waits for " + what + ". It begins by itself, and only then its time counts"
 	}
@@ -258,7 +278,7 @@ func (b *bench) letGo(c *command, what string) string {
 	c.n = b.keep.Last
 	b.keep.Open = append(b.keep.Open, open{c.n, c.line, c.begun})
 	b.write()
-	return fmt.Sprintf("(This is your command %d now. It %s. What it wrote comes with a later answer, so go on with something else: read, search, edit, write and commands that only look or edit work meanwhile. If nothing is left to do, call wait.)", c.n, how)
+	return fmt.Sprintf("(This is your command %d now. It %s. What it wrote comes with a later answer, so go on with something else: %s. If nothing is left to do, call wait.)", c.n, how, can)
 }
 
 // move notes what a command waits for now, or that it runs.
@@ -288,6 +308,9 @@ func (b *bench) over(c *command) {
 	b.cmu.Lock()
 	defer b.cmu.Unlock()
 	c.over = true
+	if b.held == c {
+		b.hold, b.held = false, nil
+	}
 	close(c.ended)
 	b.stir()
 	b.list = slices.DeleteFunc(b.list, func(o *command) bool { return o == c })
@@ -318,9 +341,16 @@ func (b *bench) Wait(ctx context.Context, n int, stop bool) (string, error) {
 			these = append(these, c)
 		}
 	}
-	ready := len(b.keep.News) > 0
+	ready, s := len(b.keep.News) > 0, b.setup
 	b.cmu.Unlock()
 	switch {
+	case len(these) == 0 && !ready && n == 0 && !stop && s != nil:
+		if b.waits != nil {
+			b.waits(true)
+			defer b.waits(false)
+		}
+		<-s.done
+		return "The setup is over.", context.Cause(ctx)
 	case len(these) == 0 && !ready:
 		return "", errors.New("no command of yours goes on, or not the one with this number. They end when you are stopped or Swarm is restarted")
 	case len(these) == 0 || n == 0 && ready && !stop:
@@ -358,7 +388,7 @@ func (b *bench) brings(line string) bool {
 func (b *bench) Setup() (permit.Command, bool) {
 	b.cmu.Lock()
 	defer b.cmu.Unlock()
-	if !b.early || b.asked || b.tried || b.setup != nil || b.isSetUp() {
+	if b.hold || !b.early || b.asked || b.tried || b.setup != nil || b.isSetUp() {
 		return permit.Command{}, false
 	}
 	b.tried = true
@@ -368,9 +398,60 @@ func (b *bench) Setup() (permit.Command, bool) {
 func (b *bench) Begin(ctx context.Context) {
 	b.cmu.Lock()
 	defer b.cmu.Unlock()
-	if !b.asked && !b.halted && ctx.Err() == nil {
+	if b.hold {
+		b.tried = false // it is looked at again afterwards
+	} else if !b.asked && !b.halted && ctx.Err() == nil {
 		b.begin(ctx)
 	}
+}
+
+// Hold makes sure that the person's answer is for the files as they are: the agent stands still
+// while it waits for that, and nothing else of its own may run.
+func (b *bench) Hold() (why string) {
+	b.cmu.Lock()
+	defer b.cmu.Unlock()
+	switch {
+	case len(b.list) > 0:
+		why = "your command " + short(b.list[0].line)
+	case b.setup != nil:
+		why = "the setup of the environment " + b.env.Name
+	default:
+		b.hold = true
+		return ""
+	}
+	return "This needs the OK of the person, who was not asked yet: " + why + " still goes on and could change what this command uses. Do something else, or call wait, and then run it again."
+}
+
+// Unhold is for a command that does not run, or that nobody had to allow after all.
+func (b *bench) Unhold() {
+	b.cmu.Lock()
+	defer b.cmu.Unlock()
+	if b.held == nil {
+		b.hold = false
+	}
+}
+
+func (b *bench) release(c *command) {
+	b.cmu.Lock()
+	defer b.cmu.Unlock()
+	if b.held == c {
+		b.hold, b.held = false, nil
+	}
+}
+
+// stays says why the agent can change nothing now.
+func (b *bench) stays() error { // cmu is held
+	return fmt.Errorf("nothing was changed: the person allowed %s for the files as they are, and it has not begun yet. Until then you can only read and search. Do this again later, or call wait", short(b.held.line))
+}
+
+// mayChange says why not, if the agent cannot change files now.
+func (b *bench) mayChange() error {
+	b.cmu.Lock()
+	defer b.cmu.Unlock()
+	if b.held != nil {
+		return b.stays()
+	}
+	return nil
 }
 
 // begin lets the setup of the environment run, once in a new copy. If that fails, the agent
@@ -583,11 +664,17 @@ func (b *bench) recall() {
 	b.cut()
 }
 
+func outName(n int) string { return fmt.Sprintf("output-%d.txt", n) }
+
 func (b *bench) nextOut() int {
 	b.cmu.Lock()
 	defer b.cmu.Unlock()
-	b.outs++
-	return b.outs
+	for {
+		b.outs++
+		if _, err := os.Lstat(filepath.Join(b.copy.Tmp, outName(b.outs))); err != nil { // the agent may use one that is there
+			return b.outs
+		}
+	}
 }
 
 // short names a command.

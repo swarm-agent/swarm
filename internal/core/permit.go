@@ -121,11 +121,20 @@ func (c *Core) permitted(ctx context.Context, id string, call provider.Call, ben
 			})
 			return err == nil, "", nil, err
 		}
+		if why := bench.Hold(); why != "" {
+			return false, why, owes, nil
+		}
 		if waits, err := c.ask(id, wire.Ask{Call: call.ID, Command: cmd.Line, Why: risk.Why}, owes); err != nil || !waits {
+			bench.Unhold()
 			return err == nil, "", nil, err
 		}
+	} else if why := bench.Hold(); why != "" { // nothing runs yet after a start
+		return false, why, nil, nil
 	}
 	answer, err := c.answered(ctx, id, idle)
+	if answer != allowed {
+		bench.Unhold()
+	}
 	if answer == refused {
 		no = notAllowed
 	}

@@ -79,6 +79,8 @@ func (b *bench) Save(context.Context) (bool, error) { return false, nil }
 func (b *bench) Unfinished() bool                   { return false }
 func (b *bench) Setup() (permit.Command, bool)      { return permit.Command{}, false }
 func (b *bench) Begin(context.Context)              {}
+func (b *bench) Hold() string                       { return "" }
+func (b *bench) Unhold()                            {}
 func (b *bench) Open() string                       { return "" }
 func (b *bench) Close()                             {}
 func (b *bench) Leave() error                       { return nil }

@@ -122,6 +122,7 @@ func beside() {
 
 	// A setup that fails is told, also to one that only looks. One that is risky waits for the person,
 	// but only what needs it does.
+	env("wants", "sleep 8 # RISKY")
 	env("broken", "echo no such package; exit 3")
 	_, a = w.done(w.task("broken", "Broken", bash("ls"), bash("sleep 2"), bash("pwd"), heavy("echo mine", 5)), 0)
 	all := ""
@@ -142,6 +143,41 @@ func beside() {
 	Must(w.C.Answer(bg, id, ask.Call, true))
 	if _, a = w.done(id, 0); len(a) != 3 || a[2].Text != "mine" || !there(mark("risky")) {
 		Wrong("a risky setup that was allowed: %+v", a)
+	}
+
+	// What the person allowed runs with the files as they were at the question. Nothing of the agent may
+	// change them before it has begun: no edit, no command, and none that was there before.
+	run := func(n string) []provider.Call { return bash("sh ignored/" + n + ".sh " + mark(n) + " # RISKY") }
+	good := func(n string) []provider.Call {
+		return use("write", in{"path": "ignored/" + n + ".sh", "text": "echo good > $1\n"})
+	}
+	bad := func(n string) string { return "echo bad > ignored/" + n + ".sh" }
+	id = w.task("wants", "Allowed", good("one"), run("one"), use("write", in{"path": "ignored/one.sh", "text": "echo bad > $1\n"}),
+		use("edit", in{"path": "ignored/one.sh", "old": "good", "new": "bad"}), bash(bad("one")), bash("cp run.sh $TMPDIR/x"),
+		use("read", in{"path": "ignored/one.sh"}), bash("cat ignored/one.sh"), use("wait", in{}), use("write", in{"path": "ignored/one.sh", "text": "later\n"}))
+	Must(w.C.Answer(bg, id, w.asks(id).Call, true))
+	if _, a = w.done(id, 0); len(a) != 10 {
+		Wrong("beside a command that was allowed: %d answers", len(a))
+	} else {
+		has("a command that was allowed and waits", a[1].Text, "your command 1", "waits for the setup", "you can change nothing until it has begun")
+		for _, m := range a[2:6] {
+			if !m.Calls[0].Failed || !strings.Contains(m.Text, "nothing was changed: the person allowed") {
+				Wrong("a change before an allowed command began: %.300q", m.Text)
+			}
+		}
+		has("reading before it began", a[6].Text+a[7].Text, "good > $1\necho good")
+		says("a change after it", a[9], false, "done")
+	}
+	id = w.task("slow", "Goes on", good("two"), heavy("sleep 2; "+bad("two"), 20), run("two"), use("wait", in{}), good("two"), run("two"))
+	w.answer(id, 2, 40*time.Second)
+	Must(w.C.Answer(bg, id, w.asks(id).Call, true))
+	if _, a = w.done(id, 0); len(a) != 6 || !a[2].Calls[0].Failed || !strings.Contains(a[2].Text, "was not asked yet") {
+		Wrong("a question while an own command can still change files: %+v", a)
+	}
+	for _, n := range []string{"one", "two"} {
+		if got, _ := os.ReadFile(mark(n)); string(got) != "good\n" {
+			Wrong("the person allowed good, and %q ran in %s", got, n)
+		}
 	}
 
 	// Killed while one command runs and one waits: the agent hears of both, and neither runs again.

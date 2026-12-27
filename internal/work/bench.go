@@ -62,6 +62,7 @@ func (b *bench) judged(line string) permit.Command {
 func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
 	b.heard()
 	r := tools.Run[tools.Place](ctx, b.tools, b, call)
+	b.Unhold()
 	if ctx.Err() == nil {
 		r.Text = b.withNews(r.Text)
 	}
@@ -162,6 +163,9 @@ func (b *bench) Read(ctx context.Context, p string) (string, error) {
 }
 
 func (b *bench) Write(ctx context.Context, p, text string) error {
+	if err := b.mayChange(); err != nil {
+		return err
+	}
 	p, err := b.inCopy(p)
 	if err != nil {
 		return err
@@ -208,7 +212,7 @@ func (b *bench) Search(ctx context.Context, pattern, p, files string) ([]string,
 
 // shell runs lines in a copy that is open.
 func (b *bench) shell(ctx context.Context, line string, limit time.Duration) (string, error) {
-	out, err := newOutput(b.copy.Tmp, fmt.Sprintf("output-%d.txt", b.nextOut()))
+	out, err := newOutput(b.copy.Tmp, outName(b.nextOut()))
 	if err != nil {
 		return "", err
 	}

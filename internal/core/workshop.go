@@ -56,6 +56,11 @@ type Bench interface {
 	// does so once. Whoever finds that it may run calls Begin, from any goroutine.
 	Setup() (permit.Command, bool)
 	Begin(ctx context.Context)
+	// Hold is called before the person is asked about a command. From then on nothing changes
+	// what the command could use, until it has begun or Unhold is called. If something still
+	// runs that could, it says so, for the agent, and the person is not asked.
+	Hold() (why string)
+	Unhold()
 	// Run does what the model asks. A failure is an answer too. A command can go on after
 	// its answer, until ctx ends or the place is saved, given back or closed.
 	Run(ctx context.Context, call provider.Call) provider.Result

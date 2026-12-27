@@ -10,7 +10,7 @@
 // on every computer. An agent's command sees only the processors that commands get, so
 // when an agent starts this on a computer with 8, it counts 6, and the limit is 54 s.
 //
-//	go run ./bench/work          every part, about four minutes
+//	go run ./bench/work          every part, about five minutes
 //	go run ./bench/work auto     one part: files, place, auto, service, limits, slow,
 //	                             waiting, beside, crash, torn, odd or many
 package main
