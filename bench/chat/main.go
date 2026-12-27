@@ -36,6 +36,7 @@ func main() {
 		Part{Name: "private", Run: private},
 		Part{Name: "spoken", Run: spoken},
 		Part{Name: "tasks", Run: tasks},
+		Part{Name: "companion", Run: companion},
 		Part{Name: "environment", Run: environment},
 		Part{Name: "automations", Run: automations},
 		Part{Name: "late", Run: late},

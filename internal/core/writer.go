@@ -21,6 +21,7 @@ type Tx struct {
 	evs      []wire.Event
 	wake     []string  // sessions whose agents start once this is saved
 	freed    bool      // somebody no longer settles files
+	recount  bool      // how many work or wait can be different now
 	rouse    bool      // an automation can be due now, or no longer has to wait
 	deliver  bool      // there can be something to deliver, or no longer
 	tellings []telling // what the person hears once this is saved
@@ -189,8 +190,9 @@ func (c *Core) writer() {
 			}
 		}
 		tx := &Tx{conn: c.w, st: st, now: time.Now().UnixMilli()}
-		err := tx.commit(batch)
+		counts, err := tx.commit(batch, c.counts)
 		if err == nil {
+			c.counts = counts
 			var ended []*Live
 			for _, o := range batch {
 				if o.err == nil && o.live != nil {
@@ -230,9 +232,10 @@ func (c *Core) writer() {
 
 // commit saves a batch. A change that fails is undone alone; an error here
 // means nothing in the batch was saved.
-func (t *Tx) commit(batch []*op) (err error) {
+func (t *Tx) commit(batch []*op, was wire.Counts) (counts wire.Counts, err error) {
+	counts = was
 	if _, err = t.exec("begin immediate"); err != nil {
-		return err
+		return
 	}
 	defer func() {
 		if err != nil {
@@ -241,19 +244,27 @@ func (t *Tx) commit(batch []*op) (err error) {
 	}()
 	for _, o := range batch {
 		if _, err = t.exec("savepoint one"); err != nil {
-			return err
+			return
 		}
 		mark, wakes, tellings := len(t.evs), len(t.wake), len(t.tellings)
 		if o.err = o.do(t); o.err != nil {
 			t.evs, t.wake, t.tellings = t.evs[:mark], t.wake[:wakes], t.tellings[:tellings]
 			if _, err = t.exec("rollback to one"); err != nil {
-				return err
+				return
 			}
 		}
 		if _, err = t.exec("release one"); err != nil {
-			return err
+			return
+		}
+	}
+	if t.recount {
+		if counts, err = t.counts(); err == nil && counts != was {
+			err = t.event(wire.Event{Counts: &counts})
+		}
+		if err != nil {
+			return
 		}
 	}
 	_, err = t.exec("commit")
-	return err
+	return
 }

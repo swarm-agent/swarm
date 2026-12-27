@@ -162,7 +162,7 @@ func (t *Tx) leadOn(from, to string) error {
 		return nil
 	}
 	s, err := scanSession(t.row(sessionCols+" where id=?", from))
-	if err != nil || s.Kind == wire.Chat && s.Status != wire.Running && s.Automation == "" {
+	if err != nil || talks(s.Kind) && s.Status != wire.Running && s.Automation == "" {
 		return err
 	}
 	led, err := t.led(from)

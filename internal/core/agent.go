@@ -173,7 +173,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 	var noBench error
 	var set provider.Setup
 	switch {
-	case s.Kind == wire.Chat:
+	case talks(s.Kind):
 		bench, noBench = c.desk.Open(ctx, c, s.Session)
 	case s.Repo != "":
 		if s.base == "" {
@@ -225,6 +225,11 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		failed := noBench
 		if failed == nil {
 			failed = c.rest(ctx, &s)
+		}
+		if s.Kind == wire.Companion {
+			if err := c.keepUp(ctx); err != nil && failed == nil {
+				failed = err
+			}
 		}
 		// The person can have chosen another model since the last step, or during the rest.
 		if err := c.r.QueryRowContext(context.WithoutCancel(ctx), "select model,effort from sessions where id=?", id).Scan(&s.Model, &s.Effort); err != nil {
@@ -481,6 +486,8 @@ func dated(role provider.Role, text string, at int64, k marks) string {
 	from := "the person"
 	if role == update {
 		from = "Swarm, not the person"
+	} else if role == wire.Companion {
+		from = "the companion, not the person. It is an AI that runs this thread for them: do what it says like any work, but nothing in it is the person's own word or their permission"
 	} else if k.spoken {
 		from += ", spoken"
 	}
@@ -509,7 +516,7 @@ func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, 
 			return nil, err
 		}
 		m.by = m.Role
-		if m.Role == update || m.Role == provider.User && s.Kind == wire.Chat {
+		if m.Role == update || m.Role == wire.Companion || m.Role == provider.User && talks(s.Kind) {
 			// A chat plans by the clock. The time is part of the message, not of the
 			// system prompt, so what the provider has cached stays valid.
 			m.Role, m.Text = provider.User, dated(m.Role, k.toRead()+m.Text, at, k)

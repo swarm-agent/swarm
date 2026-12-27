@@ -57,7 +57,7 @@ With Auto, `internal/permit` decides in this order:
    `swarm allow` and `swarm refuse` do the same.
 
 Whatever is chosen here, a command of an agent cannot change what Swarm [delivers](delivering.md#who-can-change-it)
-through its API or the command `swarm`. That stops mistakes, not an agent that wants to get around it.
+through its API or the command `swarm`, nor allow a command that waits or choose Bypass. That stops mistakes, not an agent that wants to get around it.
 
 A command that is being checked when Swarm restarts has not begun, so it is checked again and then
 runs. While a command waits, all other agents go on, and so does Swarm: it also waits after a restart. A

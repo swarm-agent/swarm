@@ -23,6 +23,7 @@ type sessionRow struct {
 	asking  *asking  // the command that the person has to allow
 	queued  bool     // its command waits for its turn
 	counted int64    // up to when Spent counts
+	follows bool     // of the companion: its model is that of the setting for chats
 }
 
 // waits is what clients see of it.
@@ -34,7 +35,7 @@ func (a *asking) waits() *wire.Ask {
 }
 
 const (
-	sessionCols = "select id,kind,chat,project,environment,title,model,effort,repo,branch,status,error,messages,steps,try,base,pending,created,updated,target,merged,landing,waits,unfinished,clashes,given,settles,rests,tries,automation,asks,cost,unpriced,since,thinking,commands,waiting,minutes,late,counted,queued from sessions"
+	sessionCols = "select id,kind,chat,project,environment,title,model,effort,repo,branch,status,error,messages,steps,try,base,pending,created,updated,target,merged,landing,waits,unfinished,clashes,given,settles,rests,tries,automation,asks,cost,unpriced,since,thinking,commands,waiting,minutes,late,counted,queued,follows,lead from sessions"
 	messageCols = "select session,n,step,try,role,model,text,think,calls,cut,spoken,goes_on,cut_at,at from messages"
 )
 
@@ -52,10 +53,10 @@ func (s *reads) prepare(r *sql.DB) (err error) {
 }
 
 func scanSession(r scanner) (s sessionRow, err error) {
-	var settles, asks string
+	var settles, asks, lead string
 	err = r.Scan(&s.ID, &s.Kind, &s.Chat, &s.Project, &s.Environment, &s.Title, &s.Model, &s.Effort, &s.Repo, &s.Branch, &s.Status, &s.Error, &s.Messages, &s.Steps, &s.try, &s.base, &s.pending, &s.Created, &s.Updated,
 		&s.Into, &s.Merged, &s.landing, &s.Waits, &s.Unfinished, &s.clashes, &s.given, &settles, &s.Rests, &s.Tries, &s.Automation, &asks, &s.Cost, &s.Unpriced, &s.Since,
-		&s.Spent.Thinking, &s.Spent.Commands, &s.Spent.Waiting, &s.Minutes, &s.Late, &s.counted, &s.queued)
+		&s.Spent.Thinking, &s.Spent.Commands, &s.Spent.Waiting, &s.Minutes, &s.Late, &s.counted, &s.queued, &s.follows, &lead)
 	s.Merging = s.landing
 	if err == nil && settles != "" {
 		err = json.Unmarshal([]byte(settles), &s.settles)
@@ -63,6 +64,9 @@ func scanSession(r scanner) (s sessionRow, err error) {
 	if err == nil && asks != "" {
 		err = json.Unmarshal([]byte(asks), &s.asking)
 		s.Asks = s.asking.waits()
+	}
+	if err == nil && lead != "" {
+		err = json.Unmarshal([]byte(lead), &s.Lead)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
@@ -96,16 +100,16 @@ func head(q querier) (n int64, err error) {
 	return
 }
 
-// Sessions lists sessions, newest first, with the event number the list matches.
+// Sessions lists all sessions but the companion, newest first, with the event number the list matches.
 func (c *Core) Sessions(ctx context.Context, limit int, before int64, beforeID string) (list []wire.Session, seq int64, err error) {
 	// The number comes first and is one that clients were already sent. Getting a
 	// change twice is harmless; a number from the future is not.
 	c.hub.mu.Lock()
 	seq = c.hub.head
 	c.hub.mu.Unlock()
-	q, args := sessionCols, []any{}
+	q, args := sessionCols+" where kind<>'companion'", []any{}
 	if before > 0 {
-		q, args = q+" where updated<=? and (updated<? or id>?)", append(args, before, before, beforeID)
+		q, args = q+" and updated<=? and (updated<? or id>?)", append(args, before, before, beforeID)
 	}
 	rows, err := c.r.QueryContext(ctx, q+" order by updated desc,id limit ?", append(args, limit)...)
 	if err != nil {

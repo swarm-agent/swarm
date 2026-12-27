@@ -246,6 +246,11 @@ alter table messages add column spoken integer not null default 0; -- the person
 `, `
 alter table messages add column goes_on integer not null default 0; -- it belongs to the message of the person before it
 alter table messages add column cut_at text;                        -- what they heard last of an answer that was cut off
+`, `
+-- There is one companion. Swarm makes it when it starts without one.
+create unique index sessions_companion on sessions(kind) where kind = 'companion';
+alter table sessions add column follows integer not null default 0; -- of the companion: it uses the model of the setting orchestrator
+alter table sessions add column lead text not null default '';      -- of a thread: what the companion has to do with it, as JSON
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

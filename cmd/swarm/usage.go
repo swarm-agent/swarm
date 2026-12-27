@@ -112,7 +112,7 @@ func turns(dir, session string) error {
 			return err
 		}
 		for _, m := range page {
-			if n = m.N; m.Role == "user" || m.Role == wire.Update {
+			if n = m.N; m.Role == "user" || m.Role == wire.Update || m.Role == wire.Companion {
 				begins[m.Step] = short(m.Text, 100)
 			}
 		}

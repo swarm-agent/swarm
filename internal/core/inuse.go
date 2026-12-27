@@ -49,7 +49,7 @@ func (c *Core) inUse(ctx context.Context) (name string, err error) {
 }
 
 func (c *Core) firstUsed(ctx context.Context) (string, error) {
-	rows, err := c.r.QueryContext(ctx, `select p from (select substr(model,1,instr(model,'/')-1) p, kind='chat' chat, created from sessions)
+	rows, err := c.r.QueryContext(ctx, `select p from (select substr(model,1,instr(model,'/')-1) p, kind='chat' chat, created from sessions where kind<>'companion')
 		group by p order by max(chat*created) desc, max(created) desc`)
 	if err != nil {
 		return "", err

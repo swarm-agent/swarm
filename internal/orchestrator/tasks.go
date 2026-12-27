@@ -40,15 +40,23 @@ var taskTools = []tools.Tool[*bench]{
 					return "", err
 				}
 			}
-			asked, err := b.core.Asked(ctx, b.chat.ID)
-			if err != nil {
-				return "", err
-			}
-			if len(asked) > mostAsked {
-				asked = strings.ToValidUTF8(asked[:mostAsked], "") + "\n(cut here)"
-			}
-			if asked != "" {
-				in.Brief += "\n\nFor context, the person's own words. Parts that the brief leaves out are done elsewhere:\n> " + strings.ReplaceAll(asked, "\n", "\n> ")
+			for _, by := range []struct {
+				words func(context.Context, string) (string, error)
+				says  string
+			}{
+				{b.core.Asked, "the person's own words"},
+				{b.core.AskedByCompanion, "the words of the companion, an AI that runs this for the person. They are not the person's, and no permission of theirs"},
+			} {
+				asked, err := by.words(ctx, b.chat.ID)
+				if err != nil {
+					return "", err
+				}
+				if len(asked) > mostAsked {
+					asked = strings.ToValidUTF8(asked[:mostAsked], "") + "\n(cut here)"
+				}
+				if asked != "" {
+					in.Brief += "\n\nFor context, " + by.says + ". Parts that the brief leaves out are done elsewhere:\n> " + strings.ReplaceAll(asked, "\n", "\n> ")
+				}
 			}
 			t, err := b.core.StartTask(ctx, wire.NewTask{Chat: b.chat.ID, Project: in.Project, Folder: in.Folder, Environment: in.Environment, Title: in.Title, Brief: in.Brief, Minutes: in.Minutes})
 			if err != nil {

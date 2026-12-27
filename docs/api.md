@@ -8,7 +8,8 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | Request | What it does |
 | --- | --- |
 | `GET /v1/status` | version, agents working, clients connected; the `commit` that Swarm was built from, if it knows, and whether there was more in it (`changed`); `dev`, see [Dev mode](#dev-mode); and `deliveries`, see [Delivering](#delivering) |
-| `GET /v1/sessions?limit=100` | sessions, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
+| `GET /v1/companion` | the companion, how many work and how many wait for the person; see [The companion](#the-companion) |
+| `GET /v1/sessions?limit=100` | sessions without the companion, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
 | `GET /v1/computer` | the computer Swarm runs on: `name`, `system`, `cores`, how busy it is (`cpu`, from 0 to 1) and its `memory` and `memory_used` in bytes. What the system does not tell is `null` |
 | `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and the `fix` (a `label`, and a `command` to run or a `link` to open), how to [connect](#connecting-a-provider) it, what a person reads (`name`, `about`), the `recommended` model and effort for `orchestrator` and `tasks`, and its `models` with the `efforts` they know, their `price`, the seller and name in the price list, and `context`, the tokens they hold, which is missing if Swarm does not have to care |
 | `PUT`, `DELETE /v1/providers/{name}/key` `{key}` | keeps a key that the service takes, or removes it; see [Connecting a provider](#connecting-a-provider) |
@@ -21,7 +22,7 @@ there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
 | `POST /v1/sessions/{id}/messages` `{key, text, spoken, goes_on, cut_at}` | sends a message and starts the agent. A busy agent sees it at its next step. If it had ended, it gets its copy back with all its work. The last three are for a chat; see [Messages that are spoken](#messages-that-are-spoken) |
 | `POST /v1/sessions/{id}/stop` | stops the agent and what it runs, and keeps its text and work so far |
 | `POST /v1/stop` `{chat}` | stops a chat with all of its tasks, or without `chat` everything that works, and says how many it `stopped`. Without `chat` the automations are paused too, if there are any, until the setting `automations` is `{"paused": false}`. Finished work that only waits to go in still does |
-| `POST /v1/sessions/{id}/answer` `{call, allow}` | the person's answer to the risky command that the session waits with; `call` is from its `asks` |
+| `POST /v1/sessions/{id}/answer` `{call, allow}` | the person's answer to the risky command that the session waits with; `call` is from its `asks`. Refused for commands of agents, and so is a change of the setting `permissions` |
 | `GET /v1/folders` | the Git repositories in the person's home folder, used last first: `path`, `name` (`~/…`) and when it was `used`. It only looks, and takes about a second |
 | `GET /v1/projects`, `POST /v1/projects` `{name, nicknames, about, folders, notes}` | the project cards; `folders` are Git repositories on this computer |
 | `GET`, `PATCH`, `DELETE /v1/projects/{ref}` | one card, by its ID, name or nickname. `PATCH` changes only what it has: `name`, `about`, and `add_` or `remove_` with `nicknames`, `folders` or `notes`. Removing a card touches no file |
@@ -207,6 +208,7 @@ Each `data` line is one update. Apply `text` first, then `events`.
   - `project`, `environment` or `automation`: the card or automation as it is now.
   - `gone`: the `kind` and `id` of a project, environment or automation that was removed.
   - `setting`: the new value.
+  - `counts`: how many work and wait now, whenever that changes; see [The companion](#the-companion).
 - `reset`: you are too far behind (changes are kept for 7 days). Load
   everything again and go on from this update's `id`.
 
@@ -225,7 +227,7 @@ A step is one answer of a model. Each has:
   same work would have cost without one.
 
 A turn is everything that follows one message: it begins at the `step` of a message whose role is
-`user` or `update`, and has every step before the next such message.
+`user`, `update` or `companion`, and has every step before the next such message.
 
 Totals can be split by `day`, `hour`, `project`, `chat`, `kind`, `session`, `provider`, `model`,
 `served`, `place`, `result`, `paid` and `automation`, also by several with commas. `plan_nanos` is the part
@@ -247,7 +249,7 @@ its `output` and cost are too low.
 ## Chats and tasks
 
 A session has a `kind`: `chat` for the Orchestrator, `task` for one that was started
-in a project, or none. A task has `chat`, the one it belongs to, and `project` and
+in a project, `companion` for [the one](#the-companion) that runs chats, or none. A task has `chat`, the one it belongs to, and `project` and
 `environment`. Make a chat with `POST /v1/sessions` `{"kind": "chat", ...}`.
 
 The work of a task goes into `into`, a branch of the person, when the agent is done:
@@ -264,6 +266,43 @@ The work of a task goes into `into`, a branch of the person, when the agent is d
 
 A message with the role `update` is from Swarm, not from the person: a task that
 ended, works for too long or was stopped by the person, or an automation.
+
+## The companion
+
+The companion is one conversation that never ends. It runs chats, here called threads, for the person. Each Swarm has exactly one: it makes it
+by itself, and `POST /v1/sessions` with the kind `companion` is refused. So far it only answers: it has no tools, starts no thread by
+itself and is not woken by one.
+
+    GET /v1/companion
+    {"seq": 812, "session": {"id": "s…", "kind": "companion", "title": "Companion", "status": "idle", …},
+     "follows": true, "working": 2, "waits": 1}
+
+**Its session** is like that of a chat: use its `id` for messages, also [spoken ones](#messages-that-are-spoken), the live text, steps, cost, `stop` and `model`.
+It is not in `GET /v1/sessions`, but its `session` events come like all others, so keep it apart by its `kind`. The ID never changes.
+
+- **Model.** While `follows` is true it uses the setting `orchestrator`, also after that changes. An empty `model` means that the setting is empty and it did
+  not answer since: then it takes what is recommended for `orchestrator`. `PUT /v1/sessions/{id}/model` chooses one for it, and with `{"model": ""}` it follows the setting again.
+  If there is no model to use, it ends as `failed` and `error` says why.
+- **Stop.** `POST /v1/sessions/{id}/stop` makes it `stopped`, also if it did nothing just then, and so does `POST /v1/stop` without `chat`. From then on only a
+  message of the person lets it go on; what Swarm writes to it waits until then. `POST /v1/stop` with its ID as `chat` stops its tasks too.
+- **Tasks.** It can be the `chat` of a task or an automation, and hears of them like a chat.
+- **Cost.** `cost_nanos` of its session, or `GET /v1/usage` by `kind` (`companion`) or by `chat` (its ID, with its tasks). It is in every total. A thread that it began counts as a chat.
+
+**How things are.** `working` is how much works and `waits` how much waits for the person to allow a risky command. A thread counts with all its tasks as
+one, and only in `waits` if anything in it waits. A run of an automation, an agent without a chat and each task of the companion count one by one. The companion counts only
+if it waits itself. When a number changes, the event `counts` has both: `{"working": 2, "waits": 1}`. Load `GET /v1/companion` once and follow from its `seq`.
+
+**In a thread.** A chat that the companion began has `"lead": {"started": true}`. More can be in `lead` later, also in chats that it did not begin.
+What the companion wrote has the role `companion` in place of `user`, with the `text` as it wrote it. The model is told that this is
+what to do, but not the person's word or permission. Tasks that the chat starts because of it get it as the words of the companion.
+Such a message never answers a risky command: only `POST /v1/sessions/{id}/answer` does.
+
+**What it does itself**, in the limits that Swarm sets it. An app does not need these, and commands of agents are refused:
+
+| Request | What it does |
+| --- | --- |
+| `POST /v1/companion/threads` `{key, title, text, model, effort}` | begins a thread with a first message, and returns its session. Without a `title` it is called after the text, and without a `model` it gets that of a new chat |
+| `POST /v1/companion/threads/{id}/messages` `{key, text}` | writes to a thread that it began. A thread of the person's own is refused |
 
 ## Automations
 

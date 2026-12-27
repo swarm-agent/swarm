@@ -28,9 +28,9 @@ var covers = map[string][]string{
 	"internal/core/":                {"core/rules", "core/restarts", "core/stopping", "chat", "usage/cost", "merge/choices", "work/auto", "services/long", "services/moves", "services/names", "voice"},
 	"internal/prices/":              {"usage", "voice/cost"},
 	"internal/keys/":                {"services", "voice/choice"},
-	"internal/api/":                 {"services", "voice", "core/rules", "chat/cards", "chat/tasks", "usage/cost", "work/auto", "app"},
-	"wire/":                         {"core/rules", "chat/cards", "chat/tasks", "usage/cost", "work/auto", "app"},
-	"client/":                       {"core/rules", "chat/cards", "voice/words"},
+	"internal/api/":                 {"services", "voice", "core/rules", "chat/cards", "chat/tasks", "chat/companion", "usage/cost", "work/auto", "app"},
+	"wire/":                         {"core/rules", "chat/cards", "chat/tasks", "chat/companion", "usage/cost", "work/auto", "app"},
+	"client/":                       {"core/rules", "chat/cards", "chat/companion", "voice/words"},
 	"internal/provider/":            {"services", "voice", "core/rules", "claudecode", "usage/cost"},
 	"internal/provider/claudecode/": {"claudecode", "services/names"},
 	"internal/deliver/":             {"core/rules", "work/service"}, // no benchmark has more of these three

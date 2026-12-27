@@ -133,6 +133,9 @@ func answer(dir, id string, allow bool) error {
 	if err != nil {
 		return err
 	}
+	if o, err := c.Companion(ctx); err == nil { // an older Swarm has none
+		list = append(list, o.Session)
+	}
 	n := 0
 	for _, s := range list {
 		if s.Asks == nil || id != "" && id != "all" && s.ID != id {
@@ -157,6 +160,8 @@ func print1(m wire.Message) {
 	switch m.Role {
 	case wire.Update:
 		fmt.Printf("\n  * %s\n", short(m.Text, 160))
+	case wire.Companion:
+		fmt.Printf("\n  The companion: %s\n", short(m.Text, 300))
 	case "assistant":
 		if t := strings.TrimSpace(m.Text); t != "" {
 			fmt.Printf("\n%s\n", t)

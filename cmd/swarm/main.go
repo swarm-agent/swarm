@@ -335,6 +335,14 @@ func status(dir string) error {
 		}
 		fmt.Printf("  %s  %-50s %6s  $%.2f  %s\n", a.ID, a.Title, took, float64(a.Cost)/1e9, what)
 	}
+	if o, err := client.New(dir).Companion(context.Background()); err == nil { // an older Swarm has none
+		if o.Session.Status == wire.Running {
+			fmt.Printf("  %s  the companion answers\n", o.Session.ID)
+		}
+		if o.Waits > 0 {
+			fmt.Printf("%d waiting for you\n", o.Waits)
+		}
+	}
 	return nil
 }
 

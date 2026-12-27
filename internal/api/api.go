@@ -131,6 +131,9 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		return map[string]int{"stopped": n}, err
 	})
 	on("POST /v1/sessions/{id}/answer", func(r *http.Request) (any, error) {
+		if byAgent(r.Context()) {
+			return nil, core.Refuse("only the person allows a risky command, not a command of an agent")
+		}
 		var in wire.Answer
 		if err := body(r, &in); err != nil {
 			return nil, err
@@ -145,6 +148,9 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		s := wire.Setting{Key: r.PathValue("key")}
 		if s.Key == wire.InUse && byAgent(r.Context()) {
 			return nil, core.Refuse("only the person changes which provider is in use, not a command of an agent")
+		}
+		if s.Key == wire.Permissions && byAgent(r.Context()) {
+			return nil, core.Refuse("only the person changes what agents may do, not a command of an agent")
 		}
 		if (s.Key == wire.Hear || s.Key == wire.Speak) && byAgent(r.Context()) {
 			return nil, core.Refuse("only the person changes who hears and who speaks, not a command of an agent")
@@ -186,6 +192,7 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		return map[string]any{"sellers": prices.List()}, nil
 	})
 	cards(c, on)
+	companion(c, on, byAgent)
 	on("GET /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) { return deliver.Get(r.Context(), r.PathValue("ref")) })
 	on("PATCH /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) {
 		if byAgent(r.Context()) {

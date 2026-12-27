@@ -52,7 +52,8 @@ suggestion is a new call with all of it.
 - A task belongs to one chat. Every chat can see it, but only its own can direct or
   stop it. `take_tasks` moves tasks to the chat that asks.
 - It gets the brief and the project's notes. If the chat starts it in answer to the
-  person, it also gets their message, without any key in it.
+  person, it also gets their message, without any key in it. What [the companion](api.md#the-companion) wrote to the chat it
+  gets as the words of the companion, which are no permission.
 - When it ends or fails, its chat gets a message with the role `update`. It is saved in
   the same change as the end of the task, so it is neither lost nor doubled in a crash.
   A chat that is idle starts to work; a busy one sees it at its next step.

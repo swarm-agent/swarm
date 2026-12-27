@@ -106,7 +106,7 @@ func (c *Core) startTask(ctx context.Context, in wire.NewTask, automation string
 			if err != nil {
 				return err
 			}
-			if chat.Kind != wire.Chat {
+			if !talks(chat.Kind) {
 				return refuse("%s is not a chat", in.Chat)
 			}
 			automation = chat.Automation // its run works with this task
@@ -145,7 +145,9 @@ func (c *Core) taskModel(ctx context.Context, chat string) (a wire.Agent, err er
 	if err != nil {
 		return a, err
 	}
-	a = wire.Agent{Model: s.Model, Effort: s.Effort}
+	if a = (wire.Agent{Model: s.Model, Effort: s.Effort}); a.Model == "" { // the companion before its first step
+		return c.recommended(ctx, "tasks")
+	}
 	// Who chose another model than the recommended one for the chat wants it for its
 	// tasks too.
 	names := c.providers.Names(ctx, a.Model)
@@ -209,7 +211,7 @@ func (c *Core) TakeTasks(ctx context.Context, chat string, ids []string) (list [
 		if err != nil {
 			return err
 		}
-		if to.Kind != wire.Chat {
+		if !talks(to.Kind) {
 			return refuse("%s is not a chat", chat)
 		}
 		for _, id := range ids {
@@ -365,12 +367,24 @@ func (c *Core) about(ctx context.Context, s sessionRow) (Job, error) {
 // Asked is what the person said in the turn that a chat is working on, as far as
 // the model has read it, and without any key in it. It is empty when something else
 // began the turn, such as the end of a task: older words can be about anything.
-func (c *Core) Asked(ctx context.Context, chat string) (text string, err error) {
-	err = c.r.QueryRowContext(ctx, `with now as (select steps from sessions where id=?1)
-		select coalesce(group_concat(text,char(10)),'') from (select text from messages where session=?1 and role='user' and step<=(select steps from now)
-		and n>coalesce((select max(n) from messages where session=?1 and role='assistant' and calls='' and step<(select steps from now)),0) order by n)`, chat).Scan(&text)
+func (c *Core) Asked(ctx context.Context, chat string) (string, error) {
+	return c.askedBy(ctx, chat, string(provider.User))
+}
+
+// AskedByCompanion is the same for what the companion wrote to a thread. None of it is the person's.
+func (c *Core) AskedByCompanion(ctx context.Context, chat string) (string, error) {
+	return c.askedBy(ctx, chat, wire.Companion)
+}
+
+func (c *Core) askedBy(ctx context.Context, chat, role string) (text string, err error) {
+	err = c.r.QueryRowContext(ctx, askedQuery, chat, role).Scan(&text)
 	return withoutSecrets(text), err
 }
+
+// askedQuery gives what somebody said in the turn that a chat is working on.
+const askedQuery = `with now as (select steps from sessions where id=?1)
+	select coalesce(group_concat(text,char(10)),'') from (select text from messages where session=?1 and role=?2 and step<=(select steps from now)
+	and n>coalesce((select max(n) from messages where session=?1 and role='assistant' and calls='' and step<(select steps from now)),0) order by n)`
 
 // Work names the commit before a session's work and the one with it. The first is
 // empty if there is no work.

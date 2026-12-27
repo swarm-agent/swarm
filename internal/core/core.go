@@ -52,6 +52,8 @@ type Core struct {
 	written   chan struct{} // the writer has ended
 	closed    chan struct{} // Close has begun: stop trying again
 	bell      chan struct{} // a new automation may be the next one
+	companion string        // the ID of its session, see companion.go
+	counts    wire.Counts   // what clients were told last; only the writer changes it
 
 	mu      sync.Mutex
 	runs    map[string]*run
@@ -107,6 +109,16 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	ids, err := c.ids(running)
 	if err == nil && len(ids) > 0 { // before anything else is saved
 		err = c.write(context.Background(), nil, func(t *Tx) error { return t.wasOff(ids) })
+	}
+	if err == nil {
+		var now wire.Counts // clients that come back know these
+		err = c.write(context.Background(), nil, func(t *Tx) (err error) {
+			if c.companion, err = t.makeCompanion(); err == nil {
+				now, err = t.counts()
+			}
+			return err
+		})
+		c.counts = now // nobody else writes yet
 	}
 	if err != nil {
 		c.Close()
@@ -177,6 +189,7 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		return wire.Session{}, err
 	}
 	was, waits, merged, held := s.Status, s.Waits, s.Merged, s.holds()
+	chat, asked := s.Chat, s.asking.waits() != nil
 	s.spend(t.now)
 	if err := f(&s); err != nil {
 		return wire.Session{}, err
@@ -189,8 +202,16 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		s.Rests, s.asking, s.queued = 0, nil, false
 	}
 	s.Asks = s.asking.waits()
+	t.recount = t.recount || s.Status != was || s.Chat != chat || (s.Asks != nil) != asked
 	t.freed = t.freed || held && !s.holds()
-	settles, asks := "", ""
+	settles, asks, lead := "", "", ""
+	if s.Lead != nil {
+		b, err := json.Marshal(s.Lead)
+		if err != nil {
+			return wire.Session{}, err
+		}
+		lead = string(b)
+	}
 	if s.asking != nil {
 		b, err := json.Marshal(s.asking)
 		if err != nil {
@@ -206,8 +227,8 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		settles = string(b)
 	}
 	// The cost is what the steps say, also those that f has just counted.
-	if err := t.row("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,tries=?,asks=?,since=?,thinking=?,commands=?,waiting=?,counted=?,queued=?,late=? where id=? returning cost,unpriced",
-		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, s.Tries && s.Rests > 0, asks, s.Since, s.Spent.Thinking, s.Spent.Commands, s.Spent.Waiting, s.counted, s.queued, s.Late, id).Scan(&s.Cost, &s.Unpriced); err != nil {
+	if err := t.row("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,tries=?,asks=?,since=?,thinking=?,commands=?,waiting=?,counted=?,queued=?,late=?,follows=?,lead=? where id=? returning cost,unpriced",
+		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, s.Tries && s.Rests > 0, asks, s.Since, s.Spent.Thinking, s.Spent.Commands, s.Spent.Waiting, s.counted, s.queued, s.Late, s.follows, lead, id).Scan(&s.Cost, &s.Unpriced); err != nil {
 		return wire.Session{}, err
 	}
 	if err := t.event(wire.Event{Session: &s.Session}); err != nil {
@@ -255,11 +276,14 @@ func (t *Tx) hearAs(m wire.Message, key string, wake bool) (wire.Message, error)
 			step++ // the model is writing: it sees this at its next step
 		}
 		m.N, m.Step = s.Messages, step
-		if s.Kind == wire.Chat && s.Title == "" && role == "user" {
+		if s.Kind == wire.Chat && s.Title == "" && (role == "user" || role == wire.Companion) {
 			s.Title = heading(text)
 		}
 		if role == "user" {
 			s.clashes = 0
+		}
+		if s.Kind == wire.Companion && role != "user" && s.Status == wire.Stopped {
+			wake = false // only the person lets it go on
 		}
 		if wake {
 			s.Unfinished = false
@@ -268,7 +292,7 @@ func (t *Tx) hearAs(m wire.Message, key string, wake bool) (wire.Message, error)
 			s.Status, s.Error, s.landing, s.Waits = wire.Running, "", false, ""
 			t.wake = append(t.wake, id)
 			// In a new turn only what begins it counts, unless there is work of the one before.
-			if s.Automation == "" && (s.Kind == wire.Chat || s.Merged != "" || s.Branch == "") {
+			if s.Automation == "" && (talks(s.Kind) || s.Merged != "" || s.Branch == "") {
 				if _, err := t.exec("update sessions set led='' where id=? and led<>''", id); err != nil {
 					return err
 				}
@@ -339,10 +363,7 @@ func (c *Core) create(ctx context.Context, in wire.NewSession, automation string
 			return s, refuse("a chat works in no folder: its tasks do")
 		}
 		if in.Model == "" {
-			a, err := c.agent(ctx, "orchestrator")
-			if err == nil && a.Model == "" {
-				a, err = c.recommended(ctx, "orchestrator")
-			}
+			a, err := c.chatModel(ctx)
 			if err != nil {
 				return s, err
 			}
@@ -351,6 +372,8 @@ func (c *Core) create(ctx context.Context, in wire.NewSession, automation string
 				in.Effort = a.Effort
 			}
 		}
+	case wire.Companion:
+		return s, refuse("there is one companion, and Swarm made it: see GET /v1/companion")
 	default:
 		return s, refuse("there is no kind of session called %q", in.Kind)
 	}
@@ -380,6 +403,15 @@ func (c *Core) create(ctx context.Context, in wire.NewSession, automation string
 	return s, err
 }
 
+// chatModel is what new chats use.
+func (c *Core) chatModel(ctx context.Context) (wire.Agent, error) {
+	a, err := c.agent(ctx, "orchestrator")
+	if err == nil && a.Model == "" {
+		a, err = c.recommended(ctx, "orchestrator")
+	}
+	return a, err
+}
+
 // Send adds a message from the person and starts the agent if it is not
 // working. The same key gives back the same message.
 func (c *Core) Send(ctx context.Context, session string, in wire.NewMessage) (m wire.Message, err error) {
@@ -401,7 +433,7 @@ func (c *Core) Send(ctx context.Context, session string, in wire.NewMessage) (m 
 		if in.Spoken || in.GoesOn || in.CutAt != nil {
 			if s, err := scanSession(t.row(sessionCols+" where id=?", session)); err != nil {
 				return err
-			} else if s.Kind != wire.Chat {
+			} else if !talks(s.Kind) {
 				return refuse("only a chat can be spoken to")
 			}
 		}
@@ -413,7 +445,10 @@ func (c *Core) Send(ctx context.Context, session string, in wire.NewMessage) (m 
 
 // Stop ends the step that is running and keeps what it wrote so far.
 func (c *Core) Stop(ctx context.Context, session string) error {
-	return c.stop(ctx, session, errStopped)
+	if err := c.stop(ctx, session, errStopped); err != nil || session != c.companion {
+		return err
+	}
+	return c.rests(ctx)
 }
 
 // StopAll stops a chat with all of its tasks, or without a chat everything that
@@ -426,7 +461,7 @@ func (c *Core) StopAll(ctx context.Context, chat string) (stopped int, err error
 		if err != nil {
 			return 0, err
 		}
-		if s.Kind != wire.Chat {
+		if !talks(s.Kind) {
 			return 0, Refused{fmt.Errorf("%s is not a chat", chat)}
 		}
 		which, args = " and (id=? or chat=?)", append(args, chat, chat)
@@ -443,6 +478,9 @@ func (c *Core) StopAll(ctx context.Context, chat string) (stopped int, err error
 	}
 	// A task that ends just now wakes its chat, and a chat that is about to stop can
 	// still start a task. So it looks again until nothing works.
+	if chat == "" || chat == c.companion { // the companion begins nothing by itself either
+		defer func() { err = errors.Join(err, c.rests(ctx)) }()
+	}
 	seen := map[string]bool{}
 	for {
 		var ids []string
@@ -527,6 +565,9 @@ func (c *Core) SetSetting(ctx context.Context, s wire.Setting) error {
 		return t.setting(s)
 	})
 	c.nudge(free...)
+	if err == nil && (s.Key == "orchestrator" || s.Key == wire.InUse) {
+		c.nudge(c.companion) // it can wait for the model from before
+	}
 	if s.Key == "checks" || s.Key == "tasks" || s.Key == wire.InUse {
 		c.judge.Forget()
 	}
@@ -609,6 +650,9 @@ func (c *Core) checkModel(ctx context.Context, a wire.Agent) error {
 
 // SetModel chooses what a session uses from its next step on.
 func (c *Core) SetModel(ctx context.Context, id string, a wire.Agent) (s wire.Session, err error) {
+	if a.Model == "" && id == c.companion {
+		return c.followAgain(ctx)
+	}
 	if a.Model == "" {
 		return s, refuse("choose a model for the session")
 	}
@@ -625,7 +669,7 @@ func (c *Core) SetModel(ctx context.Context, id string, a wire.Agent) (s wire.Se
 			if rested = !slices.Contains(names, s.Model) && s.Rests > 0; rested { // it waited for the old one
 				s.Rests, s.Error = 0, ""
 			}
-			s.Model, s.Effort = a.Model, a.Effort
+			s.Model, s.Effort, s.follows = a.Model, a.Effort, false
 			return nil
 		})
 		return err
@@ -641,7 +685,10 @@ func (t *Tx) setting(s wire.Setting) error {
 		return err
 	}
 	t.rouse = t.rouse || s.Key == Pause
-	return t.event(wire.Event{Setting: &s})
+	if err := t.event(wire.Event{Setting: &s}); err != nil || s.Key != "orchestrator" && s.Key != wire.InUse {
+		return err
+	}
+	return t.follow()
 }
 
 // prune forgets old events, a little at a time.

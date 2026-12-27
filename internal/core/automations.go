@@ -226,7 +226,7 @@ func (t *Tx) check(a *wire.Automation) (err error) {
 	switch {
 	case err != nil:
 		return err
-	case chat.Kind != wire.Chat:
+	case !talks(chat.Kind):
 		return refuse("%s is not a chat", a.Chat)
 	case chat.Automation != "":
 		return refuse("a run of an automation cannot make automations")

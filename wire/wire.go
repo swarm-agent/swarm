@@ -19,6 +19,8 @@ const (
 const (
 	Chat = "chat" // the person talks to the Orchestrator
 	Task = "task" // an agent that does one thing in a project
+	// Companion is the one session that runs chats for the person. A message with this role is from it.
+	Companion = "companion"
 )
 
 // Update is the role of a message from Swarm itself, such as the end of a task.
@@ -42,6 +44,7 @@ type Session struct {
 	Waits       string `json:"waits,omitempty"`      // why finished work cannot go in yet; Swarm goes on trying
 	Unfinished  bool   `json:"unfinished,omitempty"` // the agent ended without finishing, for example with a question
 	Automation  string `json:"automation,omitempty"` // whose run this is, or belongs to
+	Lead        *Lead  `json:"lead,omitempty"`       // of a chat: what the companion has to do with it, if anything
 	Status      string `json:"status"`
 	Error       string `json:"error,omitempty"`
 	Rests       int64  `json:"rests,omitempty"`    // until when a running agent waits, because the plan is used up or the service is too busy; error says why
@@ -57,6 +60,11 @@ type Session struct {
 	Late        bool   `json:"late,omitempty"`     // that was done
 	Created     int64  `json:"created"`            // milliseconds since 1970, like every time here
 	Updated     int64  `json:"updated"`
+}
+
+// Lead says what the companion has to do with a chat.
+type Lead struct {
+	Started bool `json:"started,omitempty"` // it began the chat
 }
 
 // Spent is the time that a session was running, in milliseconds. Together the parts are all
@@ -200,7 +208,7 @@ type Message struct {
 	N          int    `json:"n"`
 	Step       int    `json:"step"`
 	Try        int    `json:"try,omitempty"`
-	Role       string `json:"role"`            // user, assistant, tools or update
+	Role       string `json:"role"`            // user, assistant, tools, update or companion
 	Model      string `json:"model,omitempty"` // who wrote it, if a model did
 	Text       string `json:"text,omitempty"`
 	Think      string `json:"think,omitempty"`
@@ -278,6 +286,7 @@ type Event struct {
 	Project     *Project     `json:"project,omitempty"`
 	Environment *Environment `json:"environment,omitempty"`
 	Automation  *Automation  `json:"automation,omitempty"`
+	Counts      *Counts      `json:"counts,omitempty"`
 	Gone        *Gone        `json:"gone,omitempty"`
 }
 

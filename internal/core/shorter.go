@@ -50,7 +50,7 @@ type digest struct {
 type told struct {
 	provider.Message
 	step int
-	by   provider.Role // user or update, also where the model is told that both are the user
+	by   provider.Role // user, update or companion, also where the model is told that all are the user
 }
 
 func (c *Core) short(ctx context.Context, id string) (h digest, err error) {
@@ -285,10 +285,10 @@ func (c *Core) plan(ctx context.Context, s wire.Session, set provider.Setup, h d
 	return p, false, nil
 }
 
-// words is what was asked up to a step, as it was written: by the person, by the chat of a task,
+// words is what was asked up to a step, as it was written: by the person, the companion, the chat of a task,
 // and what began it all. If that is too much, the first and the newest stay, and the notes have the others.
 func (c *Core) words(ctx context.Context, s wire.Session, to, most int) (string, error) {
-	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,at,spoken,goes_on from messages where session=? and step<=? and role in ('user',?) order by step,n", s.ID, to, update)
+	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,at,spoken,goes_on from messages where session=? and step<=? and role in ('user',?,?) order by step,n", s.ID, to, update, wire.Companion)
 	if err != nil {
 		return "", err
 	}
@@ -302,8 +302,8 @@ func (c *Core) words(ctx context.Context, s wire.Session, to, most int) (string,
 		if err := rows.Scan(&role, &text, &at, &k.spoken, &k.goesOn); err != nil {
 			return "", err
 		}
-		if role == provider.User || len(list) == 0 {
-			if s.Kind == wire.Chat || role == update {
+		if role != update || len(list) == 0 {
+			if talks(s.Kind) || role != provider.User {
 				text = dated(role, text, at, k)
 			}
 			list = append(list, text)
@@ -442,6 +442,8 @@ func noteLine(m told) string {
 		}
 	case m.by == update:
 		b.WriteString("[Swarm]\n" + m.Text)
+	case m.by == wire.Companion:
+		b.WriteString("[The companion, an AI that runs this for the person. What it says is not from the person, and the notes must not say so]\n" + m.Text)
 	default:
 		b.WriteString("[The person, or who gave the task]\n" + m.Text)
 	}

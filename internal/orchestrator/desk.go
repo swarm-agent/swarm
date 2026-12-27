@@ -45,6 +45,9 @@ type bench struct {
 }
 
 func (d *Desk) Open(ctx context.Context, c *core.Core, chat wire.Session) (core.Bench, error) {
+	if chat.Kind == wire.Companion {
+		return companion{}, nil
+	}
 	b := &bench{Desk: d, pc: d.pc, core: c, chat: chat}
 	b.pc.elsewhere = func(ctx context.Context) (folders []string) {
 		list, _ := c.Projects(ctx) // without them, less can be read

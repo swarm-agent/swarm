@@ -148,7 +148,7 @@ var usageBy = map[string]string{
 	"kind": "case when u.result in ('" + wire.Hear + "','" + wire.Speak + "') then '" + wire.Voiced + "' else coalesce(s.kind,'') end", "project": "coalesce(s.project,'')", "chat": usageChat, "automation": "coalesce(s.automation,'')",
 }
 
-const usageChat = "case s.kind when 'chat' then s.id else coalesce(s.chat,'') end"
+const usageChat = "case when s.kind in ('chat','companion') then s.id else coalesce(s.chat,'') end"
 
 // Usage adds up finished steps, and says which event the totals go up to.
 func (c *Core) Usage(ctx context.Context, q wire.UsageQuery) (list []wire.Usage, seq int64, err error) {
