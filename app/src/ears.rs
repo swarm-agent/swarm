@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use crate::echo::Echo;
+use crate::echo::{Echo, LATEST};
 use crate::finished::voiced::{VOICE, Voiced};
 use crate::reel::How;
 
@@ -19,7 +19,7 @@ const OVER: (u32, u32) = (7, 12);
 /// Right after Swarm less is enough: a short answer is one word.
 const AFTER: (u32, u32) = (6, 8);
 /// Swarm's voice can come out of the microphone this long after it was played.
-const LATE: Duration = Duration::from_millis(1200);
+const LATE: Duration = Duration::from_millis(LATEST as u64);
 /// A pause in what Swarm says is no end.
 const REST: Duration = Duration::from_millis(1000);
 /// What was heard so long before a voice was noticed goes along with it: the beginning of the first word.
@@ -83,7 +83,9 @@ const MOST: i16 = 32_000;
 const CUT: usize = 3;
 const DOUBT: Duration = Duration::from_secs(30);
 /// So long after the loudspeaker became silent all that is heard is the person's, if at least so many pieces of 16 milliseconds are a voice.
+/// With an echo that is later it is so long after the last of that instead.
 const GOES: Duration = Duration::from_millis(600);
+const GONE_BY: Duration = Duration::from_millis(200);
 const VOICED: u32 = 6;
 
 pub enum News {
@@ -242,7 +244,8 @@ impl Ears {
         match () {
             _ if self.is_apart() || !self.noticed || gone => Whose::Persons,
             // What was heard before the voice comes along with it, so while Swarm speaks this is not enough if the echo is not known.
-            _ if self.after >= VOICED && (!doubt || !self.plays(now)) => Whose::Persons,
+            // A pause in what it says is not enough either: that voice was in an earlier silence.
+            _ if self.after >= VOICED && (!doubt || !self.plays(now) && self.silence.is_some()) => Whose::Persons,
             _ if self.trusted && !doubt => Whose::Maybe,
             _ => Whose::Nobody,
         }
@@ -371,7 +374,8 @@ impl Ears {
         }
         // Swarm's last words can come late.
         let own = echoes && !plays && !self.apart && !self.open && speaks && self.leak.likeness(self.echo.delay()) >= SAME;
-        if self.silence.is_some_and(|s| now >= s + GOES) {
+        let goes = GOES.max(Duration::from_millis(self.echo.delay().max(0) as u64) + GONE_BY);
+        if self.silence.is_some_and(|s| now >= s + goes) {
             self.after += voiced;
         }
         if voiced > 0 && !echoes {
@@ -508,7 +512,7 @@ impl Ears {
 /// long a piece of it, with what was played up to so much earlier.
 const FOURTH: usize = 4;
 const LOOKS: usize = SECOND / FOURTH * 35 / 100;
-const BACK: usize = SECOND / FOURTH * 115 / 100;
+const BACK: usize = SECOND / FOURTH * LATEST / 1000;
 /// The delay is known, and what a room adds to it, in milliseconds. Two voices are always a little alike, if one looks
 /// at many delays.
 const AROUND: (i32, i32) = (16, 60);

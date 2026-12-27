@@ -286,7 +286,7 @@ over Swarm's, `reel.rs` makes Swarm softer or silent, and `over.rs` decides from
 The microphone has what a real one gave: an offset of 0.043 of full scale that wanders by up to 0.005 from second to second, and rumble below 20 Hz. Who hears words does not hear that. `deep.rs` takes both out of all
 that the app gets from a microphone, before anything else. Without that Swarm became silent for nothing 90 to 200 times in 5 minutes in all cases but the overdriven one, also with headphones. The numbers here are with this microphone and `deep.rs`.
 
-In the last case the echo comes later than `echo.rs` looks for it, which is about 1.15 seconds, so Swarm hears itself and sends its own words. The inaudible echo is at -73 dB, under the noise of the microphone, which is at -65.
+Swarm's voice can come out of the microphone up to 1.5 seconds after it was played: `LATEST` in `echo.rs`. If it is later, Swarm hears itself and sends its own words. The inaudible echo is at -73 dB, under the noise of the microphone, which is at -65.
 In that case and in the one with 1300 milliseconds the time is all of the way from the app to the loudspeaker and back; in the others the loudspeaker holds 80 milliseconds more.
 
 In one case the microphone is overdriven: the echo is 250 milliseconds late and 6 decibels louder than the person, and the sum of both is cut off at the largest number of 16 bits. There who hears also makes wrong words of what is not clear of Swarm's voice.
@@ -299,14 +299,14 @@ became softer or silent for nothing:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | wanted | 1 of 55 with headphones and as loud | 1 | 5 | 0 | 0.5 | 1.2 | 1.2 |
 | headphones | 0 of 55 | 0 | 0 | 0 | 0.4 (1.3) | 1.0 (1.9) | 0.8 (1.3) |
-| good, as loud | 1 of 55 | 0 | 0 | 0 | 0.9 (3.2) | 1.0 (2.9) | 0.9 (3.2) |
-| good, 10 dB louder | 37 of 55 | 0 | 3.2 | 0 | 0.8 (2.2) | 1.9 (1.9) | 1.3 (2.2) |
-| network, as loud | 4 of 55 | 2.2 | 3.2 | 0.2 | 1.3 (3.3) | 1.2 (3.1) | 1.9 (3.3) |
-| network, 6 dB louder | 30 of 55 | 4.0 | 5.8 | 0 | 0.7 (3.3) | 2.0 (3.0) | 2.1 (3.3) |
-| network, 12 dB louder | 48 of 55 | 7.2 | 12.2 | 0 | 1.1 (2.3) | 2.0 (2.0) | 2.4 (2.4) |
-| overdriven, 6 dB louder | 55 of 55 | 1.8 | 16.2 | 0 | - | - | - |
+| good, as loud | 2 of 55 | 0 | 0 | 0 | 0.9 (3.2) | 1.0 (2.9) | 0.9 (3.2) |
+| good, 10 dB louder | 39 of 55 | 0 | 3.5 | 0 | 1.0 (2.2) | 1.9 (1.9) | 1.3 (2.2) |
+| network, as loud | 4 of 55 | 2.2 | 4.2 | 0 | 1.1 (3.3) | 1.2 (3.0) | 1.9 (3.3) |
+| network, 6 dB louder | 24 of 55 | 5.8 | 8.0 | 0 | 0.9 (3.0) | 2.0 (3.0) | 1.5 (2.3) |
+| network, 12 dB louder | 51 of 55 | 7.2 | 12.0 | 0 | 1.4 (2.3) | 2.0 (2.0) | 2.3 (2.3) |
+| overdriven, 6 dB louder | 55 of 55 | 2.2 | 19.0 | 0 | - | - | - |
 | inaudible, 985 ms late | 0 of 55 | 0 | 0 | 0 | 1.2 (2.1) | 1.8 (2.7) | 1.6 (2.1) |
-| 1300 ms late, as loud | 12 of 55 | 70.8 | 18.5 | 27.2 | 1.9 (7.0) | 2.1 (4.0) | 2.4 (7.0) |
+| 1300 ms late, as loud | 3 of 55 | 0 | 0 | 0 | 1.6 (4.0) | 2.1 (4.0) | 1.9 (3.1) |
 
 What would be sent, and after how many seconds it does not listen any more while it speaks, in each of the four runs:
 
@@ -314,18 +314,18 @@ What would be sent, and after how many seconds it does not listen any more while
 | --- | --- | --- | --- | --- |
 | wanted | 0 | 0 | never, overdriven 60 | never with headphones and as loud |
 | headphones | 0 of 0, 0 of 56 | 0 | never | never |
-| good, as loud | 0 of 0, 0 of 57 | 0 | never | never |
-| good, 10 dB louder | 0 of 0, 0 of 23 | 2 | never | 54, 78, 76, 83 |
-| network, as loud | 1 of 1, 0 of 57 | 7 | 124 in one | 197, 204, 169 in three |
-| network, 6 dB louder | 0 of 0, 0 of 29 | 2 | 285, 69, 127 in three | 65, 163, 137, 74 |
-| network, 12 dB louder | 0 of 0, 0 of 9 | 2 | 128, 65, 182, 124 | 62, 67, 54, 33 |
-| overdriven, 6 dB louder | 0 of 0, 0 of 3 | 0 | 21, 17, 37, 22 | 17, 16, 31, 33 |
+| good, as loud | 0 of 0, 0 of 57 | 0 | never | 267 in one |
+| good, 10 dB louder | 0 of 0, 0 of 20 | 2 | never | 52, 78, 76, 83 |
+| network, as loud | 0 of 0, 0 of 54 | 4 | 245, 124 in two | 197, 193, 159 in three |
+| network, 6 dB louder | 0 of 0, 0 of 36 | 4 | 184, 182, 69, 127 | 65, 122, 137, 221 |
+| network, 12 dB louder | 0 of 0, 0 of 11 | 0 | 66, 181, 182, 124 | 62, 67, 54, 33 |
+| overdriven, 6 dB louder | 0 of 0, 0 of 6 | 0 | 21, 17, 37, 22 | 17, 16, 31, 33 |
 | inaudible, 985 ms late | 0 of 0, 0 of 56 | 0 | never | never |
-| 1300 ms late, as loud | 109 of 109, 13 of 64 | 19 | 22, 21, 19, 21 | 114, 33, 18, 21 |
+| 1300 ms late, as loud | 0 of 0, 0 of 55 | 1 | never | never |
 
-- Swarm must never send its own words, and words alone do not always say whose they are: "I want to" was made of its voice. So with a loudspeaker the sound has to say it too, in `Ears::whose`. Until Swarm was noticed in the microphone at all, every word is the person's. Words count if the echo is known and not louder than the person, or if there was a voice after the loudspeaker had been silent for 0.6 seconds. If the echo is
+- Swarm must never send its own words, and words alone do not always say whose they are: "I want to" was made of its voice. So with a loudspeaker the sound has to say it too, in `Ears::whose`. Until Swarm was noticed in the microphone at all, every word is the person's. Words count if the echo is known and not louder than the person, or if there was a voice after the loudspeaker had been silent for 0.6 seconds, or with a late echo for 0.2 more than that is late. If the echo is
   louder and known, a word that says stop is enough while Swarm is silent for a voice, unless it sounds like one that Swarm just said. If the echo is cut off, no word counts for 30 seconds while Swarm speaks. The words that would have stopped it count as one time for nothing, so it soon does not listen any more.
-- When a network jumps, the echo is somewhere else for a moment, and Swarm's words can pass as the person's until that is noticed. That is the one message in "network, as loud".
+- Swarm's words passed as the person's once in "network, as loud" with a shorter `LATEST`, 5 seconds after a jump of the network, while the echo was taken as known. Probably it was somewhere else by then. It did not happen in these runs, but nothing rules it out.
 - In the case with wrong words, "no" and "wait" are among them, so a word that says stop can be Swarm's own there.
 
 - When Swarm stops only for words of its own, the person was missed.

@@ -1,6 +1,6 @@
 //! Takes what the loudspeaker plays out of what the microphone hears, so that Swarm does not hear
 //! itself while the person can talk over it. The work is done by AEC3 of WebRTC, in Rust. It finds out by
-//! itself how late the microphone is, up to a second. Nothing here knows about a device or a window.
+//! itself how late the microphone is, up to `LATEST`. Nothing here knows about a device or a window.
 
 use std::collections::VecDeque;
 use std::time::Instant;
@@ -13,8 +13,10 @@ use sonora_common_audio::push_sinc_resampler::PushSincResampler;
 
 /// Samples a second of the microphone. What is played can have another rate.
 pub const RATE: u32 = 16_000;
-/// How late the microphone may be: each of them looks at 0.096 seconds more. WebRTC has 5.
-const FILTERS: usize = 12;
+/// So many milliseconds after it was played Swarm's voice can come out of the microphone.
+pub const LATEST: usize = 1500;
+/// Each of them looks at 96 milliseconds more. WebRTC has 5.
+const FILTERS: usize = LATEST.div_ceil(96);
 /// What is played is brought to the other rate in parts of a second.
 const PARTS: u32 = 100;
 /// So much more than the loudspeaker holds may wait here: the microphone gives its sound in pieces.
