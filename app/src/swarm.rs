@@ -401,8 +401,17 @@ pub enum News {
     /// Swarm does not answer any more. It is asked again until it does.
     Lost,
     /// The connection was lost and is there again, or Swarm says that too much was
-    /// missed: load everything again.
-    Reload,
+    /// missed: this is everything, read again. What the stream tells after it is newer.
+    Reload(Result<All, String>),
+}
+
+/// The sessions with the number to follow from, and all that does not belong to one of them.
+pub struct All {
+    pub sessions: Vec<Session>,
+    pub seq: i64,
+    pub projects: Vec<Project>,
+    pub settings: Vec<Setting>,
+    pub automations: Vec<Automation>,
 }
 
 /// Nothing was asked.
@@ -568,6 +577,13 @@ impl Api {
         Ok((list, v["seq"].as_i64().unwrap_or(0)))
     }
 
+    /// The sessions come first, with the number to follow from: what changes while the rest
+    /// is read comes with the stream.
+    pub fn all(&self) -> Result<All, String> {
+        let (sessions, seq) = self.sessions()?;
+        Ok(All { sessions, seq, projects: self.projects()?, settings: self.settings()?, automations: self.automations()? })
+    }
+
     pub fn automations(&self) -> Result<Vec<Automation>, String> {
         self.field("/automations", "automations")
     }
@@ -648,7 +664,9 @@ impl Api {
         let mut missed = 0;
         while !stop.load(Ordering::Relaxed) {
             if let Ok((200, r)) = self.ask("GET", &format!("/events?after={seq}&text=all"), None) {
-                if std::mem::take(&mut missed) > 0 && to.unbounded_send(News::Reload).is_err() {
+                // All is read here, while the stream waits: an answer that comes beside it could be older
+                // than what the stream has told, and would stay.
+                if std::mem::take(&mut missed) > 0 && to.unbounded_send(News::Reload(self.all())).is_err() {
                     return;
                 }
                 for line in r.lines() {
@@ -660,7 +678,7 @@ impl Api {
                         seq = id.trim().parse().unwrap_or(seq);
                     } else if let Some(data) = line.strip_prefix("data:") {
                         let Ok(f) = serde_json::from_str::<Frame>(data) else { continue };
-                        let news = if f.reset { News::Reload } else { News::Frame(f) };
+                        let news = if f.reset { News::Reload(self.all()) } else { News::Frame(f) };
                         if to.unbounded_send(news).is_err() {
                             return;
                         }

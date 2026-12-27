@@ -484,10 +484,8 @@ impl Swarm {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
-        // The sessions come first, with the number to follow from: what changes while the rest
-        // is read comes with the stream.
-        self.ask(cx, |api| Ok((api.sessions()?, api.projects()?, api.settings()?, api.automations()?)), |s, got, cx| {
-            let Some(((sessions, seq), projects, settings, automations)) = s.fail(got) else { return };
+        self.ask(cx, |api| api.all(), |s, got, cx| {
+            let Some(All { sessions, seq, projects, settings, automations }) = s.fail(got) else { return };
             s.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
             (s.world.projects, s.world.automations, s.world.sessions) = (projects, automations, sessions);
             s.world.sort_automations();
@@ -615,11 +613,11 @@ impl Swarm {
                         News::Lost if !s.is_up() || s.place.trial => {}
                         News::Lost if s.place.server.is_none() => s.turn(Line::Off),
                         News::Lost => s.turn(Line::Lost(format!("Swarm on {} does not answer.", s.place.name()))),
-                        News::Reload => {
+                        News::Reload(got) => {
                             if !s.is_up() {
                                 s.line = Line::Up(s.home.clone());
                             }
-                            s.reload(cx)
+                            s.reload(got, cx)
                         }
                     }
                     cx.notify();
@@ -633,21 +631,19 @@ impl Swarm {
         .detach();
     }
 
-    fn reload(&mut self, cx: &mut Context<Self>) {
-        self.ask(cx, |api| Ok((api.projects()?, api.settings()?, api.automations()?, api.sessions()?.0)), |s, got, cx| {
-            let Some((projects, settings, automations, sessions)) = s.fail(got) else { return };
-            // What went wrong while the way was lost is over.
-            s.problem.clear();
-            s.refused.clear();
-            s.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
-            (s.world.projects, s.world.automations, s.used) = (projects, automations, true);
-            s.world.sort_automations();
-            for x in sessions {
-                s.session(x);
-            }
-            s.read_messages(cx);
-            s.read_voiced(cx);
-        });
+    fn reload(&mut self, got: Result<All, String>, cx: &mut Context<Self>) {
+        let Some(All { sessions, projects, settings, automations, .. }) = self.fail(got) else { return };
+        // What went wrong while the way was lost is over.
+        self.problem.clear();
+        self.refused.clear();
+        self.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
+        (self.world.projects, self.world.automations, self.used) = (projects, automations, true);
+        self.world.sort_automations();
+        for x in sessions {
+            self.session(x);
+        }
+        self.read_messages(cx);
+        self.read_voiced(cx);
     }
 
     /// The stream only tells what changes from now on. What the agents do already is in
