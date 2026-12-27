@@ -229,7 +229,7 @@ func (t *Tx) tellCompanion() error {
 	if len(news) == 0 {
 		return nil
 	}
-	text := "This happened in your threads:\n\n" + strings.Join(news, "\n\n") + "\n\nThe person did not write this and may not be here. Look at it as your rules say. End with what they have to know, in a few short sentences, or if there is nothing, with exactly: " + Nothing
+	text := "This happened in your threads:\n\n" + strings.Join(news, "\n\n") + "\n\nThe person did not write this and may not be here. Look at it as your rules say. End with what they have to know, in a few short sentences. " + ifNothing
 	if _, err := t.hear(id, update, "", text, true); err != nil {
 		return err
 	}
@@ -297,7 +297,7 @@ func (t *Tx) saidBy(s *sessionRow, m *wire.Message, failed error) error {
 	said := strings.TrimSpace(m.Text)
 	if failed != nil {
 		said = "It could not go on: " + failed.Error()
-	} else if m.Quiet = strings.HasSuffix(strings.TrimRight(said, ".*_ "), strings.TrimSuffix(Nothing, ".")); m.Quiet {
+	} else if m.Quiet = saysNothing(said); m.Quiet {
 		return nil
 	}
 	if failed == nil {

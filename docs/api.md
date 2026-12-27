@@ -301,7 +301,7 @@ limit for plans or money at the provider that it uses. Then `held` in `GET /v1/c
 
 - **News.** `news` of its session is the number of its last message that is for the person. If it is above the last one they saw, there is something new. Swarm sends
   the message to their devices too if it was woken and they did not ask.
-- **Quiet turns.** If nothing matters, its turn ends with a message that has `quiet`. Leave out all from the `update` that began the turn up to it. While such a turn goes on, show at most that it
+- **Quiet turns.** If nothing matters, its turn ends with a message that has `quiet`: it says "Nothing to report." and nothing else. With any other word beside that it is news. Leave out all from the `update` that began the turn up to it. While such a turn goes on, show at most that it
   works: whether it is for the person is known at the end.
 - **A risky command** in a thread is in `asks` of the task that waits, as always. The companion only tells of it. Show the command itself with the buttons: only
   `POST /v1/sessions/{id}/answer` by the person allows it.

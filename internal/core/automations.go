@@ -33,8 +33,16 @@ const (
 	planBack = 5 * time.Hour
 
 	// Nothing is what a run says when the person does not have to know anything.
-	Nothing = "Nothing to report."
+	Nothing   = "Nothing to report."
+	ifNothing = "If there is nothing, answer with only these words, and nothing before or after them: " + Nothing
 )
+
+// saysNothing says whether that is all of a text, whatever stops, stars and spaces are around it. The person does not
+// see such a text, so with any other word it is news.
+func saysNothing(text string) bool {
+	const marks = ".*_ \t\r\n"
+	return strings.Trim(text, marks) == strings.Trim(Nothing, marks)
+}
 
 // Pause is the setting that stops all automations: {"paused":true}.
 const Pause = "automations"
@@ -551,7 +559,7 @@ func brief(a wire.Automation, in arrived) string {
 	if a.Said != "" {
 		s += "\n\nThe last run, " + time.UnixMilli(a.LastAt).Format("Monday 2 January 15:04") + ", ended with this. Do not repeat what is already done or known:\n" + Quote(a.Said)
 	}
-	return s + "\n\nEnd with what the person has to know, in three short sentences at most. If there is nothing, answer with exactly: " + Nothing
+	return s + "\n\nEnd with what the person has to know, in three short sentences at most. " + ifNothing
 }
 
 // begins notes that a run begins, and when the next one does. The run was told what had
@@ -733,7 +741,7 @@ func (t *Tx) ran(id string, s wire.Session) error {
 		return err
 	}
 	state := wire.News
-	if said = strings.TrimSpace(said); said == "" || strings.HasSuffix(said, Nothing) {
+	if said = strings.TrimSpace(said); said == "" || saysNothing(said) {
 		state = wire.Quiet
 	}
 	if run.Unfinished {

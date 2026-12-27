@@ -620,7 +620,7 @@ func automations() {
 
 	// Each run is a task. A quiet one tells nobody, a failure the chat, and the third stops it.
 	heard := len(w.updates(c))
-	tasks("say=All+good.+Nothing+to+report.")
+	tasks("say=Nothing+to+report.")
 	job := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "Nightly check", Note: "check it", Chat: c, Project: "One", At: soon(200), Every: day}))
 	if a := w.ended(job.ID, 1); a.State != wire.Quiet || a.At != job.At+day && a.At-job.At < 22*60*minute {
 		Wrong("a quiet run ended as %+v", a)
@@ -654,6 +654,24 @@ func automations() {
 	if a := Must(w.C.ChangeAutomation(bg, job.ID, wire.AutomationChange{Paused: new(bool)})); a.Paused || a.Failed != 0 || a.Why != "" {
 		Wrong("going on after a pause made it %+v", a)
 	}
+
+	// Whatever else a run says is news, also before or after those words.
+	words := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "Words", Note: "x", Chat: c, Project: "One", At: soon(day), Every: day, Most: 100}))
+	n, news := 0, 0
+	for text, quiet := range ends {
+		tasks("say=" + url.QueryEscape(text))
+		heard, n = len(w.updates(c)), n+1
+		Must(w.C.RunAutomation(bg, words.ID))
+		state := wire.Quiet
+		if !quiet {
+			state, heard, news = wire.News, heard+1, news+1
+		}
+		if a := w.ended(words.ID, n); a.State != state || len(w.updates(c)) != heard {
+			Wrong("a run that said %q ended as %q, and the chat heard %d things, not %d", text, a.State, len(w.updates(c)), heard)
+		}
+	}
+	w.until("the person is told of the news", func() bool { return strings.Count(w.Log(), "to the person: Words has news") >= news })
+	Must(0, w.C.DeleteAutomation(bg, words.ID))
 
 	// No two runs at once, a limit for each day, and a pause for all.
 	tasks("tokens=200&rate=100")

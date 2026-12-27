@@ -89,7 +89,8 @@ By the clock it runs once, at a fixed interval, or on chosen days at one time. W
 Swarm was off is done once and not made up for. Each run and the next time are saved
 together, so a crash never doubles or loses one.
 
-- **Quiet.** A run ends with what the person has to know, or with "Nothing to report." Only
+- **Quiet.** A run ends with what the person has to know, or with "Nothing to report." and no other word: with
+  anything else beside it, it is news. Only
   news, questions and failures reach the person: on the desktop, on the page Automations, and
   as a line in the chat where it was made. That line does not wake the chat.
 - **No repeats.** Each run is told what the last one ended with.

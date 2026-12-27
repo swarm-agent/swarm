@@ -32,6 +32,7 @@ func attends() {
 	me := client.AsCompanion{C: w.C}
 	id := w.now().Session.ID
 	t := w.sendsBack(id)
+	w.isQuiet(id)
 	w.limits(me, id, t)
 	w.together(me, id)
 	w.stopped(me, id)
@@ -78,7 +79,7 @@ func (w *world) sendsBack(id string) string {
 		return ""
 	}
 	t := list[0].ID
-	w.plays(id, [][][]provider.Call{{{call("read_thread", in{"thread": t})}, {call("write_thread", in{"thread": t, "text": "Nobody can buy yet"})}}}, quietly, "The shop is done.")
+	w.plays(id, [][][]provider.Call{{{call("read_thread", in{"thread": t})}, {call("write_thread", in{"thread": t, "text": "Nobody can buy yet"})}}}, "**"+quietly+"**", "The shop is done. "+quietly) // the last is news, whatever it ends with
 	got := w.hears(id, 2)
 	if !strings.Contains(got[0], "The thread "+t+`, "Shop", has ended`) || !strings.Contains(got[0], "4 more times") || !strings.Contains(got[0], "> ") || !strings.Contains(got[1], "3 more times") {
 		Wrong("the companion was told %q", got)
@@ -94,15 +95,41 @@ func (w *world) sendsBack(id string) string {
 	if len(ends) != 3 || ends[0].Quiet || !ends[1].Quiet || ends[2].Quiet || w.now().Session.News != ends[2].N || !read {
 		Wrong("the companion read the thread: %v, and ended with %+v, news %d", read, ends, w.now().Session.News)
 	}
-	if n := w.toldNews(); n != 1 {
-		Wrong("the person was told %d times, not once", n)
-	}
+	// Swarm shows a message outside the app beside its work, so it can be a moment later than the end of the turn.
+	w.until("the person is told", func() bool { return w.toldNews() > 0 })
 	Must(w.C.SetModel(bg, id, wire.Agent{Model: "script/tokens=1"}))
 	Must(w.C.Send(bg, id, "", "what is going on"))
 	if a := w.last(id).Text; !strings.Contains(a, "Your threads:\n- "+t+` "Shop": ended; since `) || !strings.Contains(a, "cost $0.00") || !strings.Contains(a, "\nwhat is going on") {
 		Wrong("the companion did not know how things are: %s", a)
 	}
+	time.Sleep(500 * time.Millisecond) // one too many would be late too
+	if n := w.toldNews(); n != 1 {
+		Wrong("the person was told %d times, not once", n)
+	}
 	return t
+}
+
+// ends are the last words of a turn, and whether they are nothing for the person.
+var ends = map[string]bool{
+	quietly:                                        true,
+	"Nothing to report":                            true,
+	"**Nothing to report.**":                       true,
+	"_Nothing to report_.\n":                       true,
+	"The backup failed. " + quietly:                false,
+	"The backup failed.\n\n**Nothing to report.**": false,
+	quietly + " But the backup failed.":            false,
+	"Nothing to report, but the backup failed.":    false,
+}
+
+func (w *world) isQuiet(id string) {
+	for text, quiet := range ends {
+		w.plays(id, nil, text)
+		was := w.now().Session.News
+		m := w.saysTo(id, "how is the backup")
+		if now := w.now().Session.News; m.Quiet != quiet || !quiet && now != m.N || quiet && now != was {
+			Wrong("the companion said %q: quiet is %v, and its news went from %d to %d", m.Text, m.Quiet, was, now)
+		}
+	}
 }
 
 // limits: five messages without the person, and nothing while automations are paused.

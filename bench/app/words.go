@@ -108,6 +108,21 @@ func (p *person) wordsAt(s *picture, tone [4]uint32, color uint32) (list []word)
 	return
 }
 
+// slides says whether the lines are on their way to other places, as they are for a moment when one more comes. Then what
+// wordsAt takes for a line has parts of two. Where they rest, nothing is on the edge between two.
+func (p *person) slides(s *picture, tone [4]uint32) bool {
+	high := letters(p.view.Dx()) * 1.16
+	for line := range 5 {
+		y := int(float64(p.view.Max.Y-lastLine) - high*float64(line))
+		for x := left.Dx() + 5; x < p.view.Dx()-right.Dx()-5; x++ {
+			if apart(s.at(x, y), tone[0]) > 40 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // uses is how much of one core the app takes for a while, in percent.
 func (p *person) uses(long time.Duration) float64 {
 	ticks := func() (n float64) {
@@ -267,6 +282,9 @@ func (p *person) lightsUp() {
 		shaped = shaped || s.hasShape(p.view)
 		if len(list) != len(all) {
 			return seen > 20
+		}
+		if p.slides(s, tone) {
+			return false
 		}
 		lit := 0
 		for _, w := range list {
