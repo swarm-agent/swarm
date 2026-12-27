@@ -19,6 +19,10 @@ rten = { version = "=0.28.0", default-features = false, features = ["onnx_format
 rten-tensor = "=0.28.0"
 earshot = "=1.2.2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# For the key from any program. GPUI has it already.
+x11rb = { version = "0.13.2", features = ["xkb"] }
+
 [dev-dependencies]
 # Reads the clips of bench/finished, and recorded speech for examples/echo.rs.
 claxon = "0.4"

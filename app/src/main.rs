@@ -14,6 +14,7 @@ mod finished;
 mod growing;
 mod heard;
 mod home;
+mod hotkey;
 mod kit;
 mod louder;
 mod mode;
@@ -158,6 +159,7 @@ fn main() {
         let app = |window: &mut gpui::Window, cx: &mut gpui::Context<app::App>| {
             let app = app::App::new(place, servers, once, window, cx);
             app.watch_program(cx);
+            app.watch_key(window, cx);
             if let Some(from) = arrival {
                 app.arrive(from, window, cx);
             }

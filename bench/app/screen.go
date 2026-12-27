@@ -87,7 +87,7 @@ exit 1`)
 			p.env = append(p.env, k+"="+v)
 		}
 	}
-	p.env = append(p.env, fmt.Sprint("SWARM_APP_FORGOTTEN=", forgotten), mark+"="+p.dir, "PATH="+p.path("bin")+":"+os.Getenv("PATH"), "HOME="+p.home, "TMPDIR="+p.path("tmp"),
+	p.env = append(p.env, fmt.Sprint("SWARM_APP_FORGOTTEN=", forgotten), "SWARM_APP_SAYS_KEY=1", mark+"="+p.dir, "PATH="+p.path("bin")+":"+os.Getenv("PATH"), "HOME="+p.home, "TMPDIR="+p.path("tmp"),
 		"XDG_RUNTIME_DIR="+p.path("runtime"), "DBUS_SESSION_BUS_ADDRESS=disabled:", "SWARM_BIN="+p.path("bin", "swarm"), "VK_ICD_FILENAMES="+Must(vulkan()))
 
 	// Xvfb says which number it found free, so many can run at once.

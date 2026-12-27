@@ -5344,6 +5344,7 @@ dependencies = [
  "sonora-aec3",
  "sonora-common-audio",
  "unicode-segmentation",
+ "x11rb",
 ]
 
 [[package]]

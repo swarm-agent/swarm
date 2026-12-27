@@ -19,6 +19,11 @@ head to put it on the other side. The settings have five themes to choose from. 
 begins a thread, Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd instead of
 Ctrl. How the window looks is the same for all computers.
 
+**Ctrl Alt Space** works from any program while the app runs, also when its window is hidden or on another workspace. It brings the
+window to the front, with the box of the thread in which something happened last. What is half written, or said in voice mode, stays in the thread that it is for.
+For now this is only there on Linux with X11, and the key cannot be changed. If another program has it, the app runs without it, and
+tries again whenever you come back to its window.
+
 ## This PC and servers
 
 All computers are shown together: one list of threads, one of agents, one of automations, and costs
@@ -219,13 +224,14 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app voice       # only voice mode, with pictures
     go run ./bench/app over        # only talking over Swarm, with five minutes in which nobody does; it takes 12 minutes
     go run ./bench/app itself      # only Swarm that hears its own voice; it takes two minutes
+    go run ./bench/app key         # only the key that works from any program
 
 Starts the app on a screen that nobody sees and does with mouse and keyboard what a person does:
 the first start with a wrong key at the last provider, a thread, copying text from it into the box, a task whose work goes in, another model for its agent, a command that
 waits for an OK, another model for an agent that works, stopping it, speaking to Swarm and letting it read aloud, voice mode, the pages, another theme and back, signing in on a page without
 and then with the use of the plan, connecting with a wrong and a right key, using that provider in place of the first, searching for a model and choosing it and its effort, folding both panels with their
 buttons and with the keys, pulling the edge of the threads, putting the agents on the other side and
-back, opening links in answers and copying these, tables in a wide and a narrow window and while they are written, choosing models in the box to write in, with a refusal, from the list of the thread to that of the agents, with a model that is not ready and in four sizes of the window, and both models in a window 760 wide, closing the window. After each step it checks whether the right thing happened, and looks
+back, opening links in answers and copying these, tables in a wide and a narrow window and while they are written, choosing models in the box to write in, with a refusal, from the list of the thread to that of the agents, with a model that is not ready and in four sizes of the window, and both models in a window 760 wide, pressing Ctrl Alt Space in another window, closing the window. After each step it checks whether the right thing happened, and looks
 whether the window shows it. What happened it asks Swarm; how the window looks only the app knows,
 so that it reads in `swarm-app.json`. It takes about four minutes after the building, and ends with PASS
 or FAIL and the reason.
@@ -250,13 +256,16 @@ or FAIL and the reason.
   real ones did. It says when the message, the first words, the first sentence and the first sound came after the last sound of the person, with Google and both ways of ElevenLabs. It also
   breathes for 0.8 seconds, has steady noise, which must not hold an answer back, and answers that take a minute or never come. `go run ./bench/app far` does only this, and there the first sound has a limit of 4.5 seconds.
   What the loudspeaker holds back is not in it: the made-up one takes everything at once.
+- Ctrl Alt Space is pressed while another window has the keyboard: beside it, from another workspace, with the app hidden, and with Caps Lock and Num Lock. What is written
+  then has to arrive in the newest thread, and none of it in the other window. Held down it counts as pressed once. While i3 has the key the app starts without it, and gets it when i3 gives it back.
+  While nobody presses it, the thread that waits for it must not wake up. `SWARM_APP_SAYS_KEY` has the app write down when the key goes down and up.
 - After a FAIL the screen before the step and at its end are kept, with the logs, and it says where.
 - Nothing goes on running afterwards, also when it is interrupted or killed. Several can run at once.
 - Main buttons are found by their color, and panels by theirs, in the usual theme: when `src/theme.rs`
   gives it or Sand other colors, they change in `bench/app` too. The other places it clicks are at the top of
   `bench/app/steps.go`: when something moves in the window, they move too, in a commit of their own.
 - It does not read what the window says: a wrong word, or a color that is hard to see, passes.
-- Not tried: the other three themes, except with voice mode, the buttons for the place of the panels in the settings, the edge of the agents, removing a key, signing out, a real microphone, another Swarm that hears in place of the first, a computer without `libasound.so.2`, and servers.
+- Not tried: Ctrl Alt Space with another window manager than i3, with Wayland, and when its end gets lost while it is held, the other three themes, except with voice mode, the buttons for the place of the panels in the settings, the edge of the agents, removing a key, signing out, a real microphone, another Swarm that hears in place of the first, a computer without `libasound.so.2`, and servers.
 - A window that stays black at the start until the mouse moves is a FAIL too, also with many at once. GPUI
   did that on X11 until it was changed in `patches`.
 - This needs Linux with Xvfb, i3, xdotool and Mesa's software driver for Vulkan, and ALSA's `libasound.so.2`. If that is not the
@@ -494,6 +503,7 @@ environment for agents that work on Swarm has
 | `examples/finished.rs` | asks that for `bench/finished`; not part of the app |
 | `src/mode.rs` | voice mode in the window: the thread, the box, the microphone and the voice do what `src/turns.rs` says |
 | `src/talk.rs` | the microphone in the box, reading an answer aloud, and what is wrong with them |
+| `src/hotkey.rs` | Ctrl Alt Space from any program, and the one place that decides what it does, `App::key`: `src/hotkey_x11.rs` with X11, `src/hotkey_other.rs` where there is none |
 | `src/onboarding.rs` | the first start: a conversation that ends with your projects |
 | `src/providers.rs` | connecting, changing and removing a provider on one computer |
 | `src/shown.rs` | scrolls so that what was opened is in view |

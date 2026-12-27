@@ -19,38 +19,52 @@ type picture struct {
 	dots []uint32
 }
 
-// read asks the X server with this number for a picture of its screen. It does one thing after the other, so
-// nobody draws meanwhile. The file of -fbdir can be half old and half new.
-func read(number string) (*picture, error) {
-	c, err := net.Dial("unix", "/tmp/.X11-unix/X"+number)
-	if err != nil {
-		return nil, err
+// connect is a program on the X server with this number, and what that says about its screen: its window, and its size.
+func connect(number string) (c net.Conn, screen []byte, err error) {
+	if c, err = net.Dial("unix", "/tmp/.X11-unix/X"+number); err != nil {
+		return nil, nil, err
 	}
-	defer c.Close()
+	defer func() {
+		if err != nil {
+			c.Close()
+		}
+	}()
 	c.SetDeadline(time.Now().Add(patience))
 	order := binary.LittleEndian
 	hello := make([]byte, 12) // the order of the bytes, version 11.0, no key
 	hello[0], hello[2] = 'l', 11
-	if _, err := c.Write(hello); err != nil {
-		return nil, err
+	if _, err = c.Write(hello); err != nil {
+		return
 	}
 	head := make([]byte, 8)
-	if _, err := io.ReadFull(c, head); err != nil {
-		return nil, err
+	if _, err = io.ReadFull(c, head); err != nil {
+		return
 	}
 	about := make([]byte, 4*int(order.Uint16(head[6:])))
-	if _, err := io.ReadFull(c, about); err != nil {
-		return nil, err
+	if _, err = io.ReadFull(c, about); err != nil {
+		return
 	}
 	if head[0] != 1 || len(about) < 32 {
-		return nil, fmt.Errorf("the X server does not let this in: %q", about)
+		return c, nil, fmt.Errorf("the X server does not let this in: %q", about)
 	}
-	// The first screen comes after the maker's name and the formats: its window, and its size.
+	// The first screen comes after the maker's name and the formats.
 	from := 32 + (int(order.Uint16(about[16:]))+3)/4*4 + 8*int(about[21])
 	if len(about) < from+24 {
-		return nil, errors.New("the X server says nothing about its screen")
+		return c, nil, errors.New("the X server says nothing about its screen")
 	}
-	screen := about[from:]
+	// What this program makes has numbers from here on.
+	return c, append(about[from:from+24:from+24], about[4:8]...), nil
+}
+
+// read asks the X server with this number for a picture of its screen. It does one thing after the other, so
+// nobody draws meanwhile. The file of -fbdir can be half old and half new.
+func read(number string) (*picture, error) {
+	c, screen, err := connect(number)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	order := binary.LittleEndian
 	p := &picture{w: int(order.Uint16(screen[20:])), h: int(order.Uint16(screen[22:]))}
 	ask := []byte{73, 2, 5, 0} // GetImage, dot by dot, 5 words long
 	ask = append(ask, screen[:4]...)

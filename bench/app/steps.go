@@ -59,6 +59,15 @@ var looking = []doing{
 	{"close the window", (*person).closes},
 }
 
+// anywhere is the key that works from any program, alone.
+var anywhere = []doing{
+	{"first start", (*person).firstStart},
+	{"first project", (*person).firstProject},
+	{"new thread", (*person).newThread},
+	{"a key from any program", (*person).fromAnywhere},
+	{"close the window", (*person).closes},
+}
+
 var steps = []doing{
 	{"first start", (*person).firstStart},
 	{"a key in the first conversation", (*person).firstKey},
@@ -83,6 +92,7 @@ var steps = []doing{
 	{"choose models in the composer", (*person).composerModels},
 	{"how an agent waits", (*person).waits},
 	{"one model with two names", (*person).twoNames},
+	{"a key from any program", (*person).fromAnywhere},
 	{"close the window", (*person).closes},
 }
 
