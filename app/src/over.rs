@@ -1,10 +1,12 @@
 //! Talking over Swarm: whether the person wants to say something, or only shows that they listen. It is told
 //! when a voice was noticed, for which Swarm became quiet, and which words were heard. It knows no sound
-//! and no window. Swarm must never stop for its own voice, so its own words do not count.
+//! and no window. Swarm must never stop for its own voice, so its own words do not count, and where the sound does not say whose
+//! they are, none do.
 
 use std::time::{Duration, Instant};
 
-use crate::own::persons;
+use crate::ears::Whose;
+use crate::own::{persons, sounds_like};
 
 /// One of these is enough.
 const STOPS: &str = "stop wait no hey swarm hold cancel enough shh nope stopp warte nein halt moment sekunde genug arrête attends non para espera ferma aspetta";
@@ -21,6 +23,8 @@ const MORE: Duration = Duration::from_millis(1300);
 const MOST: Duration = Duration::from_millis(3000);
 /// So often it may become quiet for nothing in one talk.
 const TIMES: usize = 3;
+/// Words that it does not take, and for which it did not become quiet, count as one of these at most so often.
+const APART: Duration = Duration::from_secs(4);
 /// Words that were said before Swarm began to speak are known this much later at most.
 const LATE: Duration = Duration::from_secs(2);
 
@@ -30,8 +34,12 @@ const LATER: usize = 30;
 
 /// What was heard so far, and which of that is the person's. More of it can come.
 struct Piece {
-    raw: String,
+    /// What was heard before it, in final words, and of the person in that.
     own: String,
+    /// What is still in the guess and does not count.
+    past: String,
+    /// What Swarm said, or nothing if that cannot be in it.
+    said: String,
 }
 
 #[derive(Default)]
@@ -43,10 +51,12 @@ pub struct Over {
     raw: String,
     /// What was heard and does not count is still in the next guess.
     past: String,
-    /// The person speaks now, and the first of these words were heard before that.
+    /// The person speaks now, and the first of the words that are not final yet were heard before that.
     rest: Option<Piece>,
     /// Until then words can be Swarm's although it is quiet, with what it said last.
-    tail: Option<(Instant, String)>,
+    tail: Option<Tail>,
+    /// The words that are not final yet began before that.
+    late: bool,
     /// The person spoke right before Swarm did.
     early: Option<Instant>,
     times: usize,
@@ -54,6 +64,18 @@ pub struct Over {
     apart: bool,
     /// Words of the person were heard since it is quiet.
     theirs: bool,
+    /// Words were not taken, because nobody knows whose they are: when that was counted last, and that of these it was.
+    refused: Option<Instant>,
+    counted: bool,
+}
+
+struct Tail {
+    until: Instant,
+    said: String,
+    /// The person stopped Swarm, so it is their turn.
+    theirs: bool,
+    /// What was heard when nobody could know whose it is.
+    known: String,
 }
 
 fn small(text: &str) -> Vec<String> {
@@ -101,6 +123,25 @@ fn wants(own: &str) -> bool {
     all.iter().any(|w| has(STOPS, w)) || all.iter().filter(|w| !has(LISTENS, w)).count() >= 2 || wide >= 3
 }
 
+/// What of a text the person said, with the signs after its last word. One word that says nothing, among more of Swarm's, was
+/// heard wrongly.
+fn part(text: &str, said: &str) -> String {
+    if said.is_empty() {
+        return text.to_string();
+    }
+    let own = persons(text, said);
+    if small(&own).len() == 1 && small(text).len() > 3 && !small(&own).iter().any(|w| has(STOPS, w)) {
+        return String::new();
+    }
+    let bare = text.trim_end_matches(|c: char| !c.is_alphanumeric());
+    if !own.is_empty() && bare.ends_with(&own) { own + text[bare.len()..].trim_end() } else { own }
+}
+
+/// A word that says stop and does not sound like one that Swarm said.
+fn surely_stops(own: &str, said: &str) -> bool {
+    small(own).iter().any(|w| has(STOPS, w) && !small(said).iter().any(|s| sounds_like(w, s)))
+}
+
 /// A word that says stop, more often than Swarm has just said it.
 fn says_stop(raw: &str, said: &str) -> bool {
     let (raw, said) = (small(raw), small(said));
@@ -111,12 +152,12 @@ impl Over {
     /// Swarm begins to speak, and the person spoke last at that time. `open`: more of their words can still come.
     pub fn begins(&mut self, voice: Option<Instant>, open: bool, now: Instant) {
         self.early = (open || voice.is_some_and(|v| now.saturating_duration_since(v) < NOTHING)).then_some(now);
-        (self.since, self.sure, self.rest, self.tail) = (None, String::new(), None, None);
+        (self.since, self.sure, self.rest, self.tail, self.late) = (None, String::new(), None, None, false);
     }
 
     /// Somebody else makes the words from now on, so none of those before come again.
     pub fn anew(&mut self) {
-        (self.rest, self.raw, self.past) = (None, String::new(), String::new());
+        (self.rest, self.raw, self.past, self.late) = (None, String::new(), String::new(), false);
     }
 
     /// Swarm became quiet, because there is a voice. `apart`: it cannot have been its own.
@@ -128,36 +169,43 @@ impl Over {
         self.since.is_some()
     }
 
-    /// Words were heard while Swarm speaks, or is quiet for them. `said` is what it says about now, and `clean`
-    /// whether its voice is not in the sound. If they stop Swarm, this is what the person said.
-    pub fn words(&mut self, text: &str, last: bool, said: &str, clean: bool, now: Instant) -> Option<String> {
-        let new = after(text, &self.past);
+    /// Words were heard while Swarm speaks, or is quiet for them. `said` is what it says about now, and `whose`
+    /// what the sound says about them. If they stop Swarm, this is what the person said.
+    pub fn words(&mut self, text: &str, last: bool, said: &str, whose: Whose, now: Instant) -> Option<String> {
+        let past = self.past.clone();
+        let new = after(text, &past);
         (self.raw, self.past) = if last { (String::new(), String::new()) } else { (text.to_string(), std::mem::take(&mut self.past)) };
         let raw = join(&self.sure, &new);
         let early = self.early.is_some_and(|e| now < e + LATE);
-        let mut own = persons(&raw, said);
-        self.theirs |= !small(&own).is_empty();
-        let stops = wants(&own) || early && small(&own).iter().any(|w| !has(LISTENS, w));
-        let stops = stops || clean && says_stop(&raw, said) && {
-            own = raw.clone();
+        let mut own = part(&raw, said);
+        let mut said = said;
+        let surely = whose == Whose::Persons;
+        let all = small(&own);
+        // One word that says nothing can be Swarm's, wrongly heard.
+        self.theirs |= surely && (all.len() > 1 || all.iter().any(|w| has(LISTENS, w)));
+        let wanted = wants(&own) || early && all.iter().any(|w| !has(LISTENS, w));
+        let stops = wanted && (surely || whose == Whose::Maybe && self.since.is_some() && surely_stops(&own, said));
+        let stops = stops || surely && says_stop(&raw, said) && {
+            (own, said) = (raw.clone(), "");
             true
         };
+        if wanted && !stops && self.since.is_none() && !self.counted && self.refused.is_none_or(|r| now >= r + APART) {
+            // It goes on speaking, but it cannot tell whom it hears.
+            self.times += 1;
+            (self.refused, self.counted) = (Some(now), true);
+        }
+        self.counted &= !last;
         if !stops {
             if last {
                 // It can be the first half of what somebody says.
-                self.sure = if self.since.is_some() { raw } else { String::new() };
+                let nothing = part(&new, said).is_empty();
+                self.sure = if self.since.is_none() { String::new() } else if nothing { std::mem::take(&mut self.sure) } else { raw };
             }
             return None;
         }
-        // Later guesses have the same words at their beginning. The person's can be heard better then, and the last one
-        // can be half a word.
-        self.rest = (!last).then(|| {
-            let (mut raw, mut mine): (Vec<&str>, Vec<&str>) = (text.split_whitespace().collect(), own.split_whitespace().collect());
-            while raw.last().is_some() && raw.last() == mine.last() {
-                (raw.pop(), mine.pop());
-            }
-            Piece { raw: raw.join(" "), own: mine.join(" ") }
-        });
+        // Later guesses have the same words at their beginning, and the person's can be heard better then. More of Swarm's can come too.
+        let before = part(&self.sure, said);
+        self.rest = (!last).then(|| Piece { own: before, past, said: said.to_string() });
         (self.since, self.sure, self.early) = (None, String::new(), None);
         Some(own)
     }
@@ -171,6 +219,7 @@ impl Over {
             return false;
         }
         self.times += usize::from(!self.theirs && !self.apart);
+        self.refused = Some(now);
         (self.since, self.sure, self.past) = (None, String::new(), self.raw.clone());
         true
     }
@@ -180,30 +229,49 @@ impl Over {
         self.times >= TIMES
     }
 
-    /// Swarm said all, or was stopped with a key. What it said last can still be heard, if its voice is in the sound.
-    pub fn ends(&mut self, said: &str, clean: bool, now: Instant) {
-        let quiet = self.since.take().is_some();
-        if !quiet {
+    /// Nothing is left of the words for which it stopped, so it was for nothing.
+    pub fn was_nothing(&mut self) {
+        self.times += usize::from(!self.apart);
+    }
+
+    /// Swarm said all, or was stopped. What it said last can still be heard, if its voice is in the sound: not if it is `apart`.
+    /// `theirs`: the person stopped it with words.
+    pub fn ends(&mut self, said: &str, apart: bool, theirs: bool, now: Instant) {
+        if self.since.take().is_none() {
             // It was Swarm, or nothing that counts.
             self.past = std::mem::take(&mut self.raw);
         }
         self.sure.clear();
         self.early = None;
-        self.tail = (!clean && !quiet).then(|| (now + LATE, said.to_string()));
+        self.tail = (!apart).then(|| Tail { until: now + LATE, said: said.to_string(), theirs, known: String::new() });
+        self.late = false;
     }
 
     /// The person's part of what is heard now that it is their turn.
-    pub fn rest(&mut self, text: &str, last: bool, now: Instant) -> String {
+    pub fn rest(&mut self, text: &str, last: bool, whose: Whose, now: Instant) -> String {
+        let new = after(text, &self.past);
+        // What began in time stays late until it is final.
+        self.late |= self.tail.as_ref().is_some_and(|t| now < t.until);
         let out = if let Some(r) = &self.rest {
-            join(&r.own, &after(text, &r.raw))
+            join(&r.own, &part(&after(text, &r.past), &r.said))
         } else {
-            let new = after(text, &self.past);
-            match &self.tail {
-                Some((until, said)) if now < *until => persons(&new, said),
+            match &mut self.tail {
+                Some(t) if self.late => {
+                    t.theirs |= whose == Whose::Persons;
+                    if !t.theirs && whose == Whose::Nobody {
+                        t.known = new.clone();
+                    }
+                    let out = if t.theirs { part(&after(&new, &t.known), &t.said) } else { String::new() };
+                    if last {
+                        t.known.clear();
+                    }
+                    out
+                }
                 _ => new,
             }
         };
         if last {
+            self.late = false;
             (self.rest, self.past, self.raw) = (None, String::new(), String::new());
         } else {
             self.raw = text.to_string();

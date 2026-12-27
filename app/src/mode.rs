@@ -145,12 +145,13 @@ impl Mode {
         let Some(heard) = self.mouth.take().and_then(|(mouth, _)| mouth.heard()) else { return };
         let end = word(&self.saying, heard);
         let from = (0..=end.saturating_sub(TAILS)).rev().find(|i| self.saying.is_char_boundary(*i)).unwrap_or(0);
-        let clean = {
+        let apart = {
             let e = self.ears();
-            e.is_apart() || e.is_quiet()
+            e.is_apart()
         };
-        self.over.ends(&self.saying[from..end], clean, Instant::now());
-        if std::mem::take(&mut self.stopped) { self.ears().stopped(Instant::now()) } else { self.ears().ends(Instant::now()) }
+        let stopped = std::mem::take(&mut self.stopped);
+        self.over.ends(&self.saying[from..end], apart, stopped, Instant::now());
+        if stopped { self.ears().stopped(Instant::now()) } else { self.ears().ends(Instant::now()) }
     }
 
     /// What of these words is the person's. None if they do not count, because Swarm speaks and goes on.
@@ -158,16 +159,17 @@ impl Mode {
         let now = Instant::now();
         // Before the first sound nobody hears Swarm, so all is still theirs.
         if self.turns.phase != Phase::Speaking || !self.sounds {
-            return Some(self.over.rest(text, last, now));
+            let whose = self.ears().whose(now);
+            return Some(self.over.rest(text, last, whose, now));
         }
         let quiet = self.over.is_quiet();
-        let (apart, clean) = {
+        let (apart, whose) = {
             let e = self.ears();
-            (e.is_apart(), e.is_quiet() || e.is_trusted())
+            (e.is_apart(), e.whose(now))
         };
         let heard = self.mouth.as_ref().and_then(|(mouth, _)| mouth.heard());
         let said = if apart { String::new() } else { about(&self.saying, heard.unwrap_or(0)) };
-        let own = self.over.words(text, last, &said, clean, now)?;
+        let own = self.over.words(text, last, &said, whose, now)?;
         if quiet {
             self.turns.talks_over();
         }
@@ -179,10 +181,15 @@ impl Mode {
     /// any more while it speaks.
     fn goes_on(&mut self) {
         let voice = self.ears().voice();
-        if self.turns.phase != Phase::Speaking || !self.over.goes_on(voice, Instant::now()) {
+        if self.turns.phase != Phase::Speaking {
             return;
         }
+        let goes_on = self.over.goes_on(voice, Instant::now());
+        // Also if it did not become quiet for what it heard.
         let much = self.over.is_too_much();
+        if !goes_on && (!much || self.turns.is_alone() || self.over.is_quiet()) {
+            return;
+        }
         let mut e = self.ears();
         e.go_on(Instant::now());
         e.is_deaf(much);
@@ -200,9 +207,11 @@ impl Mode {
 
     /// Keeps up to where the answer was heard.
     fn cut_off(&mut self) {
+        self.turns.unheard("");
         let Some((mouth, words)) = &self.mouth else { return };
         self.heard = self.heard.max(mouth.heard().unwrap_or(0));
         let end = word(&self.saying, self.heard);
+        self.turns.unheard(&self.saying[end..]);
         let all = words.is_none() && self.saying[end..].trim().is_empty();
         if !all && (end > 0 || !self.turns.goes_on()) {
             self.cut_at = Some(last_words(&self.saying[..end]));
@@ -391,6 +400,7 @@ impl App {
                     }
                 }
                 Do::Cut => m.cut_off(),
+                Do::GoOn => m.over.was_nothing(),
                 Do::Hush => {
                     m.falls_silent();
                     m.mouth = None;
@@ -468,6 +478,9 @@ impl App {
                     m.away.1.clear();
                 } else {
                     m.away.1 = text.clone();
+                }
+                if !m.here && join(&m.away.0, &m.away.1).trim().is_empty() {
+                    m.turns.held(false, true);
                 }
                 m.turns.voiced(m.ear.as_ref().and_then(Hearing::voice));
                 let to = m.turns.words(&text, last, Instant::now());

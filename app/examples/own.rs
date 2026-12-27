@@ -3,6 +3,7 @@
 //!
 //!     cargo run --release --example own
 
+#[allow(dead_code)] // not everything is measured
 #[path = "../src/own.rs"]
 mod own;
 

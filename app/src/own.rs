@@ -50,6 +50,12 @@ fn same(a: &Word, b: &Word) -> bool {
     }
 }
 
+/// Whether one word can be the other, heard badly.
+pub fn sounds_like(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().filter(|c| c.is_alphanumeric()).collect(), b.chars().filter(|c| c.is_alphanumeric()).collect());
+    apart(&a, &b) * 2 <= a.len().max(b.len())
+}
+
 /// What of `heard` the person said, while Swarm said `said`: the part of its text from some seconds
 /// before what the loudspeaker plays now to some seconds after it. Empty if all of it was Swarm.
 pub fn persons(heard: &str, said: &str) -> String {

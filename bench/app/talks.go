@@ -806,7 +806,7 @@ var own = []struct {
 		{Text: "Next you write"}, {Text: "The text you write"}, {Text: "The text you write into"}, {Text: "text you write into an", Final: true},
 		{Text: "an is processed"}, {Text: "an is processed", Final: true}, {Text: "a processor can run.", Final: true}}},
 	{"A compiler takes the text a programmer writes and makes a program of it. ", []standin.Piece{
-		{Text: "I want to"}, {Text: "I want to", Final: true}}},
+		{Text: "I want to"}, {Text: "I want to", Final: true}, {Text: "no wait, take", Final: true}}},
 	{"Go ahead, I'm listening. What do you want to know? ", []standin.Piece{
 		{Text: "I think the"}, {Text: "I think the", Final: true}, {Text: "You want to"}, {Text: "You want to", Final: true},
 		{Text: "I'm listening. What do you want to", Final: true}}},
@@ -881,8 +881,23 @@ func (p *person) answersItself(chat string) {
 		ends()
 	}
 
+	// With headphones words stop it, but then nothing is left of them. It goes on where it was.
+	says := begins(own[1].says, 0)
+	time.Sleep(6 * time.Second)
+	hear(says, standin.Piece{Text: "take the other one"})
+	p.until("Swarm did not stop for words with headphones", func() bool { return time.Since(p.played.sounded()) > 700*time.Millisecond })
+	p.played.clear()
+	hear(says, standin.Piece{Final: true})
+	p.until("nothing was left of the words, and Swarm does not go on", func() bool { return time.Since(p.played.sounded()) < 100*time.Millisecond })
+	time.Sleep(3 * time.Second)
+	if strings.HasPrefix(p.out(), strings.Repeat("A", drawl)) {
+		fail("Swarm began again and did not go on where it was: %q", p.out())
+	}
+	look()
+	ends()
+
 	// Here it becomes quiet for a noise, and then its own last words come, with a wrong one.
-	says := begins(own[0].says, 6)
+	says = begins(own[0].says, 6)
 	alone, given, pieces := false, false, 0
 	for i := 0; i < 7 && !alone; i++ {
 		if i > 0 { // by then it knows how much of itself it hears
