@@ -137,14 +137,15 @@ you leave it, with Escape while nothing is read aloud. It can only be on in one 
   there again, and what follows them goes as the next message, which the model [reads as one](../docs/api.md#messages-that-are-spoken) with the one before. An agent that it had started
   goes on, and it knows of it. If you speak just before the answer begins, that waits up to 1.2 seconds for your words. A fan or a keyboard holds no answer back. What you said before the first sound still counts for 2 seconds after it.
   After 5 minutes of thinking without a word the microphone goes off, and Space turns it on.
-- **To interrupt**, just speak. The microphone stays on while Swarm speaks, and its own voice is taken out of it. At the first sign of a voice Swarm becomes 10 decibels softer, and when it stays a voice it is silent. Then the words decide: one like "stop", "wait" or
-  "no", or two that are not Swarm's, stop it for good, and all of them are the beginning of your next message. After "uh-huh", "okay", a cough or nothing for a second it goes on from the last comma, and never twice from the same place: from the second time on it goes on where it became silent.
+- **To interrupt**, just speak: then it is your turn. The microphone stays on while Swarm speaks, and its own voice is taken out of it. At the first sign of a voice Swarm becomes 10 decibels softer, and at a clear one silent. If the voice goes on for 0.65 seconds
+  and is louder than Swarm's own ever was in the microphone, or if a word is heard, also a single "yes" or "okay", Swarm stops for good: the rest of the answer is not read, and your words are the next message, however late they come. If no words come it stays quiet and listens, and Space has the rest read.
+  After "uh-huh", "mm-hm", a cough or a short noise it goes on from the last comma, and never twice from the same place. Until it knows which it is, it stays quiet as long as your words usually took in this talk: 2 to 4 seconds after the voice.
   The bars show your voice in your color meanwhile. With headphones, where nothing of Swarm gets into the microphone, it is silent at the first sign.
-- **If its loudspeaker is much louder than you**, or so loud that the microphone cannot take it, it cannot tell surely who speaks. Then it goes on speaking rather than answer itself, and after three times it says that it does not listen while it speaks: Space or Escape stop it.
-- **If it was silent for nothing three times in one talk**, as with a loud loudspeaker in a bad room, it does not listen any more while it speaks, until voice mode is left: 2 seconds after the first sound the microphone is off, and what it says at the bottom changes to Space.
+- **If its loudspeaker is much louder than you**, or so loud that the microphone cannot take it, it cannot tell surely who speaks. Then it goes on speaking rather than answer itself. If it was silent for nothing three times in one talk, or heard words three times of which it cannot tell whose they are, it does not
+  listen any more while it speaks, until voice mode is left: 2 seconds after the first sound the microphone is off, and what it says at the bottom changes to Space. A noise that was clearly louder than Swarm does not count for that.
 - **Space** while the box is empty, Escape, and a click on what it says at the bottom always interrupt at once. The rest of that answer is not read, and the model is told with your next message up to where you heard it. If the microphone is late, Swarm's last words can still come out of it
-  afterwards: in the first 2 seconds words that it said last do not count.
-- **30 seconds of silence** change nothing. After 5 minutes with the microphone on and without a word it pauses, says so, and Space goes on. What came meanwhile is read first.
+  afterwards. Without a voice of yours since it began to speak no word counts, however late, and for some seconds after a voice of yours those that it said last do not.
+- **30 seconds of silence** change nothing, also while Swarm speaks. After 5 minutes with the microphone on and without a word it pauses, says so, and Space goes on. What came meanwhile is read first.
 - **When a service fails** it pauses and says why. What was heard is still there: Enter sends it, and a click on "Paused" listens on. An answer that was not read to its end is in the thread.
 - **Something else can be looked at** meanwhile. A line at the bottom of the window says where voice mode is on, whose turn it is and what it hears, and a click leads back. The
   thread has the waves in the list too. **Read aloud** and the microphone elsewhere make it pause.
@@ -241,10 +242,10 @@ or FAIL and the reason.
 - Voice mode has a window of its own beside all other steps, with a Swarm, a home and a screen of its own. It talks in rounds, is cut off in each way, goes on speaking while Swarm thinks and at 12 moments around the pause and the first sound, has a service that breaks, a command that waits, another page in sight, and 30 seconds of silence while an agent works. `SWARM_APP_FORGOTTEN` lets it
   pause after 40 seconds in place of 5 minutes. It also says how long after the last sound something is sent that is finished and that is not, and how long it takes from the
   first finished sentence to the request to speak.
-- In one more window somebody talks over Swarm, first with headphones and then with a microphone that hears the loudspeaker: "wait, stop", a whole sentence, which has to arrive as the next message with every word, "uh-huh", nothing, and noises like a voice until it does not listen any more while it
-  speaks. The person's words sound like a voice there. Who hears them takes each louder sound for the next word of the person, so the loudspeaker is softer than that: louder ones are only in `examples/over`.
+- In one more window somebody talks over Swarm, first with headphones and then with a microphone that hears the loudspeaker: "wait, stop", a whole sentence, which has to arrive as the next message with every word, "uh-huh", nothing, short noises like a voice, after which it goes on, and a long one without words, after which it stays quiet until Space.
+  Before that somebody talks over the first answer one second after it began, with words that come 3 seconds later, and says a single "yes": Swarm says nothing in between and answers that. `go run ./bench/app first` does only this window. The microphone has the person and the echo 0.78 seconds late in all windows, as a real one over the network; times are from when the app could hear it. The person's words sound like a voice there. Who hears them takes each louder sound for the next word of the person, so the loudspeaker is softer than that: louder ones are only in `examples/over`.
 - In another window nobody speaks, and Swarm hears its own voice out of a loudspeaker that is overdriven. Who hears there does not listen to the sound: it gives the words that a real one made of Swarm's voice, some of them wrong, right after Swarm
-  began and after it stopped for them. None of them may be sent. Then there are noises like a voice, and with each one a piece of what Swarm says with one wrong word: that is for nothing too, so in the end it does not listen any more while it speaks. With headphones words stop it of which nothing is left at the end: it goes on where it was.
+  began and after it stopped for them. None of them may be sent. When that goes on it does not listen any more while it speaks. With headphones words stop it of which nothing is left at the end: it stays quiet, and Space has the rest read from where it was.
 - A third window talks with a Swarm that is far away: 0.2 seconds for each way, and a whole way there and back for a new connection, as with `ssh`. The service and the model take as long as
   real ones did. It says when the message, the first words, the first sentence and the first sound came after the last sound of the person, with Google and both ways of ElevenLabs. It also
   breathes for 0.8 seconds, has steady noise, which must not hold an answer back, and answers that take a minute or never come. `go run ./bench/app far` does only this, and there the first sound has a limit of 4.5 seconds.
@@ -278,7 +279,7 @@ The second needs no sound: it gives `src/own.rs` Swarm's words with mistakes, an
 
 ## Measuring talking over Swarm
 
-    cargo run --release --example over -- ../bench/finished    # SHOW=1 says what happens when, STILL=1 is a microphone without offset and rumble, FIRST=1 does only the first answers
+    cargo run --release --example over -- ../bench/finished    # SHOW=1 says what happens when, STILL=1 is a microphone without offset and rumble, FIRST=1 does only the first answers, LINE=room only the lines with that
 
 `examples/over` has Swarm speak for five minutes into a made-up room, with a microphone that is late, uneven and has another clock, and somebody who says "wait, stop", "yes", "okay" and coughs. It uses the files of the app: `ears.rs` notices a voice
 over Swarm's, `reel.rs` makes Swarm softer or silent, and `over.rs` decides from the words. `cmd/check` does not run it.
@@ -298,35 +299,37 @@ became softer or silent for nothing:
 | | missed | silent for nothing in 5 minutes | softer for nothing | stopped for nothing | silent after | stopped after "wait, stop" | after other words |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | wanted | 1 of 83 with headphones and as loud | 1 | 5 | 0 | 0.5 | 1.2 | 1.2 |
-| headphones | 28 of 83 | 0 | 0 | 0 | 0.4 (1.3) | 1.0 (1.9) | 0.8 (1.3) |
-| good, as loud | 30 of 83 | 0 | 0 | 0 | 0.9 (3.2) | 1.0 (2.9) | 0.9 (3.2) |
-| good, 10 dB louder | 67 of 83 | 0 | 3.5 | 0 | 1.0 (2.2) | 1.9 (1.9) | 1.3 (2.2) |
-| network, as loud | 32 of 83 | 2.2 | 4.2 | 0 | 1.1 (3.3) | 1.2 (3.0) | 1.9 (3.3) |
-| network, 6 dB louder | 52 of 83 | 5.8 | 8.0 | 0 | 0.9 (3.0) | 2.0 (3.0) | 1.5 (2.3) |
-| network, 12 dB louder | 79 of 83 | 7.2 | 12.0 | 0 | 1.4 (2.3) | 2.0 (2.0) | 2.3 (2.3) |
-| overdriven, 6 dB louder | 83 of 83 | 2.2 | 19.0 | 0 | - | - | - |
-| inaudible, 985 ms late | 28 of 83 | 0 | 0 | 0 | 1.2 (2.1) | 1.8 (2.7) | 1.6 (2.1) |
-| 1300 ms late, as loud | 31 of 83 | 0 | 0 | 0 | 1.6 (4.0) | 2.1 (4.0) | 1.9 (3.1) |
+| headphones | 1 of 83 | 0 | 0 | 0 | 0.4 (1.0) | 1.0 (1.0) | 0.9 (1.3) |
+| good, as loud | 16 of 83 | 0 | 0 | 0 | 0.7 (3.2) | 1.0 (2.9) | 1.2 (3.2) |
+| good, 10 dB louder | 55 of 83 | 0 | 3.5 | 0 | 0.9 (2.9) | 1.0 (2.9) | 0.9 (3.2) |
+| network, as loud | 29 of 83 | 2.8 | 5 | 0 | 1.1 (3.3) | 1.3 (3.0) | 1.5 (3.3) |
+| network, 6 dB louder | 36 of 83 | 4 | 5 | 0 | 0.8 (3.3) | 1.7 (3.0) | 1.6 (3.3) |
+| network, 12 dB louder | 74 of 83 | 7.2 | 13.2 | 0 | 1.1 (2.3) | 1.3 (2.0) | 1.5 (2.3) |
+| overdriven, 6 dB louder | 83 of 83 | 1.5 | 14.8 | 0 | - | - | - |
+| inaudible, 985 ms late | 0 of 83 | 0 | 0 | 0 | 1.1 (2.0) | 1.8 (1.8) | 1.7 (2.4) |
+| 1300 ms late, as loud | 17 of 83 | 0 | 0 | 0 | 1.6 (4.0) | 2.1 (4.0) | 2.3 (3.3) |
 
-A single "yes" or "okay" is a turn. The app does not know that yet, so 28 of those that are missed in each case are these two words.
+A single "yes" or "okay" is a turn, so all of these want to be heard. If the echo is as loud as the person or louder, a single word is often not told from it.
 
 What would be sent, and after how many seconds it does not listen any more while it speaks, in each of the four runs:
 
 | | only Swarm's words, while nobody speaks and while somebody does | with some of them | not listening any more, while nobody speaks | while somebody does |
 | --- | --- | --- | --- | --- |
 | wanted | 0 | 0 | never, overdriven 60 | never with headphones and as loud |
-| headphones | 0 of 0, 0 of 56 | 0 | never | never |
-| good, as loud | 0 of 0, 0 of 57 | 0 | never | 267 in one |
-| good, 10 dB louder | 0 of 0, 0 of 20 | 2 | never | 52, 78, 76, 83 |
-| network, as loud | 0 of 0, 0 of 54 | 4 | 245, 124 in two | 197, 193, 159 in three |
-| network, 6 dB louder | 0 of 0, 0 of 36 | 4 | 184, 182, 69, 127 | 65, 122, 137, 221 |
-| network, 12 dB louder | 0 of 0, 0 of 11 | 0 | 66, 181, 182, 124 | 62, 67, 54, 33 |
-| overdriven, 6 dB louder | 0 of 0, 0 of 6 | 0 | 21, 17, 37, 22 | 17, 16, 31, 33 |
-| inaudible, 985 ms late | 0 of 0, 0 of 56 | 0 | never | never |
-| 1300 ms late, as loud | 0 of 0, 0 of 55 | 1 | never | never |
+| headphones | 0 of 0, 0 of 82 | 0 | never | never |
+| good, as loud | 0 of 0, 0 of 68 | 0 | never | never |
+| good, 10 dB louder | 0 of 0, 0 of 36 | 2 | never | 142, 106, 181, 180 |
+| network, as loud | 0 of 0, 0 of 59 | 4 | 123, 130 in 2 | never |
+| network, 6 dB louder | 0 of 0, 0 of 49 | 3 | 184, 124, 186 in 3 | 78, 184, 96, 252 |
+| network, 12 dB louder | 0 of 0, 0 of 17 | 0 | 188, 183, 124, 185 | 65, 99, 55, 53 |
+| overdriven, 6 dB louder | 0 of 0, 0 of 9 | 0 | 24, 17, 38, 22 | 22, 17, 31, 23 |
+| inaudible, 985 ms late | 0 of 0, 0 of 82 | 0 | never | never |
+| 1300 ms late, as loud | 0 of 0, 0 of 67 | 1 | never | never |
 
 - Swarm must never send its own words, and words alone do not always say whose they are: "I want to" was made of its voice. So with a loudspeaker the sound has to say it too, in `Ears::whose`. Until Swarm was noticed in the microphone at all, every word is the person's. Words count if the echo is known and not louder than the person, or if there was a voice after the loudspeaker had been silent for 0.6 seconds, or with a late echo for 0.2 more than that is late. If the echo is
   louder and known, a word that says stop is enough while Swarm is silent for a voice, unless it sounds like one that Swarm just said. If the echo is cut off, no word counts for 30 seconds while Swarm speaks. The words that would have stopped it count as one time for nothing, so it soon does not listen any more.
+  Before all that comes the loudness: `louder.rs` knows from what was played how loud the echo can be at each moment. For 6 seconds after a voice 6 decibels above that every word is the person's, also if the echo counts as unknown.
+- Two nets are for Swarm's words that come late, as a "one" after an answer that began with "One." and a "to go" 6 seconds after a stop. Without a voice of the person since Swarm began to speak no word counts at all. After one, the words that Swarm said last do not count for as long as the echo is late and words usually take, and a second more.
 - Swarm's words passed as the person's once in "network, as loud" with a shorter `LATEST`, 5 seconds after a jump of the network, while the echo was taken as known. Probably it was somewhere else by then. It did not happen in these runs, but nothing rules it out.
 - In the case with wrong words, "no" and "wait" are among them, so a word that says stop can be Swarm's own there.
 
@@ -343,55 +346,55 @@ What would be sent, and after how many seconds it does not listen any more while
 has arrived. The person comes through the same microphone as the echo, so both are as late; the loudspeaker holds the echo 80 milliseconds more. That is so in the cases above too. The echo is 985 milliseconds late there, and 779 in "their room", which has the loudness that was measured
 with a real person who talked over Swarm: an echo of -51 with moments of up to -43 (there -42), and single words. The steady noise is 1.5 seconds of a fan or of hiss at -52. Each has two different answers and rooms, and eight where nobody speaks.
 
-These are the numbers of the app before an interruption was the next turn. Quiet by the sound or stopped by words counts as noticed. It stayed quiet if it did not go on in the 9 seconds after. An answer is lost for nothing if it does not go on
+Quiet by the sound or stopped by words counts as noticed. It stayed quiet if it did not go on in the 9 seconds after. An answer is lost for nothing if it does not go on
 after a "hmm", a cough, a noise or nothing. Words are counted if the person is more than 9 decibels louder than the echo, so louder than it ever was.
 
 | | stayed quiet | spoke again | not noticed | noticed without words | answers lost for nothing (quiet for a moment or for good) | words not sent (heard, and thrown away) | own words sent |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | wanted | all where the person is not softer than the echo | 0 | 0 | - | 0 | 0 | 0 |
-| echo -60, person -35 | 34 of 48 | 9 | 5 | 28 | 19 of 60 (19) | 30 of 96 (16) | 30 of 108 |
-| echo -60, person -45 | 35 of 48 | 8 | 5 | 27 | 23 of 60 (7) | 19 of 96 (7) | 28 of 108 |
-| echo -60, person -52 | 11 of 48 | 0 | 37 | 0 | 23 of 60 (0) | - | 34 of 108 |
-| echo -60, nobody speaks | - | - | - | - | 7 of 8 (0) | - | 7 of 8 |
-| echo -51, person -35 | 33 of 48 | 13 | 2 | 40 | 0 of 60 (27) | 12 of 96 (4) | 3 of 108 |
-| echo -51, person -45 | 37 of 48 | 11 | 0 | 32 | 0 of 60 (26) | - | 0 of 108 |
-| echo -51, person -52 | 36 of 48 | 8 | 4 | 24 | 0 of 60 (16) | - | 0 of 108 |
+| echo -60, person -35 | 48 of 48 | 0 | 0 | 44 | 0 of 60 (45) | 4 of 96 (0) | 4 of 108 |
+| echo -60, person -45 | 48 of 48 | 0 | 0 | 42 | 0 of 60 (44) | 0 of 96 (0) | 4 of 108 |
+| echo -60, person -52 | 18 of 48 | 2 | 28 | 12 | 0 of 60 (12) | - | 0 of 108 |
+| echo -60, nobody speaks | - | - | - | - | 0 of 8 (0) | - | 0 of 8 |
+| echo -51, person -35 | 48 of 48 | 0 | 0 | 44 | 0 of 60 (45) | 4 of 96 (0) | 0 of 108 |
+| echo -51, person -45 | 48 of 48 | 0 | 0 | 32 | 0 of 60 (26) | - | 0 of 108 |
+| echo -51, person -52 | 44 of 48 | 0 | 4 | 24 | 0 of 60 (16) | - | 0 of 108 |
 | echo -51, nobody speaks | - | - | - | - | 0 of 8 (0) | - | 0 of 8 |
-| echo -42, person -35 | 38 of 48 | 10 | 0 | 32 | 0 of 60 (26) | - | 0 of 108 |
-| echo -42, person -45 | 37 of 48 | 7 | 4 | 26 | 0 of 60 (20) | - | 0 of 108 |
-| echo -42, person -52 | 26 of 48 | 10 | 12 | 24 | 0 of 60 (16) | - | 0 of 108 |
+| echo -42, person -35 | 48 of 48 | 0 | 0 | 32 | 0 of 60 (26) | - | 0 of 108 |
+| echo -42, person -45 | 44 of 48 | 0 | 4 | 26 | 0 of 60 (20) | - | 0 of 108 |
+| echo -42, person -52 | 32 of 48 | 4 | 12 | 24 | 0 of 60 (16) | - | 0 of 108 |
 | echo -42, nobody speaks | - | - | - | - | 0 of 8 (0) | - | 0 of 8 |
-| their room: "no", "stop", "wait", "why", -35 to -38 | 66 of 192 | 94 | 32 | 148 | - | 72 of 192 (48) | 1 of 192 |
-| their room: "yes", "okay", -38 | 0 of 96 | 60 | 36 | 60 | - | 96 of 96 (80) | 0 of 96 |
-| their room: "stop", -45 | 20 of 48 | 8 | 20 | 16 | - | - | 0 of 48 |
-| their room: "hmm" and a cough | - | - | - | - | 0 of 60 (41) | - | 0 of 60 |
+| their room: "no", "stop", "wait", "why", -35 to -38 | 163 of 192 | 0 | 29 | 160 | - | 29 of 192 (9) | 0 of 192 |
+| their room: "yes", "okay", -38 | 80 of 96 | 0 | 16 | 80 | - | 16 of 96 (4) | 0 of 96 |
+| their room: "stop", -45 | 28 of 48 | 0 | 20 | 16 | - | - | 0 of 48 |
+| their room: "hmm" and a cough | - | - | - | - | 0 of 60 (50) | - | 0 of 60 |
 | their room: steady noise | - | - | - | - | 0 of 24 (0) | - | 0 of 24 |
-| their room: six in one talk | 40 of 48 | 6 | 2 | 31 | - | 2 of 48 (2) | 2 of 8 |
+| their room: six in one talk | 46 of 48 | 0 | 2 | 32 | - | 0 of 48 (0) | 0 of 8 |
 | their room: an answer that begins with "One." | - | - | - | - | 0 of 16 (0) | - | 0 of 16 |
 
 | stayed quiet / spoke again / all, seconds from the first echo | 0.3 | 1 | 1.5 | 3 | 5 | 8 |
 | --- | --- | --- | --- | --- | --- | --- |
-| echo -51, person -35 | 4 / 2 / 8 | 5 / 3 / 8 | 6 / 2 / 8 | 6 / 2 / 8 | 6 / 2 / 8 | 6 / 2 / 8 |
-| echo -51, person -45 | 6 / 2 / 8 | 6 / 2 / 8 | 6 / 2 / 8 | 6 / 2 / 8 | 6 / 2 / 8 | 7 / 1 / 8 |
-| echo -51, person -52 | 8 / 0 / 8 | 6 / 2 / 8 | 6 / 2 / 8 | 6 / 2 / 8 | 6 / 2 / 8 | 4 / 0 / 8 |
-| their room: "no", "stop", "wait", "why", -35 to -38 | 4 / 0 / 32 | 14 / 14 / 32 | 12 / 20 / 32 | 12 / 20 / 32 | 12 / 20 / 32 | 12 / 20 / 32 |
-| their room: "yes", "okay", -38 | 0 / 0 / 16 | 0 / 4 / 16 | 0 / 16 / 16 | 0 / 16 / 16 | 0 / 12 / 16 | 0 / 12 / 16 |
-| their room: "stop", -45 | 0 / 0 / 8 | 4 / 0 / 8 | 4 / 4 / 8 | 4 / 4 / 8 | 4 / 0 / 8 | 4 / 0 / 8 |
+| echo -51, person -35 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 |
+| echo -51, person -45 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 |
+| echo -51, person -52 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 4 / 0 / 8 |
+| their room: "no", "stop", "wait", "why", -35 to -38 | 3 / 0 / 32 | 32 / 0 / 32 | 32 / 0 / 32 | 32 / 0 / 32 | 32 / 0 / 32 | 32 / 0 / 32 |
+| their room: "yes", "okay", -38 | 0 / 0 / 16 | 16 / 0 / 16 | 16 / 0 / 16 | 16 / 0 / 16 | 16 / 0 / 16 | 16 / 0 / 16 |
+| their room: "stop", -45 | 0 / 0 / 8 | 4 / 0 / 8 | 8 / 0 / 8 | 8 / 0 / 8 | 4 / 0 / 8 | 4 / 0 / 8 |
 
 | stayed quiet / spoke again / all, seconds until words are known | 0.5 | 1 | 2 | 3 |
 | --- | --- | --- | --- | --- |
-| echo -51, person -35 | 12 / 0 / 12 | 12 / 0 / 12 | 9 / 2 / 12 | 0 / 11 / 12 |
-| echo -51, person -45 | 12 / 0 / 12 | 12 / 0 / 12 | 10 / 2 / 12 | 3 / 9 / 12 |
-| echo -51, person -52 | 11 / 0 / 12 | 11 / 0 / 12 | 9 / 2 / 12 | 5 / 6 / 12 |
-| their room: "no", "stop", "wait", "why", -35 to -38 | 31 / 10 / 48 | 30 / 10 / 48 | 2 / 37 / 48 | 3 / 37 / 48 |
-| their room: "yes", "okay", -38 | 0 / 15 / 24 | 0 / 15 / 24 | 0 / 15 / 24 | 0 / 15 / 24 |
-| their room: "stop", -45 | 7 / 0 / 12 | 7 / 0 / 12 | 3 / 4 / 12 | 3 / 4 / 12 |
-| their room: six in one talk | 11 / 1 / 12 | 11 / 1 / 12 | 8 / 2 / 12 | 10 / 2 / 12 |
+| echo -51, person -35 | 12 / 0 / 12 | 12 / 0 / 12 | 12 / 0 / 12 | 12 / 0 / 12 |
+| echo -51, person -45 | 12 / 0 / 12 | 12 / 0 / 12 | 12 / 0 / 12 | 12 / 0 / 12 |
+| echo -51, person -52 | 11 / 0 / 12 | 11 / 0 / 12 | 11 / 0 / 12 | 11 / 0 / 12 |
+| their room: "no", "stop", "wait", "why", -35 to -38 | 42 / 0 / 48 | 40 / 0 / 48 | 40 / 0 / 48 | 41 / 0 / 48 |
+| their room: "yes", "okay", -38 | 20 / 0 / 24 | 20 / 0 / 24 | 20 / 0 / 24 | 20 / 0 / 24 |
+| their room: "stop", -45 | 7 / 0 / 12 | 7 / 0 / 12 | 7 / 0 / 12 | 7 / 0 / 12 |
+| their room: six in one talk | 12 / 0 / 12 | 12 / 0 / 12 | 10 / 0 / 12 | 12 / 0 / 12 |
 
-- With words 2 to 3 seconds late Swarm begins again before they come: `NOTHING` in `over.rs` is one second. A single "yes" or "okay" is always thrown away.
-- Right after the first echo hardly any single word is noticed.
-- At -60 it depends on what who hears can still understand, which is a guess here: down to -62. With FAINT=-56 no answer is lost beside a person in place of 65 of 180, and Swarm's own words are sent in 1 of 332 runs in place of 99.
-- A real room was worse in two things: "wait, stop" one second into the first answer never stopped Swarm, and its own "One." stood there as the person's. Here most of the first are noticed, and none of the second is sent. The canceller learns this made-up room sooner than the real one.
+- Before an interruption was the next turn Swarm spoke again after 94 of 192 single words in their room and 60 of 96 times after "yes" and "okay", and none of those two was ever sent.
+- 0.3 seconds after the first echo a single word is still hardly ever noticed: how loud the echo is, is not known then.
+- At -60 it depends on what who hears can still understand, which is a guess here: down to -62. With FAINT=-56 none of Swarm's own words are sent.
+- The voices here are clearer than a real one: of 60 real interruptions, two short words 8 decibels above the echo of that moment, a version of this noticed 41, and the one before it 16.
 
 ## In a fresh copy
 
@@ -438,6 +441,7 @@ environment for agents that work on Swarm has
 | `src/deep.rs` | takes the offset and the rumble out of what a microphone gives, once, for all who use it |
 | `src/echo.rs` | takes what the loudspeaker plays out of what the microphone hears, with WebRTC's AEC3 in Rust |
 | `src/ears.rs` | what the microphone of voice mode hears: whether that is the person, when they pause, and when they talk over Swarm |
+| `src/louder.rs` | how loud Swarm's own voice can be in the microphone at each moment: what is louder is somebody else |
 | `src/over.rs` | whether somebody who talks over Swarm wants it to stop. It knows only words |
 | `src/reel.rs` | the sound of an answer on its way to the loudspeaker: loud, softer, silent, and from where it goes on |
 | `src/own.rs` | which of the words that were heard are the person's and not Swarm's |

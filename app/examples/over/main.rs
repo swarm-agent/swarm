@@ -24,6 +24,8 @@ mod finished;
 mod first;
 #[path = "../../src/heard.rs"]
 mod heard;
+#[path = "../../src/louder.rs"]
+mod louder;
 #[path = "../../src/over.rs"]
 mod over;
 #[path = "../../src/own.rs"]
@@ -277,8 +279,6 @@ const LEAST: f64 = 0.1;
 fn faint() -> f64 {
     std::env::var("FAINT").ok().and_then(|l| l.parse().ok()).unwrap_or(-62.)
 }
-/// `NOTHING` in `turns.rs`: an answer that was stopped by words of which nothing is left goes on so long after the last voice.
-const LEFT: f64 = 1.;
 
 #[derive(Default)]
 struct Found {
@@ -309,6 +309,8 @@ struct Found {
     only: usize,
     took: f64,
     did: Vec<(f64, Did)>,
+    /// Stopped by a voice that lasts, without words.
+    lasted: usize,
     /// Words of the person that were heard, and the words of all messages.
     heard: Vec<String>,
     messages: Vec<String>,
@@ -424,8 +426,6 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
     // Which sample of the answer the loudspeaker gives, for each piece, and the words that were in the air.
     let mut spoken: VecDeque<Heard> = VecDeque::new();
     let mut pause = ANSWERS;
-    // Since when words have stopped it, of which something has to be left.
-    let mut kept: Option<f64> = None;
     let mut speaks = false;
     // The microphone: what it heard, not yet there.
     let mut coming: VecDeque<(f64, Vec<i16>, usize)> = VecDeque::new();
@@ -460,9 +460,11 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
             // The app waits for the person's turn, and sends what it has.
             message.goes(&said_by(&plan, t), &mut f);
             (reel, course, said, words) = begin(n);
-            (n, speaks, kept) = (n + 1, true, None);
+            (n, speaks) = (n + 1, true);
             f.did.push((t, Did::Begins));
             over.begins(ears.voice(), false, when(t));
+            // As the words of the question did.
+            over.took(Duration::from_secs_f64(talk.map_or(KNOWN, |k| (k.later - way.late).max(LEAST))));
         }
         let mut out = vec![0f32; R / 100];
         if speaks {
@@ -487,7 +489,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
             }
             if reel.left() == 0 && !ears.is_quiet() {
                 (speaks, pause) = (false, if more(t) { t + 1.5 } else { f64::MAX });
-                over.ends(tail(&said, said.len()), ears.is_apart(), false, when(t));
+                over.ends(tail(&said, said.len()), ears.is_apart(), ears.late(), when(t));
                 ears.ends(when(t));
             }
         }
@@ -557,6 +559,19 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
             if let Some(News::Over) = news && talk.is_some() && !speaks {
                 // As `mode.rs` does it.
                 ears.ends(when(t));
+            } else if let Some(News::Turn) = news && speaks {
+                // It lasts, so it is a turn whatever the words are.
+                over.ends(tail(&said, course.heard().unwrap_or(0)), ears.is_apart(), ears.late(), when(t));
+                ears.stopped(when(t));
+                (speaks, pause) = (false, if more(t) { t + if talk.is_some() { NEXT } else { 5. } } else { f64::MAX });
+                f.did.push((t, Did::Stopped));
+                f.stops += 1;
+                f.lasted += 1;
+                if state.1.is_none() {
+                    for_them = plan.iter().any(|p| p.0 < t && t < p.0 + way.late + p.2.sound.len() as f64 / R as f64 + 0.5);
+                }
+                state.1 = state.1.or(Some(t + HOLDS));
+                now_quiet = now_quiet.or(state.0.is_none().then_some(t + HOLDS));
             } else if let Some(News::Over) = news {
                 f.did.push((t, Did::Quiet));
                 over.quiet(ears.is_apart(), when(t));
@@ -611,15 +626,15 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
         if news || last_words {
             if speaks {
                 let heard = course.heard().unwrap_or(0);
-                if let Some(own) = over.words(&known, last_words, &if ears.is_apart() { String::new() } else { over::about(&said, heard) }, ears.whose(when(t)), when(t)) {
+                if let Some(own) = over.words(&known, last_words, &if ears.is_apart() { String::new() } else { over::about(&said, heard, over.is_quiet()) }, ears.whose(when(t)), ears.is_clearly(when(t)), when(t)) {
                     if std::env::var("SHOW").is_ok() {
                         println!("  {t:6.2} stopped: {own:?} of {known:?}, trusted {}, quiet {}", ears.is_trusted(), ears.is_quiet());
                     }
                     message.theirs |= spoke;
                     message.hears(own, last_words);
-                    over.ends(tail(&said, heard), ears.is_apart(), true, when(t));
+                    over.ends(tail(&said, heard), ears.is_apart(), ears.late(), when(t));
                     ears.stopped(when(t));
-                    (speaks, pause, kept) = (false, if more(t) { t + if talk.is_some() { NEXT } else { 5. } } else { f64::MAX }, Some(t));
+                    (speaks, pause) = (false, if more(t) { t + if talk.is_some() { NEXT } else { 5. } } else { f64::MAX });
                     f.did.push((t, Did::Stopped));
                     f.stops += 1;
                     if state.1.is_none() {
@@ -631,7 +646,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                     }
                 }
             } else {
-                let own = over.rest(&known, last_words, ears.whose(when(t)), when(t));
+                let own = over.rest(&known, last_words, ears.spoke(when(t)), when(t));
                 message.theirs |= spoke;
                 message.hears(own, last_words);
             }
@@ -640,18 +655,13 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                 spoke = false;
             }
         }
-        if over.is_quiet() && over.goes_on(ears.voice(), when(t)) {
+        if over.is_quiet() && over.goes_on(ears.voice(), ears.is_clearly(when(t)), when(t)) {
             if std::env::var("SHOW").is_ok() {
                 println!("  {t:6.2} goes on, heard {known:?}");
             }
             ears.go_on(when(t));
             f.did.push((t, Did::GoesOn));
             state.2 = Some(t + HOLDS);
-        }
-        // `Turns::takes_up`. It is only written down here.
-        if kept.is_some_and(|k| t >= k + LEFT) && message.sure.trim().is_empty() && message.guess.trim().is_empty() && ears.voice().is_none_or(|v| when(t - LEFT) >= v) {
-            kept = None;
-            f.did.push((t, Did::GoesOn));
         }
         if let Some(q) = now_quiet.take() {
             f.quiets += 1;

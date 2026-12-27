@@ -227,7 +227,7 @@ func (p *person) rounds() (chat string) {
 	})
 	p.key("ctrl+n")
 	old := p.sessions()
-	p.hears(standin.Voice{Words: "what is new today okay"})
+	p.hears(standin.Voice{Words: "what is new today uh-huh"})
 	p.click(p.voiceButton())
 	var say float64
 	n := 0
@@ -239,7 +239,7 @@ func (p *person) rounds() (chat string) {
 		p.played.clear()
 		asked := len(p.shop.Texts())
 		if i > 0 { // each connection begins with the first word
-			p.hears(standin.Voice{Words: []string{"and then more okay", "and then more please okay"}[i-1]})
+			p.hears(standin.Voice{Words: []string{"and then more uh-huh", "and then more please uh-huh"}[i-1]})
 			p.pauses() // for the new words
 		}
 		p.words <- words
@@ -364,7 +364,7 @@ func (p *person) hearsItself(chat string) {
 func (p *person) cutsOff(chat string) {
 	need(p.C.SetModel(bg, chat, slowly(plays(strings.TrimSpace(strings.Repeat(endless, 12))))))
 	for _, how := range []string{"space", "Escape", "click"} {
-		p.hears(standin.Voice{Words: "tell me okay first second third", Slow: 700 * time.Millisecond})
+		p.hears(standin.Voice{Words: "tell me uh-huh first second third", Slow: 700 * time.Millisecond})
 		n := p.count(chat)
 		p.pauses()
 		p.words <- 2
@@ -755,44 +755,42 @@ func (p *person) talksOver(chat string, alone time.Duration) {
 		stops("wait, stop", "wait stop")
 		stops("a whole sentence", "no take the other one and tell me why")
 
-		n := begins("uh-huh okay")
-		p.words <- 2
+		n := begins("uh-huh")
+		p.words <- 1
 		if with.echo > 0 {
 			p.until("the bars do not show the person while Swarm speaks", func() bool { return p.look().hasBlue(p.view) })
 		}
 		time.Sleep(3 * time.Second)
 		speaks(with.name + ", uh-huh")
+		p.hears(standin.Voice{Drawl: drawl}) // after 30 seconds without a word there is a new connection, which hears none in the noises
 		time.Sleep(alone)
 		if got := user(n); len(got) > 0 {
 			fail("%s: nobody wanted to say anything, and %+v was sent", with.name, got)
 		}
 		speaks(with.name + ", alone")
 		if with.echo > 0 {
-			// Noises like a voice, without a word in them: after three times it does not listen any more while it speaks.
+			// Short noises like a voice, without a word in them, are no turn: it goes on, however many there are.
 			for range 3 {
-				p.words <- 3
-				time.Sleep(6 * time.Second)
+				p.words <- 1
+				time.Sleep(7 * time.Second)
+				speaks("after a noise")
 			}
-			// Only a new connection has these words, so the microphone was off.
-			p.hears(standin.Voice{Words: "it works again", Drawl: drawl})
-			p.words <- 3
-			time.Sleep(2 * time.Second)
-			speaks("after three times for nothing")
-			p.modelPicture("voice mode, Swarm speaks alone")
+			// One that lasts is a turn. Nobody hears words in it, so it stays quiet, and Space has the rest read.
+			p.words <- 4
+			time.Sleep(6 * time.Second)
+			if ago := time.Since(p.played.sounded()); ago < 4*time.Second {
+				fail("somebody spoke over Swarm for a second, and it spoke %v ago", ago)
+			}
+			p.listens()
+			p.modelPicture("voice mode, the rest can be read")
+			was := p.played.loud()
+			p.key("space")
+			p.until("Space does not have the rest read", func() bool { return p.played.loud() > was })
+			p.speaksNow()
 		}
 		p.key("space")
 		p.listens()
 		need(p.C.Stop(bg, chat))
-		if with.echo > 0 {
-			p.words <- 3
-			if m := p.said(chat, n); m.Text != "it works again" {
-				fail("after three times for nothing and Space %q arrived", m.Text)
-			}
-			p.speaksNow()
-			p.key("Escape")
-			p.listens()
-			need(p.C.Stop(bg, chat))
-		}
 	}
 }
 
@@ -813,6 +811,71 @@ var own = []struct {
 	{"That was my own voice coming back through the microphone, so I stopped for nothing. Shall I go on with the compiler story? ", []standin.Piece{
 		{Text: "That was my own voice coming back through the microphone, so I stopped for"},
 		{Text: "That was nothing. Shall I go on?"}, {Text: "That was nothing. Shall I go on?", Final: true}}},
+}
+
+// overTheFirst has somebody talk over the first answer when it has just begun, and their words take long.
+func (p *person) overTheFirst() { p.interrupts("wait stop", 3, time.Second, 3*time.Second) }
+
+// saysYes is one short word in the middle of an answer.
+func (p *person) saysYes() { p.interrupts("yes", 1, 4*time.Second, 2*time.Second) }
+
+// interrupts is a new talk with a loudspeaker. So long after the first sound of the first answer there is a voice of so many
+// syllables, and its words come so much later. Until then Swarm says nothing, and then it answers them.
+func (p *person) interrupts(words string, syllables int, after, later time.Duration) {
+	p.human.Store(true)
+	defer p.human.Store(false)
+	p.echo.Store(6)
+	defer p.echo.Store(0)
+	need(p.C.SetKey(bg, voice, p.good))
+	p.set(wire.Hear, wire.VoiceSetting{Provider: voice})
+	p.set(wire.Speak, wire.VoiceSetting{Provider: voice, Model: voiceTalk})
+	p.set("orchestrator", plays(long))
+	p.key("ctrl+n")
+	p.still()
+	says := make(chan standin.Piece)
+	p.hears(standin.Voice{Says: says, Drawl: drawl})
+	hears := func(text string) {
+		select {
+		case says <- standin.Piece{Text: text, Final: true}:
+		case <-time.After(2 * time.Second):
+			fail("the microphone was off when %q was said", text)
+		}
+	}
+	p.click(p.voiceButton())
+	p.listens()
+	old, was := len(p.sessions()), p.played.loud()
+	p.words <- 3
+	time.Sleep(micLate + 1500*time.Millisecond)
+	hears("tell me more")
+	p.until("no thread was begun", func() bool { return len(p.sessions()) > old })
+	chat := p.sessions()[0].ID
+	n := p.said(chat, 0).N
+	p.until("the first answer was not said", func() bool { return p.played.loud() > was })
+	time.Sleep(after)
+	at := time.Now()
+	p.words <- syllables
+	time.Sleep(later)
+	quiet := p.played.sounded()
+	took := quiet.Sub(at)
+	Number(words+", in the answer: until it is quiet, s", took.Seconds(), 0)
+	if time.Since(quiet) < 250*time.Millisecond {
+		fail("%q was said over it %v ago, and Swarm still speaks", words, later)
+	}
+	hears(words)
+	m := p.said(chat, n)
+	if m.Text != words || m.CutAt == nil {
+		fail("%q was said over Swarm, and %+v arrived", words, m)
+	}
+	if sent := time.UnixMilli(m.At); p.played.sounded().After(quiet) && p.played.sounded().Before(sent) {
+		fail("Swarm became quiet for %q and spoke again before that was sent", words)
+	}
+	p.speaksNow()
+	was = p.played.loud()
+	p.until("Swarm does not answer "+words, func() bool { return p.played.loud() > was })
+	p.key("Escape")
+	p.listens()
+	need(p.C.Stop(bg, chat))
+	p.leaves()
 }
 
 // overdriven is an echo louder than 16 bits can hold, in hundredths.
@@ -865,7 +928,7 @@ func (p *person) answersItself(chat string) {
 		was := p.played.loud()
 		says := begins(o.says, overdriven)
 		p.until("nothing was said", func() bool { return p.played.loud() > was })
-		time.Sleep(1500 * time.Millisecond) // so all pieces come before it can have been quiet for nothing three times
+		time.Sleep(micLate + 1500*time.Millisecond) // so all pieces come before it can have been quiet for nothing three times
 		for _, x := range o.pieces {
 			if !hear(says, x) {
 				break
@@ -873,22 +936,26 @@ func (p *person) answersItself(chat string) {
 		}
 		time.Sleep(most + time.Second) // what is not finished is sent by then
 		look()
-		was = p.played.loud()
-		time.Sleep(time.Second)
-		if len(sent) == 0 && p.played.loud() == was {
-			fail("Swarm stopped for its own words, and does not go on")
+		was = p.played.loud() // it can be quiet for a noise just now, and that takes some seconds
+		if len(sent) == 0 {
+			p.until("Swarm stopped for its own words, and does not go on", func() bool { return p.played.loud() > was })
 		}
 		ends()
 	}
 
-	// With headphones words stop it, but then nothing is left of them. It goes on where it was.
+	// With headphones words stop it, but then nothing is left of them. It stays quiet, and Space has the rest read from where it was.
 	says := begins(own[1].says, 0)
 	time.Sleep(6 * time.Second)
 	hear(says, standin.Piece{Text: "take the other one"})
 	p.until("Swarm did not stop for words with headphones", func() bool { return time.Since(p.played.sounded()) > 700*time.Millisecond })
 	p.played.clear()
 	hear(says, standin.Piece{Final: true})
-	p.until("nothing was left of the words, and Swarm does not go on", func() bool { return time.Since(p.played.sounded()) < 100*time.Millisecond })
+	time.Sleep(3 * time.Second)
+	if p.out() != "" {
+		fail("somebody spoke over Swarm, and it goes on by itself with %q", p.out())
+	}
+	p.key("space")
+	p.until("Space does not have the rest read", func() bool { return time.Since(p.played.sounded()) < 100*time.Millisecond })
 	time.Sleep(3 * time.Second)
 	if strings.HasPrefix(p.out(), strings.Repeat("A", drawl)) {
 		fail("Swarm began again and did not go on where it was: %q", p.out())
@@ -896,29 +963,22 @@ func (p *person) answersItself(chat string) {
 	look()
 	ends()
 
-	// Here it becomes quiet for a noise, and then its own last words come, with a wrong one.
-	says = begins(own[0].says, 6)
-	alone, given, pieces := false, false, 0
+	// Its own voice is overdriven, and wrong words come of it again and again: then it does not listen any more while it speaks.
+	says = begins(own[0].says, overdriven)
+	alone := false
 	for i := 0; i < 7 && !alone; i++ {
-		if i > 0 { // by then it knows how much of itself it hears
-			p.words <- 3
-		}
-		for end := time.Now().Add(6 * time.Second); time.Now().Before(end) && !alone; time.Sleep(30 * time.Millisecond) {
-			quiet := time.Since(p.played.sounded()) > 500*time.Millisecond // longer than its pauses
-			if quiet && !given || !quiet && time.Until(end) < 100*time.Millisecond {
-				// The same words again and again count as silence, for which the microphone goes off too.
-				alone = !hear(says, standin.Piece{Text: []string{"text you write into an", "The text you write into an"}[pieces%2], Final: true})
-				pieces++
-			}
-			given = quiet
-		}
+		time.Sleep(5 * time.Second)
+		alone = !hear(says, standin.Piece{Text: []string{"I think the", "You want to"}[i%2], Final: true})
+	}
+	if alone {
+		p.modelPicture("voice mode, Swarm speaks alone")
 	}
 	look()
 	if len(sent) > 0 {
 		Wrong("%s: nobody spoke, and Swarm's own words were sent as the person's: %q", p.step, sent)
 	}
 	if !alone {
-		Wrong("%s: Swarm was quiet for six noises, with its own words in the microphone, and still listens while it speaks", p.step)
+		Wrong("%s: Swarm heard wrong words of its own voice seven times, and still listens while it speaks", p.step)
 	}
 	if len(sent) > 0 || !alone {
 		fail("Swarm answers itself")

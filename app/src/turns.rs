@@ -21,8 +21,6 @@ pub const FORGOTTEN: Duration = Duration::from_secs(5 * 60);
 const ANSWER: Duration = Duration::from_secs(10);
 /// Words that were said just before Swarm began to speak are known this much later at most.
 const LATE: Duration = Duration::from_secs(2);
-/// If nothing is left of the words that cut an answer off, it goes on so long after the last voice.
-const NOTHING: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Phase {
@@ -53,8 +51,6 @@ pub enum Do {
     Cut,
     /// Stop speaking at once.
     Hush,
-    /// The person said nothing after all, so the answer that was cut off is said on. `Speak` can follow.
-    GoOn,
     /// The person had not finished: nobody is to work on an answer yet.
     Stop,
     /// Nobody said a word for long.
@@ -71,9 +67,8 @@ struct Saying {
     whole: bool,
 }
 
-/// An answer that was cut off by words, until it is known that these were the person's.
+/// An answer that the person talked over, until their next message is sent. They can have the rest of it.
 struct Kept {
-    since: Instant,
     /// What nobody heard of it.
     rest: String,
     sayings: VecDeque<Saying>,
@@ -298,7 +293,7 @@ impl Turns {
         let mut to = vec![];
         if self.says().is_some() {
             let (sayings, others) = std::mem::take(&mut self.sayings).into_iter().partition(|s| s.n.is_some());
-            let kept = Kept { since: now, rest: String::new(), sayings, past, asked, goes_on };
+            let kept = Kept { rest: String::new(), sayings, past, asked, goes_on };
             self.past = kept.sayings.iter().filter_map(|s| s.n).fold(self.past, i64::max);
             (self.kept, self.sayings, self.cut) = (Some(kept), others, self.busy);
             to = vec![Do::Cut, Do::Hush];
@@ -337,7 +332,18 @@ impl Turns {
         }
     }
 
-    /// The words for which it stopped were not the person's: it goes on where it was.
+    /// Somebody talks over Swarm, so it is their turn, whenever their words come.
+    pub fn interrupted(&mut self, now: Instant) -> Vec<Do> {
+        self.talks_over();
+        if self.phase == Phase::Speaking { self.speaks_on(now) } else { vec![] }
+    }
+
+    /// Whether the person can have the rest of an answer that they talked over: they have said nothing since then.
+    pub fn has_rest(&self) -> bool {
+        !self.heard && self.kept.as_ref().is_some_and(|k| !k.sayings.is_empty())
+    }
+
+    /// They want it, so it goes on where it was.
     fn takes_up(&mut self, now: Instant) -> Vec<Do> {
         let Some(mut k) = self.kept.take() else { return vec![] };
         if let Some(s) = k.sayings.front_mut() {
@@ -346,9 +352,7 @@ impl Turns {
         k.sayings.append(&mut self.sayings);
         (self.sayings, self.past, self.asked, self.goes_on, self.cut) = (k.sayings, k.past, k.asked, k.goes_on, false);
         (self.sure, self.new, self.finished, self.over) = (None, None, None, None);
-        let mut to = vec![Do::GoOn];
-        to.extend(self.settle(now));
-        to
+        self.settle(now)
     }
 
     /// It became quiet for nothing too often: from now on the microphone is off while Swarm speaks.
@@ -393,9 +397,6 @@ impl Turns {
                 return if self.alone { self.deaf() } else { vec![] };
             }
             _ => return vec![],
-        }
-        if !self.heard && self.kept.as_ref().is_some_and(|k| now >= self.voice.map_or(k.since, |v| v.max(k.since)) + NOTHING) {
-            return self.takes_up(now);
         }
         if self.due().is_some_and(|d| d <= now) {
             let mut to = self.sent(now);
@@ -461,6 +462,7 @@ impl Turns {
     /// The person wants to speak: it cuts off what is said, and goes on after a pause.
     pub fn press(&mut self, now: Instant) -> Vec<Do> {
         match self.phase {
+            Phase::Listening if self.has_rest() => self.takes_up(now),
             Phase::Listening => vec![],
             Phase::Speaking => {
                 let mut to = self.hush();
@@ -473,7 +475,7 @@ impl Turns {
                 // Whoever goes on with half a sentence has time to say the rest.
                 self.new = self.new.filter(|_| self.heard).map(|_| now);
                 let mut to = self.listen(now);
-                to.extend(self.settle(now));
+                to.extend(if self.has_rest() { self.takes_up(now) } else { self.settle(now) });
                 // What came meanwhile is said first.
                 if self.phase == Phase::Speaking && self.alone {
                     to.retain(|d| *d != Do::Listen);
@@ -489,6 +491,8 @@ impl Turns {
         match self.phase {
             Phase::Listening => vec![Do::Listen],
             Phase::Thinking if self.open => vec![Do::Listen],
+            // Whoever hears a long answer can still talk over it.
+            Phase::Speaking if self.open && !self.alone => vec![Do::Listen],
             _ => self.deaf(),
         }
     }
@@ -602,8 +606,8 @@ impl Turns {
             self.past = self.past.max(s.n.unwrap_or(0));
             self.sayings.pop_front();
         }
-        // Nobody is interrupted.
-        if !self.heard && let Some(s) = self.sayings.front_mut().filter(|s| !s.ready.is_empty()) {
+        // Nobody is interrupted, also not who has said nothing yet that could be understood.
+        if !self.heard && self.kept.is_none() && let Some(s) = self.sayings.front_mut().filter(|s| !s.ready.is_empty()) {
             let words = [Do::Speak, Do::Words(std::mem::take(&mut s.ready))].into_iter().chain(s.whole.then_some(Do::Whole));
             let words: Vec<Do> = words.collect();
             self.leave(Phase::Speaking, now);

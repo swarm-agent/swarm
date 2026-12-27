@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use crate::echo::{Echo, LATEST};
 use crate::finished::voiced::{VOICE, Voiced};
+use crate::louder::Louder;
 use crate::reel::How;
 
 pub use crate::echo::RATE;
@@ -33,6 +34,8 @@ const TRUST: f32 = 1.;
 const GONE: f32 = 12.;
 /// Nothing of Swarm is heard at all, as with headphones, after so many seconds in which it is no louder than this.
 const NOTHING: f32 = -52.;
+/// Softer than this no echo is looked for.
+const QUIETEST: f32 = -64.;
 const APART: f32 = 2.5;
 const PLAYED: f32 = -45.;
 /// Then only what is louder than this is a voice: Swarm can still be there, but softer.
@@ -64,6 +67,17 @@ const PIECES: usize = 4;
 const WARY: Duration = Duration::from_secs(4);
 const MORE: f32 = 1.5;
 
+/// Somebody speaks if there is a voice this many decibels louder than Swarm's can be. Swarm is quiet for them after so many samples of
+/// that, and if it goes on for so many, from its beginning, it is a turn, whatever the words are. A pause of so many between two words is no end.
+const ABOVE: f32 = 6.;
+const NOTICED: usize = SECOND / 10;
+const LASTS: usize = SECOND * 65 / 100;
+const BETWEEN: usize = SECOND * 4 / 10;
+/// The words of such a voice can be known this much later.
+const KNOWN: Duration = Duration::from_secs(6);
+/// So often the echo is looked for, in samples.
+const LOOK: usize = SECOND / 10;
+
 /// What the sound says about words that are heard while Swarm speaks, or right after it.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Whose {
@@ -87,18 +101,32 @@ const DOUBT: Duration = Duration::from_secs(30);
 const GOES: Duration = Duration::from_millis(600);
 const GONE_BY: Duration = Duration::from_millis(200);
 const VOICED: u32 = 6;
+/// For words that come when Swarm does not speak any more this is enough: they are known after their sound.
+const ANY: u32 = 2;
 
 pub enum News {
     /// The person makes a pause, or has finished: this is the turn until now.
     Pause(Vec<i16>),
-    /// They talk over Swarm, which has to be quiet now.
+    /// They talk over Swarm, which has to be quiet now. It can still be a noise, or nothing that they want to say.
     Over,
+    /// It lasts, so it is their turn.
+    Turn,
 }
 
 pub struct Ears {
     echo: Echo,
     voiced: Voiced,
     leak: Leak,
+    louder: Louder,
+    /// Samples since the echo was looked for.
+    looked: usize,
+    /// How much of the person's voice there was over Swarm's, how much came since then, and when that was last.
+    theirs: usize,
+    lasts: usize,
+    apart_for: usize,
+    clear_at: Option<Instant>,
+    /// They stopped what Swarm said last.
+    stopped: bool,
     /// What the microphone heard and no block of the echo has yet, and how loud the last piece was.
     raw: Vec<i16>,
     before: f32,
@@ -163,6 +191,13 @@ impl Ears {
             echo: Echo::new(),
             voiced: Voiced::new(),
             leak: Leak::new(),
+            louder: Louder::new(),
+            looked: 0,
+            theirs: 0,
+            lasts: 0,
+            apart_for: 0,
+            clear_at: None,
+            stopped: false,
             raw: vec![],
             before: -90.,
             signs: VecDeque::new(),
@@ -205,6 +240,7 @@ impl Ears {
                 self.open = self.voice.is_some_and(|v| now.saturating_duration_since(v) < Duration::from_millis(100));
                 self.turn.clear();
                 self.how = How::Loud;
+                (self.theirs, self.stopped) = (0, false);
             }
             self.sounds = Some(now + Duration::from_secs_f64(waits as f64 / rate as f64));
             if !self.is_quiet() {
@@ -223,7 +259,7 @@ impl Ears {
     /// The person stopped Swarm with their words: all that comes now is theirs.
     pub fn stopped(&mut self, now: Instant) {
         self.ends(now);
-        self.open = true;
+        (self.open, self.stopped) = (true, true);
     }
 
     /// Swarm's echo is louder than the person, or nobody knows yet how loud they are.
@@ -242,13 +278,28 @@ impl Ears {
         let doubt = self.doubt.is_some_and(|d| now < d);
         let gone = self.trusted && !doubt && !self.is_louder();
         match () {
-            _ if self.is_apart() || !self.noticed || gone => Whose::Persons,
+            _ if self.is_apart() || !self.noticed || gone || self.is_clearly(now) => Whose::Persons,
             // What was heard before the voice comes along with it, so while Swarm speaks this is not enough if the echo is not known.
             // A pause in what it says is not enough either: that voice was in an earlier silence.
             _ if self.after >= VOICED && (!doubt || !self.plays(now) && self.silence.is_some()) => Whose::Persons,
             _ if self.trusted && !doubt => Whose::Maybe,
             _ => Whose::Nobody,
         }
+    }
+
+    /// There was a voice lately that was louder than Swarm's can have been. Then their words are not lost, also if the echo is not known.
+    pub fn is_clearly(&self, now: Instant) -> bool {
+        self.clear_at.is_some_and(|c| now < c + KNOWN)
+    }
+
+    /// Whether the person said anything since Swarm began to speak. If not, all words are its own, however late they come.
+    pub fn spoke(&self, now: Instant) -> bool {
+        self.is_apart() || !self.noticed || self.stopped || self.is_clearly(now) || self.after >= ANY
+    }
+
+    /// How long after it was played Swarm's voice can still be heard.
+    pub fn late(&self) -> Duration {
+        Duration::from_millis(self.louder.late().unwrap_or(self.echo.delay().max(0) as usize) as u64) + GONE_BY
     }
 
     /// Whether Swarm speaks, also in a short pause.
@@ -278,7 +329,7 @@ impl Ears {
 
     /// Swarm speaks again: nobody wanted to say anything.
     pub fn go_on(&mut self, now: Instant) {
-        (self.how, self.open, self.voices, self.wary) = (How::Loud, false, 0, Some(now + WARY));
+        (self.how, self.open, self.voices, self.wary, self.theirs) = (How::Loud, false, 0, Some(now + WARY), 0);
         self.signs.clear();
         self.silence = None;
         self.sounds = Some(now);
@@ -319,7 +370,16 @@ impl Ears {
         }
         let rest = db(clean.iter().map(|s| *s as f32));
         self.leak.hear(&self.echo.beside, &plain, &clean, &raw);
+        self.louder.played(&self.echo.beside);
         let plays = self.plays(now);
+        self.looked += clean.len();
+        if plays && self.looked >= LOOK && before > QUIETEST {
+            self.looked = 0;
+            if let Some((louder, late)) = self.leak.found() {
+                self.louder.found(louder, late);
+                (self.noticed, self.silent) = (true, 0.);
+            }
+        }
         let echoes = plays || self.sounds.is_some_and(|s| now < s + REST + LATE);
         // Not every loudspeaker says how much waits in it, so the time alone does not say that it sounds.
         if plays {
@@ -382,7 +442,25 @@ impl Ears {
             // Loud words count more: a voice goes up and down.
             self.person += (self.loud - self.person) * if self.loud > self.person { 0.3 } else { 0.02 };
         }
-        let over = plays && self.is_over(speaks, now);
+        // Whether that is the person is known without the echo: it is louder than that can be.
+        let least = self.louder.most(clean.len()).unwrap_or(if self.apart { FAINT } else { f32::MAX });
+        let doubt = self.doubt.is_some_and(|d| now < d);
+        let louder = echoes && !doubt && before > least + ABOVE;
+        let above = louder && voiced > 0 && self.loud > (self.person - SOFTER).max(FAINT);
+        if above {
+            self.clear_at = Some(now);
+        }
+        if above || self.is_quiet() && !doubt && voiced > 0 && speaks && self.sign(PIECES) > SURE {
+            self.lasts = if self.theirs == 0 { 0 } else { self.lasts + self.apart_for } + clean.len();
+            (self.theirs, self.apart_for) = (self.theirs + clean.len(), 0);
+        } else {
+            self.apart_for += clean.len();
+            if self.apart_for > BETWEEN {
+                self.theirs = 0;
+            }
+        }
+        let noticed = !self.deaf && self.theirs >= NOTICED;
+        let over = plays && (noticed || self.is_over(speaks, now));
         // One moment alone can be a key or a breath.
         let sure = match () {
             _ if !echoes || self.open => self.voices & (self.voices >> 1) & 3 != 0,
@@ -401,7 +479,7 @@ impl Ears {
             // Softer first: that hardly anybody minds, and the person is much better heard then.
             self.open = over || self.open && self.how == How::Soft;
             self.soft += 1;
-            if over && self.is_apart() || self.stays() {
+            if over && self.is_apart() || noticed || self.stays() {
                 self.how = How::Quiet;
                 self.falls_silent(now);
                 news = Some(News::Over);
@@ -413,6 +491,11 @@ impl Ears {
         } else if echoes && !plays && speaks && !own {
             self.open = true;
         }
+        // Without words only a voice that is louder than the echo ever was says it surely enough.
+        if self.is_quiet() && self.theirs >= NOTICED && self.lasts >= LASTS && self.person > self.louder.ever() {
+            self.theirs = 0;
+            news = Some(News::Turn);
+        }
         // Until the echo is known all of it goes on, and who has the words looks whose they are.
         let goes = !echoes || self.open || self.apart || !self.trusted && !(plays && self.deaf);
         if !echoes {
@@ -420,7 +503,7 @@ impl Ears {
         }
         // The last step would take parts of the person's words as well. After Swarm spoke its last words can be in it, and who
         // has the words knows them.
-        let clean = if self.trusted || self.open || !plays { plain } else { clean };
+        let clean = if self.trusted || self.open || louder || !plays { plain } else { clean };
         let out = if !goes {
             self.kept.extend(&clean);
             let more = self.kept.len().saturating_sub(BEFORE);
@@ -578,15 +661,29 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
 
 /// How much the last sound is like what was played, at the one of these delays at which it is most like it.
 fn like(sound: &mut Waves, played: &mut Waves, delays: std::ops::Range<usize>) -> f32 {
+    most_like(sound, played, delays).0
+}
+
+/// The same, with that delay and how many decibels louder the sound is.
+fn most_like(sound: &mut Waves, played: &mut Waves, delays: std::ops::Range<usize>) -> (f32, usize, f32) {
     let (sound, played) = (sound.all.make_contiguous(), played.all.make_contiguous());
     let last = (played.len() + 1).saturating_sub(LOOKS);
     if sound.len() < LOOKS || last <= delays.start {
-        return 0.;
+        return (0., 0, 0.);
     }
     let sound = &sound[sound.len() - LOOKS..];
     let own = dot(sound, sound);
-    let played = &played[last - delays.end.min(last)..played.len() - delays.start];
-    played.windows(LOOKS).map(|p| dot(sound, p).abs() / (own * dot(p, p)).sqrt().max(1.)).fold(0., f32::max)
+    let longest = delays.end.min(last);
+    let played = &played[last - longest..played.len() - delays.start];
+    let mut best = (0., 0, 0.);
+    for (n, p) in played.windows(LOOKS).enumerate() {
+        let all = dot(p, p);
+        let is = dot(sound, p).abs() / (own * all).sqrt().max(1.);
+        if is > best.0 {
+            best = (is, longest.saturating_sub(n + 1), 10. * (own / all.max(1.)).log10());
+        }
+    }
+    best
 }
 
 impl Leak {
@@ -607,6 +704,12 @@ impl Leak {
     fn likeness(&mut self, delay: i32) -> f32 {
         let at = |ms: i32| ms.max(0) as usize * SECOND / FOURTH / 1000;
         like(&mut self.left, &mut self.played, at(delay - AROUND.0)..at(delay + AROUND.1))
+    }
+
+    /// Where Swarm's voice is in what the microphone hears: how many decibels louder than it was played, and how many milliseconds later.
+    fn found(&mut self) -> Option<(f32, usize)> {
+        let (is, late, louder) = most_like(&mut self.raw, &mut self.played, 0..BACK);
+        (is >= SURELY).then_some((louder, late * 1000 * FOURTH / SECOND))
     }
 
     /// Whether it is Swarm's, however late the microphone is.

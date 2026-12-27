@@ -2,12 +2,12 @@
 // a screen that nobody sees, with a Swarm, a home folder and a repository of its own, and
 // does with mouse and keyboard what a person does:
 //
-//	go run ./bench/app [pictures|far|voice|over|itself]
+//	go run ./bench/app [pictures|far|voice|over|first|itself]
 //
 // After each step it asks Swarm whether the right thing happened, and looks at the screen.
 // With "pictures" it keeps one of every step, and says where. With "far" it only talks with a Swarm on another
 // computer, with "voice" it does only voice mode, with pictures, and with "over" somebody talks
-// over Swarm, which takes 12 minutes, and with "itself" Swarm hears its own voice. A script plays the model, and
+// over Swarm, which takes 12 minutes, with "first" only over the first answer, and with "itself" Swarm hears its own voice. A script plays the model, and
 // a Claude Code that is signed out stands before the real one, so no plan is used.
 package main
 
@@ -36,8 +36,9 @@ func main() {
 	onlyVoice := len(os.Args) == 2 && os.Args[1] == "voice"
 	onlyOver := len(os.Args) == 2 && os.Args[1] == "over"
 	onlyItself := len(os.Args) == 2 && os.Args[1] == "itself"
-	if len(os.Args) > 1 && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {
-		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [pictures|far|voice|over|itself]")
+	onlyFirst := len(os.Args) == 2 && os.Args[1] == "first"
+	if len(os.Args) > 1 && !onlyFirst && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {
+		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [pictures|far|voice|over|first|itself]")
 		os.Exit(2)
 	}
 	os.Args = os.Args[:1]
@@ -54,6 +55,10 @@ func main() {
 		}
 		if onlyItself {
 			newRun(r.tmp).all("itself: ", echoes, "")
+			return
+		}
+		if onlyFirst {
+			newRun(r.tmp).all("over: ", over, "")
 			return
 		}
 		if onlyOver {

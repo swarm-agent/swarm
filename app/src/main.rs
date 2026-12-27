@@ -15,6 +15,7 @@ mod growing;
 mod heard;
 mod home;
 mod kit;
+mod louder;
 mod mode;
 mod onboarding;
 mod over;

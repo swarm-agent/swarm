@@ -226,6 +226,9 @@ pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip, cough: &dyn Fn(&str)
         }
     }
 
+    if let Ok(only) = std::env::var("LINE") {
+        jobs.retain(|j| lines[j.line].name.contains(&only));
+    }
     let next = AtomicUsize::new(0);
     let found: Mutex<Vec<(usize, Found)>> = Mutex::new(vec![]);
     let one = std::env::var("SHOW").is_ok();

@@ -37,6 +37,8 @@ var talking = []doing{
 var over = []doing{
 	{"first start", (*person).firstStart},
 	{"first project", (*person).firstProject},
+	{"over the first answer", (*person).overTheFirst},
+	{"a single yes", (*person).saysYes},
 	{"talking over it", (*person).overIt},
 	{"close the window", (*person).closes},
 }

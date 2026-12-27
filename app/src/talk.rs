@@ -185,7 +185,7 @@ impl App {
                 To::Trial(_) => self.talk.tried.1 = text,
             },
             // Here only the person says when it is over.
-            Heard::Pause(_) | Heard::Over => {}
+            Heard::Pause(_) | Heard::Over | Heard::Turn => {}
             Heard::Silence => self.talk.said = Some("Nobody said anything for a while, so the microphone is off.".into()),
             Heard::Ended(how) => {
                 if let Err(why) = how {

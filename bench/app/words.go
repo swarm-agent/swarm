@@ -390,7 +390,7 @@ func (p *person) typesBetween(chat string) {
 	p.pauses()
 	n := p.count(chat)
 	p.words <- 2
-	time.Sleep(700 * time.Millisecond)
+	time.Sleep(micLate + 700*time.Millisecond)
 	was := p.composer()
 	p.write(" tea")
 	p.until("who writes does not get the box back", func() bool { return !p.look().isTalk(was) })
@@ -478,7 +478,7 @@ func (p *person) themes(chat string, asks func(standin.Voice)) {
 		n := p.count(chat)
 		p.played.clear() // it says the same as before, and until its end Escape only cuts it off
 		p.words <- 8
-		time.Sleep(1650 * time.Millisecond) // all are there, and not sent yet
+		time.Sleep(micLate + 1650*time.Millisecond) // all are there, and not sent yet
 		p.modelPicture("words " + theme + ", listening")
 		p.looksRight(p.look(), "listening", theme, mixed(tone[0], tone[1], 0.6)) // still a guess
 		p.said(chat, n)
@@ -525,7 +525,7 @@ func (p *person) isNarrow(chat string, asks func(standin.Voice)) {
 	p.listens()
 	n := p.count(chat)
 	p.words <- 8
-	time.Sleep(1650 * time.Millisecond) // all are there, and not sent yet
+	time.Sleep(micLate + 1650*time.Millisecond) // all are there, and not sent yet
 	p.modelPicture("words 760 wide, listening")
 	p.looksRight(p.look(), "760 wide", "graphite", mixed(tones["graphite"][0], tones["graphite"][1], 0.6))
 	p.said(chat, n)

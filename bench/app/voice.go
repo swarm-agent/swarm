@@ -22,6 +22,10 @@ import (
 // The pipes through which ALSA of the app gets and gives sound.
 const micFile, speakerFile = "microphone", "loudspeaker"
 
+// micLate is how much later than the air the app has what the microphone hears, the person and the loudspeaker alike, as in a
+// real room over the network.
+const micLate = 780 * time.Millisecond
+
 // sound gives the home a microphone and a loudspeaker for the app's ALSA: pipes that this benchmark
 // fills and empties as fast as real ones are. The microphone is quiet, and each word is a tone that
 // the script hears.
@@ -46,6 +50,7 @@ pcm.speaker { type plug slave.pcm { type file slave.pcm "null" file "%s" format 
 	const piece = 50 * time.Millisecond // as much as the app asks for at once: ALSA fills up less with silence
 	go func() {
 		var next []byte
+		way := script.Pause(micLate)
 		for range time.Tick(piece) {
 			select {
 			case n := <-p.words:
@@ -62,7 +67,7 @@ pcm.speaker { type plug slave.pcm { type file slave.pcm "null" file "%s" format 
 			n := copy(quiet, next)
 			next = next[n:]
 			if at := loudUntil(quiet[:n]); at > 0 {
-				p.spoke.Store(time.Now().Add(time.Duration(at)*time.Second/2/script.HearRate - piece).UnixNano())
+				p.spoke.Store(time.Now().Add(time.Duration(at)*time.Second/2/script.HearRate - piece + micLate).UnixNano()) // for the app that is when it was said
 			}
 			if v := int16(p.noise.Load()); v > 0 {
 				for i := 0; i < len(quiet); i += 2 {
@@ -77,7 +82,9 @@ pcm.speaker { type plug slave.pcm { type file slave.pcm "null" file "%s" format 
 			default:
 			}
 			mic.SetWriteDeadline(time.Now().Add(piece)) // nobody may listen: then the pipe is full
-			mic.Write(quiet)
+			way = append(way, quiet...)
+			mic.Write(way[:len(quiet)])
+			way = way[len(quiet):]
 		}
 	}()
 	go func() {
@@ -350,10 +357,10 @@ func (p *person) speaks() {
 	p.words <- 4
 	p.until("the window does not show how loud it is", func() bool { return p.look().accents(bars) > quiet+120 })
 	p.modelPicture("listens")
-	time.Sleep(1500 * time.Millisecond) // all four, and the pause that makes them final
+	time.Sleep(micLate + 1500*time.Millisecond) // all four, and the pause that makes them final
 	p.write(",")
 	p.words <- 1
-	time.Sleep(700 * time.Millisecond)
+	time.Sleep(micLate + 700*time.Millisecond)
 	p.modelPicture("heard")
 	p.key("Escape")
 	p.micIs(false)

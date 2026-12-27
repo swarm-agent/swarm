@@ -91,8 +91,9 @@ pub enum Heard {
     Words { text: String, last: bool },
     /// There was a voice, and then none for 0.2 seconds: the sound until now, at the rate of src/finished.
     Pause(Vec<i16>),
-    /// Somebody talks over what is read aloud, which is quiet now.
+    /// Somebody talks over what is read aloud, which is quiet now, and then: that lasts, so it is their turn.
     Over,
+    Turn,
     /// Nobody said a word for a while.
     Silence,
     Ended(Result<(), Trouble>),
@@ -348,6 +349,7 @@ fn record(rate: u32, room: Option<Room>, call: &Arc<Call>, broken: &Arc<Mutex<Op
                         match news {
                             Some(ears::News::Pause(turn)) => drop(tell.unbounded_send(Heard::Pause(turn))),
                             Some(ears::News::Over) => drop(tell.unbounded_send(Heard::Over)),
+                            Some(ears::News::Turn) => drop(tell.unbounded_send(Heard::Turn)),
                             None => {}
                         }
                         if !out.is_empty() && to.send(out).is_err() {
