@@ -56,8 +56,7 @@ With Auto, `internal/permit` decides in this order:
    the computer itself is changed. The app shows the command and why, with Allow and Don't allow;
    `swarm allow` and `swarm refuse` do the same.
 
-Whatever is chosen here, a command of an agent cannot change what Swarm [delivers](delivering.md#who-can-change-it)
-through its API or the command `swarm`, nor allow a command that waits or choose Bypass. That stops mistakes, not an agent that wants to get around it.
+Whatever is chosen here, a command of an agent cannot [speak or decide as the person](#who-speaks).
 
 A command that is being checked when Swarm restarts has not begun, so it is checked again and then
 runs. While a command waits, all other agents go on, and so does Swarm: it also waits after a restart. A
@@ -79,6 +78,39 @@ does not work, the person decides. Choosing Bypass lets everything run that wait
 
 Git runs programs that settings in a repository can name. Swarm turns these off
 whenever it looks at files that an agent can change.
+
+## Who speaks
+
+A command of an agent can ask Swarm how things are. It can change nothing there, with Auto and with Bypass: write to a
+chat, a task or the companion, start or stop an agent, answer a command that waits, or change a setting. This also holds for the
+command `swarm`, and for what a command leaves running. There is no key or password that it could copy:
+
+- **A mark.** Swarm lowers a limit for itself that Linux no longer uses, the number of file locks. All that Swarm starts gets the
+  lower limit, and no program without more rights can raise it: not with another environment, in another group, or after its parent has ended.
+  At each request, Swarm asks the system which process is at the other end, and refuses one with the mark. See `internal/run/mark_linux.go`.
+- **Services.** What `systemd-run --user` starts as a service has no mark, because systemd starts it. Swarm refuses it by what
+  systemd says about it, also if the person started it. With `--scope` it works for the person. Desktops start apps in such services too, with
+  names that begin with `app-`, and those are let in.
+- **The database.** While Swarm runs, another program that wants to write hears `database is locked`. One that tries until it gets in between two
+  changes is noticed at once: its messages, answers and settings are undone, and the person gets a notification. See `internal/core/own.go`.
+
+A Swarm that an agent starts in a folder of its own, such as for a test, takes that agent's commands for its person.
+
+**What stays open.** A command runs as the same user as the app, so one that wants out can still
+
+- have another program start something for it: a service with a name that begins with `app-` or with a unit file, a scheduled job, `ssh` to
+  this computer, a terminal such as `tmux` that is open, or a line in a shell profile that runs when the person opens a terminal. The first of these takes one line
+- type and click in the app on a desktop with X11, or change the app or a terminal in memory where the system allows that
+  (`kernel.yama.ptrace_scope` is 0; on Ubuntu it is 1)
+- end Swarm and change its files, or the program itself, before it starts again. It can also write to the database past the locks, which may break it. The
+  settings of a Swarm that runs do not change by that, but the next start reads them from the file
+- change in the database what is not in the list above, such as the text of an old message or an automation, if it gets in between two changes. The person gets the notification
+- speak to a Swarm on another computer: with the person's SSH key, or through the socket of an app that is connected to it, which is in
+  `$XDG_RUNTIME_DIR/swarm-*`. There it comes from `ssh`, like the person
+
+With Auto, a model looks at most of these before they run, and can be wrong. With Bypass nothing does. Closing them needs another user for
+the commands of agents, which has to be set up with more rights than Swarm has. Programs from before an update to the first Swarm with the mark do not have it.
+On a Mac, Swarm knows none of this but the lock of the database.
 
 ## Testing
 
@@ -112,6 +144,7 @@ built and checked with `go vet`, never run on a Mac. From the code, this is diff
 - Commands have no limit on memory or on how many programs they start, and no lower priority.
 - A command is ended together with its process group. A program that left the group, such as one
   started with `setsid` or by a shell with job control, goes on.
+- Swarm cannot tell whose command talks to it, so one can [speak as the person](#who-speaks).
 - If Swarm is killed, commands that were running go on, and the next Swarm neither finds nor ends
   them. They can still change a copy that an agent works in again.
 - Swarm does not know how busy the processors and the memory are. So only the commands that can

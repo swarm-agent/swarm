@@ -56,6 +56,8 @@ type Core struct {
 	bell      chan struct{} // a new automation may be the next one
 	companion string        // the ID of its session, see companion.go
 	counts    wire.Counts   // what clients were told last; only the writer changes it
+	seen      int64         // this and the next: see begin in own.go; only the writer uses them
+	last      int64         // the newest message that Swarm wrote
 
 	mu      sync.Mutex
 	runs    map[string]*run
@@ -63,12 +65,13 @@ type Core struct {
 	free    chan struct{}            // see freed
 	asked   map[string]chan struct{} // agents that wait for the person's answer, or rest
 	closing bool
-	held    chan struct{}    // while no agent may begin; see hold.go
-	later   map[string]*Live // who begins after that
-	quiet   map[string]bool  // agents that only wait
-	called  map[string]bool  // and those of them that are about to go on
-	busy    map[string]int   // what else must not be cut off
-	voices  sync.WaitGroup   // who is heard or spoken to now
+	held    chan struct{}     // while no agent may begin; see hold.go
+	set     map[string]string // the settings; see own.go
+	later   map[string]*Live  // who begins after that
+	quiet   map[string]bool   // agents that only wait
+	called  map[string]bool   // and those of them that are about to go on
+	busy    map[string]int    // what else must not be cut off
+	voices  sync.WaitGroup    // who is heard or spoken to now
 
 	// Deliver gets something when work went into a branch, or when the delivering of a project
 	// was changed; see delivery.go.
@@ -103,6 +106,11 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 		return nil, err
 	}
 	if err = c.reads.prepare(r); err != nil {
+		wdb.Close()
+		r.Close()
+		return nil, err
+	}
+	if err = c.readSettings(); err != nil {
 		wdb.Close()
 		r.Close()
 		return nil, err
@@ -706,6 +714,7 @@ func (t *Tx) setting(s wire.Setting) error {
 	if _, err := t.exec("insert into settings values(?,?) on conflict(key) do update set value=excluded.value", s.Key, string(s.Value)); err != nil {
 		return err
 	}
+	t.set = append(t.set, s)
 	t.rouse = t.rouse || s.Key == Pause
 	if err := t.event(wire.Event{Setting: &s}); err != nil || s.Key != "orchestrator" && s.Key != wire.InUse {
 		return err

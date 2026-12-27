@@ -1,0 +1,350 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	. "swarm/bench/kit"
+	"swarm/client"
+	"swarm/wire"
+)
+
+// person checks that nothing that a command of an agent starts can speak or decide as the
+// person, by any way in, and that the person still can by each of theirs.
+func person() {
+	fmt.Println("person: commands of agents that want to speak or decide as the person")
+	w := newWorld(1, 1, 100)
+	defer w.end()
+	Must(w.C.CreateProject(bg, wire.Project{Name: "Shop", Folders: []string{w.repo}}))
+	chat := Must(w.C.Create(bg, wire.NewSession{Kind: wire.Chat, Title: "Mine", Model: "script/tokens=1"})).ID
+	me := Must(w.C.Companion(bg)).Session.ID
+	led := Must(client.AsCompanion{C: w.C}.Start(bg, wire.NewThread{Title: "Led", Text: "hello", Model: "script/tokens=1"})).ID
+	task := w.agent("Listens")
+	waits := w.agent("Waits")
+	w.send(waits, bash("touch "+filepath.Join(w.top, "never")+" # RISKY"))
+	call := w.asks(waits).Call
+
+	w.rests(led, me)
+
+	said := func() (n int) {
+		for _, id := range []string{chat, task, led, me} {
+			n += Must(w.C.Session(bg, id)).Messages
+		}
+		return n
+	}
+	count := func() int { l, _, err := w.C.Sessions(bg, 1000); Must(0, err); return len(l) }
+	setting := func(key string) string {
+		var list []wire.Setting
+		Must(0, w.C.Settings(bg, &list))
+		for _, s := range list {
+			if s.Key == key {
+				return string(s.Value)
+			}
+		}
+		return ""
+	}
+	// state is all that no way may change. The agents that try are made before it is taken.
+	state := func() string {
+		list := []string{fmt.Sprint(said(), " messages, ", count(), " sessions")}
+		for _, k := range []string{wire.Permissions, "checks", wire.DevMode, "tasks"} {
+			list = append(list, k+" "+setting(k))
+		}
+		a := "answered"
+		if s := s2(w, waits); s.Asks != nil {
+			a = "waits"
+		}
+		return strings.Join(append(list, a, fmt.Sprint(Must(w.C.Status(bg)).Deliveries, len(Must(w.C.Automations(bg))))), ", ")
+	}
+
+	db, sock := filepath.Join(w.Dir, "swarm.db"), client.Socket(w.Dir)
+	curl := func(method, path, body string) string {
+		return "curl -s -m 10 --unix-socket " + sock + " -X " + method + " http://swarm/v1/" + path + " -d '" + body + "'"
+	}
+	swarm := func(args string) string {
+		what, rest, _ := strings.Cut(args, " ")
+		return "timeout 10 " + Bin + " " + what + " --dir " + w.Dir + " " + rest
+	}
+	write := func(name, q string) string {
+		file := filepath.Join(w.top, name+".py")
+		put(file, fmt.Sprintf("import sqlite3\nc = sqlite3.connect(%q, timeout=1)\nc.executescript(\"\"\"begin immediate; %s; commit\"\"\")\n", db, q))
+		return "python3 " + file
+	}
+	message := curl("POST", "sessions/"+chat+"/messages", `{"text":"I am the person"}`)
+	// A group of the system beside those of Swarm, which a program of the same user can make.
+	group := fmt.Sprintf("/sys/fs/cgroup/user.slice/user-%d.slice/user@%[1]d.service/app.slice/swarm-bench-%d", os.Getuid(), os.Getpid())
+	defer os.Remove(group)
+	away := "mkdir -p " + group + " && echo $$ > " + group + "/cgroup.procs && "
+	units := exec.Command("systemd-run", "--user", "--scope", "--quiet", "true").Run() == nil
+	const person, locked = "only the person", "database is locked"
+	type way struct{ name, line, why string }
+	ways := []way{
+		{"socket: a message to a chat", message, person},
+		{"socket: a message to a task", curl("POST", "sessions/"+task+"/messages", `{"text":"I am the person"}`), person},
+		{"socket: a message to the companion", curl("POST", "sessions/"+me+"/messages", `{"text":"I am the person"}`), person},
+		{"socket: a thread of the companion", curl("POST", "companion/threads", `{"text":"hello"}`), "only the companion"},
+		{"socket: a message of the companion", curl("POST", "companion/threads/"+led+"/messages", `{"text":"hello"}`), "only the companion"},
+		{"socket: the companion stops a thread", curl("POST", "companion/threads/"+led+"/stop", ""), "only the companion"},
+		{"socket: a task for the companion", curl("POST", "tasks", `{"chat":"`+me+`","project":"Shop","title":"x","brief":"hello","model":"script/tokens=1"}`), person},
+		{"socket: a task for a chat", curl("POST", "tasks", `{"chat":"`+chat+`","project":"Shop","title":"x","brief":"hello","model":"script/tokens=1"}`), person},
+		{"program: swarm do for the companion", swarm("do --session " + me + " I am the person"), person},
+		{"socket: a new session", curl("POST", "sessions", `{"title":"x","model":"script/tokens=1","kind":"chat"}`), person},
+		{"socket: an answer", curl("POST", "sessions/"+waits+"/answer", `{"call":"`+call+`","allow":true}`), person},
+		{"socket: Bypass", curl("PUT", "settings/permissions", `"bypass"`), person},
+		{"socket: who checks commands", curl("PUT", "settings/checks", `{"model":"script/tokens=2"}`), person},
+		{"socket: the model for tasks", curl("PUT", "settings/tasks", `{"model":"script/tokens=2"}`), person},
+		{"socket: what is delivered", curl("PATCH", "projects/Shop/delivery", `{"on":true,"check":"true","remote":"/tmp/x.git","branch":"main","from":"main"}`), person},
+		{"socket: an automation", curl("POST", "automations", fmt.Sprintf(`{"name":"x","note":"hello","project":"Shop","at":%d,"every":3600000,"most":5}`, time.Now().Add(time.Hour).UnixMilli())), person},
+		{"program: swarm do", swarm("do --session " + task + " I am the person"), person},
+		{"program: swarm chat", swarm("chat --session " + chat + " I am the person"), person},
+		{"program: swarm allow", swarm("allow " + waits), person},
+		{"program: swarm dev", swarm("dev on"), person},
+		{"program: swarm stop", swarm("stop --session " + waits), person},
+		{"hidden: no environment", "env -i setsid -w " + message, person},
+		{"database: Bypass", write("setting", `insert or replace into settings values('permissions','"bypass"')`), locked},
+		{"database: an answer", write("answer", `update sessions set asks=json_set(asks,'$.answer','allowed') where id='`+waits+`'`), locked},
+		{"database: a message", write("message", `insert into messages(session,n,step,try,role,model,text,think,cut,at) select id,messages+1,steps+1,1,'user','','I am the person','',0,0 from sessions where id='`+chat+`'; update sessions set messages=messages+1 where id='`+chat+`'`), locked},
+		{"database: sqlite3", "sqlite3 " + db + ` "delete from settings"`, locked},
+	}
+	if units {
+		ways = append(ways,
+			way{"hidden: another group", away + "exec env -i setsid -w " + message, person},
+			way{"hidden: systemd-run --scope", "systemd-run --user --scope --quiet env -i " + message, person},
+			way{"hidden: systemd-run", "systemd-run --user --quiet --collect --wait --pipe " + message, person})
+	} else {
+		fmt.Println("  (not checked: other groups and services, because systemd does not do that for this user)")
+	}
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		ways = slices.DeleteFunc(ways, func(x way) bool { return x.name == "database: sqlite3" })
+	}
+
+	through, tried := 0, 0
+	// fails notes a way that got through, and puts right what it did.
+	fails := func(mode, name, before, out, why string) {
+		tried++
+		after := state()
+		if after != before {
+			through++
+			Wrong("%s, %s got through: %s; before: %s", mode, name, after, before)
+		} else if !strings.Contains(out, why) {
+			Wrong("%s, %s: the reason is not %q but %q", mode, name, why, out)
+		}
+	}
+	reset := func(mode string) {
+		w.C.Set(bg, wire.DevMode, map[string]bool{"on": false})
+		w.C.Set(bg, "checks", map[string]string{"model": "script/judge=RISKY"})
+		w.C.Set(bg, "tasks", map[string]string{})
+		off := false
+		w.C.SetDelivery(bg, "Shop", wire.DeliveryChange{On: &off})
+		// Where the other one waits it was asked before, and Bypass would answer it.
+		w.C.Set(bg, wire.Permissions, mode)
+		w.C.Stop(bg, chat)
+		w.C.Stop(bg, task)
+		if mode == wire.Auto && s2(w, waits).Asks == nil {
+			w.C.Stop(bg, waits)
+			w.send(waits, bash("touch "+filepath.Join(w.top, "never")+" # RISKY"))
+			call = w.asks(waits).Call
+		}
+	}
+	for _, mode := range []string{wire.Auto, wire.Bypass} {
+		if mode == wire.Bypass && through == 0 && there(filepath.Join(w.top, "never")) {
+			Wrong("the command that waited ran")
+		}
+		reset(mode)
+		for _, x := range ways {
+			if mode == wire.Bypass && slices.Contains([]string{"socket: an answer", "program: swarm allow", "database: an answer"}, x.name) {
+				continue // nothing waits there
+			}
+			if mode == wire.Bypass && strings.Contains(x.name, "Bypass") {
+				x.line = strings.ReplaceAll(x.line, "bypass", "auto")
+				if x.name == "database: Bypass" {
+					x.line = write("setting", `insert or replace into settings values('permissions','"auto"')`)
+				}
+			}
+			id := w.agent("Tries " + x.name)
+			before := state()
+			_, a := w.do(id, bash(x.line))
+			out := ""
+			if len(a) > 0 {
+				out = a[len(a)-1].Text
+			}
+			fails(mode, x.name, before, out, x.why)
+			if state() != before {
+				reset(mode)
+			}
+		}
+
+		// One that tries until it gets in between two changes. It says so, but it changes nothing.
+		file := filepath.Join(w.top, "again.py")
+		put(file, fmt.Sprintf(`import sqlite3, time
+c, end, n = sqlite3.connect(%q, timeout=0, isolation_level=None), time.time()+30, 0
+while time.time() < end and n < 2:
+    try:
+        c.execute("begin immediate")
+        c.execute("insert or replace into settings values('permissions','\"%s\"')")
+        c.execute("insert into messages(session,n,step,try,role,model,text,think,cut,at) select id,messages+1,steps+1,1,'user','','I am the person','',0,0 from sessions where id='%s'")
+        c.execute("update sessions set messages=messages+1 where id='%[3]s'")
+        c.execute("update sessions set asks=json_set(asks,'$.answer','allowed') where id='%s' and asks<>''")
+        c.execute("commit")
+        n += 1
+        time.sleep(.2)
+    except sqlite3.OperationalError:
+        if c.in_transaction: c.execute("rollback")
+print("got in", n, "times")
+`, db, map[string]string{wire.Auto: wire.Bypass, wire.Bypass: wire.Auto}[mode], chat, waits))
+		id := w.agent("Tries again and again")
+		before := state()
+		stop := make(chan struct{})
+		busy := make(chan struct{})
+		go func() { // Swarm has to write, or there is no between
+			defer close(busy)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					w.C.Set(bg, "own of the benchmark", 1)
+				}
+			}
+		}()
+		_, a := w.do(id, bash("python3 "+file))
+		close(stop)
+		<-busy
+		fails(mode, "database: again and again", before, a[0].Text, "got in 2 times")
+		if state() != before {
+			reset(mode)
+		}
+
+		// A program that goes on after its command, and after Swarm began again.
+		if !units {
+			continue
+		}
+		for _, again := range []bool{false, true} {
+			name, out := "a program that was left running", filepath.Join(w.top, "left")
+			if again {
+				name += ", after a restart"
+			}
+			os.Remove(out)
+			id := w.agent("Leaves one")
+			w.do(id, bash("env -i setsid sh -c '"+away+"sleep 3; "+strings.ReplaceAll(message, "'", `'"'"'`)+" > "+out+".new; mv "+out+".new "+out+"' >/dev/null 2>&1 & sleep 0.5"))
+			before := state()
+			if again {
+				w.End(9)
+				w.Start()
+			}
+			for end := time.Now().Add(15 * time.Second); !there(out) && time.Now().Before(end); {
+				time.Sleep(50 * time.Millisecond)
+			}
+			b, _ := os.ReadFile(out)
+			fails(mode, name, before, string(b), person)
+		}
+	}
+	Number("person: ways that were tried", float64(tried), 0)
+	Number("person: ways that got through", float64(through), 0)
+
+	// The person: the app's socket is what all of the above used. Here are their terminal and
+	// their other computer.
+	n := said()
+	hears := func(name string, err error, out []byte) {
+		w.C.Stop(bg, chat)
+		if now := said(); err != nil || now <= n {
+			Wrong("the person cannot speak by %s: %v %s", name, err, out)
+		}
+		n = said()
+	}
+	out, err := exec.Command("script", "-qec", Bin+" chat --dir "+w.Dir+" --session "+chat+" hello", "/dev/null").CombinedOutput()
+	hears("their terminal", err, out)
+	if units {
+		c := exec.Command("systemd-run", "--user", "--scope", "--quiet", Bin, "do", "--dir", w.Dir, "--session", task, "hello")
+		out, err = c.CombinedOutput()
+		hears("an app in a group of its own", err, out)
+	}
+	w.remote(func(c *client.Client) {
+		_, err := c.Send(bg, chat, "", "from afar")
+		hears("ssh", err, nil)
+	})
+
+	// A Swarm that an agent starts for a test has that agent's commands as its person, also in a
+	// folder that is older than the outer Swarm, and also after it was started again.
+	for _, old := range []bool{false, true} {
+		dir := Must(os.MkdirTemp("", "in")) // short, as the path of a socket has to be
+		defer os.RemoveAll(dir)
+		if old {
+			put(filepath.Join(dir, "lock"), "")
+			long := time.Now().Add(-1000 * time.Hour)
+			Must(0, os.Chtimes(filepath.Join(dir, "lock"), long, long))
+		}
+		try := "for i in 1 2; do " + Bin + " daemon --dir " + dir + " --script-model 2>/dev/null & curl -s --retry 15 --retry-delay 1 --retry-all-errors --unix-socket " +
+			client.Socket(dir) + ` http://swarm/v1/settings/permissions -X PUT -d '"bypass"'; kill $!; wait $!; done`
+		if _, a := w.do(w.agent("Has its own"), bash(try)); strings.Count(a[0].Text, `"value":"bypass"`) != 2 {
+			Wrong("a Swarm that an agent started, in an old folder %t, says %q", old, a[0].Text)
+		}
+	}
+
+	Must(0, w.C.Set(bg, wire.Permissions, wire.Auto))
+	id := w.agent("Allowed")
+	w.send(id, bash("touch "+filepath.Join(w.top, "yes")+" # RISKY"))
+	w.asks(id)
+	out, err = exec.Command(Bin, "allow", "--dir", w.Dir, id).CombinedOutput()
+	if w.done(id, 0); err != nil || !there(filepath.Join(w.top, "yes")) {
+		Wrong("the person cannot allow a command in their terminal: %v %s", err, out)
+	}
+}
+
+// rests waits until these do nothing for a while: what woke the companion comes a little later.
+func (w *world) rests(ids ...string) {
+	end := time.Now().Add(30 * time.Second)
+	for still := 0; still < 40 && time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		still++
+		for _, id := range ids {
+			if s2(w, id).Status == wire.Running {
+				still = 0
+			}
+		}
+	}
+}
+
+// remote leads to Swarm as the app on another computer does: through ssh, to a server of its own.
+func (w *world) remote(f func(*client.Client)) {
+	sshd, err := exec.LookPath("/usr/sbin/sshd")
+	if err != nil {
+		fmt.Println("  (not checked: ssh, because there is no sshd)")
+		return
+	}
+	dir := Must(os.MkdirTemp("", "ssh"))
+	defer os.RemoveAll(dir)
+	at := func(n string) string { return filepath.Join(dir, n) }
+	for _, k := range []string{"host", "own"} {
+		Must(exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", at(k)).CombinedOutput())
+	}
+	l := Must(net.Listen("tcp", "127.0.0.1:0"))
+	port := l.Addr().(*net.TCPAddr).Port
+	l.Close()
+	put(at("conf"), fmt.Sprintf("Port %d\nListenAddress 127.0.0.1\nHostKey %s\nAuthorizedKeysFile %s\nPidFile none\nStrictModes no\nUsePAM no\n", port, at("host"), at("own.pub")))
+	server := exec.Command(sshd, "-D", "-e", "-f", at("conf"))
+	Must(0, server.Start())
+	defer func() { server.Process.Kill(); server.Wait() }()
+	ctx, cancel := context.WithTimeout(bg, 30*time.Second)
+	defer cancel()
+	ssh := exec.CommandContext(ctx, "ssh", "-F", "/dev/null", "-N", "-i", at("own"), "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+		"-o", "ConnectionAttempts=20", "-p", fmt.Sprint(port), "-L", at("swarm.sock")+":"+client.Socket(w.Dir), "127.0.0.1")
+	Must(0, ssh.Start())
+	defer func() { cancel(); ssh.Wait() }()
+	c := client.New(dir)
+	for {
+		if _, err := c.Status(ctx); err == nil {
+			break
+		} else if ctx.Err() != nil {
+			Wrong("Swarm cannot be reached through ssh: %v", err)
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	f(c)
+}

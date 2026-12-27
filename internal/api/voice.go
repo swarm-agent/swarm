@@ -13,7 +13,7 @@ import (
 
 // voice has the two streams for sound. In both, something goes in while something comes out,
 // a line of JSON each.
-func voice(c *core.Core, m *http.ServeMux, on func(string, func(*http.Request) (any, error)), byAgent func(context.Context) bool) {
+func voice(c *core.Core, m *http.ServeMux, on func(string, func(*http.Request) (any, error))) {
 	on("GET /v1/voice", func(r *http.Request) (any, error) {
 		hear, err := c.VoiceState(r.Context(), wire.Hear)
 		if err != nil {
@@ -24,10 +24,6 @@ func voice(c *core.Core, m *http.ServeMux, on func(string, func(*http.Request) (
 	})
 	stream := func(pattern string, f func(ctx context.Context, r *http.Request, out func(context.Context, wire.VoiceNews) error) (string, error)) {
 		m.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			if byAgent(r.Context()) {
-				reply(w, nil, core.Refuse("only the person speaks with Swarm, not a command of an agent"))
-				return
-			}
 			line := http.NewResponseController(w)
 			line.EnableFullDuplex()
 			// The answer ends with the connection and is not cut into chunks, so a client only reads lines.

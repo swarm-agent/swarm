@@ -1,0 +1,118 @@
+package core
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"log"
+	"maps"
+	"slices"
+
+	"swarm/wire"
+)
+
+// While Swarm runs, only Swarm writes to its database. Commands of agents run as the same user and
+// can open the file, so the writer always holds the one place there is for who writes: another
+// program that wants it hears that the database is locked. One that tries again and again can get in
+// between two changes. The writer sees that at once, and undoes what would speak or decide as the
+// person. The settings say what agents may do, so they are not even read from the file again.
+
+const newest = "select coalesce(max(id),0) from messages"
+
+// begin takes that place, and looks whether another program had it since the last change.
+func (c *Core) begin(t *Tx) error {
+	for {
+		if _, err := t.exec("begin immediate"); err != nil {
+			return err
+		}
+		var seen int64
+		err := t.row("pragma data_version").Scan(&seen) // changes only when others write
+		others := c.seen != 0 && seen != c.seen
+		if err == nil && others {
+			if err = c.undo(t); err == nil {
+				_, err = t.exec("commit")
+			}
+		} else if err == nil {
+			err = t.row(newest).Scan(&c.last)
+		}
+		if err != nil {
+			if others {
+				log.Printf("undo what another program wrote to the database: %v", err)
+			}
+			t.exec("rollback")
+			return err
+		}
+		if c.seen = seen; !others {
+			return nil
+		}
+	}
+}
+
+// hold is begin ahead of the next change. If it does not work now, that one tries again.
+func (c *Core) hold(st map[string]*sql.Stmt) bool {
+	return c.begin(&Tx{conn: c.w, st: st}) == nil
+}
+
+// undo puts the settings back, removes messages that Swarm did not write, and lets every command
+// that waited or was just answered wait for the person.
+func (c *Core) undo(t *Tx) error {
+	log.Print("another program wrote to the database of Swarm: messages, answers and settings from it are undone")
+	if _, err := t.exec("delete from messages where id>?", c.last); err != nil {
+		return err
+	}
+	for _, q := range []string{
+		"update sessions set messages=(select count(*) from messages where session=sessions.id) where messages<>(select count(*) from messages where session=sessions.id)",
+		"update sessions set asks=json_remove(asks,'$.answer') where asks<>'' and asks->>'answer' in ('allowed','refused')",
+		"delete from settings",
+	} {
+		if _, err := t.exec(q); err != nil {
+			return err
+		}
+	}
+	c.mu.Lock()
+	set := maps.Clone(c.set)
+	c.mu.Unlock()
+	for k, v := range set {
+		if _, err := t.exec("insert into settings values(?,?)", k, v); err != nil {
+			return err
+		}
+	}
+	go c.tell("Something changed Swarm's database", "It was not Swarm, and could be a command of an agent. Messages, answers and settings from it are undone.")
+	return nil
+}
+
+func (c *Core) readSettings() error {
+	rows, err := c.r.QueryContext(context.Background(), "select key,value from settings")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	c.set = map[string]string{}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return err
+		}
+		c.set[k] = v
+	}
+	return rows.Err()
+}
+
+// keep notes settings that were saved.
+func (c *Core) keep(set []wire.Setting) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, s := range set {
+		c.set[s.Key] = string(s.Value)
+	}
+}
+
+func (c *Core) Settings(ctx context.Context) ([]wire.Setting, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	list := []wire.Setting{}
+	for _, k := range slices.Sorted(maps.Keys(c.set)) {
+		list = append(list, wire.Setting{Key: k, Value: json.RawMessage(c.set[k])})
+	}
+	return list, ctx.Err()
+}

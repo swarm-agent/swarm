@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"errors"
 	"net/http"
 
@@ -10,14 +9,9 @@ import (
 
 // connect has the requests that connect a provider. What they take is secret: it is in no
 // answer, also not in one that says what was wrong with the request.
-func connect(c *core.Core, on func(string, func(*http.Request) (any, error)), byAgent func(context.Context) bool) {
+func connect(c *core.Core, on func(string, func(*http.Request) (any, error))) {
 	mine := func(pattern string, f func(r *http.Request, name string) (any, error)) {
-		on(pattern, func(r *http.Request) (any, error) {
-			if byAgent(r.Context()) {
-				return nil, core.Refuse("only the person connects providers, not a command of an agent")
-			}
-			return f(r, r.PathValue("name"))
-		})
+		on(pattern, func(r *http.Request) (any, error) { return f(r, r.PathValue("name")) })
 	}
 	secret := func(r *http.Request, into any, want string) error {
 		if body(r, into) != nil {

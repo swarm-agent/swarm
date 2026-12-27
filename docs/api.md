@@ -1,7 +1,7 @@
 # Swarm API
 
 HTTP over the socket `~/.swarm/swarm.sock`. Only the same user can open it, so
-there is no key. Bodies and answers are JSON. Times are milliseconds since 1970.
+there is no key. A command of an agent is only answered with `GET`: see [Who speaks](agents.md#who-speaks). Bodies and answers are JSON. Times are milliseconds since 1970.
 
     curl --unix-socket ~/.swarm/swarm.sock http://swarm/v1/status
 

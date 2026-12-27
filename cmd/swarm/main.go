@@ -34,6 +34,7 @@ import (
 	"swarm/internal/provider/openai"
 	"swarm/internal/provider/openrouter"
 	"swarm/internal/provider/script"
+	"swarm/internal/run"
 	"swarm/internal/work"
 	"swarm/wire"
 )
@@ -179,6 +180,9 @@ func daemon(dir, home string, scripted, notify bool, standIn string, playedVoice
 		return err
 	}
 	defer l.Close()
+	if err := run.Mark(l); err != nil { // before anything is started
+		return fmt.Errorf("mark what Swarm starts: %w", err)
+	}
 	// at is the address of a service: its own, or a place in the stand-in of a benchmark.
 	at := func(name string) string {
 		if standIn == "" {
@@ -232,12 +236,19 @@ func daemon(dir, home string, scripted, notify bool, standIn string, playedVoice
 	delivers := deliver.New(dir, c, shop)
 	commit, changed := dev.Commit()
 	type conn struct{}
+	asks := func(from net.Conn) bool { return shop.Asks(from) || delivers.Asks(from) }
+	type caller struct {
+		net.Conn
+		agent bool // when it connected: another process can have its number later
+	}
 	byAgent := func(ctx context.Context) bool {
-		from, ok := ctx.Value(conn{}).(net.Conn)
-		return !ok || shop.Asks(from) || delivers.Asks(from)
+		from, ok := ctx.Value(conn{}).(caller)
+		return !ok || from.agent || asks(from.Conn)
 	}
 	srv := &http.Server{Handler: api.Handler(c, desk, commit, changed, updates, delivers, byAgent), ReadHeaderTimeout: 10 * time.Second,
-		ConnContext: func(ctx context.Context, from net.Conn) context.Context { return context.WithValue(ctx, conn{}, from) }}
+		ConnContext: func(ctx context.Context, from net.Conn) context.Context {
+			return context.WithValue(ctx, conn{}, caller{from, asks(from)})
+		}}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
 	log.Printf("Swarm %s is running in %s", api.Version, dir)

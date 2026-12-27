@@ -61,8 +61,8 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	on("GET /v1/providers", func(r *http.Request) (any, error) {
 		return map[string]any{"providers": c.Providers(r.Context())}, nil
 	})
-	connect(c, on, byAgent)
-	voice(c, m, on, byAgent)
+	connect(c, on)
+	voice(c, m, on)
 	on("GET /v1/folders", func(r *http.Request) (any, error) { return pc.Folders(r.Context()) })
 	on("GET /v1/sessions", func(r *http.Request) (any, error) {
 		limit, err := num(r, "limit", 100, 1000)
@@ -85,9 +85,6 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	})
 	on("GET /v1/sessions/{id}", func(r *http.Request) (any, error) { return c.Session(r.Context(), r.PathValue("id")) })
 	on("PUT /v1/sessions/{id}/model", func(r *http.Request) (any, error) {
-		if byAgent(r.Context()) {
-			return nil, core.Refuse("only the person changes the model of a session, not a command of an agent")
-		}
 		var in wire.Agent
 		if err := body(r, &in); err != nil {
 			return nil, err
@@ -131,9 +128,6 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		return map[string]int{"stopped": n}, err
 	})
 	on("POST /v1/sessions/{id}/answer", func(r *http.Request) (any, error) {
-		if byAgent(r.Context()) {
-			return nil, core.Refuse("only the person allows a risky command, not a command of an agent")
-		}
 		var in wire.Answer
 		if err := body(r, &in); err != nil {
 			return nil, err
@@ -146,15 +140,6 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	})
 	on("PUT /v1/settings/{key}", func(r *http.Request) (any, error) {
 		s := wire.Setting{Key: r.PathValue("key")}
-		if s.Key == wire.InUse && byAgent(r.Context()) {
-			return nil, core.Refuse("only the person changes which provider is in use, not a command of an agent")
-		}
-		if s.Key == wire.Permissions && byAgent(r.Context()) {
-			return nil, core.Refuse("only the person changes what agents may do, not a command of an agent")
-		}
-		if (s.Key == wire.Hear || s.Key == wire.Speak) && byAgent(r.Context()) {
-			return nil, core.Refuse("only the person changes who hears and who speaks, not a command of an agent")
-		}
 		if err := body(r, &s.Value); err != nil {
 			return nil, err
 		}
@@ -195,9 +180,6 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	companion(c, on, byAgent)
 	on("GET /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) { return deliver.Get(r.Context(), r.PathValue("ref")) })
 	on("PATCH /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) {
-		if byAgent(r.Context()) {
-			return nil, core.Refuse("only the person decides what Swarm delivers, not a command of an agent")
-		}
 		var in wire.DeliveryChange
 		if err := body(r, &in); err != nil {
 			return nil, err
@@ -208,7 +190,50 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		return nil, fmt.Errorf("%s %s: %w", r.Method, r.URL.Path, core.ErrNotFound)
 	})
 	m.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) { events(c, w, r) })
-	return m
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Agents have tools for what they do. Their commands can look, and nothing else.
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && byAgent(r.Context()) {
+			reply(w, nil, core.Refuse("%s, not a command of an agent", whose(r)))
+			return
+		}
+		m.ServeHTTP(w, r)
+	})
+}
+
+// whose says who does what is asked for.
+func whose(r *http.Request) string {
+	what, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v1/"), "/")
+	switch what {
+	case "sessions", "chats", "tasks":
+		switch {
+		case strings.HasSuffix(rest, "/answer"):
+			return "only the person allows a risky command"
+		case strings.HasSuffix(rest, "/model"):
+			return "only the person changes the model of a session"
+		}
+		return "only the person writes to chats and agents, and starts and stops them"
+	case "companion":
+		return "only the companion does this"
+	case "settings":
+		switch rest {
+		case wire.InUse:
+			return "only the person changes which provider is in use"
+		case wire.Permissions:
+			return "only the person changes what agents may do"
+		case wire.Hear, wire.Speak:
+			return "only the person changes who hears and who speaks"
+		}
+		return "only the person changes the settings"
+	case "providers":
+		return "only the person connects providers"
+	case "hear", "speak":
+		return "only the person speaks with Swarm"
+	case "projects":
+		if strings.HasSuffix(rest, "/delivery") {
+			return "only the person decides what Swarm delivers"
+		}
+	}
+	return "only the person does this"
 }
 
 type bad struct{ error }

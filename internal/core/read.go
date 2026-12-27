@@ -192,20 +192,3 @@ func (c *Core) Events(ctx context.Context, after, to int64, limit int) (list []w
 	known = after == to || len(list) > 0 && list[0].Seq == after+1
 	return list, known, nil
 }
-
-func (c *Core) Settings(ctx context.Context) ([]wire.Setting, error) {
-	rows, err := c.r.QueryContext(ctx, "select key,value from settings order by key")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	list := []wire.Setting{}
-	for rows.Next() {
-		var k, v string
-		if err := rows.Scan(&k, &v); err != nil {
-			return nil, err
-		}
-		list = append(list, wire.Setting{Key: k, Value: json.RawMessage(v)})
-	}
-	return list, rows.Err()
-}

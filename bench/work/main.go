@@ -43,6 +43,7 @@ func main() {
 		Part{Name: "files", Run: files},
 		Part{Name: "place", Run: place},
 		Part{Name: "auto", Run: auto},
+		Part{Name: "person", Run: person},
 		Part{Name: "service", Run: service},
 		Part{Name: "limits", Run: limits},
 		Part{Name: "slow", Run: slow},

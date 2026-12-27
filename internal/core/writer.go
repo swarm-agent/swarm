@@ -19,14 +19,16 @@ type Tx struct {
 	conn     *sql.Conn
 	st       map[string]*sql.Stmt
 	evs      []wire.Event
-	wake     []string  // sessions whose agents start once this is saved
-	freed    bool      // somebody no longer settles files
-	moved    bool      // how many work or wait can be different now
-	recount  bool      // it is time to count them
-	happened bool      // the companion can have something to look at
-	rouse    bool      // an automation can be due now, or no longer has to wait
-	deliver  bool      // there can be something to deliver, or no longer
-	tellings []telling // what the person hears once this is saved
+	wake     []string       // sessions whose agents start once this is saved
+	freed    bool           // somebody no longer settles files
+	moved    bool           // how many work or wait can be different now
+	recount  bool           // it is time to count them
+	happened bool           // the companion can have something to look at
+	rouse    bool           // an automation can be due now, or no longer has to wait
+	deliver  bool           // there can be something to deliver, or no longer
+	tellings []telling      // what the person hears once this is saved
+	set      []wire.Setting // that count once this is saved
+	last     int64          // the newest message
 	now      int64
 }
 
@@ -150,6 +152,7 @@ const countWait = 50 * time.Millisecond
 func (c *Core) writer() {
 	defer close(c.written)
 	st := map[string]*sql.Stmt{}
+	held := c.hold(st)
 	defer func() { // or the database cannot close cleanly
 		for _, s := range st {
 			s.Close()
@@ -169,6 +172,9 @@ func (c *Core) writer() {
 			case o := <-c.ops:
 				batch = append(batch, o)
 			default:
+				if held {
+					(&Tx{conn: c.w, st: st}).exec("commit")
+				}
 				return
 			}
 		}
@@ -200,9 +206,23 @@ func (c *Core) writer() {
 			}
 		}
 		tx := &Tx{conn: c.w, st: st, now: time.Now().UnixMilli()}
-		counts, err := tx.commit(batch, c.counts)
+		var counts wire.Counts
+		var err error
+		if !held {
+			err = c.begin(tx)
+		}
+		if err == nil {
+			if counts, err = tx.commit(batch, c.counts); err != nil {
+				c.seen = 0 // what is undone here looks like a change of others
+			}
+		}
 		if err == nil {
 			c.counts = counts
+			c.last = tx.last
+			c.keep(tx.set)
+		}
+		held = c.hold(st)
+		if err == nil {
 			if tx.happened {
 				select {
 				case c.happened <- struct{}{}:
@@ -250,12 +270,9 @@ func (c *Core) writer() {
 }
 
 // commit saves a batch. A change that fails is undone alone; an error here
-// means nothing in the batch was saved.
+// means nothing in the batch was saved. The database is held already, see own.go.
 func (t *Tx) commit(batch []*op, was wire.Counts) (counts wire.Counts, err error) {
 	counts = was
-	if _, err = t.exec("begin immediate"); err != nil {
-		return
-	}
 	defer func() {
 		if err != nil {
 			t.exec("rollback")
@@ -265,9 +282,9 @@ func (t *Tx) commit(batch []*op, was wire.Counts) (counts wire.Counts, err error
 		if _, err = t.exec("savepoint one"); err != nil {
 			return
 		}
-		mark, wakes, tellings := len(t.evs), len(t.wake), len(t.tellings)
+		mark, wakes, tellings, set := len(t.evs), len(t.wake), len(t.tellings), len(t.set)
 		if o.err = o.do(t); o.err != nil {
-			t.evs, t.wake, t.tellings = t.evs[:mark], t.wake[:wakes], t.tellings[:tellings]
+			t.evs, t.wake, t.tellings, t.set = t.evs[:mark], t.wake[:wakes], t.tellings[:tellings], t.set[:set]
 			if _, err = t.exec("rollback to one"); err != nil {
 				return
 			}
@@ -284,6 +301,8 @@ func (t *Tx) commit(batch []*op, was wire.Counts) (counts wire.Counts, err error
 			return
 		}
 	}
-	_, err = t.exec("commit")
+	if err = t.row(newest).Scan(&t.last); err == nil {
+		_, err = t.exec("commit")
+	}
 	return
 }

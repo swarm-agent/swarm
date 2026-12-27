@@ -105,14 +105,14 @@ is made again. A check or a push that runs also keeps [dev mode](dev.md) waiting
 ## Who can change it
 
 Only you. The setting is not on the project's card, and no tool of the Orchestrator reaches it. Swarm refuses a change that comes
-from a command of an agent or from a check, with Auto and with Bypass. It looks at which process is at the other end.
+from a command of an agent or from a check, with Auto and with Bypass, by any way that [Who speaks](agents.md#who-speaks) does not list as open.
 
 **This is no wall.** Commands of agents run as you, on your computer, and nothing here keeps in one that wants out:
 
 - With **Auto**, a model looks at each command that is not plainly harmless, and lets a push, a change of how Swarm delivers, or one of your
   hooks and Git settings wait for your OK. It can be wrong, and it does not see what a script of the project does.
-- With **Bypass**, nothing looks. An agent could start a process outside of Swarm's groups and change the setting from there,
-  change Swarm's database, read a key that you can read, or push with your own logins.
+- With **Bypass**, nothing looks. An agent could have another program, such as `cron`, change the setting for it, end Swarm and
+  change its database, read a key that you can read, or push with your own logins.
 - In both, **the check is part of what is checked**. It runs unseen as you, and an agent that weakens it, or the tests that it runs, gets anything
   through as good. Swarm does nothing about that.
 
