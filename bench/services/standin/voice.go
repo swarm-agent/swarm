@@ -69,6 +69,10 @@ func (v Voice) Drawn(text string) string {
 	return slow.String()
 }
 
+// most is how many of the parts of a loud letter, of 4 samples, are alike one after the other. More would be one value for some
+// milliseconds: no loudspeaker or microphone gives that, and without what is deep its echo would be twice as high.
+const most = 3
+
 // sound is what a text sounds like. With a drawl every other word is loud, and script.Spoken can still read it.
 func (v Voice) sound(text string) []byte {
 	slow := v.Drawn(text)
@@ -79,6 +83,7 @@ func (v Voice) sound(text string) []byte {
 	letters := []rune(slow)
 	one := len(pcm) / max(1, len(letters))
 	loud, spaced, noise := true, false, uint64(77)
+	below, alike := false, 0
 	for i, r := range letters {
 		if r == ' ' {
 			spaced = true
@@ -100,8 +105,15 @@ func (v Voice) sound(text string) []byte {
 				noise ^= noise << 13
 				noise ^= noise >> 7
 				noise ^= noise << 17
+				if was := below; alike == most {
+					below, alike = !was, 1
+				} else if below = noise&1 == 0; below == was {
+					alike++
+				} else {
+					alike = 1
+				}
 			}
-			if noise&1 == 0 {
+			if below {
 				n = -n
 			}
 			binary.LittleEndian.PutUint16(pcm[at:], uint16(n))
