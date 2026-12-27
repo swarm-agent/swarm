@@ -245,6 +245,7 @@ type watcher struct {
 	msgs   map[string]map[int]text
 	status map[string]string
 	theme  string
+	works  atomic.Int64 // how many work, by the last change that says so
 	freeze atomic.Bool
 }
 
@@ -282,6 +283,8 @@ func (w *watcher) apply(c *client.Client, f wire.Frame) error {
 			w.status[e.Session.ID] = e.Session.Status
 		case e.Setting != nil:
 			w.theme = string(e.Setting.Value)
+		case e.Counts != nil:
+			w.works.Store(int64(e.Counts.Working))
 		case e.Message != nil:
 			m := e.Message
 			var t text
@@ -416,6 +419,14 @@ func crash() {
 	}
 	sending.Wait()
 	s.WaitIdle(25 * time.Second)
+	// How many work is told a moment after the last agent has ended. It is the last change of all, and
+	// after it no client may get one more. The last client stays from the beginning to the end.
+	for end := time.Now().Add(5 * time.Second); ws[clients-1].works.Load() != 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			Wrong("no agent works, but clients were told that %d do", ws[clients-1].works.Load())
+			break
+		}
+	}
 	head := Must(s.C.Status(bg)).Seq
 	still := time.Now()
 	for behind := true; behind && MS(still) < 20000; time.Sleep(20 * time.Millisecond) {
@@ -425,6 +436,7 @@ func crash() {
 		}
 	}
 	caughtUp := MS(still)
+	time.Sleep(200 * time.Millisecond) // one change too many would come now
 	stop()
 	following.Wait()
 	done()
@@ -439,6 +451,9 @@ func crash() {
 		joins += w.joins
 		if w.last != head || w.theme != theme {
 			Wrong("client that %s ended at change %d of %d, setting %s not %s", w.kind, w.last, head, w.theme, theme)
+		}
+		if n := w.works.Load(); n != 0 {
+			Wrong("client that %s ended with %d agents that work", w.kind, n)
 		}
 		bad := 0
 		for i, id := range ids {
