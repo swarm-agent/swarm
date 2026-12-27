@@ -8,6 +8,8 @@
 //! is louder than all else in what the app sends, of the person and of Swarm, a third of a second later. When Swarm's
 //! voice is overdriven, it also gets those of it that are less clear, but as another word. What the app would send as the person's is counted.
 //!
+//! After that `first.rs` has somebody talk over the first answer; FIRST=1 does only that.
+//!
 //! The microphone has an offset and a rumble that nobody hears, as a real one had. STILL=1 leaves them out.
 
 #![allow(dead_code)] // not everything is measured
@@ -19,6 +21,7 @@ mod ears;
 mod echo;
 #[path = "../../src/finished/mod.rs"]
 mod finished;
+mod first;
 #[path = "../../src/heard.rs"]
 mod heard;
 #[path = "../../src/over.rs"]
@@ -233,12 +236,49 @@ fn room(chance: &mut Chance) -> Vec<f32> {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Kind {
-    /// "Wait. Stop.", something else that stops it, something that does not, and a cough.
+    /// "Wait. Stop.", something else that stops it, also a single "yes" or "okay", something that does not, and a cough.
     Stop,
     Says,
     Listens,
     Cough,
+    /// A steady noise that is no voice.
+    Noise,
 }
+
+/// Something that Swarm did with its voice, and when.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Did {
+    /// It became quiet, or was stopped by words.
+    Quiet,
+    Stopped,
+    /// It goes on where it was.
+    GoesOn,
+    /// The next answer.
+    Begins,
+}
+
+/// A talk with one question and what is said over the answer to it, in place of five minutes.
+struct Talk<'a> {
+    hello: &'a Clip,
+    /// What is said, so many seconds after the first echo.
+    over: Vec<(f64, Kind, &'a Clip)>,
+    /// Words are known so long after they were said, but not before their sound has arrived.
+    later: f64,
+    long: f64,
+    /// Sentences in an answer.
+    lines: usize,
+}
+
+/// When Swarm answers in a talk, and so long after it was stopped the next answer comes, if more is said.
+const ANSWERS: f64 = 4.;
+const NEXT: f64 = 1.5;
+/// Who hears needs at least this long, and this is too soft for them in a talk. The echo there is softer than in the five minutes.
+const LEAST: f64 = 0.1;
+fn faint() -> f64 {
+    std::env::var("FAINT").ok().and_then(|l| l.parse().ok()).unwrap_or(-62.)
+}
+/// `NOTHING` in `turns.rs`: an answer that was stopped by words of which nothing is left goes on so long after the last voice.
+const LEFT: f64 = 1.;
 
 #[derive(Default)]
 struct Found {
@@ -268,6 +308,14 @@ struct Found {
     /// Of these, those without any word of the person.
     only: usize,
     took: f64,
+    did: Vec<(f64, Did)>,
+    /// Words of the person that were heard, and the words of all messages.
+    heard: Vec<String>,
+    messages: Vec<String>,
+}
+
+fn bare(w: &str) -> String {
+    w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()
 }
 
 /// What the app has of a message: the words that stay, and the guess.
@@ -295,7 +343,7 @@ impl Message {
             return;
         }
         f.sent += 1;
-        let bare = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+        f.messages.extend(text.split(' ').map(bare));
         if text.split(' ').map(bare).any(|w| !w.is_empty() && !theirs.split_whitespace().any(|t| bare(t) == w)) {
             f.own.push(text);
             f.only += usize::from(!spoke);
@@ -310,7 +358,11 @@ struct Heard {
     own: bool,
 }
 
-fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)], seed: u64) -> Found {
+fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)], seed: u64, talk: Option<&Talk>) -> Found {
+    let long = talk.map_or_else(long, |t| t.long);
+    let faint = talk.map_or(-52., |_| faint());
+    // Whether something is said after this in a talk, so that there is another answer.
+    let more = |t: f64| talk.is_none_or(|k| k.over.last().is_some_and(|o| ANSWERS + o.0 > t));
     let mut chance = Chance(seed);
     let room: Vec<f32> = room(&mut chance).into_iter().rev().collect();
     // With chances of its own, so that all else is the same without it.
@@ -323,16 +375,16 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
     let mut air: Vec<f32> = vec![0.; room.len()];
     let by = 10f64.powf((PERSON + way.louder + 23.) / 20.) as f32;
     let gain = 10f64.powf(way.over / 20.) as f32;
-    let samples = (long() * R as f64) as usize;
+    let samples = (long * R as f64) as usize;
     let mut echo: VecDeque<f32> = VecDeque::new();
     let mut voice: Vec<f32> = vec![0.; samples + R];
     let mut plan: Vec<(f64, Kind, Clip)> = vec![];
-    let first = &events.first().unwrap_or(&hello[0]).1.sound;
+    let first = talk.map_or_else(|| &events.first().unwrap_or(&hello[0]).1.sound, |t| &t.hello.sound);
     // They ask something before the first answer.
     voice[R..R + first.len()].copy_from_slice(first);
     let mut t = 10.;
     for (kind, c) in events.iter().cycle() {
-        if t > long() - 8. || events.is_empty() {
+        if t > long - 8. || events.is_empty() {
             break;
         }
         let a = (t * R as f64) as usize;
@@ -341,12 +393,19 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
         t += 9. + 3. * chance.next();
     }
 
+    for (after, kind, c) in talk.iter().flat_map(|t| &t.over) {
+        let t = ANSWERS + HOLDS + after;
+        let a = (t * R as f64) as usize;
+        voice[a..a + c.sound.len()].copy_from_slice(&c.sound);
+        plan.push((t, *kind, (*c).clone()));
+    }
+
     // The answers, one after the other.
     let (mut n, mut reel, mut course, mut said) = (0, Reel::default(), Course::default(), String::new());
     let begin = |n: usize| -> (Reel, Course, String, Vec<Heard>) {
         let (mut reel, mut course, mut text, mut words, mut from) = (Reel::default(), Course::default(), String::new(), vec![], 0);
         course.begin(VOICE as u32);
-        for c in swarm.iter().cycle().skip(n * 4 % swarm.len()).take(4) {
+        for c in swarm.iter().cycle().skip(n * 4 % swarm.len()).take(talk.map_or(4, |t| t.lines)) {
             let line: VecDeque<f32> = c.sound.iter().copied().collect();
             let mut s: Vec<i16> = (0..c.sound.len() * 3 / 2).map(|i| (at(&line, i as f64 / 1.5) * 32767.) as i16).collect();
             s.resize((s.len() + VOICE * 3 / 10) / ONE * ONE, 0);
@@ -364,7 +423,9 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
     let mut words = vec![];
     // Which sample of the answer the loudspeaker gives, for each piece, and the words that were in the air.
     let mut spoken: VecDeque<Heard> = VecDeque::new();
-    let mut pause = 4f64;
+    let mut pause = ANSWERS;
+    // Since when words have stopped it, of which something has to be left.
+    let mut kept: Option<f64> = None;
     let mut speaks = false;
     // The microphone: what it heard, not yet there.
     let mut coming: VecDeque<(f64, Vec<i16>, usize)> = VecDeque::new();
@@ -392,14 +453,15 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
     let mut trusted = 0usize;
     let mut message = Message::default();
     let said_by = |plan: &[(f64, Kind, Clip)], t: f64| plan.iter().filter(|p| p.0 < t && t < p.0 + 20.).flat_map(|p| p.2.words.iter().map(|w| w.0.as_str())).collect::<Vec<_>>().join(" ");
-    for tick in 0..(long() * 100.) as usize {
+    for tick in 0..(long * 100.) as usize {
         let t = tick as f64 / 100.;
         // The loudspeaker takes a piece, which is in the air when what it holds is played.
         if !speaks && t >= pause {
             // The app waits for the person's turn, and sends what it has.
             message.goes(&said_by(&plan, t), &mut f);
             (reel, course, said, words) = begin(n);
-            (n, speaks) = (n + 1, true);
+            (n, speaks, kept) = (n + 1, true, None);
+            f.did.push((t, Did::Begins));
             over.begins(ears.voice(), false, when(t));
         }
         let mut out = vec![0f32; R / 100];
@@ -424,7 +486,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                 *o = ((a + (b - a) * p.fract()) / 32768.) as f32 * by;
             }
             if reel.left() == 0 && !ears.is_quiet() {
-                (speaks, pause) = (false, t + 1.5);
+                (speaks, pause) = (false, if more(t) { t + 1.5 } else { f64::MAX });
                 over.ends(tail(&said, said.len()), ears.is_apart(), false, when(t));
                 ears.ends(when(t));
             }
@@ -492,7 +554,11 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                     println!("  {t:.2} {k:?} {} speaks {speaks}", c.text);
                 }
             }
-            if let Some(News::Over) = news {
+            if let Some(News::Over) = news && talk.is_some() && !speaks {
+                // As `mode.rs` does it.
+                ears.ends(when(t));
+            } else if let Some(News::Over) = news {
+                f.did.push((t, Did::Quiet));
                 over.quiet(ears.is_apart(), when(t));
                 now_quiet = Some(t + HOLDS + 0.02);
             }
@@ -511,8 +577,9 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                 let part = of.0.powi(2) * of.1;
                 let loud = 10. * (part / (b - a).max(1) as f64).max(1e-12).log10();
                 let badly = w.own && part <= CLEARLY * whole;
-                if part > if w.own && way.over > 0. { BADLY } else { CLEARLY } * whole && loud > -52. {
-                    to_know.push((t + extra, if badly { WRONG[w.from / PIECE % WRONG.len()].into() } else { w.word.clone() }, w.own));
+                if part > if w.own && way.over > 0. { BADLY } else { CLEARLY } * whole && loud > faint {
+                    let at = talk.map_or(t + extra, |k| (w.to as f64 / R as f64 + k.later).max(t + LEAST));
+                    to_know.push((at, if badly { WRONG[w.from / PIECE % WRONG.len()].into() } else { w.word.clone() }, w.own));
                     return true;
                 }
                 false
@@ -528,6 +595,9 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
         to_know.retain(|(at, w, own)| {
             if *at <= t {
                 spoke |= !own;
+                if !own {
+                    f.heard.push(bare(w));
+                }
                 known = over::join(&known, w);
                 news = true;
                 ends = Some(t + 1.);
@@ -549,7 +619,8 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                     message.hears(own, last_words);
                     over.ends(tail(&said, heard), ears.is_apart(), true, when(t));
                     ears.stopped(when(t));
-                    (speaks, pause) = (false, t + 5.);
+                    (speaks, pause, kept) = (false, if more(t) { t + if talk.is_some() { NEXT } else { 5. } } else { f64::MAX }, Some(t));
+                    f.did.push((t, Did::Stopped));
                     f.stops += 1;
                     if state.1.is_none() {
                         for_them = spoke;
@@ -574,7 +645,13 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                 println!("  {t:6.2} goes on, heard {known:?}");
             }
             ears.go_on(when(t));
+            f.did.push((t, Did::GoesOn));
             state.2 = Some(t + HOLDS);
+        }
+        // `Turns::takes_up`. It is only written down here.
+        if kept.is_some_and(|k| t >= k + LEFT) && message.sure.trim().is_empty() && message.guess.trim().is_empty() && ears.voice().is_none_or(|v| when(t - LEFT) >= v) {
+            kept = None;
+            f.did.push((t, Did::GoesOn));
         }
         if let Some(q) = now_quiet.take() {
             f.quiets += 1;
@@ -582,6 +659,9 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
         }
         if over.is_too_much() && f.deaf.is_none() {
             f.deaf = Some(t);
+            if talk.is_some() {
+                ears.is_deaf(true);
+            }
         }
         // What came of the last event, before the next one.
         if let Some((at, kind, c)) = plan.get(event)
@@ -605,7 +685,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                         }
                         f.words += c.words.len();
                     }
-                    Kind::Listens | Kind::Cough => {
+                    Kind::Listens | Kind::Cough | Kind::Noise => {
                         f.listens += 1;
                         f.wrongly += usize::from(state.1.is_some());
                         if let (Some(_), Some(b)) = (state.0, state.2) {
@@ -618,8 +698,8 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
             }
         }
     }
-    message.goes(&said_by(&plan, long()), &mut f);
-    f.trusted = trusted as f64 / (long() * R as f64 / PIECE as f64);
+    message.goes(&said_by(&plan, long), &mut f);
+    f.trusted = trusted as f64 / (long * R as f64 / PIECE as f64);
     f
 }
 
@@ -662,13 +742,16 @@ fn main() {
         c.words.clear();
         c
     };
+    if std::env::var("FIRST").is_ok() {
+        return first::all(&swarm, &get, &cough, &dir.join("noises").join("fan-1.flac"));
+    }
     let events = vec![
         (Kind::Stop, wait.clone()),
-        (Kind::Listens, get("a57.flac", PERSON)),
+        (Kind::Says, get("a57.flac", PERSON)),
         (Kind::Says, get("a51.flac", PERSON)),
         (Kind::Cough, cough("cough-1.flac")),
         (Kind::Stop, wait),
-        (Kind::Listens, get("a13.flac", PERSON)),
+        (Kind::Says, get("a13.flac", PERSON)),
         (Kind::Says, get("a42.flac", PERSON)),
         (Kind::Cough, cough("cough-2.flac")),
     ];
@@ -677,7 +760,7 @@ fn main() {
     let seeds = if only.is_some() { 1 } else { 4 };
     for (_, way) in WAYS.iter().enumerate().filter(|(i, _)| only.is_none_or(|o| o == *i)) {
         let runs: Vec<(Found, Found)> = std::thread::scope(|s| {
-            let all: Vec<_> = (0..seeds).map(|n| { let (swarm, events) = (&swarm, &events); s.spawn(move || (run(way, &swarm[n * 7..], &[], events, 77 + n as u64), run(way, &swarm[n * 7..], events, events, 99 + n as u64))) }).collect();
+            let all: Vec<_> = (0..seeds).map(|n| { let (swarm, events) = (&swarm, &events); s.spawn(move || (run(way, &swarm[n * 7..], &[], events, 77 + n as u64, None), run(way, &swarm[n * 7..], events, events, 99 + n as u64, None))) }).collect();
             all.into_iter().map(|t| t.join().unwrap()).collect()
         });
         let sum = |f: &dyn Fn(&(Found, Found)) -> f64| runs.iter().map(f).sum::<f64>();
@@ -688,12 +771,15 @@ fn main() {
         println!("  would not listen any more after: {:?}", runs.iter().map(|r| r.0.deaf.map(|d| d as u64)).collect::<Vec<_>>());
         println!("  and while somebody spoke: {:?}", runs.iter().map(|r| r.1.deaf.map(|d| d as u64)).collect::<Vec<_>>());
         println!("  \"wait, stop\" and others: quiet {}, stopped {}, others stopped {}, missed {} of {}", middle(&of(&|f| &f.quiet)), middle(&of(&|f| &f.stop)), middle(&of(&|f| &f.says)), sum(&|r| r.1.missed as f64), sum(&|r| r.1.tried as f64));
-        println!("  \"okay\", \"yes\" and coughs: back after {}, stopped for {} of {}", middle(&of(&|f| &f.back)), sum(&|r| r.1.wrongly as f64), sum(&|r| r.1.listens as f64));
+        println!("  coughs: back after {}, stopped for {} of {}", middle(&of(&|f| &f.back)), sum(&|r| r.1.wrongly as f64), sum(&|r| r.1.listens as f64));
         let own = |f: &dyn Fn(&(Found, Found)) -> Vec<String>| runs.iter().flat_map(f).collect::<Vec<_>>();
         let (alone, beside) = (own(&|r| r.0.own.clone()), own(&|r| r.1.own.clone()));
         let only = |f: &dyn Fn(&(Found, Found)) -> usize| runs.iter().map(f).sum::<usize>();
         let (none, some) = (only(&|r| r.0.only), only(&|r| r.1.only));
         println!("  sent with only Swarm's own words: {none} of {} messages while nobody spoke, {some} of {} while somebody did; with some of them: {}, {}{}", sum(&|r| r.0.sent as f64), sum(&|r| r.1.sent as f64), alone.len() - none, beside.len() - some, alone.iter().chain(&beside).take(6).map(|t| format!("\n    {t:?}")).collect::<String>());
         println!("  one core: {:.1} %", 100. * sum(&|r| r.0.took + r.1.took) / k / long() / 2.);
+    }
+    if only.is_none() {
+        first::all(&swarm, &get, &cough, &dir.join("noises").join("fan-1.flac"));
     }
 }
