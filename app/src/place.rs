@@ -2,6 +2,7 @@
 //! because it has to know it before it can ask any Swarm, and with it what is about the app
 //! and not about one computer.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -58,6 +59,8 @@ pub struct Known {
     pub look: Option<Look>,
     /// The sign-ins whose first message was read: the server, or nothing for this PC, and the provider.
     pub told: Vec<String>,
+    /// Up to which message the person saw what the companion says, by the server, or nothing for this PC.
+    pub saw: BTreeMap<String, i64>,
     /// Only while trying things out: nothing is kept.
     #[serde(skip)]
     pub trial: bool,

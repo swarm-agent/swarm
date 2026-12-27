@@ -14,6 +14,8 @@ use crate::talk::To;
 use crate::text_input::{Copy, Paste, SelectAll};
 
 pub const COMPOSER_MAX: f32 = 720.;
+/// Rows of threads in the conversation have numbers from here on, and those at the left lower ones.
+const BEGUN: usize = 1_000_000;
 
 /// The name of a file. Swarm leaves long inputs out of its live news, so it can be missing.
 fn file(path: &str) -> &str {
@@ -50,6 +52,21 @@ fn ended(text: &str) -> Option<(&str, End)> {
     Some((title, end))
 }
 
+/// Swarm tells the companion what happened in its threads, in words for it. This is what of it a person needs.
+fn happened(text: &str) -> Vec<String> {
+    let line = |l: &str| {
+        let (title, how) = l.strip_prefix("- The thread ")?.split_once(", \"")?.1.split_once("\", ")?;
+        let how = match how {
+            h if h.starts_with("has ended") => "has ended",
+            h if h.starts_with("has failed") => "has failed",
+            h if h.starts_with("waits") => "waits for you",
+            _ => "takes longer than was meant",
+        };
+        Some(format!("“{}” {how}", title.replace("\\\"", "\"")))
+    };
+    text.lines().filter_map(line).collect()
+}
+
 /// What the Orchestrator did, in words a person uses. Reading many files is one line.
 pub fn did(calls: &[Call], done: bool) -> Vec<String> {
     let say = |past: &str, now: &str| if done { past.to_string() } else { now.to_string() };
@@ -77,6 +94,11 @@ pub fn did(calls: &[Call], done: bool) -> Vec<String> {
             "update_project" => lines.push(format!("{} {}", say("Changed", "Changing"), field(c, "project"))),
             "remove_project" => lines.push(format!("{} {} from your projects", say("Took", "Taking"), field(c, "project"))),
             "start_task" => lines.push(format!("{} an agent: {}", say("Started", "Starting"), field(c, "title"))),
+            "start_thread" => lines.push(format!("{} a thread: {}", say("Began", "Beginning"), field(c, "title"))),
+            "write_thread" => lines.push(say("Wrote to a thread", "Writing to a thread")),
+            "stop_thread" => lines.push(say("Stopped a thread", "Stopping a thread")),
+            "read_thread" | "list_threads" => lines.push(say("Looked at your threads", "Looking at your threads")),
+            "read_task" | "list_tasks" => lines.push(say("Looked at your agents", "Looking at your agents")),
             "edit" => lines.push(format!("{} {}", say("Changed", "Changing"), file(&field(c, "path")))),
             "write" => lines.push(format!("{} {}", say("Wrote", "Writing"), file(&field(c, "path")))),
             "bash" => {
@@ -123,6 +145,9 @@ impl Swarm {
         if self.world().session(&self.open).is_some_and(|x| x.asks.is_some()) {
             return Some("Waits for your OK, below".into());
         }
+        if self.turn.woken && self.world().session(&self.open).is_some_and(|x| x.is_companion()) {
+            return Some("Working".into());
+        }
         if let Some((x, rest)) = self.world().session(&self.open).and_then(|x| Some((x, x.rest()?))) {
             return Some(format!("{} · {rest}", x.error));
         }
@@ -162,13 +187,15 @@ impl App {
         };
         let mut show = None;
         let mut stopped = 0; // many can be stopped at once, and that is one line
-        for (i, m) in s.messages.iter().enumerate() {
+        let hidden = s.hidden();
+        for (i, m) in s.messages.iter().enumerate().filter(|(_, m)| !hidden.contains(&m.n)) {
             // What was said while this is being written comes after it.
             while let Some(l) = lives.next_if(|l| l.step < m.step) {
                 parts.push(written(l));
             }
             match m.role.as_str() {
                 "user" => parts.push((Part::Message(m.n), bubble(&m.text))),
+                "companion" => parts.push((Part::Message(m.n), self.from_companion(&m.text))),
                 "update" if matches!(ended(&m.text), Some((_, End::Stopped))) => {
                     stopped += 1;
                     let next = s.messages.get(i + 1).is_some_and(|m| m.role == "update" && matches!(ended(&m.text), Some((_, End::Stopped))));
@@ -178,6 +205,7 @@ impl App {
                         stopped = 0;
                     }
                 }
+                "update" if !happened(&m.text).is_empty() => parts.push((Part::Message(m.n), col().gap(px(4.)).children(happened(&m.text).into_iter().map(|l| small_words(&t, l))).into_any_element())),
                 "update" => parts.push((Part::Message(m.n), match ended(&m.text) {
                     Some((title, End::Done)) => done_line(&t, format!("Finished: {title}")).into_any_element(),
                     Some((title, End::Waits)) => small_words(&t, format!("Finished, but not in yet: {title}")).into_any_element(),
@@ -196,13 +224,16 @@ impl App {
                         parts.push((Part::Text(m.step), div().child(prose(&t, m.text.trim(), false)).children(self.read_button(m.n, &m.text, cx)).into_any_element()));
                     }
                     // An agent that was started here is shown as it is now.
-                    let (started, other): (Vec<Call>, Vec<Call>) = s.answered(m).into_iter().partition(|c| c.name == "start_task");
+                    let (started, other): (Vec<Call>, Vec<Call>) = s.answered(m).into_iter().partition(|c| ["start_task", "start_thread"].contains(&c.name.as_str()));
                     let lines = did(&other, true);
                     if !lines.is_empty() {
                         parts.push((Part::Message(m.n), col().gap(px(16.)).children(lines.into_iter().map(|l| done_line(&t, l))).into_any_element()));
                     }
                     let ids = started.iter().filter_map(|c| s.world().agents(|a| s.answer(&c.id).is_some_and(|m| m.text.contains(&a.id))).first().map(|a| a.id.clone()));
                     let rows: Vec<_> = ids.collect::<Vec<_>>().iter().filter_map(|id| s.world().session(id)).map(|a| self.agent_row("said", &self.swarm, a, cx)).collect();
+                    // And so is a thread that the companion began.
+                    let threads = started.iter().filter_map(|c| s.answer(&c.id)).filter_map(|a| s.world().threads().into_iter().find(|x| a.text.contains(&x.id)));
+                    let rows: Vec<_> = rows.into_iter().chain(threads.enumerate().map(|(i, x)| self.thread_row(BEGUN + m.n as usize * 100 + i, &self.swarm, x, cx))).collect();
                     if !rows.is_empty() {
                         parts.push((Part::Agents(m.n), panel(&t).p(px(5.)).children(rows).into_any_element()));
                     }

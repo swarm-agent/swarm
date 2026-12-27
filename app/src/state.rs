@@ -90,26 +90,28 @@ pub enum ModelFor {
     Lead(String),
     NextAgents(String),
     Agent(String),
+    /// It alone: new threads keep theirs.
+    Companion(String),
 }
 
 impl ModelFor {
     pub fn role(&self) -> Role {
         match self {
             Self::Setting(role) => *role,
-            Self::Lead(_) => Role::Orchestrator,
+            Self::Lead(_) | Self::Companion(_) => Role::Orchestrator,
             Self::NextAgents(_) | Self::Agent(_) => Role::Agents,
         }
     }
 
     fn session(&self) -> Option<&str> {
         match self {
-            Self::Lead(id) | Self::Agent(id) if !id.is_empty() => Some(id),
+            Self::Lead(id) | Self::Agent(id) | Self::Companion(id) if !id.is_empty() => Some(id),
             _ => None,
         }
     }
 
     fn setting(&self) -> Option<&'static str> {
-        (!matches!(self, Self::Agent(_))).then(|| self.role().key())
+        (!matches!(self, Self::Agent(_) | Self::Companion(_))).then(|| self.role().key())
     }
 }
 
@@ -117,6 +119,28 @@ impl ModelFor {
 enum Way {
     Here(Daemon),
     There(Remote),
+}
+
+/// Who began the last turn of the companion. What it does by itself is not shown until it is known whether that is for
+/// the person.
+#[derive(Clone, Copy)]
+pub struct Turn {
+    pub woken: bool,
+    over: bool,
+}
+
+impl Turn {
+    const NONE: Turn = Turn { woken: false, over: true };
+
+    /// The next message.
+    fn goes_on(&mut self, m: &Message) {
+        match m.role.as_str() {
+            "user" => *self = Turn { woken: false, over: false },
+            "update" if self.over => *self = Turn { woken: true, over: false },
+            "assistant" if m.calls.is_empty() => self.over = true,
+            _ => {}
+        }
+    }
 }
 
 /// A message that Swarm did not confirm. Sent again it has the same key, so it arrives once.
@@ -187,6 +211,9 @@ pub struct Swarm {
     pub sending: Option<String>,
     /// The thread in voice mode, also while another one is open, and the newest message that is read there.
     pub voiced: Option<(String, i64)>,
+    /// Of the companion, as far as it is known, and as far as it was read for voice mode.
+    pub turn: Turn,
+    voiced_turn: Turn,
     lives: HashMap<String, Live>,
     /// Of the open one: text of earlier steps whose messages were not read yet.
     written: Vec<Live>,
@@ -215,6 +242,8 @@ pub enum Told {
     Stopped(String),
     /// An answer in the thread in voice mode, by its step. It can still grow.
     Writes { step: i64, text: String, whole: bool },
+    /// The companion says this by itself, in voice mode.
+    News(String),
 }
 
 impl EventEmitter<Told> for Swarm {}
@@ -276,6 +305,8 @@ impl Swarm {
             running: false,
             messages: vec![],
             sending: None, voiced: None,
+            turn: Turn::NONE,
+            voiced_turn: Turn::NONE,
             lives: Default::default(),
             written: vec![],
             cards: vec![],
@@ -485,9 +516,10 @@ impl Swarm {
 
     fn load(&mut self, cx: &mut Context<Self>) {
         self.ask(cx, |api| api.all(), |s, got, cx| {
-            let Some(All { sessions, seq, projects, settings, automations }) = s.fail(got) else { return };
+            let Some(All { sessions, seq, projects, settings, automations, now }) = s.fail(got) else { return };
             s.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
             (s.world.projects, s.world.automations, s.world.sessions) = (projects, automations, sessions);
+            s.companion(now, cx);
             s.world.sort_automations();
             s.loaded = true;
             s.follow(seq, cx);
@@ -534,7 +566,12 @@ impl Swarm {
 
     /// Something is open, and what was said in it is not there yet.
     pub fn is_opening(&self) -> bool {
-        !self.open.is_empty() && self.messages.is_empty() && self.problem.is_empty()
+        !self.open.is_empty() && self.messages.is_empty() && self.problem.is_empty() && !self.is_unused()
+    }
+
+    /// Nothing was said to the companion yet, and that is open.
+    pub fn is_unused(&self) -> bool {
+        self.messages.is_empty() && self.sending.is_none() && self.world().session(&self.open).is_some_and(|x| x.is_companion() && x.messages == 0)
     }
 
     pub fn show_example(&mut self, world: Option<World>, cx: &mut Context<Self>) {
@@ -558,6 +595,8 @@ impl Swarm {
                 let asked = this.update(cx, |s, cx| {
                     let mut asked = vec![
                         s.asked(cx, |api| api.machine(), |s, got, _| s.world.machine = got.ok()),
+                        // Swarm does not say by itself when this changes.
+                        s.asked(cx, |api| api.now(), |s, got, _| s.world.held = got.map(|n| n.held).unwrap_or_default()),
                         s.asked(cx, |api| api.status(), |s, got, _| s.status = got.unwrap_or(std::mem::take(&mut s.status))),
                     ];
                     if !std::mem::take(&mut s.used) {
@@ -632,7 +671,7 @@ impl Swarm {
     }
 
     fn reload(&mut self, got: Result<All, String>, cx: &mut Context<Self>) {
-        let Some(All { sessions, projects, settings, automations, .. }) = self.fail(got) else { return };
+        let Some(All { sessions, projects, settings, automations, now, .. }) = self.fail(got) else { return };
         // What went wrong while the way was lost is over.
         self.problem.clear();
         self.refused.clear();
@@ -642,8 +681,54 @@ impl Swarm {
         for x in sessions {
             self.session(x);
         }
+        self.companion(now, cx);
         self.read_messages(cx);
         self.read_voiced(cx);
+    }
+
+    fn companion(&mut self, now: Option<Now>, cx: &mut Context<Self>) {
+        let Some(Now { session, held, counts }) = now else { return };
+        (self.world.counts, self.world.held) = (counts, held);
+        self.turn = Turn::NONE;
+        if session.runs() {
+            // Who began this turn is in its last messages.
+            self.turn = Turn { woken: true, over: false };
+            let (id, after) = (session.id.clone(), (session.messages - 60).max(0));
+            self.ask(cx, move |api| api.messages(&id, after), |s, got, _| {
+                let by = got.unwrap_or_default().into_iter().rev().find(|m| ["user", "update"].contains(&m.role.as_str()));
+                if !s.turn.over && let Some(m) = by {
+                    s.turn.woken = m.role == "update";
+                }
+            });
+        }
+        self.session(session);
+    }
+
+    /// The companion works by itself: nobody asked it.
+    pub fn is_woken(&self) -> bool {
+        self.turn.woken && self.world().companion().is_some_and(Session::runs)
+    }
+
+    /// What of the companion that is open is not for the person, or nobody knows yet, by the numbers of the messages.
+    pub fn hidden(&self) -> HashSet<i64> {
+        let mut all = HashSet::new();
+        let Some(x) = self.world().session(&self.open).filter(|x| x.is_companion()) else { return all };
+        let mut turn: Vec<&Message> = vec![];
+        let woken = |turn: &[&Message]| turn.first().is_some_and(|m| m.role == "update");
+        for m in &self.messages {
+            turn.push(m);
+            if m.role == "assistant" && m.calls.is_empty() {
+                if m.quiet && woken(&turn) {
+                    all.extend(turn.iter().filter(|m| m.role != "user").map(|m| m.n));
+                }
+                turn.clear();
+            }
+        }
+        let read = self.messages.iter().map(|m| m.n).max().unwrap_or(0);
+        if woken(&turn) && (x.runs() || x.messages > read) {
+            all.extend(turn.iter().take_while(|m| m.role != "user").map(|m| m.n));
+        }
+        all
     }
 
     /// The stream only tells what changes from now on. What the agents do already is in
@@ -668,6 +753,9 @@ impl Swarm {
 
     fn session(&mut self, x: Session) {
         let working = x.runs();
+        if x.is_companion() && !working && self.world.companion().is_some_and(Session::runs) {
+            self.turn.over = true; // also if it was stopped
+        }
         // The text of the open one stays until its message is there.
         if !working && x.id != self.open {
             self.lives.remove(&x.id);
@@ -688,7 +776,7 @@ impl Swarm {
                 continue;
             }
             let mine = d.session == self.open;
-            voiced |= self.voiced.as_ref().is_some_and(|(id, _)| *id == d.session);
+            voiced |= self.voiced.as_ref().is_some_and(|(id, _)| *id == d.session && !(self.turn.woken && self.is_companion(id)));
             let l = self.lives.entry(d.session).or_default();
             if (d.step, d.attempt) != (l.step, l.attempt) {
                 let old = std::mem::replace(l, Live { step: d.step, attempt: d.attempt, text: String::new() });
@@ -715,6 +803,9 @@ impl Swarm {
                 }
             }
             if let Some(m) = e.message {
+                if self.is_companion(&m.session) {
+                    self.turn.goes_on(&m);
+                }
                 if let Some(line) = crate::chat::did(&m.calls, false).pop().filter(|_| m.role == "assistant") {
                     self.world.doing.insert(m.session.clone(), line);
                 }
@@ -738,6 +829,9 @@ impl Swarm {
                     self.read_runs(cx);
                 }
             }
+            if let Some(c) = e.counts {
+                self.world.counts = c;
+            }
             if let Some(x) = e.setting {
                 if ["hear", "speak"].contains(&x.key.as_str()) {
                     self.look_at_voices(cx);
@@ -751,9 +845,13 @@ impl Swarm {
         }
     }
 
+    fn is_companion(&self, id: &str) -> bool {
+        self.world().session(id).is_some_and(|x| x.is_companion())
+    }
+
     /// What the open one is writing now, after what it wrote that is not among the messages yet.
     pub fn lives(&self) -> impl Iterator<Item = &Live> {
-        self.written.iter().chain(self.lives.get(&self.open)).filter(|l| self.example.is_none() && !l.text.trim().is_empty())
+        self.written.iter().chain(self.lives.get(&self.open)).filter(|l| self.example.is_none() && !l.text.trim().is_empty() && !(self.turn.woken && self.is_companion(&self.open)))
     }
 
     /// Shows the runs of an automation, or hides them if they are shown.
@@ -850,6 +948,11 @@ impl Swarm {
         });
     }
 
+    /// Voice mode begins in this one, whose messages up to `n` are known.
+    pub fn voice_in(&mut self, id: &str, n: i64) {
+        (self.voiced, self.voiced_turn) = (Some((id.to_string(), n)), self.turn);
+    }
+
     /// Reads what is new in the thread in voice mode, whatever is open.
     pub fn read_voiced(&mut self, cx: &mut Context<Self>) {
         let Some((id, after)) = self.voiced.clone().filter(|(id, _)| !id.is_empty()) else { return };
@@ -861,7 +964,12 @@ impl Swarm {
                     continue;
                 }
                 *n = m.n;
-                if m.role == "assistant" {
+                s.voiced_turn.goes_on(&m);
+                if s.voiced_turn.woken && s.is_companion(&id) {
+                    if m.role == "assistant" && m.calls.is_empty() && !m.quiet {
+                        cx.emit(Told::News(m.text));
+                    }
+                } else if m.role == "assistant" {
                     cx.emit(Told::Writes { step: m.step, text: m.text, whole: true });
                 }
             }
@@ -984,15 +1092,15 @@ impl Swarm {
     }
 
     pub fn composer_model(&self) -> ModelFor {
-        if self.world().session(&self.open).is_some_and(Session::is_agent) {
-            ModelFor::Agent(self.open.clone())
-        } else {
-            ModelFor::Lead(self.open.clone())
+        match self.world().session(&self.open) {
+            Some(x) if x.is_agent() => ModelFor::Agent(self.open.clone()),
+            Some(x) if x.is_companion() => ModelFor::Companion(self.open.clone()),
+            _ => ModelFor::Lead(self.open.clone()),
         }
     }
 
     pub fn chosen_model(&self, target: &ModelFor) -> Agent {
-        // The threads of the example have no model of their own.
+        // The threads of the example have no model of their own, nor has a companion that did nothing yet.
         let session = |id: &str| self.world().session(id).filter(|s| !s.model.is_empty());
         if let Some(s) = target.session().and_then(session) {
             return s.agent();
@@ -1011,7 +1119,7 @@ impl Swarm {
     }
 
     pub fn can_send(&self) -> bool {
-        self.is_up() && !self.changing_model && if let Some(s) = self.world().session(&self.open) {
+        self.is_up() && !self.changing_model && if let Some(s) = self.world().session(&self.open).filter(|s| !s.model.is_empty()) {
             !self.model_unavailable(&s.model)
         } else {
             self.is_ready()
@@ -1275,7 +1383,7 @@ impl Swarm {
             cx.notify();
             return;
         }
-        let alone = !all || self.world.session(id).is_some_and(|s| s.kind != "chat");
+        let alone = !all || self.world.session(id).is_some_and(|s| s.kind != "chat" && !s.is_companion());
         let id = id.to_string();
         self.ask(cx, move |api| if alone { api.stop(&id) } else { api.stop_all(&id) }, |s, got, _| {
             s.fail(got);

@@ -14,6 +14,7 @@ use gpui::{Context, Div, Entity, Focusable, FontWeight, Hsla, Stateful, Window, 
 
 use crate::aloud::{aloud, leaves_out};
 use crate::app::App;
+use crate::avatar::State;
 use crate::finished::{Answer, Finished, words};
 use crate::heard::word;
 use crate::home::Page;
@@ -34,6 +35,8 @@ const SOONER: &str = "SWARM_APP_FORGOTTEN";
 const TAILS: usize = 60;
 /// Without a voice for so long the person pauses, see `ears.rs`.
 const PAUSED: Duration = Duration::from_millis(200);
+/// After the last voice the companion waits for so long before it says something by itself.
+const SILENCE: Duration = Duration::from_millis(1500);
 /// So many words say where an answer was cut off, and in a language without spaces so many letters.
 const LAST: usize = 8;
 const LETTERS: usize = 80;
@@ -84,6 +87,8 @@ pub struct Mode {
     cut_sent: Option<String>,
     /// The commands that wait for an OK and were told.
     asks: HashSet<String>,
+    /// What the companion wants to say by itself, once nobody speaks or waits for something.
+    news: VecDeque<String>,
     /// Why it pauses.
     why: Option<Trouble>,
     /// The person writes, so the box is there and not the words.
@@ -105,6 +110,38 @@ fn wave(color: Hsla) -> Div {
 }
 
 impl Mode {
+    /// It is on in this one.
+    pub fn is_in(&self, on: &Entity<Swarm>, id: &str) -> bool {
+        self.on == *on && self.id == id
+    }
+
+    /// Nobody speaks, and nothing is being thought about.
+    fn is_free(&self) -> bool {
+        let t = &self.turns;
+        t.phase == Phase::Listening && self.hears && !(t.heard() || t.is_held() || t.is_busy() || t.has_rest() || self.typing || self.sending || self.stopping) && self.ear.as_ref().is_some_and(|e| e.voice().is_none_or(|v| v.elapsed() > SILENCE))
+    }
+
+    /// What the avatar shows of the talk, or nothing while it pauses.
+    pub fn state(&self) -> Option<State> {
+        match self.turns.phase {
+            Phase::Listening => self.hears.then_some(State::Listening),
+            Phase::Speaking if self.sounds => Some(State::Speaking),
+            Phase::Thinking | Phase::Speaking => Some(State::Thinking),
+            Phase::Paused => self.why.is_some().then_some(State::Trouble),
+        }
+    }
+
+    /// How loud the person and Swarm are now, from 0 to 1. Who only listens to Swarm is silent.
+    pub fn loud(&self) -> (f32, f32) {
+        let ear = self.ear.as_ref();
+        match self.turns.phase {
+            // Softer than a voice is silence here.
+            Phase::Listening => (ear.map_or(0., |e| if e.quiet().is_some() { 0. } else { e.level() }), 0.),
+            Phase::Speaking => (ear.filter(|_| self.is_talked_over()).map_or(0., Hearing::level), self.mouth.as_ref().map_or(0., |(mouth, _)| mouth.level())),
+            Phase::Thinking | Phase::Paused => (0., 0.),
+        }
+    }
+
     /// What Swarm said is over, and is what was said before the next words.
     fn said_all(&mut self) {
         if !self.saying.is_empty() {
@@ -253,7 +290,7 @@ impl App {
     }
 
     /// Turns it on in the open thread, or off there.
-    fn toggle_voice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn toggle_voice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let here = self.is_voiced(cx);
         self.leave_voice(cx);
         window.focus(&self.input.focus_handle(cx));
@@ -267,7 +304,7 @@ impl App {
         let (id, past) = on.update(cx, |s, _| {
             let id = s.open.clone();
             let n = s.world().session(&id).map_or(0, |x| x.messages);
-            s.voiced = Some((id.clone(), n));
+            s.voice_in(&id, n);
             let last = s.messages.iter().rev().find(|m| m.role == "assistant" && aloud(&m.text).next().is_some());
             let before = last.map(|m| aloud(&m.text).collect::<Vec<_>>().join(" ")).unwrap_or_default();
             (id, (s.messages.iter().filter(|m| m.role == "assistant").map(|m| m.step).max().unwrap_or(0), before))
@@ -288,7 +325,7 @@ impl App {
             }
         })
         .detach();
-        self.mode = Some(Mode { on: on.clone(), id, turns, judge, asked_n: 0, pause: vec![], pause_words: String::new(), n: self.talk.next(), says: 0, room: Arc::new(Mutex::new(Ears::new())), over: Over::default(), stopped: false, sounds: false, ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, stop: false, stopping: false, skip: String::new(), cut_at: None, cut_sent: None, asks: HashSet::new(), why: None, typing: false, asked: String::new(), asked_before: String::new(), saying: String::new(), heard: 0, before, more: HashMap::new() });
+        self.mode = Some(Mode { on: on.clone(), id, turns, judge, asked_n: 0, pause: vec![], pause_words: String::new(), n: self.talk.next(), says: 0, room: Arc::new(Mutex::new(Ears::new())), over: Over::default(), stopped: false, sounds: false, ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, stop: false, stopping: false, skip: String::new(), cut_at: None, cut_sent: None, asks: HashSet::new(), news: VecDeque::new(), why: None, typing: false, asked: String::new(), asked_before: String::new(), saying: String::new(), heard: 0, before, more: HashMap::new() });
         self.spoken.update(cx, |s, _| s.begin());
         // Whoever leaves sees all that was said.
         self.reading.follow();
@@ -607,6 +644,11 @@ impl App {
             t.voiced(voice);
             t.tick(now)
         });
+        if let Some(m) = self.mode.as_mut().filter(|m| m.is_free())
+            && let Some(text) = m.news.pop_front()
+        {
+            self.turn(cx, |t, now| t.say(&text, now));
+        }
     }
 
     /// The person changed what is in the box: then it is there, until that is sent or gone.
@@ -627,13 +669,15 @@ impl App {
     }
 
     /// Something is above the words.
-    fn is_crowded(&self, cx: &Context<Self>) -> bool {
+    pub fn is_crowded(&self, cx: &Context<Self>) -> bool {
         !self.all.asking(cx).is_empty() || self.voice_trouble(cx).is_some() || self.talk.trouble().is_some() || !self.swarm.read(cx).model_problem.is_empty()
     }
 
     /// Says what is to be seen of the talk.
     pub fn show_voice(&mut self, cx: &mut Context<Self>) {
         let (on, theme, crowded) = (self.is_spoken(cx), self.theme, self.is_crowded(cx));
+        // The avatar is above the words.
+        let companion = self.in_companion(cx);
         // Who writes, or looks at something else, does not wait.
         let softly = self.mode.as_ref().is_none_or(|m| !m.typing) && self.page == Page::Thread;
         let look = self.mode.as_mut().filter(|_| on).map(|m| {
@@ -663,7 +707,7 @@ impl App {
             let before = if phase == Phase::Thinking || goes_on { "" } else { &m.before };
             // Before the microphone is on nobody should think that they are heard.
             let phase = if phase == Phase::Listening && !m.hears { Phase::Paused } else { phase };
-            Look { theme: theme.id, phase, swarms, text: flat(&text).into(), guess, heard: flat(&m.saying[..word(&m.saying, m.heard)]).len(), before: flat(before).into(), more: swarms && m.turns.says().is_some_and(|n| m.more.get(&n) == Some(&true)), lines: if crowded { 2 } else { LINES } }
+            Look { theme: theme.id, phase, swarms, text: flat(&text).into(), guess, heard: flat(&m.saying[..word(&m.saying, m.heard)]).len(), before: flat(before).into(), more: swarms && m.turns.says().is_some_and(|n| m.more.get(&n) == Some(&true)), lines: if crowded { 2 } else if companion { LINES - 1 } else { LINES } }
         });
         self.spoken.update(cx, |s, cx| {
             if let Some(look) = look {
@@ -684,11 +728,10 @@ impl App {
                     let phase = m.turns.phase;
                     // Who talks over Swarm sees that they are heard.
                     let theirs = phase == Phase::Speaking && m.is_talked_over();
+                    let (person, own) = m.loud();
                     let level = match phase {
-                        // Softer than a voice is silence here.
-                        Phase::Listening => Some(m.ear.as_ref().map_or(0., |e| if e.quiet().is_some() { 0. } else { e.level() })),
-                        Phase::Speaking if theirs => m.ear.as_ref().map(Hearing::level),
-                        Phase::Speaking => Some(m.mouth.as_ref().map_or(0., |(mouth, _)| mouth.level())),
+                        Phase::Listening => Some(person),
+                        Phase::Speaking => Some(if theirs { person } else { own }),
                         Phase::Thinking => None,
                         Phase::Paused => Some(0.),
                     };
@@ -700,6 +743,7 @@ impl App {
                     if phase != Phase::Paused {
                         a.voice_tick(cx);
                     }
+                    a.show_companion(cx);
                     if a.is_spoken(cx) {
                         if phase == Phase::Speaking {
                             a.show_voice(cx);
@@ -820,12 +864,13 @@ impl App {
                 m.more.insert(*step, leaves_out(text));
                 self.turn(cx, |t, now| t.answer(*step, text, *whole, now))
             }
+            Told::News(text) => m.news.push_back(aloud(text).collect::<Vec<_>>().join(" ")),
             Told::Sent { from, to, n } if m.sending && *from == m.id => {
                 m.sending = false;
                 if m.id != *to {
                     m.id = to.clone();
                     on.update(cx, |s, cx| {
-                        s.voiced = Some((to.clone(), 0));
+                        s.voice_in(to, 0);
                         s.read_voiced(cx);
                     });
                 }
@@ -968,7 +1013,7 @@ impl App {
             // Until then all of it is in the thread that goes.
             .when(seen == 1., |d| {
                 let above = div().id("voice-above").absolute().top(px(64.)).left_0().w_full().bottom(px(WORDS + 124.)).overflow_y_scroll();
-                d.child(above.child(row().justify_center().px(px(28.)).child(self.known_first(cx)))).child(keys)
+                d.children(self.companion_large(cx)).child(above.child(row().justify_center().px(px(28.)).child(self.known_first(cx)))).child(keys)
             })
     }
 

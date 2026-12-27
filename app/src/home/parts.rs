@@ -6,6 +6,7 @@ use gpui::{AnyElement, Context, Div, Entity, FontWeight, Pixels, SharedString, S
 use super::Page;
 use crate::app::App;
 use crate::chat::COMPOSER_MAX;
+use crate::companion::face;
 use crate::computers::key;
 use crate::kit::*;
 use crate::state::{Swarm, now};
@@ -141,7 +142,7 @@ impl App {
             None => count(about.agents, "agent"),
         };
         self.line(("thread", i), on, x, cx).when(!up, |d| d.opacity(0.55)).child(
-            col().flex_1().min_w_0().child(row().gap(px(10.)).children(self.voice_mark(on, &x.id)).child(cut(14.5, x.name())).child(end)).map(|d| match (runs, about.agents) {
+            col().flex_1().min_w_0().child(row().gap(px(10.)).children(x.is_led().then(|| div().id(("led", i)).flex_none().child(face(&t)).tooltip(self.tip("Your companion began this")))).children(self.voice_mark(on, &x.id)).child(cut(14.5, x.name())).child(end)).map(|d| match (runs, about.agents) {
                 (0, 0) if label.is_none() => d,
                 (0, _) => d.child(line(agents, cost)),
                 _ => d.child(line(agents, self.stop("row", Some(on), &x.id, runs, cx).into_any_element())).child(line(about.lead().into(), cost)),
@@ -222,7 +223,7 @@ impl App {
     /// What waits for the person, or is wrong: above the box to write in, or above the words of voice mode.
     pub fn known_first(&self, cx: &Context<Self>) -> Div {
         let s = self.swarm.read(cx);
-        col().w_full().min_w_0().max_w(px(COMPOSER_MAX)).gap(px(10.)).child(self.asks(cx)).children(self.no_way(&self.swarm, cx))
+        col().w_full().min_w_0().max_w(px(COMPOSER_MAX)).gap(px(10.)).child(self.asks(cx)).children(self.companion_rests(cx)).children(self.no_way(&self.swarm, cx))
             .when(!s.model_problem.is_empty(), |d| d.child(small_words(&self.theme, s.model_problem.clone()).text_color(self.theme.err)))
             .children(self.talk_trouble(cx))
     }

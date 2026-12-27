@@ -185,6 +185,37 @@ pub struct Session {
     /// When it came into its status.
     pub since: i64,
     pub updated: i64,
+    /// Of the companion: the number of its last message that is for the person.
+    pub news: i64,
+    /// Of a thread: what the companion has to do with it.
+    pub lead: Option<Lead>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Lead {
+    /// It began the thread.
+    pub started: bool,
+}
+
+/// How much goes on. A thread counts as one with all its agents.
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(default)]
+pub struct Counts {
+    pub working: usize,
+    /// For the person.
+    pub waits: usize,
+}
+
+/// The companion, and how things are.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Now {
+    pub session: Session,
+    /// Why it is not told now what happened in its threads.
+    pub held: String,
+    #[serde(flatten)]
+    pub counts: Counts,
 }
 
 impl Session {
@@ -336,6 +367,8 @@ pub struct Message {
     pub role: String,
     pub text: String,
     pub calls: Vec<Call>,
+    /// The end of a turn of the companion in which nothing was for the person.
+    pub quiet: bool,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -377,6 +410,7 @@ pub struct Event {
     pub project: Option<Project>,
     pub automation: Option<Automation>,
     pub gone: Option<Gone>,
+    pub counts: Option<Counts>,
     pub setting: Option<Setting>,
 }
 
@@ -412,6 +446,8 @@ pub struct All {
     pub projects: Vec<Project>,
     pub settings: Vec<Setting>,
     pub automations: Vec<Automation>,
+    /// An older Swarm has none.
+    pub now: Option<Now>,
 }
 
 /// Nothing was asked.
@@ -581,7 +617,11 @@ impl Api {
     /// is read comes with the stream.
     pub fn all(&self) -> Result<All, String> {
         let (sessions, seq) = self.sessions()?;
-        Ok(All { sessions, seq, projects: self.projects()?, settings: self.settings()?, automations: self.automations()? })
+        Ok(All { sessions, seq, projects: self.projects()?, settings: self.settings()?, automations: self.automations()?, now: self.now().ok() })
+    }
+
+    pub fn now(&self) -> Result<Now, String> {
+        self.call("GET", "/companion", None)
     }
 
     pub fn automations(&self) -> Result<Vec<Automation>, String> {

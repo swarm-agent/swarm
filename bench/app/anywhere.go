@@ -12,6 +12,7 @@ import (
 	"time"
 
 	. "swarm/bench/kit"
+	"swarm/wire"
 )
 
 // other opens a window of another program, which has the keyboard then. i3 puts it on the workspace that is in sight.
@@ -79,16 +80,25 @@ func (p *person) woken() string {
 	return ""
 }
 
-// fromAnywhere presses the key while another program has the keyboard, and writes: that has to arrive in the newest thread.
+// fromAnywhere presses the key while another program has the keyboard, and writes: that has to arrive at the companion.
+// Nobody hears or speaks here, so there is no voice mode.
 func (p *person) fromAnywhere() {
 	const usual = "ctrl+alt+space"
+	var hear, speak wire.VoiceSetting
+	p.setting(wire.Hear, &hear)
+	p.setting(wire.Speak, &speak)
+	p.set(wire.Hear, wire.VoiceSetting{Provider: voice}) // it has no key
+	p.set(wire.Speak, wire.VoiceSetting{Provider: voice})
+	time.Sleep(time.Second) // the app hears of the voices with the settings
 	p.set("orchestrator", plays("Yes."))
 	p.key("Escape")
-	chat := p.say("What does the key open?")
+	p.say("What does the key open?")
+	chat := need(p.C.Companion(bg)).Session
 	p.key("ctrl+n")
 	away := func() {}
 	presses := 0
 	press := func(what string, away func()) {
+		p.key("ctrl+n")
 		c := p.other()
 		defer c.Close()
 		away()
@@ -102,7 +112,7 @@ func (p *person) fromAnywhere() {
 		old := len(p.messages(chat.ID, "user"))
 		p.write("from " + what)
 		p.key("Return")
-		p.until("what was written after the key is not in the newest thread "+what, func() bool {
+		p.until("what was written after the key did not arrive at the companion "+what, func() bool {
 			got := p.messages(chat.ID, "user")
 			return len(got) == old+1 && strings.EqualFold(got[old], "from "+what) && need(p.C.Status(bg)).Running == 0
 		})
@@ -172,4 +182,6 @@ func (p *person) fromAnywhere() {
 	p.until("the app is not in front again", p.inFront)
 	press("after another program gave it back", away)
 	p.still()
+	p.set(wire.Hear, hear)
+	p.set(wire.Speak, speak)
 }

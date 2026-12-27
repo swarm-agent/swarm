@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use crate::swarm::{Automation, Machine, Project, Session, Usage};
+use crate::swarm::{Automation, Counts, Machine, Project, Session, Usage};
 
 pub const HOUR: i64 = 60 * 60 * 1000;
 
@@ -64,6 +64,15 @@ impl Session {
         self.kind == "task"
     }
 
+    pub fn is_companion(&self) -> bool {
+        self.kind == "companion"
+    }
+
+    /// The companion began it.
+    pub fn is_led(&self) -> bool {
+        self.lead.as_ref().is_some_and(|l| l.started)
+    }
+
     pub fn name(&self) -> String {
         if self.title.is_empty() { "New thread".into() } else { self.title.clone() }
     }
@@ -100,8 +109,12 @@ pub struct Hour {
 #[derive(Clone, Default)]
 pub struct World {
     pub projects: Vec<Project>,
-    /// Threads and agents.
+    /// Threads, agents and the companion.
     pub sessions: Vec<Session>,
+    /// How much works and waits, as Swarm counts it.
+    pub counts: Counts,
+    /// Why the companion is not told now what happened in its threads. Empty if it is.
+    pub held: String,
     /// How busy the computer is, while that is known.
     pub machine: Option<Machine>,
     /// Those that run next come first, those that have ended last.
@@ -123,6 +136,10 @@ pub struct World {
 impl World {
     pub fn session(&self, id: &str) -> Option<&Session> {
         self.sessions.iter().find(|s| s.id == id)
+    }
+
+    pub fn companion(&self) -> Option<&Session> {
+        self.sessions.iter().find(|s| s.is_companion())
     }
 
     /// The conversations with the Orchestrator, last changed first.

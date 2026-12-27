@@ -178,6 +178,9 @@ impl App {
         let bar = if narrow { col().w_full() } else { row().flex_1() }.min_w_0().gap(px(2.));
         // In a line of its own a button is as wide as its words.
         let one = |b: Stateful<Div>| if narrow { row().w_full().min_w_0().child(b).into_any_element() } else { b.into_any_element() };
+        if matches!(target, ModelFor::Companion(_)) {
+            return bar.child(one(self.model_button("Companion", target, false, cx)));
+        }
         if matches!(target, ModelFor::Agent(_)) {
             return bar.child(one(self.model_button("Agent", target, width >= px(500.), cx)));
         }
@@ -271,7 +274,7 @@ impl App {
         let t = self.theme;
         let s = picker.on.read(cx);
         let lead = s.composer_model();
-        if matches!(lead, ModelFor::Agent(_)) {
+        if matches!(lead, ModelFor::Agent(_) | ModelFor::Companion(_)) {
             return None;
         }
         let one = |role: &'static str, target: ModelFor| {

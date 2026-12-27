@@ -19,8 +19,20 @@ head to put it on the other side. The settings have five themes to choose from. 
 begins a thread, Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd instead of
 Ctrl. How the window looks is the same for all computers.
 
+**The companion** stands above the threads, always, with one line that says how much works and what waits for you, over all computers. A click
+opens its conversation, which never ends and is not in the list of threads. It is that of the computer where a new thread goes. A thread that it
+began has its sign, a small face, and what it wrote there has its name. Its model is chosen in its own box and changes nothing for threads.
+
+Pip beside the line shows how it is: he listens, thinks and speaks with it, works while something works, waves when something waits for you, is
+glad for a moment when all has ended well, and has trouble if it failed or its Swarm does not answer. After 5 minutes in which nothing happens, or after a stop, he sleeps.
+
+The companion also begins by itself when one of its threads ends or needs something. If there is nothing to report, you see only that it worked. Otherwise what it says stands in its conversation,
+and its line has a mark until you have seen it. In voice mode with it, that is read aloud once nobody has spoken for 1.5 seconds and nothing is being thought about. After a stop it begins nothing by itself until you
+write to it. If that or something else holds it back, the reason stands above its box. A risky command that waits in one of its threads can be allowed or refused from its conversation too.
+
 **Ctrl Alt Space** works from any program while the app runs, also when its window is hidden or on another workspace. It brings the
-window to the front, with the box of the thread in which something happened last. What is half written, or said in voice mode, stays in the thread that it is for.
+window to the front with the companion: in voice mode if somebody can hear and speak, and if not with its box. Pressed again it leaves voice mode, in whatever thread that is on.
+What is half written stays with the thread that it is for, and is there when you come back.
 For now this is only there on Linux with X11, and the key cannot be changed. If another program has it, the app runs without it, and
 tries again whenever you come back to its window.
 
@@ -225,6 +237,7 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app over        # only talking over Swarm, with five minutes in which nobody does; it takes 12 minutes
     go run ./bench/app itself      # only Swarm that hears its own voice; it takes two minutes
     go run ./bench/app key         # only the key that works from any program
+    go run ./bench/app companion   # only the companion, with pictures, also in a light theme
 
 Starts the app on a screen that nobody sees and does with mouse and keyboard what a person does:
 the first start with a wrong key at the last provider, a thread, copying text from it into the box, a task whose work goes in, another model for its agent, a command that
@@ -256,9 +269,11 @@ or FAIL and the reason.
   real ones did. It says when the message, the first words, the first sentence and the first sound came after the last sound of the person, with Google and both ways of ElevenLabs. It also
   breathes for 0.8 seconds, has steady noise, which must not hold an answer back, and answers that take a minute or never come. `go run ./bench/app far` does only this, and there the first sound has a limit of 4.5 seconds.
   What the loudspeaker holds back is not in it: the made-up one takes everything at once.
-- Ctrl Alt Space is pressed while another window has the keyboard: beside it, from another workspace, with the app hidden, and with Caps Lock and Num Lock. What is written
-  then has to arrive in the newest thread, and none of it in the other window. Held down it counts as pressed once. While i3 has the key the app starts without it, and gets it when i3 gives it back.
+- Ctrl Alt Space is pressed while another window has the keyboard: beside it, from another workspace, with the app hidden, and with Caps Lock and Num Lock. Each time it opens the companion, and with somebody who hears and speaks it is in voice mode then. What is written
+  then has to arrive at the companion, and none of it in the other window. Held down it counts as pressed once. While i3 has the key the app starts without it, and gets it when i3 gives it back.
   While nobody presses it, the thread that waits for it must not wake up. `SWARM_APP_SAYS_KEY` has the app write down when the key goes down and up.
+- The whole way of the companion, with the scripted model: the person writes, it begins a thread, the thread ends, it wakes, and what it says stands in its conversation, while Pip thinks, works and is idle again.
+  A turn with nothing to report must not show, and in voice mode its news must not come while it speaks.
 - After a FAIL the screen before the step and at its end are kept, with the logs, and it says where.
 - Nothing goes on running afterwards, also when it is interrupted or killed. Several can run at once.
 - Main buttons are found by their color, and panels by theirs, in the usual theme: when `src/theme.rs`
@@ -453,15 +468,18 @@ every second sentence of its answer is that one, whole or without its first two 
 
 ## The avatar
 
-The companion has a body that moves. So far there is one, Pip, and no place in the app shows it yet: `cargo run --release --example avatar` does.
+The companion has a body that moves. So far there is one, Pip. `src/companion.rs` places him and is the one place that says his state and how loud each voice is; `cargo run --release --example avatar` shows him alone.
 
 - `src/avatar.rs` has the nine states, and how it glides from one to the next. A place for it is a view of its own in a box of a fixed size:
   `cx.new(|_| Avatar::new(color_behind_it, false))`, or `true` for a large one without an edge. `is(state, agents, cx)` says what it does and how many cubes go
   round it while it works, `hears(loud)` and `says(loud)` how loud the person and its own voice are, from 0 to 1.
 - `patches/gpui-0.2.2/src/avatar.rs` is the thing to paint, and `src/platform/blade/blade_avatar.rs` with `avatar.wgsl` there draws it, so far only on Linux. On other systems the place stays empty.
+- Each picture puts the whole window on the screen again. In the real one, 1180 by 800 on software graphics, the small Pip took 47 % of one core while he
+  only stood there with 12 pictures a second. So a small one now only moves to blink, and that is not to be told from one that sleeps, about 3 %.
+  Without a graphics card a small one also gets only 4 pictures a second while something lasts, such as work.
 - A thread beside the one that draws makes the pipeline, when the first avatar has a place. Until then that place is empty, and the app goes on.
 - It moves without any view being built again, but the window is put on the screen anew. Its picture is drawn again only when it has changed, not when something else moves.
-- About 30 pictures a second while it does something, 12 when idle or while nobody speaks, none asleep, in a hidden window or without a place. The graphics are tried
+- About 30 pictures a second while it does something, 12 when a large one is idle or while nobody speaks, a few for each blink of a small idle one, none asleep, in a hidden window or without a place. The graphics are tried
   first with a small picture, and get fewer if drawing would take them more than a quarter of the time.
 - On software graphics with 8 busy cores one picture took 1.4 to 2 ms at 40 px, 5 ms at 112 and 17 to 25 at 260. In a window of 300 by 300 dots an idle one used 6 to 15 % of one core,
   asleep and hidden less than 1 %.
@@ -538,7 +556,8 @@ environment for agents that work on Swarm has
 | `src/text_input.rs` | the text field |
 | `src/update.rs` | a newer build of the app: seeing it, and going over to it |
 | `libs.sh` | the libraries for a fresh copy, already built |
-| `src/avatar.rs` | the avatar of the companion: its states and how it moves; no place in the app has it yet |
+| `src/avatar.rs` | the avatar of the companion: its states and how it moves |
+| `src/companion.rs` | the companion: its line, its conversation, its state and how loud each voice is |
 | `examples/over` | measures `src/ears.rs`, `src/over.rs` and `src/reel.rs`; not part of the app |
 | `examples/avatar.rs` | shows `src/avatar.rs` in all states, and measures it; not part of the app |
 | `examples/echo.rs`, `examples/own.rs` | measure `src/echo.rs` and `src/own.rs`; not part of the app |

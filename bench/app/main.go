@@ -2,12 +2,13 @@
 // a screen that nobody sees, with a Swarm, a home folder and a repository of its own, and
 // does with mouse and keyboard what a person does:
 //
-//	go run ./bench/app [pictures|far|voice|over|first|itself|key]
+//	go run ./bench/app [pictures|far|voice|over|first|itself|key|companion]
 //
 // After each step it asks Swarm whether the right thing happened, and looks at the screen.
 // With "pictures" it keeps one of every step, and says where. With "far" it only talks with a Swarm on another
 // computer, with "voice" it does only voice mode, with pictures, and with "over" somebody talks
-// over Swarm, which takes 12 minutes, with "first" only over the first answer, with "itself" Swarm hears its own voice, and with "key" it only presses the key that works from any program. A script plays the model, and
+// over Swarm, which takes 12 minutes, with "first" only over the first answer, with "itself" Swarm hears its own voice, with "key" it only presses the key that works from any program,
+// and with "companion" it does only what has to do with the companion, with pictures. A script plays the model, and
 // a Claude Code that is signed out stands before the real one, so no plan is used.
 package main
 
@@ -38,8 +39,9 @@ func main() {
 	onlyItself := len(os.Args) == 2 && os.Args[1] == "itself"
 	onlyFirst := len(os.Args) == 2 && os.Args[1] == "first"
 	onlyKey := len(os.Args) == 2 && os.Args[1] == "key"
-	if len(os.Args) > 1 && !onlyFirst && !onlyKey && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {
-		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [pictures|far|voice|over|first|itself|key]")
+	onlyCompanion := len(os.Args) == 2 && os.Args[1] == "companion"
+	if len(os.Args) > 1 && !onlyCompanion && !onlyFirst && !onlyKey && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {
+		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [pictures|far|voice|over|first|itself|key|companion]")
 		os.Exit(2)
 	}
 	os.Args = os.Args[:1]
@@ -66,6 +68,12 @@ func main() {
 			all := Must(os.MkdirTemp(r.tmp, "swarm-app-pictures"))
 			fmt.Println("  pictures are in", all)
 			newRun(r.tmp).all("key: ", anywhere, all)
+			return
+		}
+		if onlyCompanion {
+			all := Must(os.MkdirTemp(r.tmp, "swarm-app-pictures"))
+			fmt.Println("  pictures are in", all)
+			newRun(r.tmp).all("companion: ", withCompanion, all)
 			return
 		}
 		if onlyOver {

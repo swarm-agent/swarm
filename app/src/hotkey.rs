@@ -2,12 +2,13 @@
 //! another workspace. How a system gives such a key is in a file of its own with the same thing in it, `Keys`,
 //! which is not there where it cannot be. What the key does is decided in `App::key` alone.
 
+use std::sync::mpsc::Sender;
+
 use futures::StreamExt;
 use futures::channel::mpsc::unbounded;
 use gpui::{Context, Window};
 
 use crate::app::App;
-use crate::home::Page;
 
 #[cfg(target_os = "linux")]
 #[path = "hotkey_x11.rs"]
@@ -17,10 +18,9 @@ mod system;
 mod system;
 
 /// What somebody did with the key. While it is held down there is only the first one.
-#[derive(Clone, Copy, Debug)]
 pub enum Told {
-    /// It was pressed, and the window is on its way to the front with the keyboard in it.
-    Down,
+    /// It was pressed. The window comes to the front when it hears that the app has done what the key does.
+    Down(Sender<()>),
     /// It was let go, or nobody can know any more that it is held.
     Up,
 }
@@ -42,7 +42,7 @@ impl App {
         cx.spawn_in(window, async move |this, cx| {
             while let Some(told) = news.next().await {
                 if says {
-                    eprintln!("key {told:?}");
+                    eprintln!("key {}", if matches!(told, Told::Down(_)) { "Down" } else { "Up" });
                 }
                 if this.update_in(cx, |a, window, cx| a.key(told, window, cx)).is_err() {
                     return;
@@ -52,24 +52,13 @@ impl App {
         .detach();
     }
 
-    /// The one place that decides what the key does.
-    ///
-    /// Now it opens the box of the thread in which something happened last. What is half written, or said in voice
-    /// mode, stays in the thread that it is for.
+    /// The one place that decides what the key does: it opens the companion, to talk with it if somebody can hear
+    /// and speak here, and it leaves voice mode, wherever that is on.
     fn key(&mut self, told: Told, window: &mut Window, cx: &mut Context<Self>) {
-        match told {
-            Told::Down if self.inside => {}
-            Told::Down | Told::Up => return,
+        let Told::Down(opened) = told else { return };
+        if self.inside {
+            if self.mode.is_some() { self.leave_voice(cx) } else { self.call_companion(window, cx) }
         }
-        let s = self.swarm.read(cx);
-        let stays = self.mode.is_some() || s.sending.is_some() || !self.input.read(cx).is_empty();
-        // Nothing can be written to one that is out of reach.
-        let newest = self.all.threads(cx).into_iter().find(|(on, _)| on.read(cx).is_up()).map(|(on, x)| (on.clone(), x.id.clone()));
-        match newest {
-            _ if stays => self.show(Page::Thread, window, cx),
-            Some((on, id)) if on == self.swarm && id == s.open => self.show(Page::Thread, window, cx),
-            Some((on, id)) => self.open(&on, &id, window, cx),
-            None => self.new_thread(window, cx),
-        }
+        let _ = opened.send(());
     }
 }

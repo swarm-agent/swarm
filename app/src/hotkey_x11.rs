@@ -1,11 +1,13 @@
 //! The key with X11. A thread with a connection of its own asks the X server for it and sleeps
-//! until the server says that it was pressed. Then it brings the window to the front by itself, with
+//! until the server says that it was pressed. It tells the app, and then it brings the window to the front by itself, with
 //! the time of the press: a window manager may refuse who cannot say when the person did something.
 
 use std::error::Error;
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
+use std::sync::mpsc::channel;
+use std::time::Duration;
 
 use futures::channel::mpsc::UnboundedSender;
 use x11rb::connection::Connection;
@@ -29,6 +31,9 @@ const LOOK: i32 = 250;
 const SPACE: u32 = 0x20;
 const ALT: [u32; 2] = [0xffe9, 0xffea];
 const NUM_LOCK: [u32; 2] = [0xff7f, 0xff7f];
+
+/// So long the window waits for the app to open what the key opens. An app that hangs comes to the front too.
+const OPENS: Duration = Duration::from_millis(200);
 
 /// Dropping it gives the key back.
 pub struct Keys(UnixStream);
@@ -72,8 +77,11 @@ fn run(mut asks: UnixStream, tell: &UnboundedSender<Told>) -> Of<()> {
             match event {
                 Event::KeyPress(e) if held.is_none() => {
                     held = Some(e.detail);
+                    // What is typed right after it must not go where the app was before.
+                    let (opened, is_open) = channel();
+                    tell.unbounded_send(Told::Down(opened))?;
+                    let _ = is_open.recv_timeout(OPENS);
                     front(&x, root, e.time)?;
-                    tell.unbounded_send(Told::Down)?;
                 }
                 Event::KeyRelease(e) if held == Some(e.detail) => {
                     held = None;

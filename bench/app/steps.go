@@ -92,7 +92,10 @@ var steps = []doing{
 	{"choose models in the composer", (*person).composerModels},
 	{"how an agent waits", (*person).waits},
 	{"one model with two names", (*person).twoNames},
+	{"the companion", (*person).companion},
+	{"the companion has it done", (*person).wholePath},
 	{"a key from any program", (*person).fromAnywhere},
+	{"talk with the companion", (*person).talksToCompanion},
 	{"close the window", (*person).closes},
 }
 
@@ -222,12 +225,13 @@ func (p *person) as(what string, in image.Rectangle, old *picture) {
 
 func least(in image.Rectangle) int { return in.Dx() * in.Dy() / 400 }
 
-// still waits until nothing moves.
+// still waits until nothing moves but Pip, who always does a little.
 func (p *person) still() {
 	p.until("the window does not come to rest", func() bool {
 		was := p.look()
 		time.Sleep(200 * time.Millisecond)
-		return p.look().changed(was, p.view) < 100
+		now := p.look()
+		return now.changed(was, p.view)-now.changed(was, pip) < 100
 	})
 }
 
@@ -491,9 +495,15 @@ func (p *person) asks() {
 	}
 	foot := image.Rect(middle.Min.X, 300, middle.Max.X, height-90)
 	p.shows("the command that waits", foot, p.before)
+	p.until("the line of the companion does not say that something waits", func() bool { return p.look().accents(companionLine) > 40 })
 	if _, err := os.Stat(done); err == nil {
 		fail("the command ran before anybody said yes")
 	}
+	p.click(center(companionRow)) // one click from there it can be allowed too
+	p.until("a click did not open the companion", p.companionOpen)
+	// Pip waves above it, so the window does not come to rest.
+	p.until("the companion does not show the command", func() bool { _, there := p.look().button(foot); return there })
+	p.modelPicture("companion, a command waits")
 	p.press("to allow the command", foot)
 	p.agentOf(chat.ID, "did not go on after the OK", func(t wire.Session) bool { return t.Asks == nil && t.Status == wire.Idle })
 	if _, err := os.Stat(done); err != nil {

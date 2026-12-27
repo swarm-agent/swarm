@@ -51,7 +51,7 @@ struct Mouth {
     n: usize,
     /// Which answer it is.
     what: String,
-    _speaking: Speaking,
+    speaking: Speaking,
     /// There is sound already.
     sounds: bool,
 }
@@ -77,6 +77,16 @@ impl Talk {
 
     pub fn speaks(&self, what: &str) -> bool {
         self.mouth.as_ref().is_some_and(|m| m.what == what)
+    }
+
+    /// Something is read aloud now.
+    pub fn sounds(&self) -> bool {
+        self.mouth.as_ref().is_some_and(|m| m.sounds)
+    }
+
+    /// How loud the person and what is read aloud are now, from 0 to 1.
+    pub fn loud(&self) -> (f32, f32) {
+        (self.ear.as_ref().map_or(0., |e| e.hearing.level()), self.mouth.as_ref().map_or(0., |m| m.speaking.level()))
     }
 
     pub fn trouble(&self) -> Option<String> {
@@ -218,6 +228,23 @@ impl App {
         .detach();
     }
 
+    /// The avatar moves with what is read aloud.
+    fn show_loud(&self, n: usize, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(MOMENT).await;
+                let go_on = this.update(cx, |a, cx| {
+                    a.show_companion(cx);
+                    a.talk.mouth.as_ref().is_some_and(|m| m.n == n)
+                });
+                if !go_on.unwrap_or(false) {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
     /// The last words still come.
     pub fn finish_listening(&mut self, cx: &mut Context<Self>) {
         if let Some(e) = &mut self.talk.ear {
@@ -282,13 +309,16 @@ impl App {
         self.talk.n += 1;
         let n = self.talk.n;
         self.talk.said = None;
-        self.talk.mouth = Some(Mouth { n, what, _speaking: voice::speak(on, text_, None, tell), sounds: false });
+        self.talk.mouth = Some(Mouth { n, what, speaking: voice::speak(on, text_, None, tell), sounds: false });
         cx.spawn(async move |this, cx| {
             while let Some(x) = news.next().await {
                 let go_on = this.update(cx, |a, cx| {
                     let Some(m) = a.talk.mouth.as_mut().filter(|m| m.n == n) else { return false };
                     match x {
-                        Spoke::Begun => m.sounds = true,
+                        Spoke::Begun => {
+                            m.sounds = true;
+                            a.show_loud(n, cx);
+                        }
                         Spoke::Ended(how) => {
                             a.talk.mouth = None;
                             if let Err(why) = how {

@@ -3,6 +3,7 @@
 use gpui::prelude::*;
 use gpui::{Context, Entity, FocusHandle, Focusable, ScrollHandle, Window, actions, div, px};
 
+use crate::companion::Companion;
 use crate::computers::Computers;
 use crate::home::sides::{Pull, Side};
 use crate::home::{Form, KeyForm, Menu, Page, Picker};
@@ -44,6 +45,7 @@ pub struct App {
     pub mode: Option<Mode>,
     /// What voice mode looks like, before the thread it is on in.
     pub spoken: Entity<Spoken>,
+    pub companion: Companion,
     /// In the settings: more than a few voices are shown.
     pub all_voices: bool,
     /// Has the keys while there is no box to write in.
@@ -94,7 +96,10 @@ impl App {
         cx.observe(&input, |a, _, cx| a.voice_typed(cx)).detach();
         window.focus(&input.focus_handle(cx));
         let spoken = cx.new(|_| Spoken::new(theme));
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, spoken, all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, stopping: None, inside: false, update: Update::None, trial };
+        let companion = Companion::new(theme, cx);
+        // Whatever is different here can be different for it too.
+        cx.observe_self(|a, cx| a.show_companion(cx)).detach();
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, spoken, companion, all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         for name in servers {
             app.join(|cx| Swarm::new(Place::server(name, once), false, cx), cx);
@@ -132,7 +137,7 @@ impl App {
                 return;
             }
             match told {
-                Told::Sent { .. } | Told::Writes { .. } | Told::Stopped(_) => {}
+                Told::Sent { .. } | Told::Writes { .. } | Told::News(_) | Told::Stopped(_) => {}
                 Told::End => a.reading.follow(),
                 Told::Added if !a.inside => a.enter(cx),
                 Told::Added => {}
@@ -222,6 +227,7 @@ impl App {
             self.theme = Theme::of(&look.theme);
             self.input.update(cx, |i, _| i.set_colors(self.theme.input()));
             self.show_voice(cx);
+            self.companion.on(self.theme, cx);
         }
         cx.notify();
     }
@@ -252,6 +258,7 @@ impl App {
             self.swarm = on.clone();
         }
         on.update(cx, |s, cx| s.open(id, cx));
+        self.take_draft(cx);
         self.voice_moved(cx);
     }
 

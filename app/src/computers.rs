@@ -9,7 +9,7 @@ use gpui::{App, Entity};
 use crate::home::Thread;
 use crate::remote::Line;
 use crate::state::Swarm;
-use crate::swarm::{Automation, Session, Usage};
+use crate::swarm::{Automation, Counts, Session, Usage};
 use crate::world::{Hour, State, World};
 
 pub struct Computers {
@@ -127,9 +127,12 @@ impl Computers {
         list
     }
 
-    /// Agents that were started without a chat, such as with "swarm do", and work.
+    /// Agents that were started without a chat, such as with "swarm do", or by the companion itself, and work.
     pub fn alone<'a>(&'a self, cx: &'a App) -> There<'a, &'a Session> {
-        self.live(cx).flat_map(|(on, w)| w.sessions.iter().filter(|s| s.kind != "chat" && s.chat.is_empty() && s.runs()).map(move |x| (on, x))).collect()
+        self.live(cx).flat_map(|(on, w)| {
+            let own = w.companion().map(|c| c.id.as_str());
+            w.sessions.iter().filter(move |s| s.kind != "chat" && !s.is_companion() && (s.chat.is_empty() || own == Some(&s.chat)) && s.runs()).map(move |x| (on, x))
+        }).collect()
     }
 
     /// Those that run next come first.
@@ -144,9 +147,14 @@ impl Computers {
         self.live(cx).filter(|(on, w)| on.read(cx).all_paused() == paused && w.automations.iter().any(|a| a.lives())).map(|(on, _)| on).collect()
     }
 
-    /// How many work, wait for the person or lead others.
+    /// How much works and waits, as each Swarm counts it.
+    pub fn counts(&self, cx: &App) -> Counts {
+        self.live(cx).fold(Counts::default(), |all, (_, w)| Counts { working: all.working + w.counts.working, waits: all.waits + w.counts.waits })
+    }
+
+    /// How many work, wait for the person or lead others. The companion only counts when it waits.
     pub fn running(&self, cx: &App) -> usize {
-        self.live(cx).map(|(_, w)| w.sessions.iter().filter(|s| s.runs()).count()).sum()
+        self.live(cx).map(|(_, w)| w.sessions.iter().filter(|s| s.runs() && (!s.is_companion() || s.asks.is_some())).count()).sum()
     }
 
     pub fn working(&self, cx: &App) -> usize {

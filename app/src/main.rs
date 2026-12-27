@@ -2,7 +2,9 @@
 
 mod aloud;
 mod app;
+mod avatar;
 mod chat;
+mod companion;
 mod computers;
 mod deep;
 mod ears;

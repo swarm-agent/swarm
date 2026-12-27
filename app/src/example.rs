@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use crate::state::now;
-use crate::swarm::{Ask, Automation, Call, Machine, Message, Project, Session, Usage};
+use crate::swarm::{Ask, Automation, Call, Counts, Lead, Machine, Message, Project, Session, Usage};
 use crate::world::{HOUR, Hour, World, clock};
 
 const PROJECTS: [(&str, &str, &[&str]); 5] = [
@@ -58,7 +58,7 @@ fn world(server: bool) -> World {
     for (t, (_, title, project, agents, working, min)) in THREADS.into_iter().filter(|x| x.0 == server).enumerate() {
         let chat = format!("t{t}");
         let status = |on| if on { "running" } else { "idle" }.to_string();
-        w.sessions.push(Session { id: chat.clone(), kind: "chat".into(), title: title.into(), status: status(server && t == 0), since: at - min * 60_000, updated: at - min * 60_000, ..Default::default() });
+        w.sessions.push(Session { id: chat.clone(), kind: "chat".into(), title: title.into(), status: status(server && t == 0), since: at - min * 60_000, updated: at - min * 60_000, lead: (t == 1).then_some(Lead { started: true }), ..Default::default() });
         w.spent.insert(chat.clone(), agents as i64 * 730_000_000 + 410_000_000);
         for a in 0..agents {
             let id = format!("{chat}a{a}");
@@ -84,6 +84,10 @@ fn world(server: bool) -> World {
             });
         }
     }
+    let busy: Vec<_> = w.busy().into_iter().map(|(_, x)| x.asks > 0).collect();
+    let waits = busy.iter().filter(|asks| **asks).count();
+    w.counts = Counts { working: busy.len() - waits, waits };
+    w.sessions.push(Session { id: "companion".into(), kind: "companion".into(), title: "Companion".into(), status: "idle".into(), messages: 2, since: at - 60_000, updated: at - 60_000, ..Default::default() });
     let auto = |i: usize, name: &str, project: usize, hours: i64, every: i64, state: &str, said: &str| Automation {
         id: format!("a{i}"),
         name: name.into(),
@@ -133,7 +137,7 @@ pub fn messages(w: &World, s: &Session) -> Vec<Message> {
     let mut list: Vec<Message> = vec![];
     let mut say = |role: &str, text: String, calls: Vec<Call>| {
         let n = list.len() as i64 + 1;
-        list.push(Message { session: s.id.clone(), n, step: n, role: role.into(), text, calls });
+        list.push(Message { session: s.id.clone(), n, step: n, role: role.into(), text, calls, quiet: false });
     };
     // Each call with the answer to it, which for a new agent has its ID.
     let call = |say: &mut dyn FnMut(&str, String, Vec<Call>), text: &str, calls: Vec<(&str, serde_json::Value, String)>| {
@@ -152,8 +156,13 @@ pub fn messages(w: &World, s: &Session) -> Vec<Message> {
         }
         return list;
     }
+    if s.is_companion() {
+        say("user", "How are things?".into(), vec![]);
+        say("assistant", "Two threads are busy, and one agent waits for your OK. Nothing else needs you.".into(), vec![]);
+        return list;
+    }
     let mine = w.agents(|a| a.chat == s.id);
-    say("user", format!("{}, please. Split it up as you like.", s.title), vec![]);
+    say(if s.is_led() { "companion" } else { "user" }, format!("{}, please. Split it up as you like.", s.title), vec![]);
     if mine.is_empty() {
         say("assistant", "Here is what I found:\n\n- the checkout has a new address form\n- prices are rounded in one place now\n- two old pages are gone".into(), vec![]);
         return list;

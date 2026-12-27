@@ -6,14 +6,24 @@
 //! for each place, give it a box of a fixed size, and tell it what is new.
 
 use std::f32::consts::PI;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{App, AvatarHandle, AvatarPicture, AvatarState, Bounds, Context, Corners, Hsla, Pixels, Rgba, WeakEntity, Window, avatar_state, canvas, px};
 
-/// Between two pictures: about 30 in a second while it does something, and 12 while it only stands there.
+/// Between two pictures: about 30 in a second while it does something, and 12 while a large one only stands there.
 const FRAME: Duration = Duration::from_millis(33);
 const SLOW: Duration = Duration::from_millis(80);
+/// One that is not larger only blinks while it stands there: each picture puts the whole window on the screen again,
+/// and it is always there.
+const SMALL: f32 = 64.;
+/// Without a graphics card a small one gets only so many while something lasts, for the same reason, and this many
+/// seconds after that began.
+const SPARING: Duration = Duration::from_millis(250);
+const BEGUN: f32 = 0.7;
+/// It begins so many seconds before the lids move.
+const BLINKS: f32 = 0.04;
 /// It looks so often whether the graphics are ready.
 const LOOKS: Duration = Duration::from_millis(100);
 /// The graphics draw it at most this part of the time, so slow ones get fewer pictures.
@@ -231,6 +241,12 @@ pub struct Avatar {
     side: [f32; 2],
     stepped: Instant,
     runs: bool,
+    /// It stands still until it blinks.
+    rests: bool,
+    /// There is no graphics card.
+    soft: bool,
+    /// Tells a picture that is not awaited any more from the next one.
+    turns: usize,
 }
 
 impl Avatar {
@@ -238,7 +254,7 @@ impl Avatar {
     /// a large place on that color.
     pub fn new(ground: impl Into<Hsla>, fades: bool) -> Self {
         let now = Instant::now();
-        Self { life: Life::new(), state: State::Idle, agents: 0, heard: 0., said: 0., voice: now, ground: linear_of(ground.into().into()), fades, handle: AvatarHandle::default(), side: [0.; 2], stepped: now, runs: false }
+        Self { life: Life::new(), state: State::Idle, agents: 0, heard: 0., said: 0., voice: now, ground: linear_of(ground.into().into()), fades, handle: AvatarHandle::default(), side: [0.; 2], stepped: now, runs: false, rests: false, soft: false, turns: 0 }
     }
 
     /// The theme is another one.
@@ -254,6 +270,10 @@ impl Avatar {
             self.state = state;
             self.life.since = 0.;
             self.life.squash = 0.9;
+            // It can rest just now, and then the next picture is far away.
+            if std::mem::take(&mut self.rests) {
+                (self.runs, self.turns) = (false, self.turns + 1);
+            }
             cx.notify();
         }
         self.agents = agents;
@@ -272,6 +292,9 @@ impl Avatar {
     fn step(&mut self) {
         let dt = self.stepped.elapsed().as_secs_f32().min(0.25);
         self.stepped = Instant::now();
+        if std::mem::take(&mut self.rests) {
+            self.life.blink = self.life.blink.min(BLINKS);
+        }
         let loud = match self.state {
             State::Listening => self.heard,
             State::Speaking => self.said,
@@ -297,7 +320,7 @@ impl Avatar {
     }
 
     /// How long until the next picture, or nothing while it stands still.
-    fn pace(&self) -> Option<Duration> {
+    fn pace(&mut self) -> Option<Duration> {
         let took = match avatar_state() {
             AvatarState::Making => return Some(LOOKS),
             AvatarState::Failed => return None,
@@ -306,8 +329,13 @@ impl Avatar {
         let arrived = self.life.since > ARRIVED;
         let wait = match self.state {
             State::Asleep if arrived => return None,
+            State::Idle if arrived && self.side[0] <= SMALL && self.life.blink > BLINKS + 0.2 => {
+                self.rests = true;
+                return Some(Duration::from_secs_f32(self.life.blink - BLINKS));
+            }
             State::Idle if arrived => SLOW,
             State::Listening if arrived && self.voice.elapsed().as_secs_f32() > ARRIVED => SLOW,
+            _ if self.soft && self.side[0] <= SMALL && self.life.since > BEGUN => SPARING,
             _ => FRAME,
         };
         Some(wait.max(took * SHARE))
@@ -320,32 +348,47 @@ impl Avatar {
         window.paint_avatar(place, Corners::all(round), &self.handle);
         if !self.runs {
             self.runs = true;
-            next(cx.weak_entity(), window);
+            self.soft = window.gpu_specs().is_some_and(|g| g.is_software_emulated);
+            next(cx.weak_entity(), self.turns, window);
         }
     }
 }
 
 /// With the next picture of the window it moves on. A hidden window has none, so then nothing happens.
-fn next(avatar: WeakEntity<Avatar>, window: &mut Window) {
+fn next(avatar: WeakEntity<Avatar>, turn: usize, window: &mut Window) {
     window.on_next_frame(move |window, cx: &mut App| {
         let wait = avatar.update(cx, |a, _| {
-            let wait = a.pace().filter(|_| a.handle.is_painted());
-            a.runs = wait.is_some();
+            if a.turns != turn {
+                return None;
+            }
+            a.runs = a.handle.is_painted();
             if a.runs {
                 a.step();
                 window.present_again();
             }
+            // What comes next depends on how it stands now.
+            let wait = a.pace().filter(|_| a.runs);
+            a.runs = wait.is_some();
             wait
         });
         let Ok(Some(wait)) = wait else { return };
         window
             .spawn(cx, async move |cx| {
                 // The window has a picture every 16 ms or so, and this is to come before one.
-                cx.background_executor().timer(wait.saturating_sub(Duration::from_millis(8))).await;
-                let _ = cx.update(|window, _| next(avatar, window));
+                cx.background_executor().timer(together(wait).saturating_sub(Duration::from_millis(8))).await;
+                let _ = cx.update(|window, _| next(avatar, turn, window));
             })
             .detach();
     });
+}
+
+/// About so long, but all that are in the window come at the same moments: two of them are one picture of it then.
+fn together(wait: Duration) -> Duration {
+    static BEGAN: OnceLock<Instant> = OnceLock::new();
+    let now = BEGAN.get_or_init(Instant::now).elapsed().as_secs_f64();
+    let one = FRAME.as_secs_f64();
+    let at = ((now + wait.as_secs_f64()) / one).round() * one;
+    Duration::from_secs_f64((at - now).max(one / 2.))
 }
 
 impl Render for Avatar {

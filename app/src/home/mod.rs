@@ -47,6 +47,7 @@ impl App {
         let hint = match s.world().session(&s.open) {
             _ if s.example.is_some() => "This is an example. Turn it off to talk to your Orchestrator",
             Some(x) if x.is_agent() => "Say something to this agent",
+            Some(x) if x.is_companion() => "Say something to your companion",
             Some(_) => "Reply, or ask for more",
             None => "Say what you want done, in any project",
         };
@@ -71,6 +72,7 @@ impl App {
             Page::Automations => self.automations(cx),
             Page::Now => self.now_page(cx),
             Page::Thread if new => self.start(space, cx),
+            Page::Thread if s.is_unused() && s.problem.is_empty() => self.companion_start(space, cx),
             Page::Thread => self.thread(space, cx),
         };
         let plain = self.page == Page::Thread && new;
@@ -119,7 +121,7 @@ impl App {
         col()
             .size_full()
             .child(self.side_head(Side::Threads, self.name(), cx))
-            .child(col().flex_none().px(px(8.)).pb(px(10.)).gap(px(6.)).child(self.now_card(cx)).child(self.new_thread_row(cx)))
+            .child(col().flex_none().px(px(8.)).pb(px(10.)).gap(px(6.)).child(self.companion_row(cx)).child(self.now_card(cx)).child(self.new_thread_row(cx)))
             .child(div().id("side").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).pb(px(12.)).child(list))
             .children(self.notice(true, cx))
             .child(col().flex_none().p(px(8.)).gap(px(1.)).border_t_1().border_color(t.edge).child(go("automations", "Automations", self.automations_side(cx), Page::Automations)).child(go("usage", "Usage", String::new(), Page::Usage)).child(go("settings", "Settings", String::new(), Page::Settings)))
@@ -142,6 +144,15 @@ impl App {
             .into_any_element()
     }
 
+    /// The companion, before anything was said to it.
+    fn companion_start(&self, space: Size<Pixels>, cx: &Context<Self>) -> AnyElement {
+        col()
+            .size_full()
+            .child(div().id("start").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll).flex().flex_col().justify_center().child(self.companion_greets()))
+            .child(self.foot(space, cx))
+            .into_any_element()
+    }
+
     /// The open thread or agent.
     fn thread(&self, space: Size<Pixels>, cx: &Context<Self>) -> AnyElement {
         col()
@@ -157,8 +168,8 @@ impl App {
         let t = self.theme;
         let s = self.swarm.read(cx);
         let w = s.world();
-        // With a thread open its agents, also when one of them is open; if not, all.
-        let of = w.session(&s.open).map(|x| if x.is_agent() { x.chat.clone() } else { x.id.clone() });
+        // With a thread open its agents, also when one of them is open; if not, all. The companion is about all.
+        let of = w.session(&s.open).filter(|x| !x.is_companion()).map(|x| if x.is_agent() { x.chat.clone() } else { x.id.clone() });
         let agents = match &of {
             Some(chat) => w.agents(|a| a.chat == *chat).into_iter().map(|a| (&self.swarm, a)).collect(),
             None => self.all.agents(cx),
