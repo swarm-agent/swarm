@@ -18,7 +18,9 @@ import (
 // does to a thread goes through this file, so that no prompt is needed to keep it in its limits:
 //
 //   - It writes to threads that it began and stops them. In a thread of the person's own it does that
-//     only in a turn in which they spoke to it. While one is on an open goal it may write there: see goals.go.
+//     only in a turn in which they spoke to it, after they last wrote there. So it is with a thread of its
+//     own that they stopped: only what they said after the stop lets it go on. While one of the person's own is
+//     on an open goal it may write there: see goals.go.
 //   - A thread that it began is the person's as soon as they write there. Then it only reads it, until they
 //     give it back, or tell it to go on with it: see GiveBack and LeadThread.
 //   - At most mostSaid messages go to one thread, and it begins at most mostAlone threads by itself, until the
@@ -335,17 +337,7 @@ func (c *Core) LeadThread(ctx context.Context, id, words string) (wire.Session, 
 		if s.Lead.Taken == 0 {
 			return nil
 		}
-		// The IDs of messages go up over all sessions, whatever the clock does.
-		var after int64
-		if err := t.row("select coalesce((select id from messages where session=? and role='user' order by n desc limit 1),0)", id).Scan(&after); err != nil {
-			return err
-		}
-		if s.Lead.Stopped {
-			if err := t.row("select max(?,coalesce((select id from messages where session=? and at<=? order by n desc limit 1),0))", after, c.companion, s.Since).Scan(&after); err != nil {
-				return err
-			}
-		}
-		said, err := t.saidNow(after)
+		said, err := t.saidSince(s)
 		if err != nil {
 			return err
 		}
@@ -376,30 +368,35 @@ func (t *Tx) mayLead(s sessionRow) error {
 	if s.Lead != nil && s.Lead.Started && !s.Lead.Stopped {
 		return nil
 	}
-	if yes, err := t.spokeNow(); err != nil || yes {
+	if said, err := t.saidSince(s); err != nil || said != "" {
 		return err
 	}
 	if s.Lead != nil && s.Lead.Started {
-		return refuse("the person stopped the thread %s, so it goes on only if they say so", s.ID)
+		return refuse("the person stopped the thread %s, so it goes on only if they say so to you after that", s.ID)
 	}
-	return refuse("the thread %s is the person's own, and they did not ask you now to do something there. You can only read it", s.ID)
+	return refuse("the thread %s is the person's own, and they did not ask you now to do something there, or wrote there themselves since. You can only read it", s.ID)
 }
 
-// spokeNow says whether the person said something in the turn that the companion works on.
-func (t *Tx) spokeNow() (bool, error) {
-	text, err := t.saidNow(0)
-	return text != "", err
-}
-
-// saidNow gives what they said in it, after the message with this ID.
-func (t *Tx) saidNow(after int64) (text string, err error) {
+// saidSince gives what the person said to the companion in the turn that it works on, after they last wrote in
+// a thread or stopped it. Only that lets it do something there that it may not do by itself.
+func (t *Tx) saidSince(s sessionRow) (text string, err error) {
 	id, err := t.companion()
 	if err != nil {
 		return "", err
 	}
-	s, err := scanSession(t.row(sessionCols+" where id=?", id))
-	if err != nil || s.Status != wire.Running {
+	c, err := scanSession(t.row(sessionCols+" where id=?", id))
+	if err != nil || c.Status != wire.Running {
 		return "", err
+	}
+	// The IDs of messages go up over all sessions, whatever the clock does.
+	var after int64
+	if err := t.row("select coalesce((select id from messages where session=? and role='user' order by n desc limit 1),0)", s.ID).Scan(&after); err != nil {
+		return "", err
+	}
+	if s.Lead != nil && s.Lead.Stopped {
+		if err := t.row("select max(?,coalesce((select id from messages where session=? and at<=? order by n desc limit 1),0))", after, id, s.Since).Scan(&after); err != nil {
+			return "", err
+		}
 	}
 	err = t.row(askedQuery, id, string(provider.User), after).Scan(&text)
 	return text, err

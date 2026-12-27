@@ -339,8 +339,8 @@ the thread, and sees how it is, but nothing in it wakes it.
 | --- | --- |
 | `POST /v1/companion/threads` `{key, title, text, goal, minutes, model, effort}` | begins a thread with a first message, and returns its session. With `goal`, the ID of an open goal, it is on that from the start. `minutes` is 60 if left out. Without a `title` it is called after the text, and without a `model` it gets that of a new chat |
 | `POST /v1/companion/threads/{id}/lead` `{words}` | takes back a thread that the person took over. `words` are what they said to it for that, word for word |
-| `POST /v1/companion/threads/{id}/messages` `{key, text}` | writes to a thread that it began and that is not the person's now, or to one of the person's own in a turn in which they spoke to the companion or while it is `own` on an open [goal](#goals) |
-| `POST /v1/companion/threads/{id}/stop` | stops a thread that it began and that is not the person's now, or in a turn in which they spoke to it one of the person's own, with its tasks |
+| `POST /v1/companion/threads/{id}/messages` `{key, text}` | writes to a thread that it began and that is not the person's now, or to one of the person's own in a turn in which they spoke to the companion after they last wrote there, or while it is `own` on an open [goal](#goals). In a thread that it began, after a stop by the person only what they say to it later counts |
+| `POST /v1/companion/threads/{id}/stop` | stops a thread with its tasks: one that it began and that is not the person's now, or one of the person's own in a turn in which they spoke to it after they last wrote there |
 
 At most five of its messages go to one thread until the person says something, there or to the companion. In turns that no message of the person began, it begins at most five threads
 until they write to it again. What is beyond that is refused, and it has to go to the person.
@@ -365,7 +365,7 @@ goals with the newest state of their threads, and in short up to five that were 
 
 **What a goal allows.** `own` says that the thread was the person's own when it was put on the goal. While the goal is open, the companion may write there without being asked each time, at most
 five messages as everywhere, and it hears when that thread has ended, failed or asks something. So only these put such a thread on a goal, or open a goal again that has one: the person with a request, and the companion in a turn in
-which they spoke to it. The same holds for a thread that they took over. Its own threads it puts on a goal at any time. One that it began is never `own`, so a goal does not give it back after the person stopped or [took it over](#the-companion): only what is said there does.
+which they spoke to it after they last wrote in that thread. The same holds for a thread that they took over. Its own threads it puts on a goal at any time. One that it began is never `own`, so a goal does not give it back after the person stopped or [took it over](#the-companion): only what is said there does.
 What the person stopped rests until they say something. A goal never allows a risky command.
 
 Commands of agents can neither read nor change goals with these requests.

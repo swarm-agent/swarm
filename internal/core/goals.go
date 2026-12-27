@@ -173,9 +173,13 @@ func (t *Tx) putOn(g *goalRow, id string, person bool) error {
 }
 
 func (t *Tx) onlySpoken(thread string) error {
-	yes, err := t.spokeNow()
-	if err == nil && !yes {
-		return refuse("the thread %s is the person's, so only they can want it on a goal, and they did not speak to you in this turn", thread)
+	s, err := t.thread(thread)
+	if err != nil {
+		return err
+	}
+	said, err := t.saidSince(s) // or a goal would be a way around mayLead
+	if err == nil && said == "" {
+		return refuse("the thread %s is the person's, so only they can want it on a goal, and they did not speak to you in this turn since they last did something there", thread)
 	}
 	return err
 }

@@ -213,6 +213,44 @@ func (w *world) onlyTheirWord(me client.AsCompanion, id, t string) {
 	}
 	w.wait(id)
 
+	// The same order holds in one that they did not take over, and in one of their own.
+	calm := Must(me.Start(bg, wire.NewThread{Title: "calm", Text: "x", Model: slow})).ID
+	own := w.chat("own too")
+	before := len(w.updates(id))
+	turn(words)
+	Must(w.C.Stop(bg, calm))
+	_, err = me.Write(bg, calm, "", "go on")
+	w.refused("going on in the turn in which they stopped it", err, "the person stopped")
+	_, err = me.Stop(bg, calm)
+	w.refused("stopping what they stopped", err, "the person stopped")
+	Must(me.Write(bg, own, "", "hello"))
+	Must(w.C.Send(bg, own, "", "I do it myself"))
+	_, err = me.Write(bg, own, "", "hello")
+	w.refused("writing to their own thread after they wrote there", err, "person's own")
+	w.wait(own)
+	w.wait(id)
+	w.hears(id, before+1) // of their own thread, where it wrote
+
+	// A goal is no way around that.
+	g := Must(w.C.AddGoal(bg, wire.NewGoal{Want: "a cake"})).ID
+	w.plays(id, [][][]provider.Call{{{call("list_threads", in{})}, {call("change_goal", in{"goal": g, "add_threads": []string{own}})}}}, "Yes.")
+	Must(w.C.SetModel(bg, id, wire.Agent{Model: w.now().Session.Model + "&wait=1500"}))
+	steps := w.now().Session.Steps
+	Must(w.C.Send(bg, id, "", "how is the cake"))
+	w.until("the companion has read it", func() bool { return w.now().Session.Steps > steps })
+	Must(w.C.Send(bg, own, "", "still mine"))
+	if m := Must(w.C.Messages(bg, id, w.wait(id).Messages-2, 1))[0]; m.Role != "tools" || !strings.Contains(m.Text, "only they can want it on a goal") {
+		Wrong("the companion put their thread on a goal after they wrote there: %+v", m)
+	}
+	w.wait(own)
+	turn(words)
+	if _, err := me.Write(bg, calm, "", "go on"); err != nil || w.lead(calm) != (wire.Lead{Started: true}) {
+		Wrong("they stopped it and then said to go on: %+v, %v", w.lead(calm), err)
+	}
+	Must(me.Stop(bg, calm))
+	w.wait(id)
+	had = len(w.updates(id)) - 1
+
 	// Something else wakes it, and it wants the thread, as that says that the person wants it.
 	Must(w.C.SetModel(bg, t, wire.Agent{Model: "script/tokens=1"}))
 	Must(w.C.Send(bg, t, "", "mine"))
