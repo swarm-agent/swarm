@@ -13,7 +13,7 @@ use gpui::{Context, Task};
 
 use crate::signin;
 use crate::state::{Role, Swarm, now};
-use crate::swarm::Provider;
+use crate::swarm::{Provider, Voices};
 
 /// How long the app looks often whether something is different, after it sent the person away.
 const AWAY: i64 = 10 * 60_000;
@@ -130,7 +130,21 @@ impl Swarm {
     }
 
     pub fn look_at_voices(&mut self, cx: &mut Context<Self>) {
-        self.asked(cx, |api| api.voices(), |s, got, _| s.voices = Some(got)).detach();
+        let n = self.ask_voices();
+        self.asked(cx, |api| api.voices(), move |s, got, _| s.got_voices(n, got)).detach();
+    }
+
+    /// The number of a question that begins now.
+    pub fn ask_voices(&mut self) -> u64 {
+        self.voices_asked.0 += 1;
+        self.voices_asked.0
+    }
+
+    /// Answers can overtake each other: one from before the answer that is shown does not count.
+    pub fn got_voices(&mut self, n: u64, got: Result<Voices, String>) {
+        if n > self.voices_asked.1 {
+            (self.voices_asked.1, self.voices) = (n, Some(got));
+        }
     }
 
     pub fn look_at_providers(&mut self, cx: &mut Context<Self>) -> Task<()> {

@@ -46,11 +46,12 @@ impl Swarm {
             v["voice"] = json!(voice);
         }
         self.refused.clear();
+        let n = self.ask_voices();
         self.asked(cx, move |api| {
             api.set(what.key(), v)?;
             api.voices()
-        }, |s, got, _| match got {
-            Ok(v) => s.voices = Some(Ok(v)),
+        }, move |s, got, _| match got {
+            Ok(v) => s.got_voices(n, Ok(v)),
             Err(e) => s.refused = e,
         })
         .detach();

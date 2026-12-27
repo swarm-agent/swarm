@@ -150,7 +150,7 @@ func (p *person) try(do func()) (good bool) {
 }
 
 func (p *person) keep(dir, name string) {
-	if s, err := read(p.path("Xvfb_screen0")); err == nil {
+	if s, err := read(p.screen); err == nil {
 		s.save(filepath.Join(dir, name+".png"), p.view)
 	}
 }

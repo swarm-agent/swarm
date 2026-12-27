@@ -153,6 +153,8 @@ pub struct Swarm {
     pub providers: BTreeMap<String, Provider>,
     /// Who hears and who speaks, or why that is not known. None until it was asked.
     pub voices: Option<Result<Voices, String>>,
+    /// How often that was asked, and which time this answer is from.
+    pub voices_asked: (u64, u64),
     /// Only while trying things out: show the providers as if nobody had signed in.
     pub signed_out: bool,
     pub connecting: Connecting,
@@ -255,6 +257,7 @@ impl Swarm {
             changing_model: false,
             providers: Default::default(),
             voices: None,
+            voices_asked: (0, 0),
             signed_out: false,
             connecting: Connecting::default(),
             prices: Default::default(),

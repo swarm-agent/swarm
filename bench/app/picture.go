@@ -3,10 +3,14 @@ package main
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"io"
+	"net"
 	"os"
+	"time"
 )
 
 // picture is what the screen shows: 0xRRGGBB for each dot.
@@ -15,27 +19,66 @@ type picture struct {
 	dots []uint32
 }
 
-// read takes a picture from the file in which Xvfb keeps its screen. Its format is that of
-// xwd: a head of big-endian numbers, a list of colors, and the dots.
-func read(file string) (*picture, error) {
-	b, err := os.ReadFile(file)
+// read asks the X server with this number for a picture of its screen. It does one thing after the other, so
+// nobody draws meanwhile. The file of -fbdir can be half old and half new.
+func read(number string) (*picture, error) {
+	c, err := net.Dial("unix", "/tmp/.X11-unix/X"+number)
 	if err != nil {
 		return nil, err
 	}
-	if len(b) < 100 {
-		return nil, errors.New("the picture of the screen has no head")
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(patience))
+	order := binary.LittleEndian
+	hello := make([]byte, 12) // the order of the bytes, version 11.0, no key
+	hello[0], hello[2] = 'l', 11
+	if _, err := c.Write(hello); err != nil {
+		return nil, err
 	}
-	head := func(i int) int { return int(binary.BigEndian.Uint32(b[4*i:])) }
-	p := &picture{w: head(4), h: head(5)}
-	from, line := head(0)+12*head(19), head(12)
-	if head(11) != 32 || head(7) != 0 || line < 4*p.w || len(b) < from+line*p.h {
+	head := make([]byte, 8)
+	if _, err := io.ReadFull(c, head); err != nil {
+		return nil, err
+	}
+	about := make([]byte, 4*int(order.Uint16(head[6:])))
+	if _, err := io.ReadFull(c, about); err != nil {
+		return nil, err
+	}
+	if head[0] != 1 || len(about) < 32 {
+		return nil, fmt.Errorf("the X server does not let this in: %q", about)
+	}
+	// The first screen comes after the maker's name and the formats: its window, and its size.
+	from := 32 + (int(order.Uint16(about[16:]))+3)/4*4 + 8*int(about[21])
+	if len(about) < from+24 {
+		return nil, errors.New("the X server says nothing about its screen")
+	}
+	screen := about[from:]
+	p := &picture{w: int(order.Uint16(screen[20:])), h: int(order.Uint16(screen[22:]))}
+	ask := []byte{73, 2, 5, 0} // GetImage, dot by dot, 5 words long
+	ask = append(ask, screen[:4]...)
+	ask = append(ask, 0, 0, 0, 0) // from the corner
+	ask = append(ask, screen[20:24]...)
+	ask = append(ask, 255, 255, 255, 255) // all of each color
+	if _, err := c.Write(ask); err != nil {
+		return nil, err
+	}
+	answer := make([]byte, 32)
+	for answer[0] != 1 { // the server also tells everybody when the keys change
+		if _, err := io.ReadFull(c, answer); err != nil {
+			return nil, err
+		}
+		if answer[0] == 0 {
+			return nil, fmt.Errorf("the X server gives no picture: error %d", answer[1])
+		}
+	}
+	if int(order.Uint32(answer[4:])) != p.w*p.h { // 4 bytes for each dot
 		return nil, errors.New("the picture of the screen has another format")
 	}
-	p.dots = make([]uint32, 0, p.w*p.h)
-	for y := range p.h {
-		for x := range p.w {
-			p.dots = append(p.dots, binary.LittleEndian.Uint32(b[from+y*line+4*x:])&0xffffff)
-		}
+	b := make([]byte, 4*p.w*p.h)
+	if _, err := io.ReadFull(c, b); err != nil {
+		return nil, err
+	}
+	p.dots = make([]uint32, p.w*p.h)
+	for i := range p.dots {
+		p.dots[i] = order.Uint32(b[4*i:]) & 0xffffff
 	}
 	return p, nil
 }
