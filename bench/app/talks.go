@@ -167,6 +167,32 @@ func (p *person) talks() {
 	p.set(wire.Speak, speak)
 }
 
+// alone is how long nobody says anything while Swarm speaks.
+var alone = 10 * time.Second
+
+// overIt begins a talk in which somebody talks over Swarm.
+func (p *person) overIt() {
+	need(p.C.SetKey(bg, voice, p.good))
+	p.set(wire.Hear, wire.VoiceSetting{Provider: voice})
+	p.set(wire.Speak, wire.VoiceSetting{Provider: voice, Model: voiceTalk})
+	p.set("orchestrator", plays("Good."))
+	p.key("ctrl+n")
+	p.still()
+	p.hears(standin.Voice{Words: "hello there", Drawl: drawl})
+	p.click(p.voiceButton())
+	p.listens()
+	old := len(p.sessions())
+	p.words <- 2
+	p.until("no thread was begun", func() bool { return len(p.sessions()) > old })
+	p.until("the first answer was not said", func() bool { return p.played.loud() > 0 })
+	time.Sleep(2 * time.Second) // until then Escape only cuts it off
+	p.listens()
+	p.talksOver(p.sessions()[0].ID, alone)
+	p.key("Escape")
+	p.isThread()
+	need(p.C.SetKey(bg, voice, ""))
+}
+
 // rounds speaks, waits and hears the answer, some times, and measures what Swarm adds.
 func (p *person) rounds() (chat string) {
 	var mu sync.Mutex
@@ -186,7 +212,7 @@ func (p *person) rounds() (chat string) {
 	})
 	p.key("ctrl+n")
 	old := p.sessions()
-	p.hears(standin.Voice{Words: "what is new today and then tell me more of it"})
+	p.hears(standin.Voice{Words: "what is new today okay"})
 	p.click(p.voiceButton())
 	var say float64
 	n := 0
@@ -198,7 +224,7 @@ func (p *person) rounds() (chat string) {
 		p.played.clear()
 		asked := len(p.shop.Texts())
 		if i > 0 { // each connection begins with the first word
-			p.hears(standin.Voice{Words: "and then more please"})
+			p.hears(standin.Voice{Words: []string{"and then more okay", "and then more please okay"}[i-1]})
 			p.pauses() // for the new words
 		}
 		p.words <- words
@@ -236,7 +262,7 @@ func (p *person) rounds() (chat string) {
 		p.until("nothing says that there is code in the thread", func() bool {
 			return p.look().ink(image.Rect(middle.Min.X+40, height-lastLine+8, middle.Max.X-40, height-lastLine+28)) > 150
 		})
-		p.words <- 1 // Swarm would hear itself like this
+		p.words <- 1 // this only says that somebody listens
 		if !p.eventually(func() bool { return p.out() == tight(pacedOut) }) {
 			fail("the answer was not read aloud to its end, but %q, asked for as %q", p.out(), p.shop.Texts()[asked:])
 		}
@@ -323,19 +349,15 @@ func (p *person) hearsItself(chat string) {
 func (p *person) cutsOff(chat string) {
 	need(p.C.SetModel(bg, chat, slowly(plays(strings.TrimSpace(strings.Repeat(endless, 12))))))
 	for _, how := range []string{"space", "Escape", "click"} {
-		p.hears(standin.Voice{Words: "tell me first second third", Slow: 700 * time.Millisecond})
+		p.hears(standin.Voice{Words: "tell me okay first second third", Slow: 700 * time.Millisecond})
 		n := p.count(chat)
 		p.pauses()
 		p.words <- 2
 		p.said(chat, n)
 		p.speaksNow()
 		p.hearsOut("the story", "Now I tell you")
-		p.words <- 1 // it would hear the loudspeaker like this
-		if how != "space" {
-			// By then the microphone is off, and a new connection begins with its first word.
-			time.Sleep(2300 * time.Millisecond)
-			p.hears(standin.Voice{Words: "first second third", Slow: 700 * time.Millisecond})
-		}
+		p.words <- 1 // that stops nothing, and is in no message
+		time.Sleep(time.Second)
 		n = need(p.C.Session(bg, chat)).Messages
 		if how == "click" {
 			p.goesOn()
@@ -434,7 +456,7 @@ func (p *person) goesOnSpeaking(chat string) {
 	need(p.C.StopAll(bg, chat))
 
 	// At each moment around the pause, and up to the first sound, every word arrives, once and in order. What is
-	// said while Swarm speaks does not, but no half of it does either.
+	// said while Swarm speaks stops it, and is a message of its own.
 	const all = "one two three four"
 	tried, during := 0, 0
 	for _, wait := range []time.Duration{300, 350, 400, 450, 500, 550, 600, 650, 700, 750, 900, 1200} {
@@ -456,7 +478,7 @@ func (p *person) goesOnSpeaking(chat string) {
 			got = nil
 			for _, m := range need(p.C.Messages(bg, chat, n, 1000)) {
 				if m.Role == "user" {
-					if len(got) > 0 && !m.GoesOn {
+					if len(got) > 0 && !m.GoesOn && !spoke() {
 						fail("%v after the first words the rest is a message of its own: %+v", wait*time.Millisecond, m)
 					}
 					got = append(got, m.Text)
@@ -653,4 +675,120 @@ func (p *person) isForgotten(chat string) {
 	}
 	p.hearsOut("the answer after the pause", "The agent is done.")
 	p.listens()
+}
+
+// long is a story that Swarm reads aloud for minutes, with a voice as loud as a real one.
+var long = strings.TrimSpace(strings.Repeat(endless, 110))
+
+// talksOver has a person who speaks while Swarm does, first with headphones, and then with a loudspeaker that the microphone hears.
+func (p *person) talksOver(chat string, alone time.Duration) {
+	p.human.Store(true)
+	defer p.human.Store(false)
+	defer p.echo.Store(0)
+	need(p.C.SetModel(bg, chat, plays(long)))
+	begins := func(words string) (n int) {
+		p.hears(standin.Voice{Words: "tell me " + words, Drawl: drawl})
+		p.pauses()
+		n = p.count(chat)
+		p.words <- 2
+		n = p.said(chat, n).N
+		p.speaksNow()
+		time.Sleep(6 * time.Second) // by then it knows how much of itself it hears
+		return
+	}
+	user := func(n int) (list []wire.Message) {
+		for _, m := range need(p.C.Messages(bg, chat, n, 1000)) {
+			if m.Role == "user" {
+				list = append(list, m)
+			}
+		}
+		return
+	}
+	speaks := func(what string) {
+		was := p.played.loud()
+		time.Sleep(time.Second)
+		if p.played.loud() == was {
+			fail("%s: Swarm does not speak any more", what)
+		}
+	}
+	for _, with := range []struct {
+		name string
+		echo int32
+	}{{"headphones", 0}, {"a loudspeaker", 6}} { // who hears here takes each louder sound for the person's next word; examples/over has louder ones
+		p.echo.Store(with.echo)
+		stops := func(what, words string) {
+			n := begins(words)
+			at := time.Now()
+			p.words <- len(strings.Fields(words))
+			p.until(with.name+": Swarm is not quiet after "+what, func() bool {
+				return time.Since(p.played.sounded()) > 250*time.Millisecond && p.played.sounded().After(at)
+			})
+			took := p.played.sounded().Sub(at)
+			Number(with.name+", "+what+": until it is quiet, s", took.Seconds(), 0)
+			m := p.said(chat, n)
+			if m.Text != words || m.GoesOn || m.CutAt == nil {
+				fail("%s: %q was said over Swarm, and %+v arrived", with.name, words, m)
+			}
+			if took > 2500*time.Millisecond {
+				fail("%s: Swarm went on for %v after %s", with.name, took, what)
+			}
+			p.speaksNow()
+			p.key("Escape")
+			p.listens()
+			need(p.C.Stop(bg, chat))
+		}
+		stops("wait, stop", "wait stop")
+		stops("a whole sentence", "no take the other one and tell me why")
+
+		n := begins("uh-huh okay")
+		p.words <- 2
+		if with.echo > 0 {
+			p.until("the bars do not show the person while Swarm speaks", func() bool { return p.look().hasBlue(p.view) })
+		}
+		time.Sleep(3 * time.Second)
+		speaks(with.name + ", uh-huh")
+		time.Sleep(alone)
+		if got := user(n); len(got) > 0 {
+			fail("%s: nobody wanted to say anything, and %+v was sent", with.name, got)
+		}
+		speaks(with.name + ", alone")
+		if with.echo > 0 {
+			// Noises like a voice, without a word in them: after three times it does not listen any more while it speaks.
+			for range 3 {
+				p.words <- 3
+				time.Sleep(6 * time.Second)
+			}
+			// Only a new connection has these words, so the microphone was off.
+			p.hears(standin.Voice{Words: "it works again", Drawl: drawl})
+			p.words <- 3
+			time.Sleep(2 * time.Second)
+			speaks("after three times for nothing")
+			p.modelPicture("voice mode, Swarm speaks alone")
+		}
+		p.key("space")
+		p.listens()
+		need(p.C.Stop(bg, chat))
+		if with.echo > 0 {
+			p.words <- 3
+			if m := p.said(chat, n); m.Text != "it works again" {
+				fail("after three times for nothing and Space %q arrived", m.Text)
+			}
+			p.speaksNow()
+			p.key("Escape")
+			p.listens()
+			need(p.C.Stop(bg, chat))
+		}
+	}
+}
+
+// hasBlue says whether the newest bars are the person's.
+func (p *picture) hasBlue(view image.Rectangle) bool {
+	line, end := view.Max.Y-soundLine, left.Dx()+int(float64(view.Dx()-left.Dx()-right.Dx())*0.84)
+	n := 0
+	p.each(image.Rect(end-150, line-46, end, line+46), func(i int) {
+		if int(p.dots[i]&255) > int(p.dots[i]>>16&255)+50 {
+			n++
+		}
+	})
+	return n > 40
 }

@@ -32,6 +32,8 @@ type person struct {
 	app    *exec.Cmd
 	words  chan int      // so many words the microphone hears next
 	noise  atomic.Int32  // how loud it is where the person is, besides what they say
+	echo   atomic.Int32  // how much of the loudspeaker it hears too, in hundredths
+	human  atomic.Bool   // the words sound like a voice, and not only like a tone
 	spoke  atomic.Int64  // when the last word was over
 	played *played       // what the loudspeaker said
 	ended  chan struct{} // closed when the app has ended

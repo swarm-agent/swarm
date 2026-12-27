@@ -33,6 +33,14 @@ var talking = []doing{
 	{"close the window", (*person).closes},
 }
 
+// over is somebody who talks over Swarm, in a window of its own.
+var over = []doing{
+	{"first start", (*person).firstStart},
+	{"first project", (*person).firstProject},
+	{"talking over it", (*person).overIt},
+	{"close the window", (*person).closes},
+}
+
 // looking is what goes on in one more: what voice mode looks like.
 var looking = []doing{
 	{"first start", (*person).firstStart},

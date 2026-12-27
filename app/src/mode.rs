@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
@@ -16,20 +17,23 @@ use crate::app::App;
 use crate::finished::{Answer, Finished, words};
 use crate::heard::word;
 use crate::home::Page;
+use crate::ears::Ears;
 use crate::kit::*;
+use crate::over::{Over, about, after, join};
+use crate::reel::How;
 use crate::state::{Swarm, Told};
 use crate::swarm::Manner;
-use crate::own::persons;
 use crate::spoken::{BEAT, LINES, Look, NARROW, WORDS, hints};
 use crate::talk::{MOMENTS, bars};
 use crate::turns::{Do, FORGOTTEN, Phase, Turns};
-use crate::voice::{self, Heard, Hearing, Speaking, Spoke, Trouble};
+use crate::voice::{self, Heard, Hearing, Room, Speaking, Spoke, Trouble};
 
 /// In seconds, in place of `FORGOTTEN`: bench/app cannot wait that long.
 const SOONER: &str = "SWARM_APP_FORGOTTEN";
-/// A microphone can be late: so long after Swarm spoke, words that begin can still be its own, from so many bytes of its text.
-const TAIL: Duration = Duration::from_millis(1500);
+/// A microphone can be late: what is heard after Swarm spoke can still be its own, from so many bytes of its text.
 const TAILS: usize = 60;
+/// Without a voice for so long the person pauses, see `ears.rs`.
+const PAUSED: Duration = Duration::from_millis(200);
 /// So many words say where an answer was cut off, and in a language without spaces so many letters.
 const LAST: usize = 8;
 const LETTERS: usize = 80;
@@ -39,6 +43,13 @@ pub struct Mode {
     /// Empty for a new thread, until something is said in it.
     id: String,
     turns: Turns,
+    /// What the microphone knows of the loudspeaker, and whether the person wants to say something over it.
+    room: Room,
+    over: Over,
+    /// The person stopped Swarm with words.
+    stopped: bool,
+    /// What Swarm says now has begun to sound.
+    sounds: bool,
     /// Judges whether they have finished: the number of the last question, its sound, and the words it had.
     judge: Finished,
     asked_n: u64,
@@ -83,8 +94,6 @@ pub struct Mode {
     saying: String,
     heard: usize,
     before: String,
-    /// What Swarm said last, until when words that begin can be that, and whether some have begun.
-    tail: Option<(String, Instant, bool)>,
     /// Which answers have something that is only in the thread.
     more: HashMap<i64, bool>,
 }
@@ -126,24 +135,67 @@ impl Mode {
         self.stop = false;
     }
 
-    /// Swarm speaks no more, but a late microphone can still hear its last words.
-    fn falls_silent(&mut self) {
-        let Some((mouth, _)) = &self.mouth else { return };
-        let Some(heard) = mouth.heard() else { return };
-        let end = word(&self.saying, heard);
-        let from = (0..=end.saturating_sub(TAILS)).rev().find(|i| self.saying.is_char_boundary(*i)).unwrap_or(0);
-        self.tail = Some((self.saying[from..end].to_string(), Instant::now() + TAIL, false));
+    fn ears(&self) -> MutexGuard<'_, Ears> {
+        self.room.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// What of these words is the person's.
-    fn persons(&mut self, text: String, last: bool) -> String {
-        let Some((said, until, begun)) = &mut self.tail else { return text };
-        if !*begun && Instant::now() > *until {
-            self.tail = None;
-            return text;
+    /// Swarm speaks no more, but a late microphone can still hear its last words.
+    fn falls_silent(&mut self) {
+        // The loudspeaker is told first, so nothing is played after this.
+        let Some(heard) = self.mouth.take().and_then(|(mouth, _)| mouth.heard()) else { return };
+        let end = word(&self.saying, heard);
+        let from = (0..=end.saturating_sub(TAILS)).rev().find(|i| self.saying.is_char_boundary(*i)).unwrap_or(0);
+        let clean = {
+            let e = self.ears();
+            e.is_apart() || e.is_quiet()
+        };
+        self.over.ends(&self.saying[from..end], clean, Instant::now());
+        if std::mem::take(&mut self.stopped) { self.ears().stopped(Instant::now()) } else { self.ears().ends(Instant::now()) }
+    }
+
+    /// What of these words is the person's. None if they do not count, because Swarm speaks and goes on.
+    fn persons(&mut self, text: &str, last: bool) -> Option<String> {
+        let now = Instant::now();
+        // Before the first sound nobody hears Swarm, so all is still theirs.
+        if self.turns.phase != Phase::Speaking || !self.sounds {
+            return Some(self.over.rest(text, last, now));
         }
-        *begun = !last;
-        persons(&text, said)
+        let quiet = self.over.is_quiet();
+        let (apart, clean) = {
+            let e = self.ears();
+            (e.is_apart(), e.is_quiet() || e.is_trusted())
+        };
+        let heard = self.mouth.as_ref().and_then(|(mouth, _)| mouth.heard());
+        let said = if apart { String::new() } else { about(&self.saying, heard.unwrap_or(0)) };
+        let own = self.over.words(text, last, &said, clean, now)?;
+        if quiet {
+            self.turns.talks_over();
+        }
+        self.stopped = true;
+        Some(own)
+    }
+
+    /// Nobody wanted to say anything after all, so Swarm speaks again. After three times for nothing it does not listen
+    /// any more while it speaks.
+    fn goes_on(&mut self) {
+        let voice = self.ears().voice();
+        if self.turns.phase != Phase::Speaking || !self.over.goes_on(voice, Instant::now()) {
+            return;
+        }
+        let much = self.over.is_too_much();
+        let mut e = self.ears();
+        e.go_on(Instant::now());
+        e.is_deaf(much);
+        drop(e);
+        if much {
+            self.turns.speaks_alone();
+        }
+    }
+
+    /// The person speaks while Swarm does, as far as one can hear that.
+    fn is_talked_over(&self) -> bool {
+        let e = self.ears();
+        e.how() != How::Loud && e.voice().is_some_and(|v| v.elapsed() < Duration::from_millis(200))
     }
 
     /// Keeps up to where the answer was heard.
@@ -175,20 +227,6 @@ fn flat(text: &str) -> String {
         }
     }
     out
-}
-
-/// What comes after the words that were sent already. Those can be heard a bit differently now. From
-/// U+2E80 on are the languages without spaces.
-fn after(text: &str, sent: &str) -> String {
-    if let Some(rest) = text.trim_start().strip_prefix(sent.trim()).filter(|r| !r.starts_with(char::is_alphanumeric) || r.starts_with(|c| c >= '\u{2e80}')) {
-        return rest.to_string();
-    }
-    let mut rest = text;
-    for _ in sent.split_whitespace() {
-        rest = rest.trim_start();
-        rest = &rest[rest.find(char::is_whitespace).unwrap_or(rest.len())..];
-    }
-    rest.to_string()
 }
 
 impl App {
@@ -238,7 +276,7 @@ impl App {
             }
         })
         .detach();
-        self.mode = Some(Mode { on: on.clone(), id, turns, judge, asked_n: 0, pause: vec![], pause_words: String::new(), n: self.talk.next(), says: 0, ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, stop: false, stopping: false, skip: String::new(), cut_at: None, cut_sent: None, asks: HashSet::new(), why: None, typing: false, asked: String::new(), asked_before: String::new(), saying: String::new(), heard: 0, before, tail: None, more: HashMap::new() });
+        self.mode = Some(Mode { on: on.clone(), id, turns, judge, asked_n: 0, pause: vec![], pause_words: String::new(), n: self.talk.next(), says: 0, room: Arc::new(Mutex::new(Ears::new())), over: Over::default(), stopped: false, sounds: false, ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, stop: false, stopping: false, skip: String::new(), cut_at: None, cut_sent: None, asks: HashSet::new(), why: None, typing: false, asked: String::new(), asked_before: String::new(), saying: String::new(), heard: 0, before, more: HashMap::new() });
         self.spoken.update(cx, |s, _| s.begin());
         // Whoever leaves sees all that was said.
         self.reading.follow();
@@ -332,6 +370,7 @@ impl App {
                 Do::Ready if m.turns.phase == Phase::Thinking => self.open_mouth(cx),
                 Do::Ready => {}
                 Do::Speak => {
+                    m.sounds = false;
                     m.said_all();
                     if m.turns.says().is_some() {
                         m.cut_at = None;
@@ -381,11 +420,12 @@ impl App {
         let Some(on) = self.mode.as_ref().map(|m| self.who_can_from(&m.on, cx)) else { return };
         let Some(m) = &mut self.mode else { return };
         let (tell, mut news) = unbounded();
-        (m.n, m.hears, m.ear) = (n, false, Some(voice::hear(on, m.rate, true, tell)));
+        (m.n, m.hears, m.ear) = (n, false, Some(voice::hear(on, m.rate, Some(m.room.clone()), tell)));
         if let (Some((mouth, _)), Some(ear)) = (&m.mouth, &m.ear) {
             mouth.minds(ear);
         }
         m.skip.clear();
+        m.over.anew();
         m.loud = VecDeque::from([0.; MOMENTS]);
         if m.here {
             m.seen = self.input.update(cx, |i, cx| {
@@ -412,7 +452,8 @@ impl App {
             Heard::Words { text, last } => {
                 let sent = if last { std::mem::take(&mut m.skip) } else { m.skip.clone() };
                 let text = if sent.is_empty() { text } else { after(&text, &sent) };
-                let text = m.persons(text, last);
+                let speaking = m.turns.phase == Phase::Speaking;
+                let Some(text) = m.persons(&text, last) else { return true };
                 // They are sent soon.
                 if let Some(api) = m.on.read(cx).api() {
                     api.knock();
@@ -431,7 +472,12 @@ impl App {
                 m.turns.voiced(m.ear.as_ref().and_then(Hearing::voice));
                 let to = m.turns.words(&text, last, Instant::now());
                 self.do_voice(to, cx);
-                self.judge_words(cx);
+                // Their pause can have been before Swarm was stopped. If they go on, there comes another one.
+                if !speaking {
+                    self.judge_words(cx);
+                } else if self.mode.as_ref().is_some_and(|m| !m.pause.is_empty() && m.ears().voice().is_some_and(|v| v.elapsed() > PAUSED)) {
+                    self.judge(cx);
+                }
                 self.voice_when_due(cx);
             }
             Heard::Pause(turn) => {
@@ -439,6 +485,11 @@ impl App {
                 m.turns.voiced(m.ear.as_ref().and_then(Hearing::voice));
                 self.judge(cx);
             }
+            Heard::Over if m.turns.phase == Phase::Speaking => {
+                let apart = m.ears().is_apart();
+                m.over.quiet(apart, Instant::now());
+            }
+            Heard::Over => m.ears().ends(Instant::now()),
             Heard::Silence => {}
             Heard::Ended(Ok(())) => {
                 m.rate = m.ear.take().and_then(|e| e.rate()).or(m.rate);
@@ -606,9 +657,12 @@ impl App {
                 let go_on = this.update(cx, |a, cx| {
                     let Some(m) = a.mode.as_mut().filter(|m| of.as_ref().is_some_and(|(on, id)| m.on == *on && (id.is_empty() || m.id == *id))) else { return false };
                     let phase = m.turns.phase;
+                    // Who talks over Swarm sees that they are heard.
+                    let theirs = phase == Phase::Speaking && m.is_talked_over();
                     let level = match phase {
                         // Softer than a voice is silence here.
                         Phase::Listening => Some(m.ear.as_ref().map_or(0., |e| if e.quiet().is_some() { 0. } else { e.level() })),
+                        Phase::Speaking if theirs => m.ear.as_ref().map(Hearing::level),
                         Phase::Speaking => Some(m.mouth.as_ref().map_or(0., |(mouth, _)| mouth.level())),
                         Phase::Thinking => None,
                         Phase::Paused => Some(0.),
@@ -617,6 +671,7 @@ impl App {
                         m.loud.pop_front();
                         m.loud.push_back(m.ear.as_ref().map_or(0., Hearing::level));
                     }
+                    m.goes_on();
                     if phase != Phase::Paused {
                         a.voice_tick(cx);
                     }
@@ -624,7 +679,7 @@ impl App {
                         if phase == Phase::Speaking {
                             a.show_voice(cx);
                         }
-                        a.spoken.update(cx, |s, cx| s.hears(level, cx));
+                        a.spoken.update(cx, |s, cx| s.hears(level, phase == Phase::Speaking && !theirs, cx));
                     } else if phase == Phase::Listening {
                         cx.notify(); // the bars in the line are of the app
                     }
@@ -697,7 +752,7 @@ impl App {
         let Some(on) = self.mode.as_ref().map(|m| self.who_can_from(&m.on, cx)) else { return };
         let Some(m) = &mut self.mode else { return };
         let ((words, text), (tell, mut news)) = (channel(), unbounded());
-        let mouth = voice::speak(on, text, tell);
+        let mouth = voice::speak(on, text, Some(m.room.clone()), tell);
         if let Some(ear) = &m.ear {
             mouth.minds(ear);
         }
@@ -707,7 +762,14 @@ impl App {
                 let go_on = this.update(cx, |a, cx| {
                     let Some(m) = a.mode.as_mut().filter(|m| m.says == n && m.mouth.is_some()) else { return false };
                     match x {
-                        Spoke::Begun => m.turns.sounds(Instant::now()),
+                        Spoke::Begun => {
+                            let voice = m.ears().voice();
+                            // They are, if a guess was sent that is not final yet.
+                            m.over.begins(voice, !m.skip.is_empty(), Instant::now());
+                            m.pause.clear();
+                            m.sounds = true;
+                            m.turns.sounds(Instant::now());
+                        }
                         Spoke::Ended(Ok(())) => {
                             m.falls_silent();
                             m.mouth = None;
@@ -840,7 +902,7 @@ impl App {
             Phase::Listening if !m.hears => (busy(&t, "voice-ear"), "Turning the microphone on", ""),
             Phase::Listening => (bars(&t, &m.loud).into_any_element(), "Listening", if m.turns.is_held() { "Enter sends it" } else { "A pause sends what you say" }),
             Phase::Thinking => (busy(&t, "voice-thinks"), "Thinking", "Just go on if there is more"),
-            Phase::Speaking => (wave(t.accent).into_any_element(), "Speaking", if empty { "Space to speak yourself" } else { "Escape to speak yourself" }),
+            Phase::Speaking => (wave(t.accent).into_any_element(), "Speaking", if !m.turns.is_alone() { "Talk over it to cut in" } else if empty { "Space to speak yourself" } else { "Escape to speak yourself" }),
             Phase::Paused => (div().flex_none().size(px(9.)).rounded(px(2.)).bg(t.muted).into_any_element(), "Paused", if empty { "Space goes on" } else { "Enter sends it, a click goes on" }),
         }
     }
@@ -858,7 +920,8 @@ impl App {
             Phase::Listening if !m.hears => ("Turning the microphone on", &["[Esc] leaves"]),
             Phase::Listening => ("Listening", &["A pause sends what you say", "[Esc] leaves"]),
             Phase::Thinking => ("Thinking", &["Just go on if there is more", "[Esc] leaves"]),
-            Phase::Speaking => ("Speaking", &["[Space] or [Esc] to cut in"]),
+            Phase::Speaking if m.turns.is_alone() => ("Speaking", &["[Space] or [Esc] to cut in"]),
+            Phase::Speaking => ("Speaking", &["Talk over it to cut in", "[Esc] stops it"]),
             Phase::Paused if empty => ("Paused", &["[Space] goes on", "[Esc] leaves"]),
             Phase::Paused => ("Paused", &["[Enter] sends it", "A click goes on", "[Esc] leaves"]),
         };
@@ -952,9 +1015,4 @@ impl App {
             }));
         Some(line)
     }
-}
-
-fn join(a: &str, b: &str) -> String {
-    let apart = a.is_empty() || b.is_empty() || a.ends_with(char::is_whitespace) || b.starts_with(char::is_whitespace);
-    format!("{a}{}{b}", if apart { "" } else { " " })
 }

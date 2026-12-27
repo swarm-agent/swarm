@@ -15,8 +15,10 @@ const CAPTURE: c_int = 1;
 const NONBLOCK: c_int = 1;
 const S16_LE: c_int = 2;
 const INTERLEAVED: c_int = 3;
-/// How much sound waits in the device, in microseconds.
-const LATENCY: c_uint = 200_000;
+/// How much sound the device holds, in microseconds: the loudspeaker little, because it has to be quiet soon when
+/// somebody talks over it.
+const HEARS: c_uint = 200_000;
+const PLAYS: c_uint = 100_000;
 
 type Pcm = *mut c_void;
 
@@ -78,7 +80,7 @@ struct Device {
 unsafe impl Send for Device {}
 
 impl Device {
-    fn open(way: c_int, rate: u32, missing: &str) -> Result<Device, String> {
+    fn open(way: c_int, rate: u32, holds: c_uint, missing: &str) -> Result<Device, String> {
         let alsa = alsa()?;
         let mut pcm = std::ptr::null_mut();
         // Without waiting: another program can have it for hours.
@@ -86,7 +88,7 @@ impl Device {
             return Err(missing.into());
         }
         let d = Device { alsa, pcm };
-        let good = unsafe { (alsa.nonblock)(pcm, 0) >= 0 && (alsa.set_params)(pcm, S16_LE, INTERLEAVED, 1, rate, 1, LATENCY) >= 0 };
+        let good = unsafe { (alsa.nonblock)(pcm, 0) >= 0 && (alsa.set_params)(pcm, S16_LE, INTERLEAVED, 1, rate, 1, holds) >= 0 };
         if good { Ok(d) } else { Err(missing.into()) }
     }
 
@@ -110,7 +112,7 @@ pub struct Microphone(Device);
 
 impl Microphone {
     pub fn open(rate: u32) -> Result<Microphone, String> {
-        let d = Device::open(CAPTURE, rate, "No microphone was found on this PC, or another program has it.")?;
+        let d = Device::open(CAPTURE, rate, HEARS, "No microphone was found on this PC, or another program has it.")?;
         unsafe { (d.alsa.start)(d.pcm) };
         Ok(Microphone(d))
     }
@@ -137,7 +139,7 @@ pub struct Speaker(Device);
 
 impl Speaker {
     pub fn open(rate: u32) -> Result<Speaker, String> {
-        Device::open(PLAYBACK, rate, "No loudspeaker was found on this PC, or another program has it.").map(Speaker)
+        Device::open(PLAYBACK, rate, PLAYS, "No loudspeaker was found on this PC, or another program has it.").map(Speaker)
     }
 
     /// Waits until there is room for all of it.

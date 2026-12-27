@@ -71,7 +71,7 @@ func (v Voice) sound(text string) []byte {
 	}
 	letters := []rune(slow)
 	one := len(pcm) / max(1, len(letters))
-	loud, spaced := true, false
+	loud, spaced, noise := true, false, uint64(77)
 	for i, r := range letters {
 		if r == ' ' {
 			spaced = true
@@ -89,7 +89,12 @@ func (v Voice) sound(text string) []byte {
 		}
 		for at := i*one + 4; at < (i+1)*one; at += 2 { // the first two samples are what is read
 			n := high
-			if at/2%60 >= 30 { // 400 a second
+			if at/2%4 == 0 { // of all pitches, as a voice: a single one is nothing that an echo is known by
+				noise ^= noise << 13
+				noise ^= noise >> 7
+				noise ^= noise << 17
+			}
+			if noise&1 == 0 {
 				n = -n
 			}
 			binary.LittleEndian.PutUint16(pcm[at:], uint16(n))

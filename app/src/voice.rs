@@ -7,7 +7,7 @@ use std::io::{BufRead, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -15,9 +15,11 @@ use std::time::{Duration, Instant};
 use futures::channel::mpsc::UnboundedSender;
 use serde::Deserialize;
 
+use crate::ears::{self, Ears};
 use crate::finished::RATE;
 use crate::finished::voiced::{VOICE, Voiced};
 use crate::heard::Course;
+use crate::reel::{How, Reel};
 use crate::sound::{Microphone, Speaker};
 use crate::swarm::{Api, CUT, SILENT};
 
@@ -51,6 +53,13 @@ const NOTHING: f32 = -55.;
 /// what is read aloud.
 static SOUNDS: Mutex<()> = Mutex::new(());
 
+/// What the microphone and the loudspeaker of one talk know of each other: with it both are on at once.
+pub type Room = Arc<Mutex<Ears>>;
+
+fn ears(room: &Room) -> MutexGuard<'_, Ears> {
+    room.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Why it did not work, for the person.
 #[derive(Clone, Default)]
 pub struct Trouble {
@@ -81,6 +90,8 @@ pub enum Heard {
     Words { text: String, last: bool },
     /// There was a voice, and then none for 0.2 seconds: the sound until now, at the rate of src/finished.
     Pause(Vec<i16>),
+    /// Somebody talks over what is read aloud, which is quiet now.
+    Over,
     /// Nobody said a word for a while.
     Silence,
     Ended(Result<(), Trouble>),
@@ -285,13 +296,13 @@ impl Drop for Hearing {
 }
 
 /// Listens to the microphone, with the first of these Swarms that can. With the rate of the last time
-/// the microphone is on at once, and what is said until the service is there is not lost. With `turns` the pauses are
-/// told, and somebody says with `turn_over` when the person has finished.
-pub fn hear(on: Vec<Api>, rate: Option<u32>, turns: bool, tell: UnboundedSender<Heard>) -> Hearing {
+/// the microphone is on at once, and what is said until the service is there is not lost. With a room it is so too, the pauses
+/// are told, somebody says with `turn_over` when the person has finished, and it goes on while Swarm speaks.
+pub fn hear(on: Vec<Api>, rate: Option<u32>, room: Option<Room>, tell: UnboundedSender<Heard>) -> Hearing {
     let call = Arc::new(Call::default());
     let own = call.clone();
     thread::spawn(move || {
-        let end = listen(&on, &own, rate, turns, &tell);
+        let end = listen(&on, &own, rate, room, &tell);
         let _ = tell.unbounded_send(Heard::Ended(end));
         own.hang_up(); // and with it the microphone
     });
@@ -299,8 +310,10 @@ pub fn hear(on: Vec<Api>, rate: Option<u32>, turns: bool, tell: UnboundedSender<
 }
 
 /// Turns the microphone on. The end of what it gives is the end of the sound.
-fn record(rate: u32, call: &Arc<Call>, broken: &Arc<Mutex<Option<String>>>, tell: &UnboundedSender<Heard>) -> Result<Receiver<Vec<i16>>, Trouble> {
-    drop(SOUNDS.lock().unwrap_or_else(PoisonError::into_inner));
+fn record(rate: u32, room: Option<Room>, call: &Arc<Call>, broken: &Arc<Mutex<Option<String>>>, tell: &UnboundedSender<Heard>) -> Result<Receiver<Vec<i16>>, Trouble> {
+    if room.is_none() {
+        drop(SOUNDS.lock().unwrap_or_else(PoisonError::into_inner));
+    }
     let mut microphone = Microphone::open(rate)?;
     let _ = tell.unbounded_send(Heard::Begun);
     let (own, why) = (call.clone(), broken.clone());
@@ -311,13 +324,34 @@ fn record(rate: u32, call: &Arc<Call>, broken: &Arc<Mutex<Option<String>>>, tell
         let _end = Ends(own.clone());
         let mut turn: VecDeque<i16> = VecDeque::new();
         let (mut since, mut told) = (0, true);
-        let mut piece = vec![0i16; rate as usize / PIECES];
+        let mut piece = vec![0i16; rate as usize / if room.is_some() { 2 * PIECES } else { PIECES }];
         let mut silence = Silence { last: [f32::MIN; 3], voice: f32::MIN };
         let mut voiced = Voiced::new();
         while !own.is_over() && !own.finished.load(Relaxed) {
             match microphone.read(&mut piece) {
                 Ok(0) => {}
                 Ok(n) => {
+                    if let Some(room) = &room {
+                        let mut e = ears(room);
+                        let (out, news) = e.heard(&piece[..n], Instant::now());
+                        let (db, voice) = (e.loud(), e.voice());
+                        drop(e);
+                        own.level.store(level(db).to_bits(), Relaxed);
+                        let quiet = silence.is(db);
+                        let mut sound = own.sound.lock().unwrap_or_else(PoisonError::into_inner);
+                        *sound = if quiet { sound.map(|(at, _)| (at, false)) } else { Some((Instant::now(), true)) };
+                        drop(sound);
+                        *own.voice.lock().unwrap_or_else(PoisonError::into_inner) = voice;
+                        match news {
+                            Some(ears::News::Pause(turn)) => drop(tell.unbounded_send(Heard::Pause(turn))),
+                            Some(ears::News::Over) => drop(tell.unbounded_send(Heard::Over)),
+                            None => {}
+                        }
+                        if !out.is_empty() && to.send(out).is_err() {
+                            return;
+                        }
+                        continue;
+                    }
                     if own.is_beside() {
                         piece[..n].fill(0);
                         turn.clear();
@@ -356,7 +390,8 @@ fn record(rate: u32, call: &Arc<Call>, broken: &Arc<Mutex<Option<String>>>, tell
     Ok(sound)
 }
 
-/// The same sound at another rate: only for the first words after somebody else was chosen to hear.
+/// The same sound at another rate: for who hears at another one than the echo goes out at, and for the first words after
+/// somebody else was chosen.
 fn at_rate(sound: Vec<i16>, from: u32, to: u32) -> Vec<i16> {
     if from == to {
         return sound;
@@ -380,14 +415,17 @@ impl Drop for Ends {
     }
 }
 
-fn listen(on: &[Api], call: &Arc<Call>, known: Option<u32>, turns: bool, tell: &UnboundedSender<Heard>) -> Result<(), Trouble> {
+fn listen(on: &[Api], call: &Arc<Call>, known: Option<u32>, room: Option<Room>, tell: &UnboundedSender<Heard>) -> Result<(), Trouble> {
     let broken = Arc::new(Mutex::new(None));
-    let early = known.map(|rate| record(rate, call, &broken, tell)).transpose()?;
+    let turns = room.is_some();
+    // The echo goes out of it at one rate only.
+    let known = if turns { Some(ears::RATE) } else { known };
+    let early = known.map(|rate| record(rate, room, call, &broken, tell)).transpose()?;
     let Stream { rate, turns, mut out, lines } = begin(on, if turns { "/hear?turns=true" } else { "/hear" }, call)?;
     call.rate.store(rate, Relaxed);
     let (sound, own) = match early {
         Some(sound) => (sound, known.unwrap_or(rate)),
-        None => (record(rate, call, &broken, tell)?, rate),
+        None => (record(rate, None, call, &broken, tell)?, rate),
     };
     thread::spawn(move || {
         for piece in sound {
@@ -436,14 +474,16 @@ impl Shared {
         self.ear.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    /// Before the first sound: lets the person speak who has begun to, and then the microphone hears nothing.
-    fn begins(&self, call: &Arc<Call>) {
+    /// Before the first sound: lets the person speak who has begun to. Without a room the microphone hears nothing then.
+    fn begins(&self, room: Option<&Room>, call: &Arc<Call>) {
         let from = Instant::now();
         while !call.is_over() && from.elapsed() < NOISE && self.ear().is_some_and(|e| e.voice.lock().unwrap_or_else(PoisonError::into_inner).is_some_and(|at| at.elapsed() < WORDS)) {
             thread::sleep(Duration::from_millis(10));
         }
         if let Some(e) = self.ear() {
-            *e.beside.lock().unwrap_or_else(PoisonError::into_inner) = Some(call.clone());
+            if room.is_none() {
+                *e.beside.lock().unwrap_or_else(PoisonError::into_inner) = Some(call.clone());
+            }
         }
     }
 }
@@ -452,7 +492,7 @@ impl Shared {
 pub struct Speaking(Arc<Call>, Arc<Shared>);
 
 impl Speaking {
-    /// This microphone is on: it is not to hear what is said, and who speaks into it is not interrupted.
+    /// This microphone is on: who speaks into it is not interrupted. Without a room it is not to hear what is said.
     pub fn minds(&self, ear: &Hearing) {
         *self.1.ear.lock().unwrap_or_else(PoisonError::into_inner) = Some(ear.0.clone());
     }
@@ -477,13 +517,17 @@ impl Drop for Speaking {
 /// Reads aloud, with the first of these Swarms that can. The text can still be written meanwhile:
 /// it ends when nobody can send more of it. Begun before there is any, the way to the service is
 /// open by then. That costs nothing, and nobody hears of it if it breaks while it waits.
-pub fn speak(on: Vec<Api>, text: Receiver<String>, tell: UnboundedSender<Spoke>) -> Speaking {
+/// With a room it becomes softer and quiet while somebody talks over it.
+pub fn speak(on: Vec<Api>, text: Receiver<String>, room: Option<Room>, tell: UnboundedSender<Spoke>) -> Speaking {
     let call = Arc::new(Call::default());
     let own = call.clone();
     let shared = Arc::new(Shared::default());
     let far = shared.clone();
     thread::spawn(move || {
-        let end = play(&on, &own, text, &far, &tell);
+        let end = play(&on, &own, text, room.as_ref(), &far, &tell);
+        if let Some(room) = &room {
+            ears(room).ends(Instant::now());
+        }
         let _ = tell.unbounded_send(Spoke::Ended(end));
         own.hang_up();
     });
@@ -552,13 +596,13 @@ struct Came {
     begun: bool,
 }
 
-fn play(on: &[Api], call: &Arc<Call>, text: Receiver<String>, far: &Arc<Shared>, tell: &UnboundedSender<Spoke>) -> Result<(), Trouble> {
+fn play(on: &[Api], call: &Arc<Call>, text: Receiver<String>, room: Option<&Room>, far: &Arc<Shared>, tell: &UnboundedSender<Spoke>) -> Result<(), Trouble> {
     let said = Arc::new(Text::default());
     let (own, way) = (said.clone(), far.clone());
     thread::spawn(move || own.take(text, &way));
     let early = !said.wait(Duration::ZERO);
     let mut came = Came::default();
-    let end = play_once(on, call, &said, &mut came, far, tell);
+    let end = play_once(on, call, &said, &mut came, room, far, tell);
     if end.is_ok() || !early || call.is_over() || came.begun || came.sent.is_some_and(|at| at.elapsed() > BROKEN) {
         return end;
     }
@@ -566,7 +610,7 @@ fn play(on: &[Api], call: &Arc<Call>, text: Receiver<String>, far: &Arc<Shared>,
     if call.is_over() {
         return Ok(());
     }
-    play_once(on, call, &said, &mut came, far, tell)
+    play_once(on, call, &said, &mut came, room, far, tell)
 }
 
 /// A line of the answer, with its sound.
@@ -600,7 +644,7 @@ fn fetch(lines: impl Iterator<Item = Line>, call: &Call, far: &Shared, to: &Send
     }
 }
 
-fn play_once(on: &[Api], call: &Arc<Call>, text: &Text, came: &mut Came, far: &Arc<Shared>, tell: &UnboundedSender<Spoke>) -> Result<(), Trouble> {
+fn play_once(on: &[Api], call: &Arc<Call>, text: &Text, came: &mut Came, room: Option<&Room>, far: &Arc<Shared>, tell: &UnboundedSender<Spoke>) -> Result<(), Trouble> {
     let Stream { rate, out, lines, .. } = begin(on, "/speak", call)?;
     let _way = Way(out.try_clone().map_err(|e| e.to_string())?);
     if !text.wait(IDLE) {
@@ -618,42 +662,65 @@ fn play_once(on: &[Api], call: &Arc<Call>, text: &Text, came: &mut Came, far: &A
     let (to, next) = channel();
     let (own, way) = (call.clone(), far.clone());
     thread::spawn(move || fetch(lines, &own, &way, &to));
-    let mut wrote = 0;
+    let one = (rate / 100) as usize;
+    let (mut reel, mut wrote, mut last) = (Reel::default(), 0, None);
     // The loudspeaker takes it as fast as it plays, and most of what it does not take waits on the
-    // way here, so a text that is stopped early was not made to its end.
-    for x in next {
-        let sound = match x {
-            Next::Sound(sound) => sound,
-            Next::End(l) => {
-                if came.begun && !call.is_over() {
-                    speaker.finish();
-                }
-                return if l.error.is_some() { Err(l.trouble()) } else { Ok(()) };
+    // way here, so a text that is stopped early was not made to its end. Short pieces: whoever cuts it off, or talks
+    // over it, waits for the one that is being played.
+    loop {
+        if call.is_over() {
+            return Ok(());
+        }
+        let how = room.map(|r| ears(r).how()).unwrap_or_default();
+        while last.is_none() {
+            let x = if reel.left() < one && how != How::Quiet { next.recv_timeout(Duration::from_millis(20)).map_err(|e| e == RecvTimeoutError::Disconnected) } else { next.try_recv().map_err(|e| e == TryRecvError::Disconnected) };
+            match x {
+                Ok(Next::Sound(sound)) => reel.came(&sound),
+                Ok(Next::End(l)) => last = Some(l),
+                Err(true) => return Err(CUT.into()),
+                Err(false) => break,
             }
-        };
+        }
+        // Whoever talks over the last words can still want to hear them.
+        if reel.left() == 0 && how != How::Quiet {
+            match last {
+                Some(l) => {
+                    if came.begun {
+                        speaker.finish();
+                    }
+                    return if l.error.is_some() { Err(l.trouble()) } else { Ok(()) };
+                }
+                None => continue,
+            }
+        }
+        if reel.left() < one && last.is_none() && how != How::Quiet {
+            continue;
+        }
         if !std::mem::replace(&mut came.begun, true) {
-            far.begins(call);
+            far.begins(room, call);
             if call.is_over() {
                 return Ok(());
             }
             let _ = tell.unbounded_send(Spoke::Begun);
         }
-        // Short ones: whoever cuts it off waits for the one that is being played.
-        for piece in sound.chunks(rate as usize / PIECES / 5) {
+        let piece = reel.next(one, how);
+        if let Some(room) = room {
+            let mut e = ears(room);
+            // Nothing comes after the end that somebody told the room meanwhile.
             if call.is_over() {
                 return Ok(());
             }
-            speaker.write(piece)?;
-            let first = rate as usize / FIRST;
-            if wrote < first && wrote + piece.len() >= first {
-                speaker.begin();
-            }
-            wrote += piece.len();
-            far.way().wrote(wrote as u64, speaker.waits());
-            far.wrote.notify_all();
+            e.played(&piece, rate, speaker.waits(), Instant::now());
         }
+        speaker.write(&piece)?;
+        let first = rate as usize / FIRST;
+        if wrote < first && wrote + piece.len() >= first {
+            speaker.begin();
+        }
+        wrote += piece.len();
+        far.way().wrote(reel.wrote(), reel.waits(speaker.waits()));
+        far.wrote.notify_all();
     }
-    Err(CUT.into())
 }
 
 /// Hangs up when it is dropped, so that nobody goes on sending.

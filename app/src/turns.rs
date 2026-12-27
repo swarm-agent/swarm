@@ -105,6 +105,8 @@ pub struct Turns {
     /// What is heard now belongs to the message before it, and whether that was so with the last one that was sent.
     goes_on: bool,
     went_on: bool,
+    /// Nobody can talk over Swarm in this talk, so the microphone is off while it speaks.
+    alone: bool,
     /// Nothing can be sent at the moment.
     waits: bool,
     /// Answers to what was said before the last message can still come, and it is not known yet which these are.
@@ -114,7 +116,7 @@ pub struct Turns {
 impl Turns {
     /// Begins to listen. Answers up to `past` are old.
     pub fn new(past: i64, forgotten: Duration, now: Instant) -> (Turns, Vec<Do>) {
-        let mut t = Turns { phase: Phase::Paused, heard: false, sure: None, new: None, voice: None, finished: None, over: None, held: false, quiet: Duration::ZERO, since: None, forgotten, busy: false, sayings: VecDeque::new(), past, cut: false, ready: false, open: false, idle: None, asked: false, goes_on: false, went_on: false, waits: false, unsure: false };
+        let mut t = Turns { phase: Phase::Paused, heard: false, sure: None, new: None, voice: None, finished: None, over: None, held: false, quiet: Duration::ZERO, since: None, forgotten, busy: false, sayings: VecDeque::new(), past, cut: false, ready: false, open: false, idle: None, asked: false, goes_on: false, went_on: false, alone: false, waits: false, unsure: false };
         let to = t.listen(now);
         (t, to)
     }
@@ -283,7 +285,21 @@ impl Turns {
         if answer { vec![Do::Cut, Do::Hush] } else { vec![Do::Hush] }
     }
 
-    /// The first sound of what is said comes now, and the microphone hears nothing from now on.
+    /// It became quiet for nothing too often: from now on the microphone is off while Swarm speaks.
+    pub fn speaks_alone(&mut self) {
+        self.alone = true;
+    }
+
+    pub fn is_alone(&self) -> bool {
+        self.alone
+    }
+
+    /// The person talks over what they hear, so what they say is no rest of what they said before.
+    pub fn talks_over(&mut self) {
+        self.asked &= self.phase != Phase::Speaking || self.says().is_none();
+    }
+
+    /// The first sound of what is said comes now.
     pub fn sounds(&mut self, now: Instant) {
         if self.phase == Phase::Speaking {
             self.idle = Some(now);
@@ -305,7 +321,7 @@ impl Turns {
             Phase::Thinking if self.open && now - *self.idle.get_or_insert(now) >= self.forgotten => return self.deaf(),
             Phase::Speaking if self.idle.is_some_and(|i| now - i >= LATE) => {
                 self.asked &= self.says().is_none();
-                return self.deaf();
+                return if self.alone { self.deaf() } else { vec![] };
             }
             _ => return vec![],
         }
@@ -380,10 +396,12 @@ impl Turns {
             }
             Phase::Thinking => self.listen(now),
             Phase::Paused => {
+                // Whoever goes on with half a sentence has time to say the rest.
+                self.new = self.new.filter(|_| self.heard).map(|_| now);
                 let mut to = self.listen(now);
                 to.extend(self.settle(now));
                 // What came meanwhile is said first.
-                if self.phase == Phase::Speaking {
+                if self.phase == Phase::Speaking && self.alone {
                     to.retain(|d| *d != Do::Listen);
                     self.open = false;
                 }

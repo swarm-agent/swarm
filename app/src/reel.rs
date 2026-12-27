@@ -1,5 +1,18 @@
-//! The sound of an answer on its way to the loudspeaker. It can become quiet, softly and at once, and later
-//! begin again where the sentence began. It knows no loudspeaker, and not why.
+//! The sound of an answer on its way to the loudspeaker. It can become softer, and quiet, at once and without a
+//! hard cut, and later begin again where the sentence began. It knows no loudspeaker, and not why.
+
+/// How loud Swarm is to be: softer while somebody may speak, and quiet when they do.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub enum How {
+    #[default]
+    Loud,
+    Soft,
+    Quiet,
+}
+
+/// So many decibels softer, and in how many decibels for each piece it is loud again: 0.1 seconds.
+const SOFT: f32 = 10.;
+const RISES: f32 = 1.;
 
 /// Pieces of a hundredth of a second in which it fades: after them it is silent. The first one is over 25
 /// decibels softer at its end already.
@@ -13,6 +26,10 @@ pub struct Reel {
     /// Pieces that went out since it is to be quiet, and where it begins again after that.
     quiet: usize,
     again: usize,
+    /// It became quiet here before, so it never goes back behind this.
+    past: usize,
+    /// How many decibels softer it is now.
+    softer: f32,
     /// Samples of silence that went out since then.
     silent: u64,
 }
@@ -33,13 +50,17 @@ impl Reel {
     }
 
     /// The next piece, of at most so many samples. While it is to be quiet there is always one.
-    pub fn next(&mut self, one: usize, quiet: bool) -> Vec<i16> {
+    pub fn next(&mut self, one: usize, how: How) -> Vec<i16> {
+        let quiet = how == How::Quiet;
         if quiet && self.quiet == 0 {
-            self.again = self.pause(one);
+            // Twice at the same place would be for ever, if something there sounds like a voice.
+            self.again = Some(self.pause(one)).filter(|p| *p > self.past).unwrap_or(self.at);
+            self.past = self.at;
         } else if !quiet && self.quiet > 0 {
             self.at = self.again;
+            self.softer = 30.;
         }
-        let fades_in = !quiet && self.quiet > 0;
+        let begins = !quiet && self.quiet > 0;
         self.quiet = if quiet { self.quiet + 1 } else { 0 };
         if self.quiet > FADE {
             self.silent += one as u64;
@@ -49,12 +70,20 @@ impl Reel {
         let mut piece = self.all[self.at..end].to_vec();
         self.at = end;
         self.silent = 0;
-        let n = piece.len() as f32;
-        for (i, s) in piece.iter_mut().enumerate() {
-            let part = i as f32 / n;
-            // The same number of decibels each moment.
-            let by = if quiet { 10f32.powf(-1.5 * (self.quiet as f32 - 1. + part)) } else if fades_in { part } else { 1. };
-            *s = (*s as f32 * by) as i16;
+        let was = self.softer;
+        self.softer = match how {
+            How::Quiet => was + 30.,
+            How::Soft => SOFT,
+            How::Loud if begins => 0.,
+            How::Loud => (was - RISES).max(0.),
+        };
+        if was > 0. || self.softer > 0. {
+            let n = piece.len() as f32;
+            for (i, s) in piece.iter_mut().enumerate() {
+                // The same number of decibels each moment.
+                let by = 10f32.powf(-(was + (self.softer - was) * i as f32 / n) / 20.);
+                *s = (*s as f32 * by) as i16;
+            }
         }
         if quiet {
             piece.resize(one, 0);

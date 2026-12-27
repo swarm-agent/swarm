@@ -4,7 +4,7 @@ mod aloud;
 mod app;
 mod chat;
 mod computers;
-#[allow(dead_code)] // until voice mode can be talked over, see examples/over
+mod ears;
 mod echo;
 mod example;
 // A part of it only bench/finished uses.
@@ -16,11 +16,13 @@ mod home;
 mod kit;
 mod mode;
 mod onboarding;
+mod over;
 mod own;
 mod permit;
 mod place;
 mod providers;
 mod reading;
+mod reel;
 mod remote;
 mod select;
 mod shown;

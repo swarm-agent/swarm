@@ -50,6 +50,10 @@ pub struct Over {
     /// The person spoke right before Swarm did.
     early: Option<Instant>,
     times: usize,
+    /// Nothing of Swarm is in the microphone, so whatever is heard is no mistake.
+    apart: bool,
+    /// Words of the person were heard since it is quiet.
+    theirs: bool,
 }
 
 fn small(text: &str) -> Vec<String> {
@@ -104,15 +108,20 @@ fn says_stop(raw: &str, said: &str) -> bool {
 }
 
 impl Over {
-    /// Swarm begins to speak, and the person spoke last at that time.
-    pub fn begins(&mut self, voice: Option<Instant>, now: Instant) {
-        self.early = voice.filter(|v| now.saturating_duration_since(*v) < NOTHING).map(|_| now);
+    /// Swarm begins to speak, and the person spoke last at that time. `open`: more of their words can still come.
+    pub fn begins(&mut self, voice: Option<Instant>, open: bool, now: Instant) {
+        self.early = (open || voice.is_some_and(|v| now.saturating_duration_since(v) < NOTHING)).then_some(now);
         (self.since, self.sure, self.rest, self.tail) = (None, String::new(), None, None);
     }
 
-    /// Swarm became quiet, because there is a voice.
-    pub fn quiet(&mut self, now: Instant) {
-        self.since = Some(now);
+    /// Somebody else makes the words from now on, so none of those before come again.
+    pub fn anew(&mut self) {
+        (self.rest, self.raw, self.past) = (None, String::new(), String::new());
+    }
+
+    /// Swarm became quiet, because there is a voice. `apart`: it cannot have been its own.
+    pub fn quiet(&mut self, apart: bool, now: Instant) {
+        (self.since, self.apart, self.theirs) = (Some(now), apart, false);
     }
 
     pub fn is_quiet(&self) -> bool {
@@ -127,7 +136,8 @@ impl Over {
         let raw = join(&self.sure, &new);
         let early = self.early.is_some_and(|e| now < e + LATE);
         let mut own = persons(&raw, said);
-        let stops = wants(&own) || early && !own.trim().is_empty() && !small(&own).is_empty();
+        self.theirs |= !small(&own).is_empty();
+        let stops = wants(&own) || early && small(&own).iter().any(|w| !has(LISTENS, w));
         let stops = stops || clean && says_stop(&raw, said) && {
             own = raw.clone();
             true
@@ -139,8 +149,15 @@ impl Over {
             }
             return None;
         }
-        // Later guesses have the same words at their beginning.
-        self.rest = (!last).then(|| Piece { raw: text.to_string(), own: own.clone() });
+        // Later guesses have the same words at their beginning. The person's can be heard better then, and the last one
+        // can be half a word.
+        self.rest = (!last).then(|| {
+            let (mut raw, mut mine): (Vec<&str>, Vec<&str>) = (text.split_whitespace().collect(), own.split_whitespace().collect());
+            while raw.last().is_some() && raw.last() == mine.last() {
+                (raw.pop(), mine.pop());
+            }
+            Piece { raw: raw.join(" "), own: mine.join(" ") }
+        });
         (self.since, self.sure, self.early) = (None, String::new(), None);
         Some(own)
     }
@@ -153,7 +170,7 @@ impl Over {
         if now < voice.map_or(since, |v| v.max(since)) + wait && (now < since + MOST || !heard.is_empty()) {
             return false;
         }
-        self.times += usize::from(heard.is_empty());
+        self.times += usize::from(!self.theirs && !self.apart);
         (self.since, self.sure, self.past) = (None, String::new(), self.raw.clone());
         true
     }

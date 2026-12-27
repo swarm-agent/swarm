@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"image"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,6 +34,7 @@ pcm.mic { type plug slave.pcm { type file slave.pcm "null" file "/dev/null" infi
 pcm.speaker { type plug slave.pcm { type file slave.pcm "null" file "%s" format "raw" } }
 `, p.path(micFile), p.path(speakerFile)), 0o600))
 	p.words, p.played = make(chan int, 1), &played{}
+	air := make(chan []byte, 100) // what the loudspeaker played, on its way through the room
 	pipe := func(name string) *os.File {
 		f := Must(os.OpenFile(p.path(name), os.O_RDWR, 0))
 		c := Must(f.SyscallConn())
@@ -48,7 +50,11 @@ pcm.speaker { type plug slave.pcm { type file slave.pcm "null" file "%s" format 
 			select {
 			case n := <-p.words:
 				for range n {
-					next = append(append(next, script.Tone()...), script.Pause(100*time.Millisecond)...)
+					word := script.Tone()
+					if p.human.Load() {
+						word = syllable()
+					}
+					next = append(append(next, word...), script.Pause(100*time.Millisecond)...)
 				}
 			default:
 			}
@@ -65,6 +71,11 @@ pcm.speaker { type plug slave.pcm { type file slave.pcm "null" file "%s" format 
 					}
 				}
 			}
+			select {
+			case b := <-air:
+				echo(quiet, b, p.echo.Load())
+			default:
+			}
 			mic.SetWriteDeadline(time.Now().Add(piece)) // nobody may listen: then the pipe is full
 			mic.Write(quiet)
 		}
@@ -75,8 +86,52 @@ pcm.speaker { type plug slave.pcm { type file slave.pcm "null" file "%s" format 
 			speaker.SetReadDeadline(time.Now().Add(piece / 2))
 			n, _ := speaker.Read(b)
 			p.played.add(b[:n])
+			if p.echo.Load() > 0 {
+				air <- bytes.Clone(b[:n])
+			}
 		}
 	}()
+}
+
+// syllable is like a voice, where Tone is only loud: pulses, 130 in a second, through a mouth that is open for "ah".
+func syllable() []byte {
+	const long = script.HearRate / 5
+	b, out := make([]byte, 2*long), make([]float64, long)
+	for _, f := range []float64{700, 1200, 2600} {
+		r := math.Exp(-math.Pi * 90 / script.HearRate)
+		var a, c float64
+		next := 0.
+		for i := range out {
+			x := 0.
+			if float64(i) >= next {
+				x, next = 1, next+script.HearRate/(130+20*math.Sin(float64(i)/900))
+			}
+			v := x + 2*r*math.Cos(2*math.Pi*f/script.HearRate)*a - r*r*c
+			a, c = v, a
+			out[i] += v
+		}
+	}
+	most := 0.
+	for _, v := range out {
+		most = max(most, math.Abs(v))
+	}
+	for i, v := range out {
+		binary.LittleEndian.PutUint16(b[2*i:], uint16(int16(v/most*12000)))
+	}
+	return b
+}
+
+// echo mixes what the loudspeaker played into what the microphone hears, so many hundredths as loud.
+func echo(mic, played []byte, part int32) {
+	at := func(b []byte, i int) float64 { return float64(int16(binary.LittleEndian.Uint16(b[2*i:]))) }
+	for i := 0; 2*i < len(mic) && i*3+3 < len(played); i++ { // 3 samples of the one are 2 of the other
+		v := at(played, i*3/2)
+		if i%2 == 1 {
+			v = (v + at(played, i*3/2+1)) / 2
+		}
+		v = at(mic, i) + v*float64(part)/100
+		binary.LittleEndian.PutUint16(mic[2*i:], uint16(int16(min(32767, max(-32768, v)))))
+	}
 }
 
 // loudUntil says where the last loud sample ends, or 0.
@@ -108,11 +163,13 @@ type played struct {
 	quiet int       // pieces without sound since then
 	since time.Time // the first sound
 	pipe  *os.File
+	many  int // samples that are loud, and when the last one came
+	at    time.Time
 }
 
-// holds is what ALSA keeps back before it writes to a file: as much as the app wants to wait in the device, LATENCY
+// holds is what ALSA keeps back before it writes to a file: as much as the app wants to wait in the device, PLAYS
 // in app/src/sound_linux.rs.
-const holds = 200 * time.Millisecond
+const holds = 100 * time.Millisecond
 
 // taken is how many letters the loudspeaker took, with those of a pause and those that wait in it. With a real one ALSA says how
 // much waits, and the app counts that as not heard. With a file it says that nothing does, so this counts it too.
@@ -126,6 +183,19 @@ func (s *played) taken() int {
 	return n + (int(waits)/2+int(holds*script.SpeakRate/time.Second))/(script.SpeakRate/100)
 }
 
+// loud is how many loud samples came, and sounded when the last of them did.
+func (s *played) loud() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.many
+}
+
+func (s *played) sounded() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.at
+}
+
 func (s *played) first() time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -135,6 +205,12 @@ func (s *played) first() time.Time {
 func (s *played) add(b []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for i := 0; i+1 < len(b); i += 2 {
+		if v := int16(binary.LittleEndian.Uint16(b[i:])); v > 300 || v < -300 {
+			s.many++
+			s.at = time.Now()
+		}
+	}
 	if len(b) > 0 && s.since.IsZero() {
 		s.since = time.Now()
 	}

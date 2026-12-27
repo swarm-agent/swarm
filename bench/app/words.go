@@ -476,6 +476,7 @@ func (p *person) themes(chat string, asks func(standin.Voice)) {
 		})
 		time.Sleep(time.Second)
 		n := p.count(chat)
+		p.played.clear() // it says the same as before, and until its end Escape only cuts it off
 		p.words <- 8
 		time.Sleep(1650 * time.Millisecond) // all are there, and not sent yet
 		p.modelPicture("words " + theme + ", listening")

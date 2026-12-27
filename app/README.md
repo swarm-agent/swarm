@@ -137,9 +137,12 @@ you leave it, with Escape while nothing is read aloud. It can only be on in one 
   there again, and what follows them goes as the next message, which the model [reads as one](../docs/api.md#messages-that-are-spoken) with the one before. An agent that it had started
   goes on, and it knows of it. If you speak just before the answer begins, that waits up to 1.2 seconds for your words. A fan or a keyboard holds no answer back. What you said before the first sound still counts for 2 seconds after it.
   After 5 minutes of thinking without a word the microphone goes off, and Space turns it on.
-- **To interrupt**, press Space while the box is empty, press Escape, or click what it says at the bottom. The rest of that answer is not read, and the model is told with your next message up to where you heard it. The microphone is on at once, and what is said before
-  the service is there is kept for it. While something is read nothing is heard, because that would be the loudspeaker: the microphone gives silence from the first sound on, and is off 2 seconds later. So Swarm cannot be stopped with the voice, and not by its own either. If the microphone is late, Swarm's last words can still come out of it afterwards: words that
-  begin in the first 1.5 seconds and are those that it said last do not count, also if you repeat them.
+- **To interrupt**, just speak. The microphone stays on while Swarm speaks, and its own voice is taken out of it. At the first sign of a voice Swarm becomes 10 decibels softer, and when it stays a voice it is silent. Then the words decide: one like "stop", "wait" or
+  "no", or two that are not Swarm's, stop it for good, and all of them are the beginning of your next message. After "uh-huh", "okay", a cough or nothing for a second it goes on from the last comma, and never twice from the same place: from the second time on it goes on where it became silent.
+  The bars show your voice in your color meanwhile. With headphones, where nothing of Swarm gets into the microphone, it is silent at the first sign.
+- **If it was silent for nothing three times in one talk**, as with a loud loudspeaker in a bad room, it does not listen any more while it speaks, until voice mode is left: 2 seconds after the first sound the microphone is off, and what it says at the bottom changes to Space.
+- **Space** while the box is empty, Escape, and a click on what it says at the bottom always interrupt at once. The rest of that answer is not read, and the model is told with your next message up to where you heard it. If the microphone is late, Swarm's last words can still come out of it
+  afterwards: in the first 2 seconds words that it said last do not count.
 - **30 seconds of silence** change nothing. After 5 minutes with the microphone on and without a word it pauses, says so, and Space goes on. What came meanwhile is read first.
 - **When a service fails** it pauses and says why. What was heard is still there: Enter sends it, and a click on "Paused" listens on. An answer that was not read to its end is in the thread.
 - **Something else can be looked at** meanwhile. A line at the bottom of the window says where voice mode is on, whose turn it is and what it hears, and a click leads back. The
@@ -212,6 +215,7 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app             # from the top folder; builds the app and Swarm first
     go run ./bench/app pictures    # also keeps a picture of every step
     go run ./bench/app voice       # only voice mode, with pictures
+    go run ./bench/app over        # only talking over Swarm, with five minutes in which nobody does; it takes 12 minutes
 
 Starts the app on a screen that nobody sees and does with mouse and keyboard what a person does:
 the first start with a wrong key at the last provider, a thread, copying text from it into the box, a task whose work goes in, another model for its agent, a command that
@@ -220,7 +224,7 @@ and then with the use of the plan, connecting with a wrong and a right key, usin
 buttons and with the keys, pulling the edge of the threads, putting the agents on the other side and
 back, opening links in answers and copying these, tables in a wide and a narrow window and while they are written, choosing models in the box to write in, with a refusal, from the list of the thread to that of the agents, with a model that is not ready and in four sizes of the window, and both models in a window 760 wide, closing the window. After each step it checks whether the right thing happened, and looks
 whether the window shows it. What happened it asks Swarm; how the window looks only the app knows,
-so that it reads in `swarm-app.json`. It takes about two minutes after the building, and ends with PASS
+so that it reads in `swarm-app.json`. It takes about four minutes after the building, and ends with PASS
 or FAIL and the reason.
 
 - The app starts its Swarm by itself, in a new folder with a home and a repository of its own. A script
@@ -235,6 +239,8 @@ or FAIL and the reason.
 - Voice mode has a window of its own beside all other steps, with a Swarm, a home and a screen of its own. It talks in rounds, is cut off in each way, goes on speaking while Swarm thinks and at 12 moments around the pause and the first sound, has a service that breaks, a command that waits, another page in sight, and 30 seconds of silence while an agent works. `SWARM_APP_FORGOTTEN` lets it
   pause after 40 seconds in place of 5 minutes. It also says how long after the last sound something is sent that is finished and that is not, and how long it takes from the
   first finished sentence to the request to speak.
+- In one more window somebody talks over Swarm, first with headphones and then with a microphone that hears the loudspeaker: "wait, stop", a whole sentence, which has to arrive as the next message with every word, "uh-huh", nothing, and noises like a voice until it does not listen any more while it
+  speaks. The person's words sound like a voice there. Who hears them takes each louder sound for the next word of the person, so the loudspeaker is softer than that: louder ones are only in `examples/over`.
 - A third window talks with a Swarm that is far away: 0.2 seconds for each way, and a whole way there and back for a new connection, as with `ssh`. The service and the model take as long as
   real ones did. It says when the message, the first words, the first sentence and the first sound came after the last sound of the person, with Google and both ways of ElevenLabs. It also
   breathes for 0.8 seconds, has steady noise, which must not hold an answer back, and answers that take a minute or never come. `go run ./bench/app far` does only this, and there the first sound has a limit of 4.5 seconds.
@@ -266,29 +272,31 @@ louder, a speech recognizer got only about a third of the person's words, so a v
 
 The second needs no sound: it gives `src/own.rs` Swarm's words with mistakes, and the person's in between. `cmd/check` runs neither.
 
-## Talking over Swarm: a try
+## Measuring talking over Swarm
 
     cargo run --release --example over -- ../bench/finished    # SHOW=1 says what happens when
 
-`examples/over` is **not part of the app and does not work well enough for it**. It has Swarm speak for five minutes into a made-up room, with a microphone that is late, uneven and has another clock, and somebody who
-says "wait, stop", "okay" and coughs. `ears.rs` notices a voice over Swarm's, `reel.rs` makes Swarm quiet and lets it begin again at the last comma, and `over.rs` decides from the words.
+`examples/over` has Swarm speak for five minutes into a made-up room, with a microphone that is late, uneven and has another clock, and somebody who says "wait, stop", "okay" and coughs. It uses the files of the app: `ears.rs` notices a voice
+over Swarm's, `reel.rs` makes Swarm softer or silent, and `over.rs` decides from the words. `cmd/check` does not run it.
 
 Each case has four different runs of five minutes in which nobody says anything, and four in which somebody does. The seconds are from the beginning of the voice, the middle one and the longest. Nobody spoke when it
-became quiet or stopped for nothing:
+became softer or silent for nothing:
 
-| | missed | quiet for nothing in 5 minutes | stopped for nothing | quiet after | stopped after "wait, stop" | after other words |
-| --- | --- | --- | --- | --- | --- | --- |
-| headphones | 3 of 55 | 0 | 0 | 1.3 (3.2) | 1.9 (2.9) | 0.9 (3.2) |
-| good, as loud | 2 of 55 | 37.5 | 0 | 0.6 (2.2) | 1.0 (1.9) | 1.3 (2.2) |
-| good, 10 dB louder | 11 of 55 | 85.2 | 0 | 1.0 (3.2) | 1.0 (2.0) | 1.3 (3.2) |
-| network, as loud | 12 of 55 | 4.8 | 0 | 1.4 (2.5) | 2.0 (2.2) | 1.5 (2.5) |
-| network, 6 dB louder | 29 of 55 | 6.0 | 0 | 1.1 (3.4) | 2.0 (2.1) | 1.5 (3.4) |
-| network, 12 dB louder | 29 of 55 | 8.2 | 0 | 1.3 (3.3) | 1.1 (3.0) | 1.7 (3.3) |
+| | missed | silent for nothing in 5 minutes | softer for nothing | stopped for nothing | silent after | stopped after "wait, stop" | after other words |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| wanted | 1 of 55 with headphones | 1 | 5 | 0 | 0.5 | 1.2 | 1.2 |
+| headphones | 0 of 55 | 0 | 0 | 0 | 0.4 (1.3) | 1.0 (1.9) | 0.8 (1.3) |
+| good, as loud | 1 of 55 | 0 | 0 | 0 | 1.0 (3.2) | 1.0 (2.0) | 1.3 (3.2) |
+| good, 10 dB louder | 13 of 55 | 0 | 3.0 | 0 | 0.9 (3.2) | 1.0 (2.9) | 1.3 (3.2) |
+| network, as loud | 4 of 55 | 1.8 | 3.8 | 0 | 1.1 (3.5) | 1.2 (3.0) | 1.7 (3.5) |
+| network, 6 dB louder | 21 of 55 | 3.8 | 6.5 | 0 | 1.2 (3.3) | 1.7 (3.1) | 1.9 (3.3) |
+| network, 12 dB louder | 23 of 55 | 5.2 | 11.5 | 0 | 1.2 (3.3) | 2.0 (2.1) | 1.7 (3.3) |
 
-- Good and as loud, three of the four runs became quiet for nothing 6 to 11 times, and one 126 times: it goes back to the last comma, becomes quiet at the same place again, and does not get past it.
-- This looks for a voice before the last step of AEC3 (`PLAIN` in `ears.rs`). With all steps it became quiet for nothing only 1.0 to 4.2 times where there is an echo, but it missed 11 to 31 of 55 there, and 3 with headphones.
-- `ears.rs` holds the beginning of a voice back until it is sure of it. The made-up recognizer gets such a word when it is sent, as a real one would.
-- What tells Swarm's voice from the person's best was to compare the waves of what is left with what was played: mostly above 0.3 for Swarm and below it for the person. How loud it is over time tells nothing.
+- It counts on after the third time for nothing, when the app does not listen any more while it speaks. With 12 decibels that was after 1 to 3 minutes in each run, with 6 in three of four, over the network as loud in one of four.
+- A voice shows best in how loud it still is after all steps of AEC3, together with how much more there is before the last step than the echo that was found, and with how little that is like what was played. The numbers in `Ears::evidence` were found with other rooms than those of this table, but the same few voices.
+- The last step of AEC3 can take all of a voice, now and then even with a soft echo. So far more sound than the echo that was found, nearly as loud as the person, is a voice too. This changes nothing in the table; without it `bench/app` failed to notice a voice in about one of eight runs with a loudspeaker.
+- Likeness is looked for only around the known delay: over all delays two voices are always a little alike.
+- With headphones nothing is taken out and nothing compared: there the comparison took the person's voice for Swarm's.
 
 ## In a fresh copy
 
@@ -332,8 +340,11 @@ environment for agents that work on Swarm has
 | `src/aloud.rs` | what of an answer is said |
 | `src/growing.rs` | what of an answer can be said while it is still written |
 | `src/heard.rs` | which letter of a text that is read aloud is heard now, and how loud it is |
-| `src/echo.rs` | takes what the loudspeaker plays out of what the microphone hears, with WebRTC's AEC3 in Rust. Voice mode does not use it yet |
-| `src/own.rs` | which of the words that were heard are the person's and not Swarm's. Voice mode uses it right after Swarm spoke |
+| `src/echo.rs` | takes what the loudspeaker plays out of what the microphone hears, with WebRTC's AEC3 in Rust |
+| `src/ears.rs` | what the microphone of voice mode hears: whether that is the person, when they pause, and when they talk over Swarm |
+| `src/over.rs` | whether somebody who talks over Swarm wants it to stop. It knows only words |
+| `src/reel.rs` | the sound of an answer on its way to the loudspeaker: loud, softer, silent, and from where it goes on |
+| `src/own.rs` | which of the words that were heard are the person's and not Swarm's |
 | `src/spoken.rs` | what a talk looks like. It is given the words, how loud it is and whose turn it is, and knows no thread |
 | `src/turns.rs` | voice mode: whose turn it is, and when it goes on. It knows no window, no thread and no sound |
 | `src/finished` | how sure it is that somebody has finished speaking, and whether a sound is a voice |
@@ -356,6 +367,6 @@ environment for agents that work on Swarm has
 | `src/text_input.rs` | the text field |
 | `src/update.rs` | a newer build of the app: seeing it, and going over to it |
 | `libs.sh` | the libraries for a fresh copy, already built |
-| `examples/over` | a try to talk over Swarm; not part of the app |
+| `examples/over` | measures `src/ears.rs`, `src/over.rs` and `src/reel.rs`; not part of the app |
 | `examples/echo.rs`, `examples/own.rs` | measure `src/echo.rs` and `src/own.rs`; not part of the app |
 | `patches` | GPUI 0.2.2 and two libraries of it, with a small fix each; see `Cargo.toml` |

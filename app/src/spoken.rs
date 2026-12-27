@@ -193,13 +193,13 @@ impl Spoken {
         }
     }
 
-    /// Time has passed: how loud it is now, or None while Swarm thinks.
-    pub fn hears(&mut self, level: Option<f32>, cx: &mut Context<Self>) {
+    /// Time has passed: how loud it is now and whether that is Swarm, or None while it thinks.
+    pub fn hears(&mut self, level: Option<f32>, swarms: bool, cx: &mut Context<Self>) {
         self.loud = level.filter(|l| *l > SILENT).unwrap_or(0.);
         while self.beat.elapsed() >= BEAT {
             self.beat += BEAT;
             self.said += 1;
-            self.bars.push_back(Bar { level, swarms: self.look.phase == Phase::Speaking, n: self.said });
+            self.bars.push_back(Bar { level, swarms, n: self.said });
             if self.bars.len() > BARS {
                 self.bars.pop_front();
             }

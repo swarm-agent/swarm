@@ -8,6 +8,7 @@
 //! is louder than all else in what the app sends, of the person and of Swarm, a third of a second later.
 
 #![allow(dead_code)] // not everything is measured
+#[path = "../../src/ears.rs"]
 mod ears;
 #[path = "../../src/echo.rs"]
 mod echo;
@@ -15,9 +16,11 @@ mod echo;
 mod finished;
 #[path = "../../src/heard.rs"]
 mod heard;
+#[path = "../../src/over.rs"]
 mod over;
 #[path = "../../src/own.rs"]
 mod own;
+#[path = "../../src/reel.rs"]
 mod reel;
 
 use std::collections::VecDeque;
@@ -28,7 +31,7 @@ use std::time::{Duration, Instant};
 use ears::{Ears, News};
 use heard::Course;
 use over::Over;
-use reel::Reel;
+use reel::{How, Reel};
 
 const R: usize = 16_000;
 const VOICE: usize = 24_000;
@@ -164,6 +167,9 @@ enum Kind {
 #[derive(Default)]
 struct Found {
     quiets: usize,
+    /// How often it became softer, and how long it was, in seconds.
+    softs: usize,
+    soft: f64,
     stops: usize,
     /// Until it became quiet, and until it was stopped, for `Stop` and `Says`; until it was loud again for the others.
     quiet: Vec<f64>,
@@ -270,12 +276,12 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
         if !speaks && t >= pause {
             (reel, course, said, words) = begin(n);
             (n, speaks) = (n + 1, true);
-            over.begins(ears.voice(), when(t));
+            over.begins(ears.voice(), false, when(t));
         }
         let mut out = vec![0f32; R / 100];
         if speaks {
             let was = reel.wrote();
-            let piece = reel.next(ONE, ears.is_quiet());
+            let piece = reel.next(ONE, ears.how());
             let from = reel.wrote().saturating_sub(piece.len() as u64);
             let begun = Instant::now();
             ears.played(&piece, VOICE as u32, (HOLDS * VOICE as f64) as u64, when(t));
@@ -316,7 +322,9 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                 && ((took / PIECE * PIECE) as f64 / R as f64 / every).fract() < PIECE as f64 / R as f64 / every
                 && took > R
             {
-                shift += if chance.next() < 0.5 { by } else { -by } * R as f64;
+                let by = by * R as f64;
+                // Nobody hears what is not played yet.
+                shift += if chance.next() < 0.5 && shift + by <= 0. { by } else { -by };
             }
             let mut piece = vec![];
             for i in took..took + PIECE {
@@ -337,9 +345,12 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
         while coming.front().is_some_and(|c| c.0 <= t) {
             let Some((_, piece, end)) = coming.pop_front() else { break };
             let begun = Instant::now();
+            let was = ears.how();
             let (out, news) = ears.heard(&piece, when(t));
             f.took += begun.elapsed().as_secs_f64();
             trusted += usize::from(ears.is_trusted());
+            f.softs += usize::from(was == How::Loud && ears.how() == How::Soft);
+            f.soft += if ears.how() == How::Soft { PIECE as f64 / R as f64 } else { 0. };
             // Only whole blocks of 64 samples come back.
             let from = (end / 64 * 64).saturating_sub(out.len());
             for (i, s) in out.iter().enumerate() {
@@ -351,7 +362,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                 }
             }
             if let Some(News::Over) = news {
-                over.quiet(when(t));
+                over.quiet(ears.is_apart(), when(t));
                 now_quiet = Some(t + HOLDS + 0.02);
             }
             // Whoever hears knows a word a moment after its end.
@@ -397,11 +408,11 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
         if news || last_words {
             if speaks {
                 let heard = course.heard().unwrap_or(0);
-                if let Some(own) = over.words(&known, last_words, &over::about(&said, heard), ears.is_quiet() || ears.is_trusted(), when(t)) {
+                if let Some(own) = over.words(&known, last_words, &if ears.is_apart() { String::new() } else { over::about(&said, heard) }, ears.is_quiet() || ears.is_trusted(), when(t)) {
                     if std::env::var("SHOW").is_ok() {
                         println!("  {t:6.2} stopped: {own:?} of {known:?}, trusted {}, quiet {}", ears.is_trusted(), ears.is_quiet());
                     }
-                    ears.ends(when(t));
+                    ears.stopped(when(t));
                     (speaks, pause) = (false, t + 5.);
                     f.stops += 1;
                     state.1 = state.1.or(Some(t + HOLDS));
@@ -523,7 +534,7 @@ fn main() {
         let of = |f: &dyn Fn(&Found) -> &Vec<f64>| runs.iter().flat_map(|r| f(&r.1).clone()).collect::<Vec<_>>();
         let k = runs.len() as f64;
         println!("{}", way.name);
-        println!("  in 5 minutes for nothing: quiet {:.1}, stopped {:.1}; echo known {:.0} % of the time", sum(&|r| r.0.quiets as f64) / k, sum(&|r| r.0.stops as f64) / k, 100. * sum(&|r| r.0.trusted) / k);
+        println!("  in 5 minutes for nothing: softer {:.1} (each {:.1} s), quiet {:.1}, stopped {:.1}; echo known {:.0} % of the time", sum(&|r| r.0.softs as f64) / k, sum(&|r| r.0.soft) / sum(&|r| r.0.softs as f64).max(1.), sum(&|r| r.0.quiets as f64) / k, sum(&|r| r.0.stops as f64) / k, 100. * sum(&|r| r.0.trusted) / k);
         println!("  would not listen any more after: {:?}", runs.iter().map(|r| r.0.deaf.map(|d| d as u64)).collect::<Vec<_>>());
         println!("  \"wait, stop\" and others: quiet {}, stopped {}, others stopped {}, missed {} of {}", middle(&of(&|f| &f.quiet)), middle(&of(&|f| &f.stop)), middle(&of(&|f| &f.says)), sum(&|r| r.1.missed as f64), sum(&|r| r.1.tried as f64));
         println!("  \"okay\", \"yes\" and coughs: back after {}, stopped for {} of {}", middle(&of(&|f| &f.back)), sum(&|r| r.1.wrongly as f64), sum(&|r| r.1.listens as f64));
