@@ -1,8 +1,10 @@
 //! Shows the avatar without the rest of the app, with a made-up voice:
 //!
-//!     cargo run --release --example avatar                  all states, each at 260 and at 40 px
+//!     cargo run --release --example avatar                  all states, each at 260, 112 and 40 px
 //!     cargo run --release --example avatar -- 112 idle      one of that size in one state
 //!     cargo run --release --example avatar -- 112 idle gone the same, and after 7 seconds it has no place any more
+//!
+//! With `on fdf6e3` at the end it is on that color.
 //!
 //! It prints when the graphics are ready, how long one picture of 100 by 100 dots takes them, and the longest
 //! time that the window did not answer until then. Every 5 seconds it prints how much of a processor
@@ -31,11 +33,11 @@ const STATES: [(&str, State); 9] = [
 ];
 const GROUND: u32 = 0x1f2022;
 
-struct Show(Vec<(Entity<Avatar>, f32)>);
+struct Show(Vec<(Entity<Avatar>, f32)>, u32);
 
 impl Render for Show {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().bg(rgb(GROUND)).flex().flex_wrap().content_start().children(self.0.iter().map(|(a, side)| div().flex_none().size(px(*side)).child(a.clone())))
+        div().size_full().bg(rgb(self.1)).flex().flex_wrap().content_start().children(self.0.iter().map(|(a, side)| div().flex_none().size(px(*side)).child(a.clone())))
     }
 }
 
@@ -47,32 +49,34 @@ fn used() -> f32 {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let ground = args.iter().position(|a| a == "on").map_or(GROUND, |i| u32::from_str_radix(&args.split_off(i)[1], 16).expect("a color"));
+    let gone = args.last().is_some_and(|a| a == "gone");
+    args.retain(|a| a != "gone");
     let one = args.first().map(|side| {
         let name = args.get(1).map_or("idle", String::as_str);
         let state = STATES.iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no state {name}")).1;
         (side.parse::<f32>().expect("a size in pixels"), state)
     });
-    let gone = args.get(2).is_some_and(|a| a == "gone");
     let places: Vec<(f32, State)> = match one {
         Some(one) => vec![one],
-        None => [260., 40.].into_iter().flat_map(|side| STATES.map(|(_, s)| (side, s))).collect(),
+        None => [260., 112., 40.].into_iter().flat_map(|side| STATES.map(|(_, s)| (side, s))).collect(),
     };
     Application::new().run(move |cx: &mut App| {
-        let (w, h) = one.map_or((1300., 560.), |(side, _)| (side.max(300.), side.max(300.)));
+        let (w, h) = one.map_or((1300., 680.), |(side, _)| (side.max(300.), side.max(300.)));
         let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(w), px(h)), cx))), ..Default::default() };
         let began = Instant::now();
         let mut all = Vec::new();
         let window = cx.open_window(options, |_, cx| {
             for (side, state) in places {
                 let avatar = cx.new(|cx| {
-                    let mut a = Avatar::new(rgb(GROUND), side > 200.);
+                    let mut a = Avatar::new(rgb(ground), side > 200.);
                     a.is(state, 4, cx);
                     a
                 });
                 all.push((avatar, side));
             }
-            cx.new(|_| Show(all.clone()))
+            cx.new(|_| Show(all.clone(), ground))
         })
         .expect("a window");
         cx.spawn(async move |cx| {

@@ -20,11 +20,13 @@ var withCompanion = []doing{
 	{"first start", (*person).firstStart},
 	{"first project", (*person).firstProject},
 	{"new thread", (*person).newThread},
+	{"command waits for an OK", (*person).asks},
 	{"the companion", (*person).companion},
 	{"the companion has it done", (*person).wholePath},
 	{"a key from any program", (*person).fromAnywhere},
 	{"talk with the companion", (*person).talksToCompanion},
 	{"the companion in a light theme", (*person).lightCompanion},
+	{"where the light of the companion ends", (*person).lightEnds},
 	{"close the window", (*person).closes},
 }
 
@@ -406,5 +408,47 @@ func (p *person) lightCompanion() {
 	p.modelPicture("companion, sand, speaks")
 	p.key("ctrl+alt+space")
 	need(p.C.Stop(bg, id))
+	need(p.C.SetKey(bg, voice, ""))
+}
+
+// lightEnds looks in every theme, while it listens, at the edges of the two places that Pip has: there is only what is
+// behind him.
+func (p *person) lightEnds() {
+	small := image.Rect(16, 58, 56, 98)
+	large := image.Rect(424, 92, 716, 384) // 4 inside his place: the words that were said before touch its edge
+	need(p.C.SetKey(bg, voice, p.good))
+	for i := range 5 {
+		p.goTo("settings", toSettings)
+		p.still()
+		p.click(graphite.Add(sand.Sub(graphite).Mul(i).Div(4)))
+		p.still()
+		p.click(center(companionRow))
+		p.until("a click did not open the companion", p.companionOpen)
+		p.key("ctrl+alt+space")
+		p.until("Pip is not large in voice mode", func() bool { return p.look().blues(bigPip) > 3000 })
+		time.Sleep(2 * time.Second)
+		theme := p.looks().Theme
+		p.modelPicture("companion, listens, " + theme)
+		for range 5 {
+			s := p.look()
+			if n := s.blues(small); n < 100 {
+				fail("Pip is not at the left in the theme %s", theme)
+			}
+			for _, place := range []image.Rectangle{small, large} {
+				back, off := s.at(place.Min.X-1, place.Min.Y-1), 0
+				for d := range place.Dx() {
+					for _, at := range []image.Point{{d, 0}, {d, place.Dy() - 1}, {0, d}, {place.Dx() - 1, d}} {
+						off = max(off, apart(back, s.at(place.Min.X+at.X, place.Min.Y+at.Y)))
+					}
+				}
+				if off > 0 {
+					fail("in the theme %s the place of Pip that is %d wide differs at its edge by %d from what is behind it", theme, place.Dx(), off)
+				}
+			}
+			time.Sleep(150 * time.Millisecond)
+		}
+		p.key("ctrl+alt+space")
+		p.until("voice mode does not end", func() bool { return p.look().blues(bigPip) < 500 })
+	}
 	need(p.C.SetKey(bg, voice, ""))
 }

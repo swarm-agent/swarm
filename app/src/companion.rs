@@ -196,7 +196,7 @@ impl App {
         };
         match (now.working, self.companion.state) {
             (0, _) if now.waits > 0 => waits,
-            (n, _) if now.waits > 0 => format!("{n} working, {waits}"),
+            (n, _) if now.waits > 0 => format!("{n} working, {} {}", now.waits, if now.waits == 1 { "waits" } else { "wait" }), // all of it has room
             (0, _) if self.has_news(cx) => "Has something for you".into(),
             (0, _) if stopped => "Stopped until you write".into(),
             (_, _) if !w.held.is_empty() => "Held back for now".into(),

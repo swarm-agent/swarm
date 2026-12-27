@@ -471,7 +471,7 @@ every second sentence of its answer is that one, whole or without its first two 
 The companion has a body that moves. So far there is one, Pip. `src/companion.rs` places him and is the one place that says his state and how loud each voice is; `cargo run --release --example avatar` shows him alone.
 
 - `src/avatar.rs` has the nine states, and how it glides from one to the next. A place for it is a view of its own in a box of a fixed size:
-  `cx.new(|_| Avatar::new(color_behind_it, false))`, or `true` for a large one without an edge. `is(state, agents, cx)` says what it does and how many cubes go
+  `cx.new(|_| Avatar::new(color_behind_it, false))`. His light ends round and softly before the edge of that box, whatever its size, so nothing of the box is to be seen. `is(state, agents, cx)` says what it does and how many cubes go
   round it while it works, `hears(loud)` and `says(loud)` how loud the person and its own voice are, from 0 to 1.
 - `patches/gpui-0.2.2/src/avatar.rs` is the thing to paint, and `src/platform/blade/blade_avatar.rs` with `avatar.wgsl` there draws it, so far only on Linux. On other systems the place stays empty.
 - Each picture puts the whole window on the screen again. In the real one, 1180 by 800 on software graphics, the small Pip took 47 % of one core while he

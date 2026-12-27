@@ -496,6 +496,7 @@ func (p *person) asks() {
 	foot := image.Rect(middle.Min.X, 300, middle.Max.X, height-90)
 	p.shows("the command that waits", foot, p.before)
 	p.until("the line of the companion does not say that something waits", func() bool { return p.look().accents(companionLine) > 40 })
+	p.wholeCard()
 	if _, err := os.Stat(done); err == nil {
 		fail("the command ran before anybody said yes")
 	}
@@ -510,6 +511,30 @@ func (p *person) asks() {
 		fail("the command was allowed and did not run: %v; the agent heard %q", err, p.messages(t.ID, "tools"))
 	}
 	p.until("the window still shows the command that waited", func() bool { _, there := p.look().button(foot); return !there })
+}
+
+// wholeCard looks at what the left says while a command waits, at its usual width. A line that is cut goes on until
+// less than a letter fits before its end, or before the button beside it.
+func (p *person) wholeCard() {
+	const gap = 30 // more than a letter, the 8 before the button and the 7 in it
+	first, waits, from, to := image.Rect(0, 122, 0, 140), image.Rect(0, 147, 0, 165), 42, 229
+	p.until("the left does not say that something waits", func() bool { return p.look().accents(image.Rect(from, waits.Min.Y, to, waits.Max.Y)) > 60 })
+	s := p.look()
+	// free is the widest room without ink in a line, from its first word to the end.
+	free := func(line image.Rectangle, from, to int) (most int) {
+		last := from
+		for x := from; x <= to; x++ {
+			if x == to || s.ink(image.Rect(x, line.Min.Y, x+1, line.Max.Y)) > 0 {
+				most, last = max(most, x-last), x
+			}
+		}
+		return
+	}
+	for what, room := range map[string]int{"how many work": free(first, from, to), "what waits": free(waits, from, to), "the line of the companion": free(companionLine, companionLine.Min.X, 232)} {
+		if room < gap {
+			fail("at the left %s is cut: %d free beside it", what, room)
+		}
+	}
 }
 
 func (p *person) stops() {

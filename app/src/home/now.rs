@@ -155,7 +155,7 @@ impl App {
         let leads = busy.iter().filter(|(_, (_, x))| x.leads).count();
         let first = match (working, leads, asks.len()) {
             (0, 0, 0) => "Nothing is running".to_string(),
-            (0, _, _) => "No agent is working".into(),
+            (0, _, _) => "None working".into(),
             (n, _, _) => format!("{n} working"),
         };
         let asleep = busy.len() - leads;
@@ -165,7 +165,7 @@ impl App {
             (1, 0) => Some("Orchestrator working".into()),
             (0, n) => Some(format!("{n} Orchestrators asleep")),
             (n, 0) => Some(format!("{n} Orchestrators working")),
-            (n, z) => Some(format!("Orchestrators: {n} working, {z} asleep")),
+            (n, z) => Some(format!("{} Orchestrators, {z} asleep", n + z)),
         };
         let (finished, failed) = (self.all.finished_today(cx), self.all.failed_today(cx));
         let mut done = format!("{finished} done today");

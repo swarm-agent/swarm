@@ -30,12 +30,10 @@ pub struct AvatarPicture {
     pub spin: f32,
     pub turn: f32,
     pub cubes: f32,
-    /// 1: it has no edge, but goes over into what is around it.
-    pub fade: f32,
-    pub pad: [f32; 2],
+    pub pad: [f32; 3],
     pub color: [f32; 4],
     pub light: [f32; 4],
-    /// What is behind it.
+    /// What is behind it. Its light falls on that, and ends before the edge of the place.
     pub ground: [f32; 4],
     pub tint: [f32; 4],
     pub left: [f32; 4],
@@ -65,8 +63,7 @@ impl Default for AvatarPicture {
             spin: 0.,
             turn: 0.,
             cubes: 0.,
-            fade: 0.,
-            pad: [0.; 2],
+            pad: [0.; 3],
             color: [0.024, 0.212, 1., 1.],
             light: [0.398, 0.871, 1., 1.],
             ground: [0.02, 0.02, 0.02, 1.],

@@ -14,8 +14,8 @@ struct AvatarPicture {
     spin: f32,
     turn: f32,
     cubes: f32,
-    fade: f32,
-    pad: vec2<f32>,
+    pad_a: f32,
+    pad_b: vec2<f32>,
     color: vec4<f32>,
     light: vec4<f32>,
     ground: vec4<f32>,
@@ -229,6 +229,15 @@ fn shade(p: vec3<f32>, rd: vec3<f32>, what: f32) -> vec3<f32> {
     return c;
 }
 
+fn tone(c: vec3<f32>) -> vec3<f32> {
+    return c * (1.0 + c * 0.12) / (1.0 + c * 0.38);
+}
+
+// As the screen wants it.
+fn shown(c: vec3<f32>) -> vec3<f32> {
+    return pow(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(0.4545));
+}
+
 @vertex
 fn vs_avatar(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
@@ -247,19 +256,22 @@ fn fs_avatar(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     rd = normalize(rd);
     let dot_size = 2.0 / least / avatar.zoom * 0.38;
 
-    // behind it
+    // Its light, on what is behind it. The light ends round, before the nearest edge, and there nothing is drawn.
     let rr = length(s);
     let ground = avatar.ground.rgb;
-    var c = ground * (1.12 - 0.088 * rr * rr);
-    c = mix(c, mix(light, color, 0.3) * 0.55 + ground * 0.6, (0.13 + 0.2 * avatar.glow * (0.6 + avatar.mood.x)) * exp(-rr * rr * 1.1));
+    let seen = ss(0.95, 0.5, rr * avatar.zoom);
+    var c = mix(ground, mix(light, color, 0.3) * 0.55 + ground * 0.6, (0.13 + 0.2 * avatar.glow * (0.6 + avatar.mood.x)) * exp(-rr * rr * 1.1));
+    let wide = max(0.11, 8.0 / least);
     for (var i = 0; i < 3; i++) {
         let a = fract(avatar.time * 0.55 + f32(i) / 3.0);
-        let w = abs(rr - mix(2.0, 1.15, a));
-        c += avatar.ring * light * ss(0.022, 0.0, w) * a * (1.0 - a * a);
+        let w = ss(wide, 0.0, abs(rr * avatar.zoom - mix(0.9, 0.55, a)));
+        c += avatar.ring * light * 0.45 * w * w * a * (1.0 - a * a);
     }
     let floor_ = (s - vec2<f32>(0.0, -1.5)) * vec2<f32>(0.72, 3.6);
     c *= 1.0 - 0.5 * exp(-dot(floor_, floor_) * (1.6 + avatar.pose.x * 2.0));
 
+    var figure = vec3<f32>(0.0);
+    var cover = 0.0;
     let b = dot(ro, rd);
     let q = b * b - dot(ro, ro) + 4.6;
     if (q > 0.0) {
@@ -295,7 +307,7 @@ fn fs_avatar(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
             }
         }
         c += light * avatar.glow * (0.5 + avatar.mood.x) * (0.3 * exp(-4.5 * max(near, -0.1)) + 0.55 * exp(-9.0 * near_lit)) * ss(0.0, 1.9, sq);
-        var cover = 1.0;
+        cover = 1.0;
         if (hit < 0.0) {
             t = best_t;
             cover = select(0.0, clamp(1.0 - best / (dot_size * best_t * 1.6), 0.0, 1.0) * 0.85, best < 1e8);
@@ -305,13 +317,18 @@ fn fs_avatar(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
             if (hit < 0.0) {
                 hit = max(field(p).y, 0.0);
             }
-            c = mix(c, shade(p, rd, hit), cover);
+            figure = shade(p, rd, hit);
         }
     }
-    c = c * (1.0 + c * 0.12) / (1.0 + c * 0.38);
 
-    // With `fade` it has no edge, but goes over into what is around it.
-    let edge = min(position.xy, avatar.size - position.xy) / least;
-    let alpha = mix(1.0, ss(0.0, 0.16, edge.x) * ss(0.0, 0.16, edge.y), avatar.fade);
-    return vec4<f32>(pow(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(0.4545)), alpha);
+    // Of the light only what it changes, as thin as it can be: so what is behind stays as it is, also where it
+    // is not quite `ground`, as under the mouse.
+    let plain = shown(ground);
+    let more = (shown(ground + tone(c) - tone(ground)) - plain) * seen;
+    let room_for = select(plain, 1.0 - plain, more > vec3<f32>(0.0));
+    let need = abs(more) / max(room_for, vec3<f32>(0.001));
+    let thin = clamp(max(need.x, max(need.y, need.z)), 0.0, 1.0);
+    let halo = plain + more / max(thin, 0.0001);
+    let alpha = cover + (1.0 - cover) * thin;
+    return vec4<f32>(clamp(mix(halo, shown(tone(figure)), cover / max(alpha, 0.0001)), vec3<f32>(0.0), vec3<f32>(1.0)), alpha);
 }

@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
-use gpui::{App, AvatarHandle, AvatarPicture, AvatarState, Bounds, Context, Corners, Hsla, Pixels, Rgba, WeakEntity, Window, avatar_state, canvas, px};
+use gpui::{App, AvatarHandle, AvatarPicture, AvatarState, Bounds, Context, Corners, Hsla, Pixels, Rgba, WeakEntity, Window, avatar_state, canvas};
 
 /// Between two pictures: about 30 in a second while it does something, and 12 while a large one only stands there.
 const FRAME: Duration = Duration::from_millis(33);
@@ -235,7 +235,6 @@ pub struct Avatar {
     /// When there was a voice last.
     voice: Instant,
     ground: [f32; 4],
-    fades: bool,
     handle: AvatarHandle,
     /// The shorter side, in pixels of the window and in dots of the screen.
     side: [f32; 2],
@@ -250,11 +249,11 @@ pub struct Avatar {
 }
 
 impl Avatar {
-    /// `ground` is the color behind it. Small ones have round corners; one that `fades` has no edge, for
-    /// a large place on that color.
-    pub fn new(ground: impl Into<Hsla>, fades: bool) -> Self {
+    /// `ground` is the color behind it. Its light falls on that and ends round, before the edge of its place,
+    /// so there is no card to be seen, however large it is: the second value changes nothing any more.
+    pub fn new(ground: impl Into<Hsla>, _large: bool) -> Self {
         let now = Instant::now();
-        Self { life: Life::new(), state: State::Idle, agents: 0, heard: 0., said: 0., voice: now, ground: linear_of(ground.into().into()), fades, handle: AvatarHandle::default(), side: [0.; 2], stepped: now, runs: false, rests: false, soft: false, turns: 0 }
+        Self { life: Life::new(), state: State::Idle, agents: 0, heard: 0., said: 0., voice: now, ground: linear_of(ground.into().into()), handle: AvatarHandle::default(), side: [0.; 2], stepped: now, runs: false, rests: false, soft: false, turns: 0 }
     }
 
     /// The theme is another one.
@@ -307,15 +306,12 @@ impl Avatar {
         let loud = if self.state == State::Listening { loud * 0.5 } else { loud };
         let mut picture = self.life.step(dt, self.state, loud, self.agents, &PIP);
         let near = match self.side[0] {
-            s if s <= 28. => 1.9,
-            s if s <= 64. => 1.5,
             s if s <= 200. => 1.2,
             _ => 1.02,
         };
-        // The cubes go round farther out than a small place shows.
-        picture.zoom = mix(near, near.min(1.28), picture.cubes);
+        // The cubes go round farther out than a small place shows, and a hand that waves reaches there too.
+        picture.zoom = mix(near, near.min(1.), picture.cubes.max(self.life.manner.wave).max(self.life.manner.jump));
         picture.ground = self.ground;
-        picture.fade = f32::from(self.fades);
         self.handle.set(picture);
     }
 
@@ -344,8 +340,7 @@ impl Avatar {
     fn paint(&mut self, place: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let side = place.size.width.min(place.size.height);
         self.side = [f32::from(side), f32::from(side) * window.scale_factor()];
-        let round = if self.fades { px(0.) } else { side * 0.22 };
-        window.paint_avatar(place, Corners::all(round), &self.handle);
+        window.paint_avatar(place, Corners::default(), &self.handle);
         if !self.runs {
             self.runs = true;
             self.soft = window.gpu_specs().is_some_and(|g| g.is_software_emulated);
