@@ -7,6 +7,8 @@
 //! The voices are those of `bench/finished`, made by a computer. Who hears words is made up too: it gets a word if that
 //! is louder than all else in what the app sends, of the person and of Swarm, a third of a second later. When Swarm's
 //! voice is overdriven, it also gets those of it that are less clear, but as another word. What the app would send as the person's is counted.
+//!
+//! The microphone has an offset and a rumble that nobody hears, as a real one had. STILL=1 leaves them out.
 
 #![allow(dead_code)] // not everything is measured
 #[path = "../../src/ears.rs"]
@@ -43,6 +45,15 @@ const PIECE: usize = R / 40;
 /// The person at the microphone, and its noise, in decibels of full scale.
 const PERSON: f64 = -30.;
 const NOISE: f64 = -65.;
+/// What the microphone gives without any sound, of full scale, as measured with a real one: an offset, by how much at most it wanders from
+/// second to second, and a rumble below so many hertz, with a swell every so many seconds that is so many times as strong.
+const OFFSET: f64 = 0.043;
+const WANDERS: f64 = 0.005;
+const RUMBLE: f64 = 0.003;
+const BELOW: f64 = 20.;
+const SWELL: (f64, f64) = (12., 4.);
+/// Who hears words hears nothing below so many hertz.
+const DEEP: f64 = 60.;
 /// From the end of a word until it is known.
 const KNOWN: f64 = 0.35;
 /// A word of which more than this is in the sound is heard, and one of Swarm's from the second on as one of these: a real
@@ -70,7 +81,7 @@ struct Way {
     over: f64,
 }
 
-const WAYS: [Way; 7] = [
+const WAYS: [Way; 9] = [
     // Nothing of Swarm gets into the microphone.
     Way { name: "headphones", late: 0.15, uneven: 0., clock: 0., jumps: None, louder: f64::NEG_INFINITY, over: 0. },
     Way { name: "good: 150 ms late, as loud", late: 0.15, uneven: 0., clock: 0., jumps: None, louder: 0., over: 0. },
@@ -80,6 +91,10 @@ const WAYS: [Way; 7] = [
     Way { name: "over the network, 12 dB louder", late: 0.25, uneven: 0.2, clock: -2e-4, jumps: Some((60., 0.06)), louder: 12., over: 0. },
     // A loud loudspeaker, or a microphone that is too near.
     Way { name: "overdriven: 250 ms late, 6 dB louder", late: 0.25, uneven: 0., clock: 0., jumps: None, louder: 6., over: 26. },
+    // A real one, over the network: 985 ms from the app and back, of which the loudspeaker holds some. Nobody hears that echo: -73 dB.
+    Way { name: "inaudible: 985 ms late, -73 dB", late: 0.985 - HOLDS, uneven: 0., clock: 0., jumps: None, louder: -73. - PERSON, over: 0. },
+    // The same way when more waits in it, with a loudspeaker that is heard.
+    Way { name: "1300 ms late, as loud", late: 1.3 - HOLDS, uneven: 0., clock: 0., jumps: None, louder: 0., over: 0. },
 ];
 
 struct Chance(u64);
@@ -95,6 +110,53 @@ impl Chance {
     fn noise(&mut self) -> f64 {
         (-2. * self.next().max(1e-12).ln()).sqrt() * (2. * PI * self.next()).cos()
     }
+}
+
+/// What the microphone adds to each sound.
+struct Low {
+    chance: Chance,
+    /// The offset at the last whole second and at the next one.
+    offset: (f64, f64),
+    /// The rumble: hertz, and where each wave begins.
+    waves: [(f64, f64); 12],
+}
+
+impl Low {
+    fn new(seed: u64) -> Low {
+        let mut chance = Chance(seed);
+        let waves = [(); 12].map(|_| (2. + (BELOW - 2.) * chance.next(), 2. * PI * chance.next()));
+        Low { chance, offset: (OFFSET, OFFSET), waves }
+    }
+
+    /// For each sample, one after the other.
+    fn at(&mut self, sample: usize) -> f64 {
+        if sample % R == 0 {
+            self.offset = (self.offset.1, OFFSET + WANDERS * (2. * self.chance.next() - 1.));
+        }
+        let t = sample as f64 / R as f64;
+        let ease = 0.5 - 0.5 * (PI * t.fract()).cos();
+        // A swell takes a second.
+        let swell = 1. + (SWELL.1 - 1.) * (PI * (t % SWELL.0).min(1.)).sin().powi(2);
+        let rumble = self.waves.iter().map(|(hertz, from)| (2. * PI * hertz * t + from).sin()).sum::<f64>() / (self.waves.len() as f64 / 2.).sqrt();
+        self.offset.0 + (self.offset.1 - self.offset.0) * ease + RUMBLE * swell * rumble
+    }
+}
+
+/// Without what is too deep to be heard.
+fn audible(sound: &[f32]) -> Vec<f32> {
+    let w = 2. * PI * DEEP / R as f64;
+    let (cos, a) = (w.cos(), w.sin() / 2f64.sqrt());
+    let first = sound.first().copied().unwrap_or(0.) as f64;
+    let (mut x1, mut x2, mut y1, mut y2) = (0., 0., 0., 0.);
+    sound
+        .iter()
+        .map(|s| {
+            let x = *s as f64 - first;
+            let y = ((1. + cos) / 2. * (x - 2. * x1 + x2) + 2. * cos * y1 - (1. - a) * y2) / (1. + a);
+            (x2, x1, y2, y1) = (x1, x, y1, y);
+            y as f32
+        })
+        .collect()
 }
 
 fn db(sound: &[f32]) -> f64 {
@@ -248,6 +310,8 @@ struct Heard {
 fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)], seed: u64) -> Found {
     let mut chance = Chance(seed);
     let room: Vec<f32> = room(&mut chance).into_iter().rev().collect();
+    // With chances of its own, so that all else is the same without it.
+    let mut low = std::env::var("STILL").is_err().then(|| Low::new(seed + 1000));
     let mut f = Found::default();
     let clock = Instant::now();
     let when = |t: f64| clock + Duration::from_secs_f64(t + 1.);
@@ -389,7 +453,8 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                 let e = at(&echo, place - HOLDS * R as f64);
                 let own = voice.get(place.max(0.) as usize).copied().unwrap_or(0.);
                 let (e, own) = (e * gain, own * gain);
-                let sum = e + own + (chance.noise() * 10f64.powf(NOISE / 20.)) as f32;
+                let deep = low.as_mut().map_or(0., |l| l.at(i)) as f32;
+                let sum = e + own + (chance.noise() * 10f64.powf(NOISE / 20.)) as f32 + deep;
                 // What is cut off is missing in the louder one.
                 let less = sum - sum.clamp(-1., 1.);
                 (mine[i], theirs[i]) = if e.abs() > own.abs() { (e - less, own) } else { (e, own - less) };
@@ -429,7 +494,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
             // Whoever hears knows a word a moment after its end.
             let mut hears = |w: &Heard, extra: f64| {
                 let (a, b) = (w.from, w.to.min(end));
-                let part = |s: &[f32]| s[a..b].to_vec();
+                let part = |s: &[f32]| audible(&s[a..b]);
                 let (s, m, p) = (part(&sent), part(&mine), part(&theirs));
                 let share = |x: &[f32], late: usize| {
                     let (sx, xx) = s.iter().skip(late).zip(x).fold((0f64, 1e-9f64), |(a, b), (s, x)| (a + (*s * *x) as f64, b + (*x * *x) as f64));
