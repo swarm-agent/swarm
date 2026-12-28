@@ -208,10 +208,17 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 	if s.Status != was {
 		s.Since = t.now
 	}
-	if s.Lead != nil && was == wire.Running && s.Status == wire.Stopped {
+	if s.Kind == wire.Chat && was == wire.Running && s.Status == wire.Stopped {
 		if !s.ledTo {
-			s.Lead.Stopped = true
-		} else if s.Lead.Taken > 0 { // the person wrote while the companion's stop was on its way: they get their answer
+			if s.halted == 0 { // another client wrote there since halt
+				if err := t.row(newest).Scan(&s.halted); err != nil {
+					return wire.Session{}, err
+				}
+			}
+			if s.Lead != nil {
+				s.Lead.Stopped = true
+			}
+		} else if s.Lead != nil && s.Lead.Taken > 0 && s.halted == 0 { // the person wrote while the companion's stop was on its way: they get their answer
 			var waiting bool
 			if err := t.row("select exists(select 1 from messages where session=? and role='user' and step>?)", id, s.Steps).Scan(&waiting); err != nil {
 				return wire.Session{}, err
@@ -251,8 +258,8 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		settles = string(b)
 	}
 	// The cost is what the steps say, also those that f has just counted.
-	if err := t.row("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,tries=?,asks=?,since=?,thinking=?,commands=?,waiting=?,counted=?,queued=?,late=?,follows=?,lead=?,news=? where id=? returning cost,unpriced",
-		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, s.Tries && s.Rests > 0, asks, s.Since, s.Spent.Thinking, s.Spent.Commands, s.Spent.Waiting, s.counted, s.queued, s.Late, s.follows, lead, s.News, id).Scan(&s.Cost, &s.Unpriced); err != nil {
+	if err := t.row("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,tries=?,asks=?,since=?,thinking=?,commands=?,waiting=?,counted=?,queued=?,late=?,follows=?,lead=?,news=?,halted=? where id=? returning cost,unpriced",
+		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, s.Tries && s.Rests > 0, asks, s.Since, s.Spent.Thinking, s.Spent.Commands, s.Spent.Waiting, s.counted, s.queued, s.Late, s.follows, lead, s.News, s.halted, id).Scan(&s.Cost, &s.Unpriced); err != nil {
 		return wire.Session{}, err
 	}
 	if err := t.event(wire.Event{Session: &s.Session}); err != nil {
@@ -313,6 +320,9 @@ func (t *Tx) hearAs(m wire.Message, key string, wake bool) (wire.Message, error)
 		}
 		if s.Kind == wire.Companion && role != "user" && s.Status == wire.Stopped {
 			wake = false // only the person lets it go on
+		}
+		if role == "user" || role == wire.Companion {
+			s.halted = 0
 		}
 		if s.Lead != nil && (role == "user" || role == wire.Companion) { // its time begins anew
 			s.Lead.Stopped, s.Late = false, false
@@ -483,7 +493,8 @@ func (c *Core) Send(ctx context.Context, session string, in wire.NewMessage) (m 
 
 // Stop ends the step that is running and keeps what it wrote so far.
 func (c *Core) Stop(ctx context.Context, session string) error {
-	if err := c.stop(ctx, session, errStopped, nil); err != nil || session != c.companion {
+	noted := c.halt(ctx, "id=?", session) // it stops also if the disk refuses this
+	if err := errors.Join(noted, c.stop(ctx, session, errStopped, nil)); err != nil || session != c.companion {
 		return err
 	}
 	return c.rests(ctx)
@@ -519,7 +530,9 @@ func (c *Core) StopAll(ctx context.Context, chat string) (stopped int, err error
 	if chat == "" || chat == c.companion { // the companion begins nothing by itself either
 		defer func() { err = errors.Join(err, c.rests(ctx)) }()
 	}
-	return c.stopEach(ctx, which, args, errStopped, nil)
+	noted := c.halt(ctx, "?1 in ('',id)", chat)
+	stopped, err = c.stopEach(ctx, which, args, errStopped, nil)
+	return stopped, errors.Join(noted, err)
 }
 
 // stopEach stops what fits until nothing of it works. may is asked before each round, and once more in

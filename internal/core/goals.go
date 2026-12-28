@@ -203,7 +203,7 @@ func (t *Tx) beginsFor(goal, thread string) error {
 // handed says whether a thread of the person's own is on an open goal of theirs. One that the companion began never
 // counts, also after the person took it over, and one that they stopped rests until they say something.
 func (t *Tx) handed(s sessionRow) (yes bool, err error) {
-	if s.Lead != nil && s.Lead.Started || s.Status == wire.Stopped {
+	if s.Lead != nil && s.Lead.Started || s.halted > 0 {
 		return false, nil
 	}
 	err = t.row("select exists(select 1 from goals, json_each(data,'$.threads') h where ended=0 and h.value->>'id'=? and h.value->>'own')", s.ID).Scan(&yes)

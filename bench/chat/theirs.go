@@ -37,6 +37,7 @@ func theirs() {
 	t := w.takenAfterItEnded(me, id)
 	w.onlyTheirWord(me, id, t)
 	w.asksInTheirs(me, id)
+	w.staysStopped(me, id)
 	w.saysTo(id, "do many things") // or it could not begin so many
 	w.takenAndStopped(me)
 	w.takenAndKilled(me, id)
@@ -283,6 +284,140 @@ func (w *world) asksInTheirs(me client.AsCompanion, id string) {
 	Must(w.C.Send(bg, t, "", "never mind"))
 	Must(w.C.StopAll(bg, t))
 	w.hears(id, had+4)
+}
+
+// staysStopped: what the person stopped stays so for the companion until they say otherwise, whatever worked just then,
+// by whatever way they stopped it, and whose thread it is.
+func (w *world) staysStopped(me client.AsCompanion, id string) {
+	starts := script.Calls([]provider.Call{call("start_task", in{"project": "One", "title": "Sleeps", "brief": script.Calls(bash("sleep 60"))})})
+	agents := func(t string) { // only these work there then
+		w.until("only an agent works", func() bool {
+			l := Must(w.C.Tasks(bg, t))
+			return len(l) > 0 && l[0].Status == wire.Running && Must(w.C.Session(bg, t)).Status == wire.Idle
+		})
+	}
+	stop := func(t string) { Must(w.C.Stop(bg, t)) }
+	all := func(t string) { Must(w.C.StopAll(bg, t)) }
+	everything := func(string) {
+		Must(w.C.StopAll(bg, ""))
+		Must(0, w.C.Set(bg, "automations", in{"paused": false}))
+	}
+	w.saysTo(id, "do things") // or it could not begin so many
+	w.plays(id, nil, quietly)
+	type led struct{ what, thread string }
+	var threads []led
+	for _, x := range []struct {
+		what, text, model string
+		stop              func(string)
+	}{
+		{"its own turn, by its button", "x", slow, stop},
+		{"its own turn, by a stop with its agents", "x", slow, all},
+		{"only agents, by its button", starts, model, stop},
+		{"only agents, by a stop with them", starts, model, all},
+		{"nothing, by its button", "x", "script/tokens=1", stop},
+		{"nothing, by a stop with its agents", "x", "script/tokens=1", all},
+		{"only agents, by Stop all", starts, model, everything},
+		{"nothing, by Stop all", "x", "script/tokens=1", everything},
+	} {
+		t := Must(me.Start(bg, wire.NewThread{Title: "stopped", Text: x.text, Model: x.model})).ID
+		if x.text == starts {
+			agents(t)
+		} else if x.model != slow {
+			w.wait(t)
+		}
+		had := len(w.updates(id)) // that it has ended waits to be told
+		x.stop(t)
+		if l := w.lead(t); l != (wire.Lead{Started: true, Stopped: true}) {
+			Wrong("stopped while there worked %s, the thread is %+v", x.what, l)
+		}
+		_, err := me.Write(bg, t, "", "go on")
+		w.refused("going on where there worked "+x.what, err, "the person stopped")
+		_, err = me.Stop(bg, t)
+		w.refused("stopping where there worked "+x.what, err, "the person stopped")
+		all(t)
+		w.unheard("stopped while there worked "+x.what, id, had)
+		threads = append(threads, led{x.what, t})
+	}
+
+	// It holds after a kill and in a later turn, also in one of the person's own that is on a goal. The companion is asleep
+	// after Stop all, so the person says something first.
+	own := w.chat("mine, stopped")
+	Must(w.C.Send(bg, own, "", starts))
+	agents(own)
+	Must(w.C.AddGoal(bg, wire.NewGoal{Want: "sleep", Threads: []string{own}}))
+	all(own)
+	w.saysTo(id, "hello")
+	w.End(syscall.SIGKILL)
+	w.Start()
+	had := len(w.updates(id))
+	var tries []provider.Call
+	for _, x := range append(threads, led{"agents in their own on a goal", own}) {
+		tries = append(tries, call("write_thread", in{"thread": x.thread, "text": "go on"}))
+	}
+	w.plays(id, [][][]provider.Call{{tries}}, "No.")
+	Must(me.Start(bg, wire.NewThread{Title: "wakes it", Text: "x", Model: "script/tokens=1"}))
+	w.hears(id, had+1)
+	refused := 0
+	for _, m := range Must(w.C.Messages(bg, id, w.now().Session.Messages-1-len(tries), len(tries))) {
+		if m.Role == "tools" && m.Calls[0].Failed {
+			refused++
+		}
+	}
+	if refused != len(tries) {
+		Wrong("in a later turn the companion went on in %d of %d threads that the person had stopped", len(tries)-refused, len(tries))
+	}
+
+	// The three ways to say otherwise.
+	w.plays(id, nil, quietly)
+	had = len(w.updates(id))
+	Must(w.C.GiveBack(bg, threads[4].thread))
+	if got := w.hears(id, had+1); w.lead(threads[4].thread) != (wire.Lead{Started: true}) || !strings.Contains(got[had], gaveBack) {
+		Wrong("what was stopped was given back: %+v, %q", w.lead(threads[4].thread), got[had])
+	}
+	Must(me.Write(bg, threads[4].thread, "", "go on"))
+	w.hears(id, had+2)
+	Must(w.C.Send(bg, threads[5].thread, "", "go on"))
+	if l := w.lead(threads[5].thread); l.Stopped || l.Taken == 0 {
+		Wrong("the person wrote where they had stopped it: %+v", l)
+	}
+	w.wait(threads[5].thread)
+	w.hears(id, had+3)
+	w.plays(id, [][][]provider.Call{{{call("write_thread", in{"thread": threads[7].thread, "text": "more"}), call("write_thread", in{"thread": own, "text": "more"})}}}, "It goes on.", quietly)
+	w.saysTo(id, "go on with those two")
+	if l := w.lead(threads[7].thread); l != (wire.Lead{Started: true}) {
+		Wrong("the person told the companion to go on with what they had stopped: %+v", l)
+	}
+	if m := w.thread(own); m[len(m)-2].Role != wire.Companion {
+		Wrong("the person told the companion to go on in their own thread, and it ends with %+v", m[len(m)-2:])
+	}
+	w.hears(id, had+4)
+
+	// In one turn: a stop of the companion is not the person's, and theirs after it is.
+	mine := w.chat("mine too")
+	w.plays(id, [][][]provider.Call{{{call("list_threads", in{})}}}, "Yes.")
+	Must(w.C.SetModel(bg, id, wire.Agent{Model: w.now().Session.Model + "&wait=3000"}))
+	steps := w.now().Session.Steps
+	Must(w.C.Send(bg, id, "", "stop mine too and begin it anew"))
+	w.until("the companion has read it", func() bool { return w.now().Session.Steps > steps })
+	Must(w.C.SetModel(bg, mine, wire.Agent{Model: slow}))
+	Must(me.Write(bg, mine, "", "x"))
+	Must(me.Stop(bg, mine))
+	if _, err := me.Write(bg, mine, "", "anew"); err != nil {
+		Wrong("the companion stopped a thread itself and cannot go on: %v", err)
+	}
+	Must(w.C.Stop(bg, mine))
+	_, err := me.Write(bg, mine, "", "again")
+	w.refused("going on in their own thread in the turn in which they stopped it", err, "person's own")
+	w.wait(id)
+	w.plays(id, nil, quietly)
+	had = len(w.updates(id))
+	t := Must(me.Start(bg, wire.NewThread{Title: "by itself", Text: starts, Model: model})).ID
+	agents(t)
+	if s := Must(me.Stop(bg, t)); s.Lead.Stopped {
+		Wrong("the companion stopped its own agents, and it counts as the person: %+v", s.Lead)
+	}
+	Must(me.Write(bg, t, "", "go on"))
+	w.hears(id, had+1)
 }
 
 // takenAndStopped: the person writes just when the companion stops it. They get their answer, whoever was first.

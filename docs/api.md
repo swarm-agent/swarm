@@ -310,7 +310,7 @@ limit for plans or money at the provider that it uses. Then `held` in `GET /v1/c
 - **A risky command** in a thread is in `asks` of the task that waits, as always. The companion only tells of it. Show the command itself with the buttons: only
   `POST /v1/sessions/{id}/answer` by the person allows it.
 
-**In a thread.** A chat that the companion began has `"lead": {"started": true}`, and `stopped` in it after the person stopped the chat: then it goes on there only if they say so. `asked` is in a
+**In a thread.** A chat that the companion began has `"lead": {"started": true}`, and `stopped` in it after the person stopped the chat, see "A stop" below. `asked` is in a
 chat of the person's own in which they had it write, until that has ended. `taken` is below. More can be in `lead` later.
 What the companion wrote has the role `companion` in place of `user`, with the `text` as it wrote it. The model is told that this is
 what to do, but not the person's word or permission. Tasks that the chat starts because of it get it as the words of the companion.
@@ -322,14 +322,20 @@ the thread, and sees how it is, but nothing in it wakes it.
 
 - **What the app shows.** While `lead` has `taken`, one quiet line below the message with that number says that the thread is theirs now, with "Give it back". The mark of a thread
   that the companion began goes by `started`, which stays.
-- **Give it back** is `POST /v1/sessions/{id}/give_back`. Then `taken` is gone, so the line goes too. If the thread is the companion's already, as another client was first, nothing
+- **Give it back** is `POST /v1/sessions/{id}/give_back`. Then `taken` is gone, so the line goes too. If the thread is the companion's already and not `stopped`, as another client was first, nothing
   changes and the answer is the session. In a chat that the companion did not begin it is refused.
 - **Telling the companion** to go on with it does the same, and the app has nothing to call: the event comes when the companion takes it back. Swarm lets it do that only with words that
   the person said to it in the turn it works on, and after they last wrote in the thread or stopped it. What a thread, a file or Swarm itself says is never enough.
 - **What does not take it over**: a stop, an answer to a risky command, another model, or a message to one of its agents.
-- **A stop** is something of its own. After `POST /v1/sessions/{id}/stop` or `POST /v1/stop` with the thread, `lead` has `stopped`. If the thread was not taken over, it is still the companion's, which goes on
-  there only if the person says so. If it was, it stays theirs and has both. A message of the person ends `stopped`, and makes the thread theirs. Giving it back ends both: the thread stays
-  stopped until somebody writes there, and now the companion may.
+- **A stop** by the person holds for the companion until they say otherwise, whosever the thread is and whatever worked there: its own turn, only its agents, or nothing any more.
+  `POST /v1/sessions/{id}/stop` with the thread, `POST /v1/stop` with it, and `POST /v1/stop` without `chat`, which means every thread, all do that. From then on the companion can neither
+  write nor stop there, also on an open goal, and nothing that happens there wakes it.
+  - They say otherwise by writing there, by giving it back, or by telling the companion after the stop. Then it may go on in that turn, and the stop is over once it writes there.
+  - In a thread that the companion began `lead` has `stopped` meanwhile. The `status` can be another: `idle` if its own turn was over, or `running` if one of its agents ended and it goes on with that,
+    as `POST /v1/sessions/{id}/stop` leaves its agents at work. A thread of the person's own shows nothing of it, but the rule is the same.
+  - A stop does not change whose the thread is: `stopped` and `taken` can both be there. A message of the person ends `stopped`, and makes the thread theirs. Giving it back ends both, and works
+    with `stopped` alone too. The thread itself does nothing until somebody writes there.
+  - A stop of the companion is not one of the person, nor is it one of the thread if the person stops a single agent.
 - **What the companion hears.** It is told once that a thread was taken over, in an `update` that begins no turn, and once that it was given back. That wakes it, and it hears then too
   if the thread has ended or failed or if a command waits there. If it took the thread back because the person said so, it knows, and is not told.
 
@@ -339,8 +345,8 @@ the thread, and sees how it is, but nothing in it wakes it.
 | --- | --- |
 | `POST /v1/companion/threads` `{key, title, text, goal, minutes, model, effort}` | begins a thread with a first message, and returns its session. With `goal`, the ID of an open goal, it is on that from the start. `minutes` is 60 if left out. Without a `title` it is called after the text, and without a `model` it gets that of a new chat |
 | `POST /v1/companion/threads/{id}/lead` `{words}` | takes back a thread that the person took over. `words` are what they said to it for that, word for word |
-| `POST /v1/companion/threads/{id}/messages` `{key, text}` | writes to a thread that it began and that is not the person's now, or to one of the person's own in a turn in which they spoke to the companion after they last wrote there, or while it is `own` on an open [goal](#goals). In a thread that it began, after a stop by the person only what they say to it later counts |
-| `POST /v1/companion/threads/{id}/stop` | stops a thread with its tasks: one that it began and that is not the person's now, or one of the person's own in a turn in which they spoke to it after they last wrote there |
+| `POST /v1/companion/threads/{id}/messages` `{key, text}` | writes to a thread that it began and that is not the person's now, or to one of the person's own in a turn in which they spoke to the companion after they last wrote there, or while it is `own` on an open [goal](#goals). After a stop by the person only what they say to it later counts, in any thread |
+| `POST /v1/companion/threads/{id}/stop` | stops a thread with its tasks: one that it began and that is not the person's now, or one of the person's own in a turn in which they spoke to it after they last wrote there. After a stop by the person as above |
 
 At most five of its messages go to one thread until the person says something, there or to the companion. In turns that no message of the person began, it begins at most five threads
 until they write to it again. What is beyond that is refused, and it has to go to the person.
@@ -366,7 +372,7 @@ goals with the newest state of their threads, and in short up to five that were 
 **What a goal allows.** `own` says that the thread was the person's own when it was put on the goal. While the goal is open, the companion may write there without being asked each time, at most
 five messages as everywhere, and it hears when that thread has ended, failed or asks something. So only these put such a thread on a goal, or open a goal again that has one: the person with a request, and the companion in a turn in
 which they spoke to it after they last wrote in that thread. The same holds for a thread that they took over. Its own threads it puts on a goal at any time. One that it began is never `own`, so a goal does not give it back after the person stopped or [took it over](#the-companion): only what is said there does.
-What the person stopped rests until they say something. A goal never allows a risky command.
+What the person stopped rests until they say otherwise. A goal never allows a risky command.
 
 Commands of agents can neither read nor change goals with these requests.
 

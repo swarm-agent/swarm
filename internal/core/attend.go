@@ -64,14 +64,17 @@ func (t *Tx) happens(s wire.Session, ended, asks bool) error {
 			return err
 		}
 	}
-	if asks {
-		return t.note(id, hasAsked)
-	}
 	if s.Status == wire.Stopped { // whoever did that knows
 		if s.ID == id {
 			return t.answered(th)
 		}
 		return nil
+	}
+	if th.halted > 0 { // something can go on there, but not for the companion
+		return nil
+	}
+	if asks {
+		return t.note(id, hasAsked)
 	}
 	if s.ID == id && s.Status == wire.Failed {
 		return t.note(id, hasFailed)
@@ -118,7 +121,7 @@ func working(q lister, thread string) ([]sessionRow, error) {
 
 // lateThreads notes the threads that work for longer than they should since they were last asked something.
 func (c *Core) lateThreads() error {
-	const which = `select id from sessions s where lead<>'' and json_extract(lead,'$.taken') is null and late=0 and exists(select 1 from sessions where status='running' and (id=s.id or chat=s.id))
+	const which = `select id from sessions s where lead<>'' and json_extract(lead,'$.taken') is null and halted=0 and late=0 and exists(select 1 from sessions where status='running' and (id=s.id or chat=s.id))
 		and (select max(at) from messages where session=s.id and role in ('user','companion'))+max(minutes,1)*60000<=unixepoch('subsec')*1000`
 	ids, err := c.ids(which)
 	if err != nil || len(ids) == 0 {
@@ -128,7 +131,7 @@ func (c *Core) lateThreads() error {
 		for _, id := range ids {
 			late := false
 			if _, err := t.change(id, func(s *sessionRow) error {
-				late = !s.Late && s.Lead != nil && s.Lead.Taken == 0
+				late = !s.Late && s.Lead != nil && s.Lead.Taken == 0 && s.halted == 0
 				s.Late = s.Late || late
 				return nil
 			}); err != nil {
@@ -232,7 +235,7 @@ func (t *Tx) tellCompanion() error {
 			}
 			text += goals
 			news, from = append(news, text), append(from, n.thread)
-			wake = wake || n.what != isTaken // that leaves it nothing to do
+			wake = wake || n.what != isTaken && th.halted == 0 // or it has nothing to do there
 		}
 		if n.what == hasEnded || n.what == hasFailed {
 			if err := t.answered(th); err != nil {
@@ -272,7 +275,9 @@ func (t *Tx) noted(companion string, th sessionRow, what string) (string, error)
 		return name + "is the person's now, because they wrote there. You still see it, but you do not write there or stop it, and do not hear when it ends.", nil
 	case isGiven:
 		text := name + "is yours again: the person gave it back to you."
-		if len(busy) == 0 && th.Status == wire.Stopped {
+		if th.halted > 0 {
+			text += " They stopped it since, so it rests until they say otherwise."
+		} else if len(busy) == 0 && th.Status == wire.Stopped {
 			text += " It is stopped. See whether something is left to do there."
 		}
 		return text, nil
@@ -443,7 +448,7 @@ func threadLine(th sessionRow, busy []sessionRow, cost, unpriced int64) (still, 
 		}
 	case th.Status == wire.Failed:
 		still += fmt.Sprintf("failed (%q)", middle(strings.Join(strings.Fields(th.Error), " "), 300))
-	case th.Lead != nil && th.Lead.Stopped:
+	case th.halted > 0:
 		still += "stopped by the person"
 	case th.Status == wire.Stopped:
 		still += "stopped"
@@ -457,6 +462,9 @@ func threadLine(th sessionRow, busy []sessionRow, cost, unpriced int64) (still, 
 		case s.Rests > 0:
 			still += fmt.Sprintf("; %q waits until %s, because: %q", s.Title, time.UnixMilli(s.Rests).Format("Monday 15:04"), middle(s.Error, 200))
 		}
+	}
+	if len(busy) > 0 && th.halted > 0 {
+		still += "; the person stopped it, and this still goes on"
 	}
 	if th.Lead != nil && th.Lead.Taken > 0 {
 		still += "; the person took it over, so it is theirs and you only read it"

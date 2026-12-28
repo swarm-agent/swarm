@@ -27,6 +27,8 @@ import (
 //     person says something again.
 //   - Its messages have a role of their own. Nothing that looks for the words of the person finds them.
 //   - After a stop only the person lets it go on: see hearAs.
+//   - A thread that they stopped is at rest for it, whosever it is and whatever worked there, until they say otherwise:
+//     see halt.
 //
 // What wakes it, and what it knows at each step, is in attend.go.
 
@@ -263,6 +265,42 @@ func (c *Core) StopThread(ctx context.Context, id string) (wire.Session, error) 
 	return c.Session(ctx, id)
 }
 
+// halt notes that the person stops threads, whatever works there. It comes before the stop itself, so that the companion
+// begins nothing there in between. What it was to hear of them would only have it go on.
+func (c *Core) halt(ctx context.Context, which string, args ...any) error {
+	which = "kind='chat' and " + which
+	return c.write(ctx, nil, func(t *Tx) error {
+		if _, err := t.exec("update sessions set halted=("+newest+") where "+which, args...); err != nil {
+			return err
+		}
+		if _, err := t.exec("delete from tidings where what not in ('taken','given') and thread in (select id from sessions where "+which+")", args...); err != nil {
+			return err
+		}
+		list, err := listed(t.conn, "lead<>'' and lead->>'stopped' is null and "+which, args...)
+		if err != nil {
+			return err
+		}
+		for _, s := range list {
+			if !s.Lead.Started {
+				if err := t.answered(s); err != nil {
+					return err
+				}
+				continue
+			}
+			// Not with change: they can be many, and each would be the newest in the list then.
+			s.Lead.Stopped = true
+			if _, err := t.exec("update sessions set lead=json_set(lead,'$.stopped',json('true')) where id=?", s.ID); err != nil {
+				return err
+			}
+			s.spend(t.now)
+			if err := t.event(wire.Event{Session: &s.Session}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // taken notes that the person took over a thread. What was to be told of it is no longer for the companion.
 func (t *Tx) taken(id string) error {
 	if _, err := t.exec("delete from tidings where thread=?", id); err != nil {
@@ -276,11 +314,11 @@ func (t *Tx) leadAgain(id string) error {
 	if _, err := t.exec("delete from tidings where thread=? and what=?", id, isTaken); err != nil {
 		return err
 	}
-	_, err := t.change(id, func(s *sessionRow) error { s.Lead.Taken, s.Lead.Stopped = 0, false; return nil })
+	_, err := t.change(id, func(s *sessionRow) error { s.Lead.Taken, s.Lead.Stopped, s.halted = 0, false, 0; return nil })
 	return err
 }
 
-// GiveBack is the person giving a thread that they took over back to the companion. It hears that, and how
+// GiveBack is the person giving a thread that they took over or stopped back to the companion. It hears that, and how
 // the thread is, as nobody told it meanwhile.
 func (c *Core) GiveBack(ctx context.Context, id string) (wire.Session, error) {
 	err := c.write(ctx, nil, func(t *Tx) error {
@@ -291,7 +329,7 @@ func (c *Core) GiveBack(ctx context.Context, id string) (wire.Session, error) {
 		if s.Lead == nil || !s.Lead.Started {
 			return refuse("the companion did not begin the thread %s, so there is nothing to give back", id)
 		}
-		if s.Lead.Taken == 0 {
+		if s.Lead.Taken == 0 && s.halted == 0 {
 			return nil // another client was first
 		}
 		if err := t.leadAgain(id); err != nil {
@@ -365,7 +403,7 @@ func (t *Tx) mayLead(s sessionRow) error {
 	if s.Lead != nil && s.Lead.Taken > 0 {
 		return refuse("the person took over the thread %s by writing there, so it is theirs and you can only read it. That ends when they give it back, or tell you to go on with it: then use lead_thread first", s.ID)
 	}
-	if s.Lead != nil && s.Lead.Started && !s.Lead.Stopped {
+	if s.Lead != nil && s.Lead.Started && s.halted == 0 {
 		return nil
 	}
 	if said, err := t.saidSince(s); err != nil || said != "" {
@@ -374,7 +412,7 @@ func (t *Tx) mayLead(s sessionRow) error {
 	if s.Lead != nil && s.Lead.Started {
 		return refuse("the person stopped the thread %s, so it goes on only if they say so to you after that", s.ID)
 	}
-	return refuse("the thread %s is the person's own, and they did not ask you now to do something there, or wrote there themselves since. You can only read it", s.ID)
+	return refuse("the thread %s is the person's own, and they did not ask you now to do something there, or wrote there or stopped it since. You can only read it", s.ID)
 }
 
 // saidSince gives what the person said to the companion in the turn that it works on, after they last wrote in
@@ -393,12 +431,7 @@ func (t *Tx) saidSince(s sessionRow) (text string, err error) {
 	if err := t.row("select coalesce((select id from messages where session=? and role='user' order by n desc limit 1),0)", s.ID).Scan(&after); err != nil {
 		return "", err
 	}
-	if s.Lead != nil && s.Lead.Stopped {
-		if err := t.row("select max(?,coalesce((select id from messages where session=? and at<=? order by n desc limit 1),0))", after, id, s.Since).Scan(&after); err != nil {
-			return "", err
-		}
-	}
-	err = t.row(askedQuery, id, string(provider.User), after).Scan(&text)
+	err = t.row(askedQuery, id, string(provider.User), max(after, s.halted)).Scan(&text)
 	return text, err
 }
 

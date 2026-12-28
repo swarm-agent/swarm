@@ -272,6 +272,10 @@ create table goals(
 	data text not null      -- as JSON
 ) without rowid;
 create index goals_ended on goals(ended);
+`, `
+-- Of a chat: the newest message of all when the person stopped it, until they say otherwise. 0: they did not.
+alter table sessions add column halted integer not null default 0;
+update sessions set halted=(select coalesce(max(id),0) from messages) where kind='chat' and case when lead='' then status='stopped' else lead->>'stopped' end;
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
