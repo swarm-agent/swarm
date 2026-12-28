@@ -4,6 +4,7 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, Entity, FontWeight, Pixels, SharedString, Size, Stateful, div, px, relative};
 
+use super::McpPage;
 use super::sides::Side;
 use crate::app::App;
 use crate::computers::key;
@@ -54,6 +55,7 @@ impl App {
                 .child(self.part("Models", "For new threads and new agents. What runs now keeps its model.", self.roles(on, cx)))
                 .child(self.part("Voice", format!("Who hears you and who reads aloud, for threads on {}. The sound goes there, and to that provider. Swarm keeps none of it. What the provider keeps is up to the provider: what is known about that is said above, under Providers.", s.place.computer()), self.voice(on, cx)))
                 .child(self.part("Commands of agents", format!("They run on {}, as you. A change counts at once, also for what waits now.", s.place.computer()), self.permissions(on, cx)))
+                .when(s.example.is_none(), |d| d.child(self.part("MCP servers", format!("An MCP server lets Swarm on {} use another program or service, such as your notes or your calendar.", s.place.computer()), self.mcp_servers(on, cx))))
                 .child(self.part("Projects", "To add or change one, just tell the Orchestrator.", self.projects(on, cx)))
                 .child(self.part("What Swarm knows about you", format!("Say \u{201c}remember that…\u{201d} in any thread{0}, and every thread{0} knows it.", self.which(on, cx)), self.memory(on, cx)))
                 .when(!self.trial && on == self.all.here(), |d| d.child(self.part("Start with the computer", "So automations and unfinished work go on without opening this window.", self.starts(cx))))
@@ -67,7 +69,7 @@ impl App {
         let one = |(i, on): (usize, &Entity<Swarm>)| {
             let to = on.clone();
             self.choice(("tab", i), self.all.name(on, cx), on == now).on_click(cx.listener(move |a, _, _, cx| {
-                (a.delivering, a.keying) = (None, None);
+                (a.delivering, a.keying, a.mcp) = (None, None, McpPage::default());
                 to.update(cx, |s, cx| s.look_at_providers(cx)).detach();
                 (a.tab, a.picking, a.removing, a.copied) = (Some(to.clone()), None, None, false);
                 cx.notify();

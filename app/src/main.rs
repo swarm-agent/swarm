@@ -27,6 +27,7 @@ mod hotkey;
 mod kit;
 mod learned;
 mod louder;
+mod mcp;
 mod mode;
 mod onboarding;
 mod opening;

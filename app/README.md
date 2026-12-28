@@ -155,6 +155,16 @@ name of one belongs into its code.
   also says **Agents not ready**, and a click there leads right to their list. If Swarm refuses a
   change, nothing is changed, and the reason stands above the box. In a narrow box the model has a line of its own.
 
+## MCP servers
+
+The settings have the [MCP servers](../docs/api.md#mcp-servers) of the chosen computer: programs there, or addresses, that give Swarm more tools.
+
+- **Connect a server** asks for a name, a command or an address, and keys if it needs any: variables for a program, headers for an address. If Swarm refuses it, its words are at the form, and all that was typed stays there.
+- **A value** shows only stars and goes with the form. Later the form has only the name of the key: an empty field leaves the value as it is, and another value replaces it. A value is one line.
+- Each server says how it is, with Swarm's own words if something is wrong. Then there is **Try again**, and **Enter a key** if the server wants one. **Show the tools** gives their names.
+- **Turn off**, **Change** and **Remove** are beside its name. **Remove** asks once more.
+- An older Swarm does not know this, and the app says so there.
+
 ## Answers
 
 - **A link** is its name, and a click opens it in the browser, as with an address that stands alone. Its address is shown under the mouse. Only http and
@@ -793,6 +803,7 @@ environment for agents that work on Swarm has
 | `src/home` | the main screen: threads on the left, the open one in the middle, its agents on the right; automations, usage and settings |
 | `src/home/computers.rs` | the list of computers, adding and removing a server, and where a new thread goes |
 | `src/home/providers.rs` | the list of providers, and the field for a key |
+| `src/mcp.rs`, `src/home/mcp.rs` | the MCP servers of one computer: the list and what the person does with one, and its part of the settings with the form |
 | `src/home/models.rs` | choosing a model and its effort, with a search: in the settings, and from the box to write in |
 | `src/home/character.rs` | the page where you choose what the companion looks like |
 | `src/home/list.rs` | the list of threads: automations, pinned ones, the others, hiding the old ones, and the archive |

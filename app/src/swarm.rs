@@ -564,6 +564,8 @@ pub struct Event {
     pub setting: Option<Setting>,
     /// What the companion learned has changed. What it is has to be asked for.
     pub learned: bool,
+    /// An MCP server has changed, or how one is. The list has to be asked for.
+    pub mcp: bool,
     pub file: Option<crate::files::File>,
 }
 

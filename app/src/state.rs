@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::home::sides::{Panel, Side};
 use crate::learned::Learning;
+use crate::mcp::Connected;
 use crate::place::Place;
 use crate::providers::Connecting;
 use crate::remote::{Home, Line, Remote};
@@ -189,6 +190,8 @@ pub struct Swarm {
     pub design_problem: Option<String>,
     /// What the companion learned about the person by itself.
     pub learning: Learning,
+    /// The MCP servers that the person connected.
+    pub mcp: Connected,
     /// A choice in the bar that Swarm said no to, and whether one is on its way.
     pub model_problem: String,
     pub changing_model: bool,
@@ -331,6 +334,7 @@ impl Swarm {
             voices: None,
             voices_asked: (0, 0),
             learning: Learning::default(),
+            mcp: Connected::default(),
             signed_out: false,
             connecting: Connecting::default(),
             prices: Default::default(),
@@ -579,6 +583,7 @@ impl Swarm {
             s.files_again(cx);
             s.look_at_agents(cx);
             s.learned_changed(cx);
+            s.look_at_mcp(cx);
             // Setting up was not finished the last time: go on there.
             if s.first
                 && s.world.projects.is_empty()
@@ -757,6 +762,7 @@ impl Swarm {
         self.refused.clear();
         self.learning.again();
         self.learned_changed(cx);
+        self.look_at_mcp(cx);
         self.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
         (self.world.projects, self.world.automations, self.used) = (projects, automations, true);
         self.world.sort_automations();
@@ -957,6 +963,9 @@ impl Swarm {
             }
             if e.learned {
                 self.learned_changed(cx);
+            }
+            if e.mcp {
+                self.look_at_mcp(cx);
             }
             if let Some(f) = e.file {
                 self.file_changed(e.seq, f, cx);
