@@ -18,7 +18,8 @@ The person also gets a notification when a commit was not taken, if Swarm runs w
 1. Every minute Swarm looks at `dev` on GitHub (`swarm-agent/swarm`, without a login) and in the repository
    folder on this computer.
 2. If there is a newer commit, it builds that beside the agents, in a copy of its own, `~/.swarm/dev/source`.
-   The first time takes minutes and about 2 GB, later ones seconds. This needs `go`, and `cargo` for the app. The
+   The first time takes minutes and about 2 GB, later ones seconds. This needs `go`, and `cargo` for the app. A
+   `go` that is older than `go.mod` asks for fetches that version by itself, unless `GOTOOLCHAIN=local` is set: then the build says which one it needs. The
    app is built only if there is one beside the program. The build takes a turn like a command of an agent, but waits for it no longer than 10 seconds.
 3. The new Swarm updates and checks a copy of the database.
 4. From now on no step of a model and no command begins. What runs has 10 seconds to end by itself. Then Swarm ends
