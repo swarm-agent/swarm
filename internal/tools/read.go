@@ -45,7 +45,7 @@ var Read = Shows("read", "Read a file, or list a folder. A long file comes in pa
 			return a, err
 		}
 		if isPicture(text) {
-			return picture(text)
+			return Picture(text)
 		}
 		if strings.ContainsRune(text[:min(len(text), 8000)], 0) || !utf8.ValidString(text) {
 			return a, errors.New("this is neither text nor a PNG or JPEG")

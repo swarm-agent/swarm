@@ -27,6 +27,7 @@ import (
 	"swarm/internal/dev"
 	"swarm/internal/holder"
 	"swarm/internal/keys"
+	"swarm/internal/mcp"
 	"swarm/internal/orchestrator"
 	"swarm/internal/provider"
 	"swarm/internal/provider/claudecode"
@@ -219,6 +220,11 @@ func daemon(dir, home string, scripted, notify bool, standIn string, playedVoice
 	if err != nil {
 		return err
 	}
+	tooling, err := mcp.Open(mcp.Options{File: filepath.Join(dir, "mcp.json"), Keys: safe, Runner: shop.Runner(), Home: home})
+	if err != nil {
+		return err
+	}
+	defer tooling.Close()
 	far, err := holder.Open(holder.Options{File: servers(dir)})
 	if err != nil {
 		return err
@@ -239,6 +245,7 @@ func daemon(dir, home string, scripted, notify bool, standIn string, playedVoice
 		return err
 	}
 	go seen.Serve(ctx, c, c.Free)
+	go c.TellMCP(ctx, tooling.Changed)
 	sock := client.Socket(dir)
 	os.Remove(sock) // left over from a crash; the lock says nobody uses it
 	ln, err := net.Listen("unix", sock)
@@ -262,7 +269,7 @@ func daemon(dir, home string, scripted, notify bool, standIn string, playedVoice
 		from, ok := ctx.Value(conn{}).(caller)
 		return !ok || from.agent || asks(from.Conn)
 	}
-	srv := &http.Server{Handler: api.Handler(c, desk, commit, changed, updates, delivers, far, byAgent), ReadHeaderTimeout: 10 * time.Second,
+	srv := &http.Server{Handler: api.Handler(c, desk, commit, changed, updates, delivers, tooling, far, byAgent), ReadHeaderTimeout: 10 * time.Second,
 		ConnContext: func(ctx context.Context, from net.Conn) context.Context {
 			return context.WithValue(ctx, conn{}, caller{from, asks(from)})
 		}}
@@ -288,6 +295,7 @@ func daemon(dir, home string, scripted, notify bool, standIn string, playedVoice
 	endDelivering()
 	<-delivered
 	c.Close()
+	tooling.Close()
 	seen.Close()
 	far.Close()
 	end, cancel := context.WithTimeout(context.Background(), 2*time.Second)

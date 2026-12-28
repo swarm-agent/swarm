@@ -21,6 +21,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/computer` | the computer Swarm runs on: `name`, `system`, `cores`, how busy it is (`cpu`, from 0 to 1) and its `memory` and `memory_used` in bytes. What the system does not tell is `null` |
 | `/v1/computers` | the other computers that Swarm is connected to, and everything on them; see [Other computers](#other-computers) |
 | `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and the `fix` (a `label`, and a `command` to run or a `link` to open), how to [connect](#connecting-a-provider) it, what a person reads (`name`, `about`), the `recommended` model and effort for `orchestrator` and `tasks`, and its `models` with the `efforts` they know, their `price`, the seller and name in the price list, `context`, the tokens they hold, which is missing if Swarm does not have to care, and `pictures`, how they count a picture of a tool, which is missing if they get none |
+| `GET`, `POST /v1/mcp`, `PATCH`, `DELETE /v1/mcp/{id}`, `POST /v1/mcp/{id}/try` | the MCP servers that the person connected, and how each is; see [MCP servers](#mcp-servers) |
 | `PUT`, `DELETE /v1/providers/{name}/key` `{key}` | keeps a key that the service takes, or removes it; see [Connecting a provider](#connecting-a-provider) |
 | `POST`, `PUT`, `DELETE /v1/providers/{name}/signin` | begins a sign-in on a page `{port}`, takes its answer `{address}`, or signs out |
 | `GET /v1/voice`, `POST /v1/hear`, `POST /v1/speak` | who hears and speaks, and the two streams for it; see [Hearing and speaking](#hearing-and-speaking) |
@@ -156,6 +157,38 @@ A session or a setting can have another name of a model than its `id`: those are
 `price` are the same. A list can have hundreds
 of models, the recommended ones first, so let people search in it.
 
+## MCP servers
+
+The person can connect servers with tools of their own, of two sorts: a program on Swarm's computer, or an address that speaks Streamable HTTP.
+
+    GET /v1/mcp
+    {"seq": 812, "servers": [{"id": "m…", "name": "Files", "command": "npx -y some-server ~/notes", "variables": ["API_KEY"], "on": true,
+      "state": "works", "tools": [{"name": "read_note", "description": "…"}], "left_out": 1}]}
+
+| Request | What it does |
+| --- | --- |
+| `GET /v1/mcp` | all servers, in the order in which they were added |
+| `POST /v1/mcp` `{name, command, variables}` or `{name, address, headers}` | adds a server and starts it, or with `"off": true` only adds it. `variables` and `headers` are like `{"API_KEY": "…"}` |
+| `PATCH /v1/mcp/{id}` `{name, command, address, on, set_variables, remove_variables, set_headers, remove_headers}` | changes only what it has. A server that is on starts anew, and calls that were going on fail. `set_` is like above, and `remove_` a list of names. A program cannot become an address |
+| `POST /v1/mcp/{id}/try` `{}` | starts it anew, now |
+| `DELETE /v1/mcp/{id}` | ends and forgets it, with its values |
+
+All but `DELETE` answer with the server. It is mostly `starting` then, and an event `mcp` tells of each change: load the list again. Commands of agents can only look.
+
+- **`state`** is `off`, `starting`, `works` or `wrong`. With `wrong`, `why` says in plain words what is wrong and what to do: show it as it is. With `wants_key` too, the server wants a
+  sign-in or another key: ask for a header. Swarm cannot sign in there in the browser.
+- A start can take a minute, as some programs are downloaded first. `works` is how it was at the last use: Swarm does not ask an address all the time.
+- **A server that ended** is `wrong` until the next use of one of its tools, which starts it again. It keeps its `tools` in the list, so that agents still find them.
+- **`tools`** and their descriptions are from the server, so they can be from anybody. `left_out` counts those that Swarm does not take: with a name that is not made of letters, digits, `_`, `-` and `.`,
+  without a schema of the type `object`, or beyond the limits (200 tools, 20 KB for a schema, 300 KB together). A longer description is cut after 2,000 bytes.
+- **`command`** is a line of shell, which starts in the person's home folder, with the limit on memory of the commands of agents. All that it starts ends with it, and with Swarm.
+- **Values** of variables and headers are kept in `~/.swarm/keys` and are in no answer, only their names. In what a server says, Swarm puts `[key]` in their place. It does not look for a value with fewer than
+  6 letters, for one that the server changed, or in pictures. Other programs of the person can see the variables of a program that runs, as with every program.
+- **A key in the command or the address** is refused, and `error` says what to do: for a program a variable, which the command can also name, such as `--key $API_KEY`; for an address a header. Swarm knows a key by its
+  looks or by what stands before it, so it can miss one. A service that takes its key only in the address cannot be used.
+
+The list without the values is in `~/.swarm/mcp.json`, which Swarm reads only when it starts. The Go side is `internal/mcp`.
+
 ## Hearing and speaking
 
 Sound is always 16 bit PCM, little-endian, with one channel. Swarm says the rate. It goes from the client to the Swarm that has the
@@ -278,6 +311,7 @@ Each `data` line is one update. Apply `text` first, then `events`.
   - `file`: a file as it is now, after each new version and each change of its tags; see [Files](#files).
   - `design`: the companion wears this character now; see [Its character](#its-character).
   - `learned`: `true` when what the companion learned has changed, and never what it is: get `GET /v1/learned` again.
+  - `mcp`: `true` when an MCP server has changed, or how one is, and never what: get `GET /v1/mcp` again; see [MCP servers](#mcp-servers).
   - `counts`: how many work and wait now, whenever that changes; see [The companion](#the-companion).
 - `reset`: you are too far behind (changes are kept for 7 days). Load
   everything again and go on from this update's `id`.

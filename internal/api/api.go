@@ -15,6 +15,7 @@ import (
 
 	"swarm/internal/computer"
 	"swarm/internal/core"
+	"swarm/internal/mcp"
 	"swarm/internal/prices"
 	"swarm/wire"
 )
@@ -40,7 +41,7 @@ type Deliverer interface {
 
 // Handler also gets what this Swarm was built from, for whoever asks. byAgent says whether a
 // request comes from a command of an agent. far leads to other computers, see package holder.
-func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, deliver Deliverer, far http.Handler, byAgent func(ctx context.Context) bool) http.Handler {
+func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, deliver Deliverer, servers *mcp.Servers, far http.Handler, byAgent func(ctx context.Context) bool) http.Handler {
 	m := http.NewServeMux()
 	on := func(pattern string, f func(r *http.Request) (any, error)) {
 		m.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -219,6 +220,7 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	designs(c, on)
 	files(c, m, on)
 	browser(c, m, on)
+	toolServers(c, servers, on)
 	on("GET /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) { return deliver.Get(r.Context(), r.PathValue("ref")) })
 	on("PATCH /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) {
 		var in wire.DeliveryChange
@@ -320,6 +322,8 @@ func whose(r *http.Request) string {
 		return "only the person changes the settings"
 	case "providers":
 		return "only the person connects providers"
+	case "mcp":
+		return "only the person connects MCP servers"
 	case "hear", "speak":
 		return "only the person speaks with Swarm"
 	case "projects":

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"swarm/internal/computer"
+
+	"swarm/internal/run"
 )
 
 // turns decides when a command can run. A few always can. More begin as long as the
@@ -185,3 +187,6 @@ func (w *Workshop) Take(ctx context.Context) (done func(), err error) { return w
 
 // Asks says whether it is a command of an agent that talks through this connection.
 func (w *Workshop) Asks(c net.Conn) bool { return w.runner.Asks(c) }
+
+// Runner is for other programs that end with Swarm. Asks knows them too.
+func (w *Workshop) Runner() *run.Runner { return w.runner }

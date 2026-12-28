@@ -27,9 +27,9 @@ func isPicture(file string) bool {
 	return strings.HasPrefix(file, "\x89PNG\r\n\x1a\n") || strings.HasPrefix(file, "\xff\xd8\xff")
 }
 
-// picture makes what a model gets of a PNG or JPEG. What it says also goes to models that cannot look at it, so it
+// Picture makes what a model gets of a PNG or JPEG. What it says also goes to models that cannot look at it, so it
 // gives no advice on what else to do with the file.
-func picture(file string) (a Answer, err error) {
+func Picture(file string) (a Answer, err error) {
 	how, kind, err := image.DecodeConfig(strings.NewReader(file))
 	if err != nil {
 		return a, fmt.Errorf("this picture is broken, or of a kind that cannot be read (%w)", err)

@@ -28,6 +28,7 @@ type Job struct {
 	Env    []string // besides what the person's own programs get
 	Heavy  bool     // it runs something unknown, so its memory and processes are limited
 	Behind bool     // all others go first, for the processors and the disk
+	In     *os.File // what it reads, if anything; Run closes it
 	Out    io.Writer
 	Err    io.Writer // nil sends it to Out
 	Left   *[]string // if set, gets what else still ran when its shell ended or ctx ended it
@@ -83,6 +84,9 @@ func Shell(line string) []string {
 // Run runs a command to its end and gives its exit code. An error means that it
 // did not run, or that ctx ended it.
 func (r *Runner) Run(ctx context.Context, j Job) (int, error) {
+	if j.In != nil {
+		defer j.In.Close()
+	}
 	if ctx.Err() != nil {
 		return 0, context.Cause(ctx)
 	}
@@ -130,6 +134,10 @@ func (r *Runner) Run(ctx context.Context, j Job) (int, error) {
 		}()
 	}
 	cmd.Stdout, cmd.Stderr = theirs[0], theirs[len(theirs)-1]
+	if j.In != nil {
+		cmd.Stdin = j.In
+		theirs = append(theirs, j.In) // or whoever writes there never hears that the command has ended
+	}
 	if err := cmd.Start(); err != nil {
 		return 0, err
 	}
