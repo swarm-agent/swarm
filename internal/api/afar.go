@@ -24,6 +24,14 @@ func afar(c *core.Core, on func(pattern string, f func(r *http.Request) (any, er
 		}
 		return c.WriteAfar(r.Context(), r.PathValue("id"), in)
 	})
+	on("POST /v1/afar/threads/arrange", func(r *http.Request) (any, error) {
+		var in wire.AfarArrange
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		list, err := c.ArrangeAfar(r.Context(), in)
+		return map[string]any{"threads": list}, err
+	})
 	on("POST /v1/afar/goals", func(r *http.Request) (any, error) {
 		var in wire.AfarGoal
 		if err := body(r, &in); err != nil {

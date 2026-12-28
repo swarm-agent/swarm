@@ -30,6 +30,12 @@ func (a Afar) Lead(ctx context.Context, thread string, in wire.Afar) (s wire.Ses
 	return
 }
 
+func (a Afar) Arrange(ctx context.Context, in wire.AfarArrange) ([]wire.Arranged, error) {
+	var out struct{ Threads []wire.Arranged }
+	err := a.C.call(ctx, "POST", "/afar/threads/arrange", in, &out)
+	return out.Threads, err
+}
+
 func (a Afar) AddGoal(ctx context.Context, in wire.AfarGoal) (g wire.Goal, err error) {
 	err = a.C.call(ctx, "POST", "/afar/goals", in, &g)
 	return

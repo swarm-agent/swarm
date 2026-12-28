@@ -94,3 +94,10 @@ type AfarAnswer struct {
 	Answer NewAnswer `json:"answer"`
 	Words  string    `json:"words,omitempty"` // as in AfarThread. Each Swarm that takes answers takes them
 }
+
+// AfarArrange archives, unarchives, pins or unpins threads. To do it twice is to do it once.
+type AfarArrange struct {
+	Afar
+	Do      string   `json:"do"`
+	Threads []string `json:"threads"`
+}

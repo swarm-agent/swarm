@@ -209,6 +209,12 @@ func (c *Client) Messages(ctx context.Context, session string, after, limit int)
 	return out.Messages, err
 }
 
+// Search finds chats by their title and by what was said in them.
+func (c *Client) Search(ctx context.Context, text string) (f wire.Found, err error) {
+	err = c.call(ctx, "GET", "/threads/search?"+url.Values{"text": {text}}.Encode(), nil, &f)
+	return
+}
+
 // Settings loads all settings into a list of wire.Setting or of something like it.
 func (c *Client) Settings(ctx context.Context, into any) error {
 	out := struct{ Settings any }{into}

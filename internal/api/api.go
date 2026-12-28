@@ -90,6 +90,7 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		list, older, err := c.Threads(r.Context(), since)
 		return map[string]any{"sessions": list, "older": older}, err
 	})
+	on("GET /v1/threads/search", func(r *http.Request) (any, error) { return c.Search(r.Context(), r.FormValue("text")) })
 	on("POST /v1/sessions", func(r *http.Request) (any, error) {
 		var in wire.NewSession
 		if err := body(r, &in); err != nil {

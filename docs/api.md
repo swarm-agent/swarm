@@ -15,6 +15,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/sessions?limit=100` | sessions without the companion, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
 | `GET /v1/sessions/awake` | all sessions without the companion that work, or whose finished work cannot go in yet, however old they are: one that waits for an OK can be older than the 1,000 of the list |
 | `GET /v1/threads?since=0` | all `sessions` of the kind `chat` that changed since that time, without a limit, and in `older` only the IDs of all the others. Without `since` it is all of them. Chats that were runs of an automation are left out |
+| `GET /v1/threads/search?text=` | chats by their title and by what was said there, archived and old ones too: see [Finding and archiving threads](#finding-and-archiving-threads) |
 | `GET /v1/computer` | the computer Swarm runs on: `name`, `system`, `cores`, how busy it is (`cpu`, from 0 to 1) and its `memory` and `memory_used` in bytes. What the system does not tell is `null` |
 | `/v1/computers` | the other computers that Swarm is connected to, and everything on them; see [Other computers](#other-computers) |
 | `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and the `fix` (a `label`, and a `command` to run or a `link` to open), how to [connect](#connecting-a-provider) it, what a person reads (`name`, `about`), the `recommended` model and effort for `orchestrator` and `tasks`, and its `models` with the `efforts` they know, their `price`, the seller and name in the price list, `context`, the tokens they hold, which is missing if Swarm does not have to care, and `pictures`, how they count a picture of a tool, which is missing if they get none |
@@ -42,7 +43,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `POST /v1/chats/{id}/take` `{tasks}` | gives tasks to this chat |
 | `GET /v1/automations`, `POST /v1/automations` `{name, note, chat, project, folder, environment, after, wait, at, every, days, until, most}`, `PATCH /v1/automations/{id}`, `DELETE /v1/automations/{id}` | work that starts by itself; `every` is in milliseconds, 0 means once, and `days` are such as `mon`. With `after` it starts after work went into a project; see [Automations](#automations) and `wire.Automation` |
 | `POST /v1/automations/{id}/run`, `GET /v1/automations/{id}/runs` | start a run now, or once its chat is idle: then `soon` is true; the newest 50 agents that its runs started, as sessions, and chats that were runs before all went on in one |
-| `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value. `orchestrator` and `tasks` are `{model, effort}` for new chats and new tasks, `{}` leaves the choice to Swarm; `provider` is the name of the [provider in use](providers.md#the-provider-in-use): a `PUT` empties `orchestrator`, `tasks` and `checks`, and says no if that one is not ready or a command of an agent asks; `remembered` is the list of what every chat knows; `permissions` is `"auto"` or `"bypass"`, and `checks` is the model that looks at commands, see [agents.md](agents.md); `dev` is [dev mode](#dev-mode); `hear` and `speak` are for [voice](#hearing-and-speaking); `companion_name` is [what the companion is called](#the-companion); `pinned:` with the ID of a chat behind it is `true` while the person has that chat pinned, and `false` or missing if not. Swarm only keeps that one, so an older one does too. A client may keep its own under its name |
+| `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value. `orchestrator` and `tasks` are `{model, effort}` for new chats and new tasks, `{}` leaves the choice to Swarm; `provider` is the name of the [provider in use](providers.md#the-provider-in-use): a `PUT` empties `orchestrator`, `tasks` and `checks`, and says no if that one is not ready or a command of an agent asks; `remembered` is the list of what every chat knows; `permissions` is `"auto"` or `"bypass"`, and `checks` is the model that looks at commands, see [agents.md](agents.md); `dev` is [dev mode](#dev-mode); `hear` and `speak` are for [voice](#hearing-and-speaking); `companion_name` is [what the companion is called](#the-companion); `pinned:` with the ID of a chat behind it is `true` while the person has that chat pinned, and `false` or missing if not. `archived:` with the ID behind it is `true` if the chat is in the archive, and `false` if it was taken out, so that a client lists it even if it is old. Swarm only keeps these two, so an older one does too. A client may keep its own under its name |
 | `GET /v1/sessions/{id}/shortened` | where the model got the conversation in short, as `shortened`, oldest first; see [How full the model is](#how-full-the-model-is) |
 | `GET /v1/sessions/{id}/steps?after=0&limit=200` | the finished steps of a session with a number above `after`: model, time, tokens, cost |
 | `GET /v1/usage?since=0&by=day,served` | totals of finished steps, and `seq`, the number to follow from; see [Usage and cost](#usage-and-cost). With `session`, `project` or `chat` only those; a chat comes with its tasks |
@@ -96,6 +97,7 @@ The companion of another computer does this here. Each of its requests has the h
 | `POST /v1/afar/threads/{id}/messages` `{by, number, word, news, seen, key, text, words}` | writes to a thread. `words` is as above |
 | `POST /v1/afar/threads/{id}/stop` `{by, number, word, news, seen}` | stops a thread with its tasks |
 | `POST /v1/afar/threads/{id}/lead` `{by, number, word, seen}` | takes back a thread that the person took over. The other Swarm has made sure of their words |
+| `POST /v1/afar/threads/arrange` `{by, number, word, seen, do, threads}` | archives, unarchives, pins or unpins threads, whoever began them. `do` is `archive`, `unarchive`, `pin` or `unpin`, and `threads` has 1 to 100 IDs. Refused with `news`: only a turn that the person began does this. Returns `threads`, each with `thread`, `title`, `was` if it was so already, and `not`, why nothing was done with it |
 | `POST /v1/afar/goals` `{by, number, word, news, seen, goal}` | adds a [goal](#goals) and returns it. `goal` is as in `POST /v1/goals` |
 | `POST /v1/afar/questions/{id}/answer` `{by, number, word, news, seen, answer, words}` | answers a [question](#questions) that is with that companion, only with what the person said. `answer` is as in `POST /v1/questions/{id}/answer`, and `by` in the question is `companion` |
 | `POST /v1/afar/questions/{id}/pass` `{by, number, word, news, seen}` | passes one on to the person. If that was done already, it is no error |
@@ -438,6 +440,17 @@ the thread, and sees how it is, but nothing in it wakes it, unless it is on an o
 
 At most five of its messages go to one thread until the person says something, there or to the companion. In turns that no message of the person began, it begins at most five threads
 until they write to it again. What is beyond that is refused, and it has to go to the person.
+
+### Finding and archiving threads
+
+`GET /v1/threads/search?text=bank+transfer` finds chats, at most 20: `{"threads": [{"thread": {"id": "s…", …}, "archived": true, "pinned": true, "in_title": true, "places": [{"n": 12, "role": "user", "at": 1, "text": "…"}]}], "left": 3}`.
+
+- All words have to be in one message, in any order and also as a part of a word; those in the title count for each message. It looks at what the person, the chat and the companion wrote, not at the answers of tools or news.
+- Those with all words in the title come first, then those that changed last. `places` are the last two messages with it, `n` is the number of each. A chat found only by its title has none.
+- `left` is how many chats were not looked through, as there were 20 or it took longer than 6 seconds.
+
+The companion has this as its tool `search_threads`, for all computers. With `arrange_threads` it archives, unarchives, pins and unpins chats: it sets the settings `archived:` and `pinned:`, so clients
+hear of it with the event `setting` like of any change. It may do that with any chat, whoever began it, but only in a turn that the person began: else Swarm refuses it, whatever a thread or news says.
 
 ### Goals
 

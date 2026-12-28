@@ -331,7 +331,9 @@ func (b *bench) astray(ctx context.Context, call provider.Call) error {
 		there = true
 	case "answer_question", "pass_question":
 		_, _, there, _ = b.asked(ctx, in.Question)
-	case "read_computer", "list_threads", "start_thread", "add_goal":
+	case "arrange_threads": // never in such a turn, and it says so itself
+		there = true
+	case "read_computer", "list_threads", "search_threads", "start_thread", "add_goal":
 		there = strings.EqualFold(strings.TrimSpace(in.Computer), name)
 	case "read_thread", "write_thread", "stop_thread", "lead_thread", "read_task", "change_goal", "finish_goal":
 		c, _, yes := b.there(cmp.Or(in.Thread, in.Task, in.Goal))
@@ -366,7 +368,7 @@ var afarTools = []tools.Tool[*bench]{
 
 func (b *bench) all(c afar.Computer) string {
 	s := how(c)
-	if c.Old || c.Not != "" || !c.Answers && c.Since.IsZero() {
+	if unseen(c) {
 		return s
 	}
 	s += "\nProjects:"
@@ -406,36 +408,45 @@ func (b *bench) all(c afar.Computer) string {
 // placed is a thread of another computer.
 type placed struct {
 	wire.Session
-	on string
+	on    string
+	marks string
 }
 
 // threadsThere gives the threads of all other computers or of one, and what there is to say of those that cannot be seen.
 func (b *bench) threadsThere(ctx context.Context, only string) (list []placed, notes []string, err error) {
-	if strings.EqualFold(only, thisOne) {
-		return nil, nil, nil
-	}
-	all, err := b.afar(ctx)
-	if err == errAsk && only == "" {
-		return nil, nil, nil
-	}
-	if err == nil && only != "" {
-		var c afar.Computer
-		c, err = b.computer(ctx, only)
-		all = []afar.Computer{c}
-	}
-	if err != nil {
-		return nil, nil, err
-	}
+	all, err := b.others(ctx, only)
 	for _, c := range all {
-		if c.Old || c.Not != "" || !c.Answers && c.Since.IsZero() {
+		if unseen(c) {
 			notes = append(notes, how(c))
 		}
 		for _, s := range c.Threads {
-			list = append(list, placed{s, at(c)})
+			list = append(list, placed{s, at(c), marked(c.Marks[wire.Archived+s.ID], c.Marks[wire.Pinned+s.ID])})
 		}
 	}
-	return list, notes, nil
+	return list, notes, err
 }
+
+// others gives all other computers that this turn can see, or the one with this name.
+func (b *bench) others(ctx context.Context, only string) ([]afar.Computer, error) {
+	if strings.EqualFold(only, thisOne) {
+		return nil, nil
+	}
+	if only != "" {
+		c, err := b.computer(ctx, only)
+		if err != nil {
+			return nil, err
+		}
+		return []afar.Computer{c}, nil
+	}
+	all, err := b.afar(ctx)
+	if err == errAsk {
+		return nil, nil
+	}
+	return all, err
+}
+
+// unseen says whether nothing is known of what is there: how says why.
+func unseen(c afar.Computer) bool { return c.Old || c.Not != "" || !c.Answers && c.Since.IsZero() }
 
 func find(all []afar.Computer, id string, in func(afar.Computer) []wire.Session) (afar.Computer, wire.Session, bool) {
 	for _, c := range all {

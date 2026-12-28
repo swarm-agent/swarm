@@ -108,6 +108,14 @@ func (f *Far) Start(ctx context.Context, c Computer, in wire.AfarThread) (s wire
 	return
 }
 
+func (f *Far) Arrange(ctx context.Context, c Computer, in wire.AfarArrange) (list []wire.Arranged, err error) {
+	err = f.does(ctx, c, func(ctx context.Context, there *client.Client) error {
+		list, err = client.Afar{C: there}.Arrange(ctx, in)
+		return err
+	})
+	return
+}
+
 func (f *Far) AddGoal(ctx context.Context, c Computer, in wire.AfarGoal) (g wire.Goal, err error) {
 	in.Goal.Key = rand.Text()
 	if err = f.does(ctx, c, func(ctx context.Context, there *client.Client) error {

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -63,6 +64,7 @@ type seen struct {
 	goals    []wire.Goal
 	asks     []wire.Question // the open ones
 	projects []wire.Project
+	marks    map[string]bool // what is archived and pinned there
 }
 
 // Computer is one of them at one moment.
@@ -80,6 +82,7 @@ type Computer struct {
 	Projects []wire.Project
 	// Questions are the open ones there. A Swarm from before they existed has none.
 	Questions []wire.Question
+	Marks     map[string]bool // what is archived and pinned, as in core.Marks
 	there     *client.Client
 }
 
@@ -216,7 +219,7 @@ func (f *Far) once(ctx context.Context, p *place, there *client.Client) error {
 func load(ctx context.Context, there *client.Client) (*seen, int64, error) {
 	ctx, end := context.WithTimeout(ctx, loads)
 	defer end()
-	s := &seen{live: true, sessions: map[string]wire.Session{}}
+	s := &seen{live: true, sessions: map[string]wire.Session{}, marks: map[string]bool{}}
 	list, seq, err := there.Sessions(ctx, most) // first: what comes twice does no harm
 	if err != nil {
 		return nil, 0, err
@@ -233,6 +236,15 @@ func load(ctx context.Context, there *client.Client) (*seen, int64, error) {
 	}
 	s.asks = slices.DeleteFunc(asks, func(q wire.Question) bool { return q.Status != wire.QuestionOpen })
 	s.last = seq
+	var set []wire.Setting
+	if err = there.Settings(ctx, &set); err != nil {
+		return nil, 0, err
+	}
+	for _, x := range set {
+		if is, on := x.Mark(); is && on {
+			s.marks[x.Key] = true
+		}
+	}
 	s.projects, err = there.Projects(ctx)
 	return s, seq, err
 }
@@ -246,6 +258,11 @@ func (s *seen) take(e wire.Event) {
 	case e.Question != nil:
 		s.asks = put(s.asks, *e.Question, func(q wire.Question) string { return q.ID })
 		s.asks = slices.DeleteFunc(s.asks, func(q wire.Question) bool { return q.Status != wire.QuestionOpen })
+	case e.Setting != nil:
+		if is, on := e.Setting.Mark(); is {
+			s.marks = maps.Clone(s.marks) // others can still read the one from before
+			s.marks[e.Setting.Key] = on
+		}
 	case e.Project != nil:
 		s.projects = put(s.projects, *e.Project, func(p wire.Project) string { return p.ID })
 	case e.Gone != nil:
@@ -273,7 +290,7 @@ func (f *Far) Computers() (list []Computer) {
 		}
 		c := Computer{ID: p.look.ID, Name: p.look.Name, Old: p.look.Old || p.old, Not: p.not, Words: p.words}
 		if s := p.seen; s != nil && !c.Old && c.Not == "" {
-			c.Answers, c.Since, c.Goals, c.Projects, c.Questions = s.live && p.look.To != nil, s.until, s.goals, s.projects, s.asks
+			c.Answers, c.Since, c.Goals, c.Projects, c.Questions, c.Marks = s.live && p.look.To != nil, s.until, s.goals, s.projects, s.asks, s.marks
 			if !c.Answers && s.live { // it is just being noticed
 				c.Since = time.Now()
 			}
@@ -300,22 +317,42 @@ func (f *Far) Computers() (list []Computer) {
 }
 
 // Messages asks there for messages of a thread or an agent. If no answer comes in time, that is an error.
-func (c Computer) Messages(ctx context.Context, id string, after, limit int) ([]wire.Message, error) {
-	silent := fmt.Errorf("%s does not answer now, so this cannot be read", c.Name)
+func (c Computer) Messages(ctx context.Context, id string, after, limit int) (list []wire.Message, err error) {
+	err = c.asks(ctx, "this cannot be read", func(ctx context.Context) error {
+		list, err = c.there.Messages(ctx, id, after, limit)
+		return err
+	})
+	return
+}
+
+func (c Computer) asks(ctx context.Context, not string, ask func(context.Context) error) error {
+	silent := fmt.Errorf("%s does not answer now, so %s", c.Name, not)
 	if c.there == nil {
-		return nil, silent
+		return silent
 	}
 	in, end := context.WithTimeout(ctx, answers)
 	defer end()
-	list, err := c.there.Messages(in, id, after, limit)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		if no := (*client.Refused)(nil); errors.As(err, &no) {
-			return nil, fmt.Errorf("Swarm on %s says: %s", c.Name, no.Reason)
-		}
-		return nil, silent // the error itself could say more than the name
+	err := ask(in)
+	if err == nil || ctx.Err() != nil {
+		return cmp.Or(ctx.Err(), err)
 	}
-	return list, nil
+	if no := (*client.Refused)(nil); errors.As(err, &no) {
+		if no.Code == 404 && strings.HasPrefix(no.Reason, "GET ") { // it knows no such request
+			return fmt.Errorf("%s needs a newer Swarm for this: the person has to update it", c.Name)
+		}
+		return fmt.Errorf("Swarm on %s says: %s", c.Name, no.Reason)
+	}
+	return silent // the error itself could say more than the name
+}
+
+// Search looks through the threads there. It notes what it finds, as that can be older than all that was known: so it can be read.
+func (f *Far) Search(ctx context.Context, c Computer, text string) (found wire.Found, err error) {
+	err = c.asks(ctx, "nothing was searched there", func(ctx context.Context) error {
+		found, err = c.there.Search(ctx, text)
+		return err
+	})
+	for _, h := range found.Threads {
+		f.knows(c, h.Thread)
+	}
+	return
 }
