@@ -38,6 +38,28 @@ The companion lives in the Swarm on your PC and works from there on every server
 - **What a goal allows** is the same as on the PC, and the server keeps to it: only you put a thread of your own on one, or the companion after you spoke to it. For the companion a goal is no word of yours: work that goes over from one computer to another waits for you.
 - **The app** shows the open goals of all computers above the conversation of the companion, each with its computer, and you can add, change, finish and reopen them there. While a server does not answer, its goals stay in sight, and cannot be changed.
 
+## What it learns by itself
+
+Now and then Swarm goes through what you wrote since the last time and keeps a short list about you: what you are at now, what you do, want and prefer. New things are added, and what is outdated is changed or
+removed, without you asking. You [see it](api.md#what-it-learned), each entry with when and where you wrote it, put it right, have it forgotten, or turn it off.
+
+- **From what.** Only your own messages, in all threads and to the companion, on this computer and on those that it works for. Not what a thread, an agent, a tool, a file or news said, and not a choice that you
+  took, as its words are of who asked. What you write straight to an agent is left out too: its thread writes there the same way, and Swarm keeps no difference. Text that you paste is in your message, and only the model is told to leave it out.
+- **It is not your word.** It is kept apart from what you had it remember, and learning never changes that. If newer words of yours go against one of those notes, the companion is told and asks you. What it learned
+  counts as no answer to a question and as no permission. Swarm refuses it in a message to a thread, a goal, an answer and `remember` if it stands there word for word and you never said it to the companion. Put in other words Swarm
+  cannot know it, and only the companion's rules forbid it. `remember` works for the companion only in a turn that you began.
+- **Who gets it.** Only the companion here, with the first step of each turn. No other computer, no thread, no event and no command of an agent. In a turn that [news](#news) began, what came from another computer than the one
+  that these are about is left out.
+- **Corrected or forgotten** is for good: from then on nothing that you wrote before counts, on no computer, so it cannot come back from the same old words. What you wrote just before that and was not read yet is lost for learning too.
+  A provider that keeps the conversation itself begins with a new one. Your messages stay in their threads, and the companion can still read them there.
+- **Keys and passwords.** A message in which Swarm recognises one is not sent to the model at all, and an entry with one is not kept. This finds the usual forms, not every secret.
+- **When.** Only if you wrote something new, once you have paused for five minutes or after half an hour, at most once an hour and eight times a day over all computers. Each run reads one computer, at most 60 messages and 30,000 bytes.
+  The first run for a computer reads only the newest of the last 30 days and does not wait for the hour. Nothing is read twice, also if you take a server off and add it again.
+- **What holds it back:** your stop of the companion, paused automations, a plan that is used up, and no more runs today. What you wrote waits.
+- **On which model.** The one for checks of commands: the setting `checks`, or else the one for tasks, on low effort and without tools. It gets the list, what is remembered, and your messages. Its cost is counted: `swarm usage --by result` has it as `learn`.
+- **How short.** At most 30 entries of 300 bytes; the oldest goes first. What you are at now goes after seven days without a word of it.
+- **A server** with an older Swarm is left out until it is updated. If you turn learning off on a server, nothing that you write there is learned.
+
 ## Its name
 
 Its name stands as the tag on its threads on every computer. The PC tells the server when it joins and at once after a change, or as soon as the server answers again. So a client that is only on the server shows it too: it is `lead.name` in the session of the companion that rests there. That one keeps its own name for its own conversation, and its threads have it again after taking off. What the companion looks like is not sent: an app shows the character of the companion that you talk to.
@@ -83,6 +105,7 @@ After a kill at either end the same packet comes again with the same number, and
 | Try | What stops it |
 | --- | --- |
 | Have Swarm on the PC pass something on, even only to read | It is known as a command, and refused |
+| Read or change what the companion [learned about you](#what-it-learns-by-itself) | Swarm refuses it. The live stream says only that something changed |
 | Read what the companion was told or said of a server | Swarm on the PC refuses its messages to commands, and leaves them out of the live stream |
 | Get into the running `ssh` | No file leads there, and Linux does not let others open that kind of line. On the server the small part of `swarm` is closed to others too |
 | On the server, use the small part of `swarm` | It is known as a command there: it can look, as at any Swarm, and change nothing |
@@ -91,7 +114,7 @@ After a kill at either end the same packet comes again with the same number, and
 | Go from the server to the PC | Only the PC opens anything |
 | Change the list | Swarm reads the file only when it starts, and writes its own list over it |
 | Join, take the news, take a server off, or have the server's companion work again | Refused, on the PC and on the server |
-| Change the joining in the database | Swarm undoes it, like settings |
+| Change the joining or what was learned in the database | Swarm undoes it, like settings |
 
 `go run ./bench/work person` tries these, except to go from the server to the PC and to change the file of the list.
 

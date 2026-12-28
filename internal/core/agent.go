@@ -172,6 +172,9 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		if learned, err = c.Remembered(context.WithoutCancel(ctx)); err != nil {
 			return err
 		}
+		if err := c.unlearn(s); err != nil {
+			return err
+		}
 	}
 	// Its place to work, if it works in a repository.
 	var bench Bench
@@ -681,6 +684,7 @@ func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, 
 		if blank, forget, err = c.apart(context.WithoutCancel(ctx)); err != nil {
 			return nil, err
 		}
+		forget = max(forget, c.learning().Forgot)
 	}
 	var list []told
 	for rows.Next() {

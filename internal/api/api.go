@@ -213,6 +213,7 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	cards(c, on)
 	companion(c, on, byAgent)
 	goals(c, on, byAgent)
+	learned(c, on, byAgent)
 	questions(c, on, byAgent)
 	afar(c, on)
 	designs(c, on)
@@ -288,6 +289,8 @@ func whose(r *http.Request) string {
 		return ownGoals
 	case "questions":
 		return ownQuestions
+	case "learned":
+		return ownLearned
 	case "designs":
 		return "only the person chooses the character of the companion"
 	case "drawings":

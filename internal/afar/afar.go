@@ -325,6 +325,15 @@ func (c Computer) Messages(ctx context.Context, id string, after, limit int) (li
 	return
 }
 
+// Said asks there what the person wrote.
+func (c Computer) Said(ctx context.Context, in wire.SaidAsked) (s wire.Said, err error) {
+	err = c.asks(ctx, "nothing was read there", func(ctx context.Context) error {
+		s, err = client.Afar{C: c.there}.Said(ctx, in)
+		return err
+	})
+	return
+}
+
 func (c Computer) asks(ctx context.Context, not string, ask func(context.Context) error) error {
 	silent := fmt.Errorf("%s does not answer now, so %s", c.Name, not)
 	if c.there == nil {

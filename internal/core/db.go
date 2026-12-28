@@ -366,6 +366,13 @@ alter table messages add column answers text not null default ''; -- the ID of t
 `, `
 -- Of a message of the companion to a thread: what the person had said to it in that turn. Empty if they did not begin it: see through.go.
 alter table messages add column words text not null default '';
+`, `
+-- What the companion learned about the person by itself, and how far it has read: see learn.go. There is one row.
+create table learned(
+	one integer primary key check(one=1),
+	body text not null -- all of it, as JSON
+);
+insert into learned values(1,'{}');
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

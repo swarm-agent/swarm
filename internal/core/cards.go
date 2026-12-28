@@ -605,15 +605,8 @@ func (c *Core) Remember(ctx context.Context, more, less []string) (list []string
 		return nil, err
 	}
 	err = c.write(ctx, nil, func(t *Tx) error {
-		list = nil
-		var value string
-		switch err := t.row("select coalesce((select value from settings where key=?),'[]')", remembered).Scan(&value); {
-		case err != nil:
+		if list, err = t.remembered(); err != nil {
 			return err
-		default:
-			if err := json.Unmarshal([]byte(value), &list); err != nil {
-				return err
-			}
 		}
 		if list, err = take("the memory", list, less); err != nil {
 			return err

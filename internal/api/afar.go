@@ -74,6 +74,13 @@ func afar(c *core.Core, on func(pattern string, f func(r *http.Request) (any, er
 		}
 		return c.News(r.Context(), in)
 	})
+	on("POST /v1/afar/said", func(r *http.Request) (any, error) {
+		var in wire.SaidAsked
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		return c.SaidAfar(r.Context(), in)
+	})
 	on("POST /v1/afar/leave", func(r *http.Request) (any, error) {
 		var in wire.NewsAsked
 		if err := body(r, &in); err != nil {
@@ -106,7 +113,7 @@ func beyond(r *http.Request) bool {
 	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
-		return strings.HasPrefix(r.URL.Path+"/", "/v1/computers/") || r.FormValue("draws") != ""
+		return strings.HasPrefix(r.URL.Path+"/", "/v1/computers/") || strings.HasPrefix(r.URL.Path+"/", "/v1/learned/") || r.FormValue("draws") != ""
 	case http.MethodPost:
 		return !strings.HasPrefix(r.URL.Path, "/v1/afar/")
 	}

@@ -8,6 +8,9 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 
 	"swarm/internal/afar"
 	"swarm/internal/core"
@@ -68,6 +71,25 @@ func (d *Desk) Open(ctx context.Context, c *core.Core, chat wire.Session) (core.
 	return b, err
 }
 
+// Others and Said are for learning about the person: see internal/core/learn.go.
+func (d *Desk) Others() (list [][2]string) {
+	for _, c := range d.far.Computers() {
+		if c.Answers {
+			list = append(list, [2]string{c.ID, c.Name})
+		}
+	}
+	return
+}
+
+func (d *Desk) Said(ctx context.Context, computer string, in wire.SaidAsked) (wire.Said, error) {
+	for _, c := range d.far.Computers() {
+		if c.ID == computer {
+			return c.Said(ctx, in)
+		}
+	}
+	return wire.Said{}, errors.New("this computer is no longer in the list")
+}
+
 func (b *bench) Branch() string         { return "" }
 func (b *bench) System() string         { return b.system }
 func (b *bench) Tools() []provider.Tool { return tools.Offer(b.can) }
@@ -80,9 +102,52 @@ func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
 	if err := b.astray(ctx, call); err != nil {
 		return provider.Result{ID: call.ID, Name: call.Name, Text: err.Error(), Failed: true, Afar: true}
 	}
+	if err := b.borrowed(ctx, call); err != nil {
+		return provider.Result{ID: call.ID, Name: call.Name, Text: err.Error(), Failed: true}
+	}
 	r := tools.Run(ctx, b.can, b, call)
 	r.Afar = b.afield
 	return r
+}
+
+// borrowed refuses what would make a thing that the companion learned by itself look like the word of the person: threads, goals and
+// what is remembered count as that later, see SaidBefore in the core. It finds what is there word for word. The rest is in the rules.
+func (b *bench) borrowed(ctx context.Context, call provider.Call) error {
+	if b.chat.Kind != wire.Companion {
+		return nil
+	}
+	switch call.Name {
+	case "remember":
+		if theirs, _, err := b.core.Begun(ctx, false); err != nil {
+			return err
+		} else if !theirs {
+			return errors.New("the person did not begin this turn. What is remembered of them changes only when they say so to you")
+		}
+	case "start_thread", "write_thread", "add_goal", "change_goal", "finish_goal", "answer_question":
+	default:
+		return nil
+	}
+	var in map[string]any
+	json.Unmarshal(call.Input, &in) // what it cannot read the tool refuses
+	delete(in, "forget")
+	var texts []string
+	for _, v := range in {
+		switch v := v.(type) {
+		case string:
+			texts = append(texts, v)
+		case []any:
+			for _, x := range v {
+				if s, ok := x.(string); ok {
+					texts = append(texts, s)
+				}
+			}
+		}
+	}
+	item, err := b.core.Borrowed(ctx, texts...)
+	if err == nil && item != "" {
+		err = fmt.Errorf("nothing was done: this has something that you learned by yourself, %q, and it would count as the word of the person there. Leave it out, or ask them first if it matters", item)
+	}
+	return err
 }
 
 func (b *bench) Resume(context.Context, func(string) ([]provider.Call, error)) error { return nil }

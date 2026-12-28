@@ -53,7 +53,7 @@ func (c *Core) hold(st map[string]*sql.Stmt) bool {
 	return c.begin(&Tx{conn: c.w, st: st}) == nil
 }
 
-// undo puts the settings, the goals, the open questions, the designs and the joinings back, removes messages that Swarm did not write, and lets every command
+// undo puts the settings, the goals, the open questions, the designs, what was learned and the joinings back, removes messages that Swarm did not write, and lets every command
 // that waited or was just answered wait for the person.
 func (c *Core) undo(t *Tx) error {
 	log.Print("another program wrote to the database of Swarm: messages, answers, settings, goals, questions, designs and joinings from it are undone")
@@ -70,7 +70,7 @@ func (c *Core) undo(t *Tx) error {
 		}
 	}
 	c.mu.Lock()
-	set := maps.Clone(c.set)
+	set, learned := maps.Clone(c.set), c.learned
 	c.mu.Unlock()
 	for k, v := range set {
 		if _, err := t.exec("insert into settings values(?,?)", k, v); err != nil {
@@ -98,7 +98,10 @@ func (c *Core) undo(t *Tx) error {
 	if err := c.returnBonds(t); err != nil {
 		return err
 	}
-	go c.tell("Something changed Swarm's database", "It was not Swarm, and could be a command of an agent. Messages, answers, settings, goals, questions, the companion's character and whom it works for are undone.")
+	if _, err := t.exec("insert or replace into learned values(1,?)", learned); err != nil {
+		return err
+	}
+	go c.tell("Something changed Swarm's database", "It was not Swarm, and could be a command of an agent. Messages, answers, settings, goals, questions, the companion's character, what it learned and whom it works for are undone.")
 	return nil
 }
 
@@ -119,8 +122,8 @@ func (c *Core) readSettings() error {
 	return rows.Err()
 }
 
-// keep notes settings, goals, open questions, designs and joinings that were saved.
-func (c *Core) keep(set []wire.Setting, goals []goalRow, questions []questionRow, designs []wire.Design, b *bonds) {
+// keep notes settings, goals, open questions, designs, joinings and what was learned, once that is saved.
+func (c *Core) keep(set []wire.Setting, goals []goalRow, questions []questionRow, designs []wire.Design, b *bonds, learned string) {
 	for _, g := range goals {
 		c.kept[g.ID] = g
 	}
@@ -139,6 +142,9 @@ func (c *Core) keep(set []wire.Setting, goals []goalRow, questions []questionRow
 	}
 	if b != nil {
 		c.bonds = *b
+	}
+	if learned != "" {
+		c.learned = learned
 	}
 }
 

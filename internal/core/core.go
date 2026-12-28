@@ -80,6 +80,8 @@ type Core struct {
 	later   map[string]*Live  // who begins after that
 	quiet   map[string]bool   // agents that only wait
 	voices  sync.WaitGroup    // who is heard or spoken to now
+	learned string            // see learn.go; only the writer changes it
+	learns  sync.WaitGroup    // ends when nothing is learned any more
 
 	// Deliver gets something when work went into a branch, or when the delivering of a project
 	// was changed; see delivery.go.
@@ -125,7 +127,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 		r.Close()
 		return nil, err
 	}
-	if err = errors.Join(c.readSettings(), c.readGoals(), c.readQuestions(), c.readDesigns(), c.readBonds()); err != nil {
+	if err = errors.Join(c.readSettings(), c.readGoals(), c.readQuestions(), c.readDesigns(), c.readBonds(), c.readLearned()); err != nil {
 		wdb.Close()
 		r.Close()
 		return nil, err
@@ -139,8 +141,10 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 		c.counts.Working = -1 // so that clients that come back hear of them
 		err = c.write(context.Background(), nil, func(t *Tx) (err error) {
 			t.recount = true
-			c.companion, err = t.makeCompanion()
-			return err
+			if c.companion, err = t.makeCompanion(); err != nil {
+				return err
+			}
+			return t.dateNotes()
 		})
 	}
 	if err != nil {
@@ -161,6 +165,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	go c.late()
 	go c.again()
 	go c.attend()
+	c.learns.Go(c.learn)
 	return c, nil
 }
 
@@ -184,6 +189,7 @@ func (c *Core) Close() {
 		<-r.done
 	}
 	c.voices.Wait()
+	c.learns.Wait()
 	if err := c.hub.savePartials(); err != nil {
 		log.Printf("save half-written text: %v", err)
 	}
@@ -519,6 +525,9 @@ func (c *Core) Send(ctx context.Context, session string, in wire.NewMessage) (m 
 	seen := ""
 	if session == c.companion {
 		seen = c.desk.Seen() // before it is saved: what comes in between they did not know
+		if seen == "" && c.learnedAfar() {
+			seen = "{}" // it is told of others all the same: see apart
+		}
 	}
 	err = c.write(ctx, nil, func(t *Tx) error {
 		if in.Key != "" {
@@ -691,6 +700,9 @@ func (c *Core) SetSetting(ctx context.Context, s wire.Setting) error {
 	if err := c.checkSetting(ctx, s); err != nil {
 		return err
 	}
+	if s.Key == wire.Learning && c.learnsNow() == (string(s.Value) == "true") {
+		return nil // what waits to be read stays
+	}
 	var free []string
 	err := c.write(ctx, nil, func(t *Tx) (err error) {
 		if s.Key == wire.Permissions && bypasses(s.Value) {
@@ -732,6 +744,14 @@ func (c *Core) checkSetting(ctx context.Context, s wire.Setting) error {
 			return err
 		}
 		return noSecret(list...)
+	case wire.Learning:
+		var on *bool
+		if err := into(&on); err != nil {
+			return err
+		}
+		if on == nil {
+			return refuse("the setting %q is true or false", s.Key)
+		}
 	case wire.Permissions:
 		var v string
 		if err := into(&v); err != nil {
@@ -828,8 +848,13 @@ func (t *Tx) setting(s wire.Setting) error {
 	if err := t.event(wire.Event{Setting: &s}); err != nil {
 		return err
 	}
-	if s.Key == wire.CompanionName {
+	switch s.Key {
+	case wire.CompanionName:
 		return t.named(s.Value)
+	case remembered:
+		return t.dateNotes()
+	case wire.Learning:
+		return t.turned()
 	}
 	if s.Key != "orchestrator" && s.Key != wire.InUse {
 		return nil

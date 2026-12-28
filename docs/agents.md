@@ -127,7 +127,7 @@ This is about Swarm being killed. If the power fails, what a command did in the 
 
 ## Who speaks
 
-A command of an agent can ask Swarm how things are, except for the [goals](api.md#goals) of the person, the [questions](api.md#questions) and what the companion says. It can change nothing there, with Auto and with Bypass: write to a
+A command of an agent can ask Swarm how things are, except for the [goals](api.md#goals) of the person, the [questions](api.md#questions), what the companion says and what it [learned](api.md#what-it-learned). It can change nothing there, with Auto and with Bypass: write to a
 chat, a task or the companion, start or stop an agent, answer a command or a question that waits, or change a setting. This also holds for the
 command `swarm`, and for what a command leaves running. There is no key or password that it could copy:
 
@@ -139,7 +139,7 @@ command `swarm`, and for what a command leaves running. There is no key or passw
   names that begin with `app-`, and those are let in.
 - **Other computers.** A command cannot even look at them through this Swarm: all of `/v1/computers` is refused. Nor can it pass for the companion of another computer: all below `/v1/afar` is refused too. See [companion.md](companion.md).
 - **The database.** While Swarm runs, another program that wants to write hears `database is locked`. One that tries until it gets in between two
-  changes is noticed at once: its messages, answers, settings, goals, questions, the character and name of the companion and for whom it works are undone, and the person gets a notification. See `internal/core/own.go`.
+  changes is noticed at once: its messages, answers, settings, goals, questions, the character and name of the companion, what it learned and for whom it works are undone, and the person gets a notification. See `internal/core/own.go`.
 
 A Swarm that an agent starts in a folder of its own, such as for a test, takes that agent's commands for its person.
 

@@ -50,24 +50,30 @@ func (b bill) save(t *Tx) error {
 	return nil
 }
 
-// newJudge makes the judge that asks the model for tasks, on its lowest effort. The
+// light is for what is asked beside the work: the model for tasks, on its lowest effort. The
 // setting "checks" names another one.
+func (c *Core) light(ctx context.Context) (wire.Agent, error) {
+	a, err := c.agent(ctx, "checks")
+	if err == nil && a.Model == "" {
+		a, err = c.agent(ctx, "tasks")
+	}
+	if err == nil && a.Model == "" {
+		a, err = c.recommended(ctx, "tasks")
+	}
+	a.Effort = ""
+	if m, ok := c.providers.Model(ctx, a.Model); err == nil && ok && slices.Contains(m.Efforts, "low") {
+		a.Effort = "low"
+	}
+	return a, err
+}
+
+// newJudge makes the judge of commands.
 func (c *Core) newJudge() *permit.Judge {
 	return permit.NewJudge(func(system string) (provider.Chat, string, error) {
 		ctx := context.Background()
-		a, err := c.agent(ctx, "checks")
-		if err == nil && a.Model == "" {
-			a, err = c.agent(ctx, "tasks")
-		}
-		if err == nil && a.Model == "" {
-			a, err = c.recommended(ctx, "tasks")
-		}
+		a, err := c.light(ctx)
 		if err != nil {
 			return nil, "", err
-		}
-		a.Effort = ""
-		if m, ok := c.providers.Model(ctx, a.Model); ok && slices.Contains(m.Efforts, "low") {
-			a.Effort = "low"
 		}
 		chat, err := c.providers.Open(ctx, provider.Setup{Model: a.Model, Effort: a.Effort, System: system})
 		return chat, a.Model, err

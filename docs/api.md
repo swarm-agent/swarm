@@ -1,7 +1,7 @@
 # Swarm API
 
 HTTP over the socket `~/.swarm/swarm.sock`. Only the same user can open it, so
-there is no key. A command of an agent is only answered with `GET`, and not for goals, questions, other computers and what the companion says: see [Who speaks](agents.md#who-speaks). Bodies and answers are JSON. Times are milliseconds since 1970.
+there is no key. A command of an agent is only answered with `GET`, and not for goals, questions, other computers, what the companion says and what it learned about the person: see [Who speaks](agents.md#who-speaks). Bodies and answers are JSON. Times are milliseconds since 1970.
 
     curl --unix-socket ~/.swarm/swarm.sock http://swarm/v1/status
 
@@ -11,6 +11,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/companion` | the companion, how many work and how many wait for the person; see [The companion](#the-companion) |
 | `GET /v1/goals?limit=100`, `POST /v1/goals`, `PATCH /v1/goals/{id}` | what the person wants to get done; see [Goals](#goals) |
 | `GET /v1/questions?limit=100`, `POST /v1/questions/{id}/answer` `{key, choice}` or `{key, text}` | what is asked, and the person's answer; see [Questions](#questions) |
+| `GET /v1/learned`, `PATCH`, `DELETE /v1/learned/{id}` | what the companion learned about the person by itself, and how the person puts that right or has it forgotten; see [What it learned](#what-it-learned) |
 | `GET /v1/designs`, `POST /v1/designs` `{text}` or `{id}` | the character of the companion and the last ones before it; see [Its character](#its-character) |
 | `GET /v1/sessions?limit=100` | sessions without the companion, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
 | `GET /v1/sessions/awake` | all sessions without the companion that work, or whose finished work cannot go in yet, however old they are: one that waits for an OK can be older than the 1,000 of the list |
@@ -92,6 +93,7 @@ The companion of another computer does this here. Each of its requests has the h
 | --- | --- |
 | `POST /v1/afar/join` `{by, name, number, new}` | works for this Swarm from now on, and returns `{number, packet, words}`, or `{why}` if it does not: `other`, `ended` or `own`. `name` is what the person calls it. Asked again it changes only that. `number` is that of the joining it knows of, and `new` says that it never asked before |
 | `POST /v1/afar/news` `{by, number, saved, next}` | drops the news up to `saved`, and with `next` returns what happened since: `{packet, text, wake}`, or `{}`. Until they are saved the same come again |
+| `POST /v1/afar/said` `{by, number, after, within}` | what the person wrote in chats and to the companion here after the message `after`, or the newest of it with 0, and not longer ago than `within` milliseconds: `{swarm, now, last, list}`, each with `thread`, `n`, `at` and `text`. At most 60 messages and about 30,000 bytes, long ones cut, and those with a key or a password left out. `last` is the next `after`. It is for [learning](companion.md#what-it-learns-by-itself); while the setting `learning` is `false` here, `list` is empty |
 | `POST /v1/afar/leave` `{by, number, saved}` | no longer works for this Swarm: the own companion does again |
 | `POST /v1/afar/threads` `{by, number, word, news, seen, key, title, text, goal, minutes, words}` | begins a thread, and returns its session. `words` is what the person said to that companion in this turn, if they began it: only then the thread can make [automations](#automations). Send it only if the joining said `words`: an older Swarm refuses it. `goal` is the ID of an open goal here |
 | `POST /v1/afar/threads/{id}/messages` `{by, number, word, news, seen, key, text, words}` | writes to a thread. `words` is as above |
@@ -270,6 +272,7 @@ Each `data` line is one update. Apply `text` first, then `events`.
   - `goal`: the goal as it is now, after each change of it; see [Goals](#goals).
   - `question`: the question as it is now, after each change of it; see [Questions](#questions). Commands of agents do not get it.
   - `design`: the companion wears this character now; see [Its character](#its-character).
+  - `learned`: `true` when what the companion learned has changed, and never what it is: get `GET /v1/learned` again.
   - `counts`: how many work and wait now, whenever that changes; see [The companion](#the-companion).
 - `reset`: you are too far behind (changes are kept for 7 days). Load
   everything again and go on from this update's `id`.
@@ -319,7 +322,7 @@ not what was said in its thread.
 
 With Auto, a model's look at a command of an agent is counted too: as a step of that session with
 the `result` `check` and a number below zero. So are the notes that make a [long conversation](providers.md#a-conversation-that-gets-too-long)
-shorter for the model, with the `result` `shorter`. The messages here always stay whole.
+shorter for the model, with the `result` `shorter`. And so is each run in which the companion [learns](#what-it-learned) about the person, with `learn`. The messages here always stay whole.
 
 Each time of hearing or speaking is one too, with the `result` `hear` or `speak` and no `session`. Split by `kind` it is `voice`. It has `sound_ms`, and
 `characters` if it was spoken. Tokens are there if the service counts them.
@@ -479,6 +482,27 @@ What the person stopped rests until they say otherwise. A goal never allows a ri
 A goal has only threads of its own Swarm. The companion of another computer has [requests of its own](#from-another-computer) for them, with the same limits.
 
 Commands of agents can neither read nor change goals with these requests.
+
+### What it learned
+
+The companion [learns by itself](companion.md#what-it-learns-by-itself) from what the person writes. This is for the person's own page of it:
+
+    GET /v1/learned
+    {"seq": 812, "on": true, "items": [{"id": "l…", "about": "prefers", "text": "Prefers small commits", "at": 1798451885179, "thread": "s…", "message": 12,
+      "computer": "c…", "name": "box"}], "runs": 2, "most": 8, "last": 1798451890000, "cost_nanos": 41000000}
+
+- `about` is `now` (what they are at these days), `does`, `wants` or `prefers`. The items come with the newest words first, at most 30, each with at most 300 bytes.
+- `at`, `thread` and `message` say when and where they last wrote what it was learned from. `computer` is the ID in `/v1/computers` and `name` what that one was called; both are missing for
+  this one. Open the thread there, or say only the name if it is no longer in the list.
+- With `note`, newer words seem to go against that entry of the setting `remembered`, and `text` is what they say. The companion is told so and asks. The item goes when the note is changed or removed.
+- `PATCH` `{"text": "…"}` puts one right and returns it, with `corrected`, the time. `DELETE` forgets one. After either, nothing that the person wrote before it is read for learning any more.
+- `PUT /v1/settings/learning` `false` turns it off, and `true` on again. Without the setting it is on. While it is off nothing is learned and the companion is not told the list, which stays here until it is forgotten.
+- `held` says why nothing is learned now, for the person. `runs` is how many there were today, of at most `most`, and `last` when the last one began. `failed` is why that one learned nothing.
+- `cost_nanos` is the list price of all runs so far, and `unpriced` how many are missing in it. In the [usage](#usage-and-cost) they have the `result` `learn`, and belong to the session of the companion.
+- The event `learned` says that something changed. Follow from `seq`, and load it all again.
+
+These are the companion of this Swarm only. Ask the Swarm whose companion works: one that rests keeps its own list, learns nothing and says so in `held`. Commands of agents and the
+companion of another computer are refused, also `GET`. A Swarm from before answers 404: then show nothing of it.
 
 ### Questions
 

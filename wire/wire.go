@@ -368,6 +368,7 @@ type Event struct {
 	Question    *Question    `json:"question,omitempty"`
 	Design      *Design      `json:"design,omitempty"` // the companion wears it now
 	Counts      *Counts      `json:"counts,omitempty"`
+	Learned     bool         `json:"learned,omitempty"` // what the companion learned has changed: only that, as events go to everybody
 	Gone        *Gone        `json:"gone,omitempty"`
 }
 
@@ -416,7 +417,7 @@ type Tokens struct {
 
 // Step is one finished step of an agent: one answer of a model. Every total is a sum
 // of these. What is asked beside them counts as one too: a check of a command with the result
-// "check", and the notes that make a long conversation shorter with Shorter.
+// "check", and the notes that make a long conversation shorter with Shorter, and learning about the person with Learn.
 type Step struct {
 	Session string `json:"session"`
 	N       int    `json:"n"` // below zero for what was asked beside the steps
@@ -424,7 +425,7 @@ type Step struct {
 	Model   string `json:"model"`            // what was asked for
 	Served  string `json:"served,omitempty"` // the one that answered, if the provider says so
 	Place   string `json:"place"`            // the computer it ran on
-	Result  string `json:"result"`           // ok, failed, stopped, check, shorter, hear or speak
+	Result  string `json:"result"`           // ok, failed, stopped, check, shorter, learn, hear or speak
 	Paid    string `json:"paid,omitempty"`   // plan or money; empty if it is not known
 	Started int64  `json:"started"`
 	Ended   int64  `json:"ended"`

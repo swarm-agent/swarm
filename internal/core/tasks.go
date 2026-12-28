@@ -23,6 +23,9 @@ type Desk interface {
 	Elsewhere(only string) string
 	// Seen says for each of them how far it is known, as the person speaks now: see Word. It is empty if there are none.
 	Seen() string
+	// Others gives the ID and the name of those that answer now, and Said asks one what the person wrote there: see learn.go.
+	Others() [][2]string
+	Said(ctx context.Context, computer string, in wire.SaidAsked) (wire.Said, error)
 }
 
 // StartTask makes a task and starts its agent. Both are saved in one go, so a

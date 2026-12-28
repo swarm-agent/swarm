@@ -73,7 +73,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `bench/finished` | how often the app is wrong about whether somebody has finished speaking and whether a sound is a voice, and how long that takes, with made speech |
 | `bench/claudecode` | breaks the connection of Claude Code on purpose, and looks at what the companion still knows after its conversation got too long, and that it forgets other computers when news began the turn (`apart`); free |
 | `docs/api.md` | the API for client authors |
-| `docs/companion.md` | one companion for all computers: how Swarm holds the connections to servers, what the companion sees and does there, its goals and name there, joining and news, and what is left open |
+| `docs/companion.md` | one companion for all computers: how Swarm holds the connections to servers, what the companion sees and does there, what it learns about you by itself, its goals and name there, joining and news, and what is left open |
 | `docs/avatar.md` | how to write a character for the companion, and what is checked |
 | `docs/merging.md` | how finished work gets into your branch, and when it does not |
 | `docs/delivering.md` | how checked work gets to a remote, and what an agent could still do |

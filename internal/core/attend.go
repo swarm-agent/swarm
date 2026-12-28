@@ -526,8 +526,16 @@ func (c *Core) all(ctx context.Context, learned []string) (knowledge, error) {
 		return k, err
 	}
 	now, err := c.Remembered(ctx)
-	if err == nil && !slices.Equal(now, learned) {
-		k.text = strings.TrimSuffix(k.text, provider.StateEnds) + "About the person, in place of what your rules say:\n- " + cmp.Or(strings.Join(now, "\n- "), "(nothing)") + "\n" + provider.StateEnds
+	if err != nil {
+		return k, err
+	}
+	more := ""
+	if !slices.Equal(now, learned) {
+		more = "About the person, in place of what your rules say:\n- " + cmp.Or(strings.Join(now, "\n- "), "(nothing)") + "\n"
+	}
+	itself, err := c.tellLearned(ctx, now)
+	if more += itself; more != "" {
+		k.text = strings.TrimSuffix(k.text, provider.StateEnds) + more + provider.StateEnds
 	}
 	return k, err
 }

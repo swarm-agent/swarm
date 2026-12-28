@@ -10,7 +10,7 @@ one file for each group.
 ## What it knows
 
 Every chat starts with all project cards, all environment cards, and what the person
-wants remembered. Nothing else is saved from one chat to the next.
+wants remembered. Nothing else is saved from one chat to the next. What [the companion learned by itself](companion.md#what-it-learns-by-itself) no chat is told.
 
 - A **project** has a name, nicknames, one sentence about it, its folders, and notes:
   what an agent has to know and cannot see in the code. Every task gets the notes.
@@ -180,4 +180,4 @@ counts only if every case could be run.
 
 - A shell for the Orchestrator, with the permissions Auto and Bypass.
 - Tasks on servers.
-- Saving what it learns without being told, beyond names and facts about projects.
+- Saving what a chat learns without being told, beyond names and facts about projects. The companion does.
