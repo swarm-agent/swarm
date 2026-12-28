@@ -40,7 +40,8 @@ const (
 
 func (t *Tx) note(thread, what string) error {
 	t.happened = true
-	_, err := t.exec("insert into tidings values(?,?,?) on conflict do nothing", thread, what, t.now)
+	// One that the companion of another computer began is not for this one.
+	_, err := t.exec(`insert into tidings select id,?,? from sessions where id=? and lead not like '%"afar":%' on conflict do nothing`, what, t.now, thread)
 	return err
 }
 
@@ -527,8 +528,11 @@ func (c *Core) state(ctx context.Context) (k knowledge, err error) {
 			return k, err
 		}
 		to := &theirs
-		if th.Lead != nil {
+		led := th.Lead != nil && th.Lead.Afar != ""
+		if th.Lead != nil && !led {
 			to = &yours
+		} else if led && len(works[th.ID]) == 0 && !on[th.ID] {
+			continue
 		}
 		still, moves := threadLine(th, works[th.ID], th.Cost+cost, int64(th.Unpriced)+unpriced)
 		if on[th.ID] {
@@ -609,7 +613,9 @@ func threadLine(th sessionRow, busy []sessionRow, cost, unpriced int64) (still, 
 	if len(busy) > 0 && th.halted > 0 {
 		still += "; the person stopped it, and this still goes on"
 	}
-	if th.Lead != nil && th.Lead.Taken > 0 {
+	if th.Lead != nil && th.Lead.Afar != "" {
+		still += "; begun by the companion of another computer of the person: it is not yours"
+	} else if th.Lead != nil && th.Lead.Taken > 0 {
 		still += "; the person took it over, so it is theirs and you only read it"
 	} else if th.Lead != nil && !th.Lead.Started {
 		still += "; the person's own, where they had you write"

@@ -76,8 +76,24 @@ this is refused for commands of agents, also `GET`.
 - `address` and `why` are for the person alone: they are in no event and no log, and no model may read them.
 - If there is no connection the answer is 503, and nothing was asked. If it is lost before the answer, this connection ends without one: then nobody knows whether it was done.
 - `id` belongs to one list. `/v1/computers` of a server cannot be reached through this one.
-- The companion looks at these computers too, only with `GET`, and only in a turn in which the person wrote to it. It is told their names and never an `address`: see [What the companion sees](companion.md#what-the-companion-sees-built). What happens there wakes nobody here.
+- The companion looks at these computers too, and does there what is [below](#from-another-computer), only in a turn in which the person wrote to it. It is told their names and never an `address`: see [What the companion sees](companion.md#what-the-companion-sees-built). What happens there wakes nobody here.
 - A Swarm from before answers 404. Then the app starts `swarm hold`, which has only these requests, on a socket that answers nobody but the program that started it.
+
+### From another computer
+
+The companion of another computer does this here. Each of its requests has the header `Swarm-Asks: companion`. With that, all but `GET` and these is refused, so also answers, settings, keys and messages of the person. Commands of agents are refused here too.
+
+| Request | What it does |
+| --- | --- |
+| `POST /v1/afar/threads` `{by, word, seen, key, title, text, minutes}` | begins a thread, and returns its session |
+| `POST /v1/afar/threads/{id}/messages` `{by, word, seen, key, text}` | writes to a thread |
+| `POST /v1/afar/threads/{id}/stop` `{by, word, seen}` | stops a thread with its tasks |
+| `POST /v1/afar/threads/{id}/lead` `{by, word, seen}` | takes back a thread that the person took over. The other Swarm has made sure of their words |
+
+- `by` is the ID of that companion, and `word` the number of the person's message to it for which it does this. Without a `word` nothing is done.
+- `seen` is the `seq` of the last event from here that it had when the person said that. If the person wrote in the thread or stopped it later, they did not speak of that yet, and it is refused as for [the companion](#the-companion) here. A thread that it began itself needs that only after a stop, or to take it back.
+- At most five messages go to a thread for one `word`. The same `key` does it once.
+- A thread that it began has its ID as `afar` in `lead`, beside `started`. The companion here does not hear of it and does not lead it. Its messages have the role `companion`.
 
 ## Connecting a provider
 
@@ -344,7 +360,7 @@ limit for plans or money at the provider that it uses. Then `held` in `GET /v1/c
   `POST /v1/sessions/{id}/answer` by the person allows it.
 
 **In a thread.** A chat that the companion began has `"lead": {"started": true}`, and `stopped` in it after the person stopped the chat, see "A stop" below. `asked` is in a
-chat of the person's own in which they had it write, until that has ended. `taken` is below. More can be in `lead` later.
+chat of the person's own in which they had it write, until that has ended. `taken` is below. `afar` is there if [the companion of another computer](#from-another-computer) began it. More can be in `lead` later.
 What the companion wrote has the role `companion` in place of `user`, with the `text` as it wrote it. The model is told that this is
 what to do, but not the person's word or permission. Tasks that the chat starts because of it get it as the words of the companion.
 Such a message never answers a risky command: only `POST /v1/sessions/{id}/answer` does.

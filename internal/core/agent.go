@@ -611,6 +611,13 @@ func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, 
 		return nil, err
 	}
 	defer rows.Close()
+	var blank map[int]bool
+	forget := 0
+	if s.Kind == wire.Companion {
+		if blank, forget, err = c.apart(context.WithoutCancel(ctx)); err != nil {
+			return nil, err
+		}
+	}
 	var list []told
 	for rows.Next() {
 		var m told
@@ -623,7 +630,9 @@ func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, 
 		if err := rows.Scan(&n, &m.Role, &m.Text, &by, &state, &asked, &at, &m.step, &k.spoken, &k.goesOn, &k.cutAt); err != nil {
 			return nil, err
 		}
-		m.by = m.Role
+		if m.by = m.Role; blank[n] {
+			m.Text = leftOut
+		}
 		if m.Role == update || m.Role == wire.Companion || m.Role == provider.User && talks(s.Kind) {
 			// A chat plans by the clock. The time is part of the message, not of the
 			// system prompt, so what the provider has cached stays valid.
@@ -650,7 +659,7 @@ func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, 
 		for _, k := range calls {
 			m.Calls = append(m.Calls, provider.Call{ID: k.ID, Name: k.Name, Input: k.Input})
 		}
-		if provider.Same(by, s.Model) {
+		if provider.Same(by, s.Model) && n >= forget {
 			m.State = state
 		}
 		if m.Text != "" || m.State != nil || m.Calls != nil {

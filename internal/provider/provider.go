@@ -121,6 +121,7 @@ type Result struct {
 	ID, Name string // of the call
 	Text     string
 	Failed   bool
+	Afar     bool // it has something from another computer: see internal/core/afar.go
 	// Pictures come after the text, as a part of the answer and never as a word of the person. A provider only gets
 	// some for a model that has Model.Pictures.
 	Pictures []Picture

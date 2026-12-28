@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"unicode"
@@ -38,6 +39,17 @@ const (
 	mostAlone    = 5
 	mostTogether = 60 // minutes for a thread with its tasks, if nobody says another number
 	mostNamed    = 20 // letters of its name
+)
+
+// What it hears when Swarm refuses something.
+const (
+	sayEnough   = "you wrote to the thread %s %d times since the person last said something, and that is the most. Now it is for them: tell them how it stands and what they have to decide"
+	sayTaken    = "the person took over the thread %s by writing there, so it is theirs and you can only read it. That ends when they give it back, or tell you to go on with it: then use lead_thread first"
+	sayStopped  = "the person stopped the thread %s, so it goes on only if they say so to you after that"
+	sayTheirs   = "the thread %s is the person's own, and they did not ask you now to do something there, or wrote there or stopped it since. You can only read it"
+	sayNotBegun = "you did not begin the thread %s: it is the person's own"
+	sayNotSaid  = "the person took over the thread %s, and they said nothing to you in this turn since they last did something there. It is theirs until they give it back or tell you to go on with it"
+	sayNotWords = "these are not words that the person said to you now. Give those with which they told you to go on with the thread, word for word. If they did not, it stays theirs"
 )
 
 // unnamed is what the companion is called until the person gives it a name.
@@ -211,6 +223,17 @@ func (t *Tx) thread(id string) (sessionRow, error) {
 
 // StartThread makes a chat for the companion, with its first message, all in one go.
 func (c *Core) StartThread(ctx context.Context, in wire.NewThread) (wire.Session, error) {
+	return c.startThread(ctx, in, &wire.Lead{Started: true}, func(t *Tx, id string) error {
+		if err := t.mayBegin(c.companion); err != nil {
+			return err
+		}
+		_, err := t.says(c.companion, id, "", in.Text)
+		return err
+	})
+}
+
+// startThread makes a thread for whoever leads it. says writes the first message, if that may be.
+func (c *Core) startThread(ctx context.Context, in wire.NewThread, lead *wire.Lead, says func(*Tx, string) error) (wire.Session, error) {
 	if strings.TrimSpace(in.Text) == "" {
 		return wire.Session{}, refuse("the message has no text")
 	}
@@ -225,13 +248,10 @@ func (c *Core) StartThread(ctx context.Context, in wire.NewThread) (wire.Session
 		return wire.Session{}, err
 	}
 	s, err := c.create(ctx, wire.NewSession{Key: in.Key, Kind: wire.Chat, Title: title, Model: in.Model, Effort: in.Effort}, "", func(t *Tx, id string) error {
-		if err := t.mayBegin(c.companion); err != nil {
-			return err
-		}
 		if _, err := t.exec("update sessions set minutes=? where id=?", cmp.Or(in.Minutes, mostTogether), id); err != nil {
 			return err
 		}
-		if _, err := t.change(id, func(s *sessionRow) error { s.Lead = &wire.Lead{Started: true}; return nil }); err != nil {
+		if _, err := t.change(id, func(s *sessionRow) error { s.Lead = lead; return nil }); err != nil {
 			return err
 		}
 		if in.Goal != "" {
@@ -239,8 +259,7 @@ func (c *Core) StartThread(ctx context.Context, in wire.NewThread) (wire.Session
 				return err
 			}
 		}
-		_, err := t.says(c.companion, id, "", in.Text)
-		return err
+		return says(t, id)
 	})
 	if err != nil {
 		return s, err
@@ -289,7 +308,7 @@ func (c *Core) WriteThread(ctx context.Context, id string, in wire.NewMessage) (
 		if n, err := t.saidTo(c.companion, id); err != nil {
 			return err
 		} else if n >= mostSaid {
-			return refuse("you wrote to the thread %s %d times since the person last said something, and that is the most. Now it is for them: tell them how it stands and what they have to decide", id, n)
+			return refuse(sayEnough, id, n)
 		}
 		if s.Lead == nil {
 			if _, err := t.change(id, func(s *sessionRow) error { s.Lead = &wire.Lead{Asked: true}; return nil }); err != nil {
@@ -305,13 +324,17 @@ func (c *Core) WriteThread(ctx context.Context, id string, in wire.NewMessage) (
 // StopThread stops a thread with its tasks for the companion. It looks before each round whether it
 // may, as a message of the person lets the thread work again.
 func (c *Core) StopThread(ctx context.Context, id string) (wire.Session, error) {
-	_, err := c.stopEach(ctx, " and (id=? or chat=?)", []any{wire.Running, id, id}, errLed, func(t *Tx) error {
+	return c.stopThread(ctx, id, func(t *Tx) error {
 		s, err := t.thread(id)
 		if err != nil {
 			return err
 		}
 		return t.mayLead(s)
 	})
+}
+
+func (c *Core) stopThread(ctx context.Context, id string, may func(*Tx) error) (wire.Session, error) {
+	_, err := c.stopEach(ctx, " and (id=? or chat=?)", []any{wire.Running, id, id}, errLed, may)
 	if err != nil {
 		return wire.Session{}, err
 	}
@@ -350,7 +373,12 @@ func (c *Core) halt(ctx context.Context, which string, args ...any) error {
 				return err
 			}
 		}
-		return nil
+		// An event of its own, so that who hears of it later than this spoke before the stop: see afar.go.
+		n, err := t.counts()
+		if err != nil {
+			return err
+		}
+		return errors.Join(t.event(wire.Event{Counts: &n}), t.acts(which, args...))
 	})
 }
 
@@ -415,8 +443,8 @@ func (c *Core) LeadThread(ctx context.Context, id, words string) (wire.Session, 
 		if err != nil {
 			return err
 		}
-		if s.Lead == nil || !s.Lead.Started {
-			return refuse("you did not begin the thread %s: it is the person's own", id)
+		if !s.leads() {
+			return refuse(sayNotBegun, id)
 		}
 		if s.Lead.Taken == 0 {
 			return nil
@@ -426,10 +454,10 @@ func (c *Core) LeadThread(ctx context.Context, id, words string) (wire.Session, 
 			return err
 		}
 		if said == "" {
-			return refuse("the person took over the thread %s, and they said nothing to you in this turn since they last did something there. It is theirs until they give it back or tell you to go on with it", id)
+			return refuse(sayNotSaid, id)
 		}
 		if w := plain(words); w == "" || !strings.Contains(" "+plain(said)+" ", " "+w+" ") {
-			return refuse("these are not words that the person said to you now. Give those with which they told you to go on with the thread, word for word. If they did not, it stays theirs")
+			return refuse(sayNotWords)
 		}
 		return t.leadAgain(id)
 	})
@@ -444,21 +472,24 @@ func plain(text string) string {
 	return strings.Join(strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r) }), " ")
 }
 
+// leads says whether the companion of this computer began it, and not that of another one.
+func (s sessionRow) leads() bool { return s.Lead != nil && s.Lead.Started && s.Lead.Afar == "" }
+
 // mayLead refuses what the companion wants with a thread that is not for it to direct.
 func (t *Tx) mayLead(s sessionRow) error {
-	if s.Lead != nil && s.Lead.Taken > 0 {
-		return refuse("the person took over the thread %s by writing there, so it is theirs and you can only read it. That ends when they give it back, or tell you to go on with it: then use lead_thread first", s.ID)
+	if s.leads() && s.Lead.Taken > 0 {
+		return refuse(sayTaken, s.ID)
 	}
-	if s.Lead != nil && s.Lead.Started && s.halted == 0 {
+	if s.leads() && s.halted == 0 {
 		return nil
 	}
 	if said, err := t.saidSince(s); err != nil || said != "" {
 		return err
 	}
-	if s.Lead != nil && s.Lead.Started {
-		return refuse("the person stopped the thread %s, so it goes on only if they say so to you after that", s.ID)
+	if s.leads() {
+		return refuse(sayStopped, s.ID)
 	}
-	return refuse("the thread %s is the person's own, and they did not ask you now to do something there, or wrote there or stopped it since. You can only read it", s.ID)
+	return refuse(sayTheirs, s.ID)
 }
 
 // saidSince gives what the person said to the companion in the turn that it works on, after they last wrote in
@@ -484,14 +515,14 @@ func (t *Tx) saidSince(s sessionRow) (text string, err error) {
 // saidTo counts the messages of the companion to a thread since the person said something in either.
 func (t *Tx) saidTo(companion, thread string) (n int, err error) {
 	const last = "coalesce((select at from messages where session=%s and role='user' order by n desc limit 1),0)"
-	err = t.row("select count(*) from messages where session=?2 and role='companion' and at>=max("+fmt.Sprintf(last, "?1")+","+fmt.Sprintf(last, "?2")+")", companion, thread).Scan(&n)
+	err = t.row("select count(*) from messages where session=?2 and role='companion' and afar='' and at>=max("+fmt.Sprintf(last, "?1")+","+fmt.Sprintf(last, "?2")+")", companion, thread).Scan(&n)
 	return
 }
 
 // mayBegin keeps the companion from beginning one thread after the other without the person.
 func (t *Tx) mayBegin(companion string) error {
 	var n int
-	err := t.row(`select count(*) from sessions where lead like '%"started":true%' and created>=(select min(at) from messages where session=?1 and role='update'
+	err := t.row(`select count(*) from sessions where lead like '%"started":true%' and lead not like '%"afar":%' and created>=(select min(at) from messages where session=?1 and role='update'
 		and n>coalesce((select n from messages where session=?1 and role='user' order by n desc limit 1),0)) and lead<>''`, companion).Scan(&n)
 	if err == nil && n >= mostAlone {
 		return refuse("you began %d threads since the person last said something to you, and that is the most. Tell them how it stands and what you would do next", n)

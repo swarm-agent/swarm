@@ -196,6 +196,7 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	cards(c, on)
 	companion(c, on, byAgent)
 	goals(c, on, byAgent)
+	afar(c, on)
 	designs(c, on)
 	on("GET /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) { return deliver.Get(r.Context(), r.PathValue("ref")) })
 	on("PATCH /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) {
@@ -217,6 +218,10 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		events(c, w, r, draws, byAgent(r.Context()))
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if beyond(r) {
+			reply(w, nil, core.Refuse("%s, not the companion of another computer", whose(r)))
+			return
+		}
 		// What is on other computers a command cannot even look at from here.
 		if strings.HasPrefix(r.URL.Path+"/", "/v1/computers/") {
 			if byAgent(r.Context()) {
@@ -256,6 +261,8 @@ func whose(r *http.Request) string {
 		return "only the person writes to chats and agents, and starts and stops them"
 	case "companion":
 		return "only the companion does this"
+	case "afar":
+		return "only the companion of another computer does this"
 	case "goals":
 		return ownGoals
 	case "designs":

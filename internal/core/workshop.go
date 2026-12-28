@@ -297,7 +297,11 @@ func (t *Tx) addAnswer(s *sessionRow, step int, r provider.Result) error {
 	for _, p := range r.Pictures {
 		k.Pictures = append(k.Pictures, p.Picture)
 	}
-	return t.addMessage(&wire.Message{Session: s.ID, N: s.Messages, Step: step, Role: string(provider.Tools), Text: r.Text, Calls: []wire.Call{k}}, "", nil)
+	err := t.addMessage(&wire.Message{Session: s.ID, N: s.Messages, Step: step, Role: string(provider.Tools), Text: r.Text, Calls: []wire.Call{k}}, "", nil)
+	if err == nil && r.Afar {
+		_, err = t.exec("update messages set afar='read' where session=? and n=?", s.ID, s.Messages)
+	}
+	return err
 }
 
 const (

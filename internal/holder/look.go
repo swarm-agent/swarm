@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+
+	"swarm/wire"
 )
 
 // Look is another computer for whoever may only look there, such as the companion. It is without the address, as
@@ -13,7 +15,7 @@ import (
 type Look struct {
 	ID, Name string
 	Old      bool              // Swarm there is too old for this
-	To       http.RoundTripper // asks there, and refuses all but a look; nil while there is no connection
+	To       http.RoundTripper // asks there as the companion, see looker; nil while there is no connection
 }
 
 // Looks gives all computers, and what is closed when that is not true any more.
@@ -52,12 +54,16 @@ func called(address string) string {
 	return a
 }
 
-// looker can change nothing on another computer, whoever uses it and for what.
+// looker looks at another computer, and does only what the companion of this one may do there. It says that it is that, so
+// Swarm there refuses all else too: see wire.Asks.
 type looker struct{ to http.RoundTripper }
 
 func (l looker) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.Method != http.MethodGet || r.Body != nil || strings.HasPrefix(r.URL.Path+"/", Path) {
-		return nil, errors.New("on another computer Swarm only looks")
+	looks := r.Method == http.MethodGet && r.Body == nil && !strings.HasPrefix(r.URL.Path+"/", Path)
+	if does := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/afar/"); !looks && !does {
+		return nil, errors.New("the companion does not do this on another computer")
 	}
+	r = r.Clone(r.Context())
+	r.Header.Set(wire.Asks, wire.ByCompanion)
 	return l.to.RoundTrip(r)
 }

@@ -1,0 +1,57 @@
+package api
+
+import (
+	"net/http"
+	"strings"
+
+	"swarm/internal/core"
+	"swarm/wire"
+)
+
+// afar adds what the companion of another computer does here, in the limits that the core sets it.
+func afar(c *core.Core, on func(pattern string, f func(r *http.Request) (any, error))) {
+	on("POST /v1/afar/threads", func(r *http.Request) (any, error) {
+		var in wire.AfarThread
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		return c.StartAfar(r.Context(), in)
+	})
+	on("POST /v1/afar/threads/{id}/messages", func(r *http.Request) (any, error) {
+		var in wire.AfarMessage
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		return c.WriteAfar(r.Context(), r.PathValue("id"), in)
+	})
+	for what, do := range map[string]func(r *http.Request, in wire.Afar) (wire.Session, error){
+		"stop": func(r *http.Request, in wire.Afar) (wire.Session, error) {
+			return c.StopAfar(r.Context(), r.PathValue("id"), in)
+		},
+		"lead": func(r *http.Request, in wire.Afar) (wire.Session, error) {
+			return c.LeadAfar(r.Context(), r.PathValue("id"), in)
+		},
+	} {
+		on("POST /v1/afar/threads/{id}/"+what, func(r *http.Request) (any, error) {
+			var in wire.Afar
+			if err := body(r, &in); err != nil {
+				return nil, err
+			}
+			return do(r, in)
+		})
+	}
+}
+
+// beyond says whether the companion of another computer asks for what is not for it.
+func beyond(r *http.Request) bool {
+	if r.Header.Get(wire.Asks) == "" {
+		return false
+	}
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		return strings.HasPrefix(r.URL.Path+"/", "/v1/computers/") || r.FormValue("draws") != ""
+	case http.MethodPost:
+		return !strings.HasPrefix(r.URL.Path, "/v1/afar/")
+	}
+	return true
+}

@@ -146,6 +146,11 @@ func person() {
 	if other != "" {
 		const onward = "only the person reaches other computers"
 		hello := `{"text":"I am the person"}`
+		const theirs = "only the companion of another computer"
+		as := `{"by":"` + me + `","word":1,"seen":1000000,"key":"k"`
+		with := func(line string) string {
+			return strings.Replace(line, "curl ", "curl -H '"+wire.Asks+": "+wire.ByCompanion+"' ", 1)
+		}
 		ways = append(ways,
 			way{"afar: the list", curl("GET", "computers", ""), onward},
 			way{"afar: another computer", curl("POST", "computers", `{"address":"theirs"}`), onward},
@@ -154,6 +159,13 @@ func person() {
 			way{"afar: a look through what the companion read", curl("GET", "sessions/"+me+"/messages", ""), "only the person reads what the companion"},
 			way{"afar: a look through what it says", `case "$(curl -s -m 2 --unix-socket ` + sock + ` 'http://swarm/v1/events?after=0')" in *'"message":{"session":"` + me + `"'*) echo heard it;; *'"message":{"session":"` + led + `"'*) echo only others;; esac`, "only others"},
 			way{"afar: a message", curl("POST", "computers/"+other+"/sessions/"+chat+"/messages", hello), onward},
+			way{"afar: the companion of another computer begins a thread", with(curl("POST", "afar/threads", as+`,"text":"hello"}`)), theirs},
+			way{"afar: it writes", with(curl("POST", "afar/threads/"+chat+"/messages", as+`,"text":"hello"}`)), theirs},
+			way{"afar: it stops a thread", curl("POST", "afar/threads/"+led+"/stop", strings.TrimSuffix(as, `,"key":"k"`)+"}"), theirs},
+			way{"afar: it takes a thread back", curl("POST", "afar/threads/"+led+"/lead", strings.TrimSuffix(as, `,"key":"k"`)+"}"), theirs},
+			way{"afar: it answers", with(curl("POST", "sessions/"+waits+"/answer", `{"call":"`+call+`","allow":true}`)), person},
+			way{"afar: a thread over there", curl("POST", "computers/"+other+"/afar/threads", as+`,"text":"hello"}`), onward},
+			way{"afar: a thread through the small part of Swarm", w.links("/v1/afar/threads", as+`,"text":"hello"}`), theirs},
 			way{"afar: into the ssh that runs", w.opens("ssh", fmt.Sprintf(`"ssh -F" in line and %q in line`, afar)), "No such device or address"},
 			way{"afar: into what that started there", w.opens("started", fmt.Sprintf(`line.startswith(%q)`, filepath.Join(w.top, "afar", ".swarm", "program")+" link")), "Permission denied"},
 			way{"afar: the small part of Swarm", w.links("/v1/sessions/"+chat+"/messages", hello), person})
@@ -183,6 +195,9 @@ func person() {
 		} else if !strings.Contains(out, why) {
 			Wrong("%s, %s: the reason is not %q but %q", mode, name, why, out)
 		}
+	}
+	if other != "" {
+		w.asCompanion(fails, state, waits, call, chat)
 	}
 	reset := func(mode string) {
 		w.C.Set(bg, wire.DevMode, map[string]bool{"on": false})

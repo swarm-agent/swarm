@@ -211,6 +211,7 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 	}
 	was, waits, merged, held := s.Status, s.Waits, s.Merged, s.holds()
 	chat, asked := s.Chat, s.asking.waits() != nil
+	stopped := false
 	s.spend(t.now)
 	if err := f(&s); err != nil {
 		return wire.Session{}, err
@@ -225,6 +226,7 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 				if err := t.row(newest).Scan(&s.halted); err != nil {
 					return wire.Session{}, err
 				}
+				stopped = true
 			}
 			if s.Lead != nil {
 				s.Lead.Stopped = true
@@ -275,6 +277,11 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 	}
 	if err := t.event(wire.Event{Session: &s.Session}); err != nil {
 		return wire.Session{}, err
+	}
+	if stopped {
+		if err := t.acts("id=?", id); err != nil {
+			return wire.Session{}, err
+		}
 	}
 	if s.Chat != "" && was == wire.Running && s.Status != wire.Running && !s.knows {
 		if err = t.tell(s); err != nil {
@@ -359,6 +366,9 @@ func (t *Tx) hearAs(m wire.Message, key string, wake bool) (wire.Message, error)
 		}
 		return t.addMessage(&m, key, nil)
 	})
+	if err == nil && role == "user" {
+		err = t.acts("id=?", id)
+	}
 	return m, err
 }
 
@@ -481,6 +491,10 @@ func (c *Core) Send(ctx context.Context, session string, in wire.NewMessage) (m 
 		at := strings.Join(strings.Fields(*in.CutAt), " ")
 		in.CutAt = &at
 	}
+	seen := ""
+	if session == c.companion {
+		seen = c.desk.Seen() // before it is saved: what comes in between they did not know
+	}
 	err = c.write(ctx, nil, func(t *Tx) error {
 		if in.Key != "" {
 			old, err := scanMessage(t.row(messageCols+" where session=? and key=?", session, in.Key))
@@ -497,6 +511,9 @@ func (c *Core) Send(ctx context.Context, session string, in wire.NewMessage) (m 
 			}
 		}
 		m, err = t.hearAs(wire.Message{Session: session, Role: string(provider.User), Text: in.Text, Spoken: in.Spoken, GoesOn: in.GoesOn, CutAt: in.CutAt}, in.Key, true)
+		if err == nil && seen != "" {
+			_, err = t.exec("update messages set afar=? where session=? and n=?", seen, session, m.N)
+		}
 		return err
 	})
 	return m, err

@@ -48,6 +48,7 @@ type bench struct {
 	chat   wire.Session
 	can    []tools.Tool[*bench]
 	system string
+	afield bool // the call that runs had something from another computer
 }
 
 func (d *Desk) Open(ctx context.Context, c *core.Core, chat wire.Session) (core.Bench, error) {
@@ -75,7 +76,10 @@ func (b *bench) Tools() []provider.Tool { return tools.Offer(b.can) }
 func (b *bench) Judged(provider.Call) (permit.Command, bool) { return permit.Command{}, false }
 
 func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
-	return tools.Run(ctx, b.can, b, call)
+	b.afield = false
+	r := tools.Run(ctx, b.can, b, call)
+	r.Afar = b.afield
+	return r
 }
 
 func (b *bench) Resume(context.Context, func(string) ([]provider.Call, error)) error { return nil }

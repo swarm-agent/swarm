@@ -301,6 +301,16 @@ create table told(
 	what text not null, -- see marksOf
 	primary key(thread, what)
 ) without rowid;
+`, `
+-- What the companion of one computer does on another: see afar.go.
+-- Of a chat: the last event when the person wrote there or stopped it. What they did before this was built counts as just now.
+alter table sessions add column acted integer not null default 0;
+update sessions set acted=(select coalesce((select seq from sqlite_sequence where name='events'),0)) where kind='chat';
+-- Of a message. To the companion from the person: the last event of each other computer that had arrived then. An answer of its
+-- tools: read, if it has something from another one. Of the companion of another one: whose it is, and for which word of the person.
+alter table messages add column afar text not null default '';
+update messages set afar=case role when 'user' then '{}' else 'read' end where session in (select id from sessions where kind='companion')
+	and (role='user' or role='tools' and calls->0->>'name' in ('list_threads','read_thread','list_tasks','read_task','read_project','read_computer'));
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

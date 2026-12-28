@@ -15,8 +15,7 @@ import (
 	"swarm/wire"
 )
 
-// What the companion sees of the Swarms on other computers. It only looks: nothing here can do more, and what changes
-// something says no to what is there, see here.
+// What the companion sees of the Swarms on other computers, and what it does there.
 
 // At each message all of this is paid for, so it is short: what needs the person or goes on, and what was there lately.
 // The numbers are for all computers together, but each gets a few.
@@ -49,7 +48,7 @@ func (d *Desk) Elsewhere() string {
 		return ""
 	}
 	var s strings.Builder
-	s.WriteString("Other computers, where you can only look:\n")
+	s.WriteString("Other computers:\n")
 	for _, c := range all {
 		tell(&s, c, max(2, tellThreads/len(all)), max(2, tellGoals/len(all)))
 	}
@@ -216,10 +215,12 @@ func (b *bench) afar(ctx context.Context) ([]afar.Computer, error) {
 	if b.chat.Kind != wire.Companion {
 		return nil, errAsk
 	}
-	if yes, err := b.core.PersonSpoke(ctx); err != nil || !yes {
-		return nil, cmp.Or(err, errAsk)
+	if _, _, _, err := b.core.Word(ctx, ""); err != nil {
+		return nil, errAsk
 	}
-	return b.far.Computers(), nil
+	all := b.far.Computers()
+	b.afield = b.afield || len(all) > 0
+	return all, nil
 }
 
 func (b *bench) computer(ctx context.Context, name string) (afar.Computer, error) {
@@ -234,8 +235,16 @@ func (b *bench) computer(ctx context.Context, name string) (afar.Computer, error
 	return afar.Computer{}, cmp.Or(err, fmt.Errorf("there is no other computer %q. There are: %s", name, cmp.Or(strings.Join(names, ", "), "none")))
 }
 
-// here refuses what would change something on another computer.
+// here refuses goals and threads for them that are on another computer.
 func (b *bench) here(ids ...string) error {
+	if c, id, yes := b.there(ids...); yes {
+		return fmt.Errorf("%s is on %s. Goals there, and what is on them, only the person changes, in the app", id, c.Name)
+	}
+	return nil
+}
+
+// there finds the first of these IDs that is on another computer, also in a turn in which nothing can be done there.
+func (b *bench) there(ids ...string) (afar.Computer, string, bool) {
 	for _, c := range b.far.Computers() {
 		has := func(id string) bool {
 			is := func(s wire.Session) bool { return s.ID == id }
@@ -245,11 +254,25 @@ func (b *bench) here(ids ...string) error {
 			if b.own(ids[i]) {
 				continue
 			}
-			return fmt.Errorf("%s is on %s. You can only look there: the person has to do this in the app", ids[i], c.Name)
+			return c, ids[i], true
 		}
 	}
-	return nil
+	return afar.Computer{}, "", false
 }
+
+// does does something on another computer for the person, with what they said last or the last message that has these words.
+func (b *bench) does(ctx context.Context, c afar.Computer, words string, do func(wire.Afar) error) error {
+	by, word, seen, err := b.core.Word(ctx, words)
+	if err != nil {
+		return err
+	}
+	if err = do(wire.Afar{By: by, Word: word, Seen: seen[c.ID]}); err != nil {
+		b.afield = true // it can be in the words of the other one
+	}
+	return err
+}
+
+const unheard = " You hear nothing of it by yourself: look when the person asks."
 
 // own says that something is on this computer: the list can have this one again, under another name.
 func (b *bench) own(id string) bool {
@@ -477,3 +500,6 @@ func (b *bench) projectThere(ctx context.Context, ref string) string {
 	}
 	return strings.Join(parts, "\n\n")
 }
+
+// Seen is kept with each message of the person to the companion.
+func (d *Desk) Seen() string { return d.far.Seen() }

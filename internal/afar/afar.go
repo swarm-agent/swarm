@@ -2,7 +2,7 @@
 // does and keeps how things are there, so that nobody who asks for that waits for another computer. When one
 // is gone, what was last known stays.
 //
-// It can only look: see Look in internal/holder. Nothing here has an address, and no error of a connection is passed on.
+// It can look, and do what is in does.go: see Look in internal/holder. Nothing here has an address, and no error of a connection is passed on.
 package afar
 
 import (
@@ -48,6 +48,7 @@ type place struct {
 // seen is how things are there, or were.
 type seen struct {
 	live     bool
+	last     int64     // the last event that has arrived
 	until    time.Time // when it is not live: it was until then
 	sessions map[string]wire.Session
 	goals    []wire.Goal
@@ -56,6 +57,7 @@ type seen struct {
 
 // Computer is one of them at one moment.
 type Computer struct {
+	ID       string
 	Name     string
 	Old      bool      // it needs a newer Swarm before anything can be seen
 	Answers  bool      // else all of this is as it was at Since
@@ -162,7 +164,7 @@ func (f *Far) once(ctx context.Context, p *place, there *client.Client) error {
 			}
 		}
 	}()
-	return there.Follow(ctx, seq, "none", func(fr wire.Frame, _ int64) error {
+	return there.Follow(ctx, seq, "none", func(fr wire.Frame, at int64) error {
 		if fr.Reset {
 			return errors.New("something was missed")
 		}
@@ -171,6 +173,7 @@ func (f *Far) once(ctx context.Context, p *place, there *client.Client) error {
 		for _, e := range fr.Events {
 			s.take(e)
 		}
+		s.last = max(s.last, at)
 		return nil
 	})
 }
@@ -189,6 +192,7 @@ func load(ctx context.Context, there *client.Client) (*seen, int64, error) {
 	if s.goals, _, err = there.Goals(ctx); err != nil {
 		return nil, 0, err
 	}
+	s.last = seq
 	s.projects, err = there.Projects(ctx)
 	return s, seq, err
 }
@@ -221,7 +225,7 @@ func (f *Far) Computers() (list []Computer) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, p := range f.all {
-		c := Computer{Name: p.look.Name, Old: p.look.Old}
+		c := Computer{ID: p.look.ID, Name: p.look.Name, Old: p.look.Old}
 		if s := p.seen; s != nil && !c.Old {
 			c.Answers, c.Since, c.Goals, c.Projects = s.live && p.look.To != nil, s.until, s.goals, s.projects
 			if !c.Answers && s.live { // it is just being noticed

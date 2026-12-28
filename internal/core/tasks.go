@@ -20,6 +20,8 @@ type Desk interface {
 	Open(ctx context.Context, c *Core, chat wire.Session) (Bench, error)
 	// Elsewhere tells the companion how things are on other computers. It is empty if there are none, and never waits.
 	Elsewhere() string
+	// Seen says for each of them how far it is known, as the person speaks now: see Word. It is empty if there are none.
+	Seen() string
 }
 
 // StartTask makes a task and starts its agent. Both are saved in one go, so a

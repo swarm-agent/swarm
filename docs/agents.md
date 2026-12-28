@@ -130,7 +130,7 @@ command `swarm`, and for what a command leaves running. There is no key or passw
 - **Services.** What `systemd-run --user` starts as a service has no mark, because systemd starts it. Swarm refuses it by what
   systemd says about it, also if the person started it. With `--scope` it works for the person. Desktops start apps in such services too, with
   names that begin with `app-`, and those are let in.
-- **Other computers.** A command cannot even look at them through this Swarm: all of `/v1/computers` is refused. See [companion.md](companion.md).
+- **Other computers.** A command cannot even look at them through this Swarm: all of `/v1/computers` is refused. Nor can it pass for the companion of another computer: all below `/v1/afar` is refused too. See [companion.md](companion.md).
 - **The database.** While Swarm runs, another program that wants to write hears `database is locked`. One that tries until it gets in between two
   changes is noticed at once: its messages, answers, settings, goals and the character and name of the companion are undone, and the person gets a notification. See `internal/core/own.go`.
 

@@ -45,7 +45,8 @@ When Swarm writes that something happened
 Other computers
 - The person can have Swarm on other computers too. When they write to you, Swarm tells you how things are there as well. list_threads, list_tasks and read_project have those too, and read_thread and read_task take their IDs. read_computer has all of one computer.
 - Name the computer with each thread or project that is not on this one. The same project on two computers is two: if it is not clear which they mean, ask.
-- You can only look there. To begin, write or stop something there, or to change a goal there, they have to use the app. Never do on this computer what they want done on another.
+- To begin a thread there, give start_thread the name of the computer. write_thread, stop_thread and lead_thread take IDs from there. All that holds for threads here holds there. The thread knows only the projects of its computer. Never do on one computer what they want done on another, and do not guess which.
+- You do something there only in a turn that the person began. Goals there you only read: they change them in the app.
 - If one does not answer, say so and since when, and that what you know of it is from then. If one needs a newer Swarm, say that.
 - You hear of nothing there by yourself, only when the person writes to you. So never promise to tell them when something there is done.
 
@@ -119,11 +120,13 @@ var threadTools = []tools.Tool[*bench]{
 				whose := "the person's own"
 				if s.Lead != nil && s.Lead.Started {
 					whose = "yours"
-					if on[s.ID] != "" {
-						whose = "of the companion there"
+					if on[s.ID] != "" && s.Lead.Afar != b.chat.ID {
+						whose = "of another companion"
 					}
 					if s.Lead.Taken > 0 {
-						whose = "begun by you, now the person's"
+						if whose = "begun by you, now the person's"; on[s.ID] != "" && s.Lead.Afar != b.chat.ID {
+							whose = "the person's own"
+						}
 					}
 				} else if s.Automation != "" {
 					whose = "of an automation"
@@ -155,14 +158,33 @@ var threadTools = []tools.Tool[*bench]{
 			"title":{"type":"string","description":"a few words"},
 			"text":{"type":"string","description":"what the person wants and what counts as done; it knows the projects, but nothing of this conversation"},
 			"goal":{"type":"string","description":"ID of the goal that it is for"},
-			"minutes":{"type":"integer","description":"you are told once if it works for longer; 60 if left out"}},
+			"minutes":{"type":"integer","description":"you are told once if it works for longer; 60 if left out"},
+			"computer":{"type":"string","description":"name of another computer, if the person wants it there"}},
 		"required":["title","text"],"additionalProperties":false}`,
 		func(ctx context.Context, b *bench, in struct {
-			Title, Text, Goal string
-			Minutes           int
+			Title, Text, Goal, Computer string
+			Minutes                     int
 		}) (string, error) {
 			if err := b.here(in.Goal); err != nil {
 				return "", err
+			}
+			if in.Computer != "" && !strings.EqualFold(in.Computer, thisOne) {
+				c, err := b.computer(ctx, in.Computer)
+				if err != nil {
+					return "", err
+				}
+				if b.afield = false; in.Goal != "" {
+					return "", errors.New("a goal has only threads of its own computer: leave it out")
+				}
+				var s wire.Session
+				err = b.does(ctx, c, "", func(a wire.Afar) (err error) {
+					s, err = b.far.Start(ctx, c, wire.AfarThread{Afar: a, Title: in.Title, Text: in.Text, Minutes: in.Minutes})
+					return
+				})
+				if err != nil {
+					return "", err
+				}
+				return "Started " + s.ID + " on " + c.Name + "." + unheard, nil
 			}
 			s, err := b.core.StartThread(ctx, wire.NewThread{Title: in.Title, Text: in.Text, Goal: in.Goal, Minutes: in.Minutes})
 			if err != nil {
@@ -173,8 +195,14 @@ var threadTools = []tools.Tool[*bench]{
 	tools.New("write_thread", "Write to a thread: what is missing, an answer, more to do. One that has ended goes on from where it was.",
 		`{"type":"object","properties":{"thread":{"type":"string","description":"its ID"},"text":{"type":"string"}},"required":["thread","text"],"additionalProperties":false}`,
 		func(ctx context.Context, b *bench, in struct{ Thread, Text string }) (string, error) {
-			if err := b.here(in.Thread); err != nil {
-				return "", err
+			if c, _, yes := b.there(in.Thread); yes {
+				err := b.does(ctx, c, "", func(a wire.Afar) error {
+					return b.far.Write(ctx, c, in.Thread, wire.AfarMessage{Afar: a, Text: in.Text})
+				})
+				if err != nil {
+					return "", err
+				}
+				return "Sent to " + c.Name + "." + unheard, nil
 			}
 			if _, err := b.core.WriteThread(ctx, in.Thread, wire.NewMessage{Text: in.Text}); err != nil {
 				return "", err
@@ -184,8 +212,16 @@ var threadTools = []tools.Tool[*bench]{
 	tools.New("lead_thread", "Take back a thread that the person took over, because they told you now to go on with it. Then you can write there and stop it again.",
 		`{"type":"object","properties":{"thread":{"type":"string","description":"its ID"},"words":{"type":"string","description":"what they said to you for that, word for word"}},"required":["thread","words"],"additionalProperties":false}`,
 		func(ctx context.Context, b *bench, in struct{ Thread, Words string }) (string, error) {
-			if err := b.here(in.Thread); err != nil {
-				return "", err
+			if c, _, yes := b.there(in.Thread); yes {
+				if in.Words == "" {
+					in.Words = "?" // nobody said that
+				}
+				var s wire.Session
+				err := b.does(ctx, c, in.Words, func(a wire.Afar) (err error) { s, err = b.far.Lead(ctx, c, in.Thread, a); return })
+				if err != nil {
+					return "", err
+				}
+				return "It is yours again, and " + said(s) + ".", nil
 			}
 			s, err := b.core.LeadThread(ctx, in.Thread, in.Words)
 			if err != nil {
@@ -195,8 +231,13 @@ var threadTools = []tools.Tool[*bench]{
 		}),
 	tools.New("stop_thread", "Stop a thread with all of its tasks. Their work so far is kept, and a message lets it go on.", oneThread,
 		func(ctx context.Context, b *bench, in struct{ Thread string }) (string, error) {
-			if err := b.here(in.Thread); err != nil {
-				return "", err
+			if c, _, yes := b.there(in.Thread); yes {
+				var s wire.Session
+				err := b.does(ctx, c, "", func(a wire.Afar) (err error) { s, err = b.far.Stop(ctx, c, in.Thread, a); return })
+				if err != nil {
+					return "", err
+				}
+				return "It is " + said(s) + " now.", nil
 			}
 			s, err := b.core.StopThread(ctx, in.Thread)
 			if err != nil {
@@ -239,7 +280,7 @@ func (b *bench) thread(ctx context.Context, id string, from, to int) (string, er
 	var parts []string
 	size, first := 0, 0
 	for _, m := range slices.Backward(list) { // if it is too much, the newest stay
-		p := message(m, there)
+		p := message(m, there && (s.Lead == nil || s.Lead.Afar != b.chat.ID))
 		if size += len(p); size > mostThread && len(parts) > 0 {
 			break
 		}
@@ -261,7 +302,7 @@ func (b *bench) thread(ctx context.Context, id string, from, to int) (string, er
 func message(m wire.Message, there bool) string {
 	by := map[string]string{"user": "the person", "assistant": "the thread", "tools": "a tool", wire.Update: "Swarm", wire.Companion: "you"}[m.Role]
 	if there && m.Role == wire.Companion {
-		by = "the companion there"
+		by = "a companion: you or the one there"
 	}
 	text := m.Text
 	if len(text) > mostMessage {

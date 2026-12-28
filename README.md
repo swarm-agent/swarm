@@ -50,7 +50,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `internal/prices` | what every model costs, and the command that takes it from swarm-models |
 | `internal/computer` | how busy this computer is |
 | `internal/holder` | the connections to other computers and the list of them: in the daemon, and alone for an app where none runs |
-| `internal/afar` | what the companion knows of the Swarms on other computers: it follows each of them, and only looks |
+| `internal/afar` | what the companion knows of the Swarms on other computers: it follows each of them, and does there what the person asks it for |
 | `internal/deliver` | checks the newest work of a project and pushes it if it is good; off unless the person turns it on |
 | `internal/dev` | dev mode: builds the newest commit of dev, goes over to it, and back if it does not work |
 | `internal/desktop` | notifications, and starting Swarm with the computer |

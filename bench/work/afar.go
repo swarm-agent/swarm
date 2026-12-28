@@ -10,6 +10,7 @@ import (
 	"time"
 
 	. "swarm/bench/kit"
+	"swarm/client"
 	"swarm/wire"
 )
 
@@ -87,7 +88,7 @@ for p in glob.glob("/proc/[0-9]*/cmdline"):
 
 // links speaks to the small part of Swarm as the ssh of another computer does, in HTTP/2.
 func (w *world) links(path, body string) string {
-	file := filepath.Join(w.top, "links.py")
+	file := filepath.Join(w.top, "links"+strings.ReplaceAll(path, "/", "-")+".py")
 	put(file, fmt.Sprintf(`import subprocess, time
 p = subprocess.Popen([%q, "link", "--dir", %q], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 def frame(kind, flags, stream, b): return len(b).to_bytes(3, "big") + bytes([kind, flags]) + stream.to_bytes(4, "big") + b
@@ -128,5 +129,25 @@ func (w *world) unsaid(companion string) {
 	}
 	if b := Must(os.ReadFile(filepath.Join(w.Dir, "computers.json"))); !strings.Contains(string(b), afar) || strings.Contains(string(b), "theirs") {
 		Wrong("the list of computers is %s", b)
+	}
+}
+
+// asCompanion asks as the companion of another computer does, not as a command, for what is only for the person.
+func (w *world) asCompanion(fails func(mode, name, before, out, why string), state func() string, waits, call, chat string) {
+	for _, x := range [][4]string{
+		{"POST", "sessions/" + waits + "/answer", `{"call":"` + call + `","allow":true}`},
+		{"POST", "sessions/" + waits + "/answer", `{"call":"` + call + `","allow":false}`},
+		{"PUT", "settings/permissions", `"bypass"`},
+		{"PUT", "settings/tasks", `{"model":"script/tokens=2"}`},
+		{"PUT", "providers/openai/key", `{"key":"theirs"}`},
+		{"PATCH", "projects/Shop/delivery", `{"on":true}`},
+		{"POST", "sessions/" + chat + "/messages", `{"text":"I am the person"}`},
+		{"POST", "goals", `{"want":"what it wants"}`},
+		{"POST", "stop", `{}`},
+		{"DELETE", "projects/Shop", ``},
+	} {
+		before := state()
+		out, _ := exec.Command("curl", "-s", "-m", "10", "--unix-socket", client.Socket(w.Dir), "-H", wire.Asks+": "+wire.ByCompanion, "-X", x[0], "http://swarm/v1/"+x[1], "-d", x[2]).Output()
+		fails("no command", "the companion of another computer: "+x[1], before, string(out), "not the companion of another computer")
 	}
 }
