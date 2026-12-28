@@ -143,7 +143,7 @@ func Install(dir string) (steps []string, err error) {
 			return nil, err
 		}
 	}
-	find := "press Ctrl+L and paste the path, as the folder is a hidden one"
+	find := "click Home on the left, press Ctrl+L and paste the path, as the folder is a hidden one"
 	if runtime.GOOS == "darwin" {
 		find = "press Cmd+Shift+G and paste the path, as the folder is a hidden one"
 	}

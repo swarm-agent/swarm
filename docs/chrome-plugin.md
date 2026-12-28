@@ -9,7 +9,7 @@ On the computer where your Chrome is, also if your threads run on a server:
 
 1. Run `swarm chrome` in a terminal, or use the settings of the app. It writes the plugin to `~/.swarm/chrome`, and lets Chrome start its helper for you alone.
 2. Open `chrome://extensions` and turn on "Developer mode" at the top right.
-3. Click "Load unpacked" and choose the folder. It is a hidden one: press Ctrl+L, on a Mac Cmd+Shift+G, and paste the path.
+3. Click "Load unpacked" and choose the folder. It is a hidden one: click Home on the left, press Ctrl+L and paste the path. On a Mac press Cmd+Shift+G and paste it.
 4. Pin Swarm behind the puzzle piece beside the address bar, to see when it is in use.
 
 That is once for each Chrome profile. The plugin connects by itself from then on, and gets a newer version by itself when Swarm has one and no thread uses it. Click its icon to see which computers it is connected to, and what is wrong if one is not.

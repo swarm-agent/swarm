@@ -53,12 +53,16 @@ export function endIdle() {
   for (const t of threads()) if (Date.now() - t.used > idle && !busy(t.key)) end(t.key, 'idle');
 }
 
-// add puts a new tab into the group of its thread.
-export async function add(t, id) {
+// add puts a new tab into the group of its thread, one after the other: two at once would make two groups.
+let adding = Promise.resolve();
+export const add = (t, id) => adding = adding.catch(() => {}).then(() => put(t, id));
+
+async function put(t, id) {
   t.tabs[id] = { next: 1, wants: [] };
   save();
   await guard();
   const now = t.group !== null && await chrome.tabGroups.get(t.group).catch(() => null);
+  if (!now) t.group = null; // it went with its last tab. Chrome tells of the new one before it is noted here
   const group = await chrome.tabs.group(now ? { groupId: t.group, tabIds: id } : { tabIds: id, createProperties: { windowId: (await chrome.tabs.get(id)).windowId } });
   t.group = group;
   save();

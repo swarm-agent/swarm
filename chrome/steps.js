@@ -207,6 +207,9 @@ async function tabs(job) {
   return { text: lines.join('\n') || 'No tab is open.' };
 }
 
+// more is why Swarm wants the person's OK, if that is not only what the plugin itself said at the try.
+const more = (s, needs) => s.ask && line(s.ask, 500) !== line(needs.join(' '), 500) ? [line(s.ask, 500)] : [];
+
 async function travel(job) {
   const { t, s } = job, opens = s.do === 'open', back = !opens && s.text === 'back' && !s.url;
   const tab = opens ? null : await place(job, s.tab);
@@ -223,7 +226,7 @@ async function travel(job) {
   const seen = await digest(s.do, url, tab?.id, tab?.url);
   if (s.try) return { what, needs: needs.join(' '), seen, ...(tab ? where(tab) : {}) };
   if (s.seen !== seen) throw new No('It is not the same any more, so nothing was done. Look again.');
-  if (s.ask) needs.push(line(s.ask, 500));
+  needs.push(...more(s, needs));
   const item = { site: back ? site(tab.url) : new URL(url).host, what, text: back ? '' : url, needs, tab: tab?.id };
   if (at) await reach(job, at, needs.length ? item : { text: url, tab: tab?.id }); // one answer for both
   else if (needs.length) await person(job, { kind: 'step', ...item });
@@ -311,7 +314,7 @@ async function act(job) {
   if (s.try) return { ...where(tab), what: l.what, needs: l.needs.join(' '), seen: l.seen };
   const changed = 'It is not the same any more, so nothing was done. Read the page and look again.';
   if (s.seen !== l.seen) throw new No(changed);
-  const needs = [...l.needs, ...(s.ask ? [line(s.ask, 500)] : [])];
+  const needs = [...l.needs, ...more(s, l.needs)];
   const item = { site: l.here, what: l.what, text: s.do === 'click' ? '' : l.asked.text, fields: l.fields, needs, tab: tab.id };
   if (l.at) await reach(job, l.at, needs.length ? item : { tab: tab.id });
   else if (needs.length) await person(job, { kind: 'step', ...item });
