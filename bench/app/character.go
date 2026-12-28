@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -84,5 +85,20 @@ func (p *person) changesCharacter() {
 	if d := need(p.C.Designs(bg)); d.Worn == nil || d.Worn.Text != octopus {
 		fail("the companion wears %+v", d.Worn)
 	}
+	c.Close()
+	p.until("the window does not show what the companion put on", func() bool { return p.look().purples(pip) > 60 })
+	need(p.C.Wear(bg, wire.Wear{Text: looks("pip")})) // the steps after this look for him
+	p.until("Pip is not back", func() bool { s := p.look(); return s.purples(pip) < 20 && s.blues(pip) > 100 })
 	need(p.C.SetModel(bg, id, wire.Agent{}))
+}
+
+// purples is how many dots are of the color of Plum. In Pip's blue there is more green than red.
+func (p *picture) purples(in image.Rectangle) (n int) {
+	p.each(in, func(i int) {
+		c := p.dots[i]
+		if r, g, b := int(c>>16&255), int(c>>8&255), int(c&255); b > g+0x30 && r > g+0x10 {
+			n++
+		}
+	})
+	return
 }

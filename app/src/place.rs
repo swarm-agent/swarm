@@ -63,6 +63,8 @@ pub struct Known {
     pub saw: BTreeMap<String, i64>,
     /// Whether the person folded the goals, by the same names. None if they never said.
     pub goals_folded: BTreeMap<String, bool>,
+    /// The character that the companion wore last, so that nobody else is there until Swarm answers. Nothing is Pip.
+    pub worn: String,
     /// Only while trying things out: nothing is kept.
     #[serde(skip)]
     pub trial: bool,

@@ -43,7 +43,7 @@ impl App {
     pub fn settings(&self, cx: &Context<Self>) -> AnyElement {
         let on = self.tab.as_ref().unwrap_or(&self.swarm);
         let s = on.read(cx);
-        let page = col().w_full().min_w_0().max_w(px(720.)).gap(px(26.)).child(self.part("Look", "", self.looks(cx))).when(!self.all.servers().is_empty(), |d| d.child(self.tabs(on, cx)));
+        let page = col().w_full().min_w_0().max_w(px(720.)).gap(px(26.)).child(self.part("Look", "", self.looks(cx))).child(self.part("Companion", "", self.character_line(cx))).when(!self.all.servers().is_empty(), |d| d.child(self.tabs(on, cx)));
         let page = match self.no_way(on, cx) {
             Some(why) => page.child(why),
             None => page

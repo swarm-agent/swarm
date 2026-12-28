@@ -3,11 +3,12 @@
 mod aloud;
 mod app;
 mod avatar;
+mod character;
 mod chat;
 mod companion;
 mod computers;
 mod deep;
-// Nobody chooses a character yet, so only Pip is used.
+// A part of it only examples/designs.rs uses.
 #[allow(dead_code)]
 mod design;
 mod ears;

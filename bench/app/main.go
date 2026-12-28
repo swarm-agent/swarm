@@ -9,7 +9,7 @@
 // With "pictures" it keeps one of every step, and says where. With "far" it only talks with a Swarm on another
 // computer, with "voice" it does only voice mode, with pictures, and with "over" somebody talks
 // over Swarm, which takes 12 minutes, with "first" only over the first answer, with "itself" Swarm hears its own voice, with "key" it only presses the key that works from any program,
-// with "companion" it does only what has to do with the companion, with pictures, and with "designs" only the companion gets bad designs. A script plays the model, and
+// with "companion" it does only what has to do with the companion, with pictures, and with "designs" the person chooses what the companion looks like, and it gets bad designs. A script plays the model, and
 // a Claude Code that is signed out stands before the real one, so no plan is used.
 package main
 
@@ -60,6 +60,9 @@ func main() {
 			return
 		}
 		if onlyDesigns {
+			all := Must(os.MkdirTemp(r.tmp, "swarm-app-pictures"))
+			fmt.Println("  pictures are in", all)
+			newRun(r.tmp).all("character: ", withCharacter, all)
 			newRun(r.tmp).designs("")
 			return
 		}
@@ -111,7 +114,7 @@ var bg = context.Background()
 
 // both goes through the steps in many windows at the same time, each with a Swarm, a home and a screen of its own, so
 // that the longest takes about 210 seconds: the app without voice mode and the companion, the companion, voice mode, what
-// that looks like, somebody who talks over Swarm, Swarm that hears itself, and answers from far away that take long. Three
+// that looks like, somebody who talks over Swarm, Swarm that hears itself, and answers from far away that take long. Four
 // short ones come where another one has ended.
 // Most of them wait for somebody to speak for most of their time. A new step belongs where there is room: each window says how long it took.
 func (r *run) both(pictures bool) {
@@ -130,7 +133,10 @@ func (r *run) both(pictures bool) {
 		newRun(r.tmp).designs(all) // not sooner: compiling them takes much, and the voices are timed
 	})
 	beside.Go(func() { newRun(r.tmp).all("companion: ", accompanied, all) })
-	beside.Go(func() { newRun(r.tmp).all("words: ", looking, all) })
+	beside.Go(func() {
+		newRun(r.tmp).all("words: ", looking, all)
+		newRun(r.tmp).all("character: ", withCharacter, all)
+	})
 	beside.Go(func() { newRun(r.tmp).all("over: ", over, all) })
 	beside.Go(func() {
 		newRun(r.tmp).all("itself: ", echoes, all)

@@ -3,29 +3,26 @@
 //! It can come from anybody: what is wrong with it comes back in plain words, and nothing of it is drawn.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use futures::channel::oneshot;
-use gpui::{AVATAR_STACK, AvatarLook, AvatarPicture, AvatarShape, Rgba, avatar_pictures, make_avatar};
+use gpui::{AVATAR_STACK, AvatarLook, AvatarPicture, AvatarShape, RenderImage, Rgba, avatar_pictures, make_avatar, rgb};
 
 use crate::avatar::{Life, State};
 
-/// Those that belong to Swarm. The first is there until another one is chosen.
-pub const READY: [&str; 12] = [
-    include_str!("looks/pip.txt"),
-    include_str!("looks/ember.txt"),
-    include_str!("looks/bolt.txt"),
-    include_str!("looks/momo.txt"),
-    include_str!("looks/prism.txt"),
-    include_str!("looks/onyx.txt"),
-    include_str!("looks/octo.txt"),
-    include_str!("looks/shroom.txt"),
-    include_str!("looks/drako.txt"),
-    include_str!("looks/null.txt"),
-    include_str!("looks/orbi.txt"),
-    include_str!("looks/apollo.txt"),
-];
+/// Those that belong to Swarm. The first is there until another one is chosen. Each has two small pictures, on a dark and on a light
+/// ground, made by `cargo run --release --example designs -- stills src/looks`.
+macro_rules! looks {
+    ($($name:literal)*) => {
+        pub const READY: [&str; 12] = [$(include_str!(concat!("looks/", $name, ".txt"))),*];
+        const SMALL: [[&[u8]; 2]; 12] = [$([include_bytes!(concat!("looks/", $name, "-dark.png")), include_bytes!(concat!("looks/", $name, "-light.png"))]),*];
+    };
+}
+looks!("pip" "ember" "bolt" "momo" "prism" "onyx" "octo" "shroom" "drako" "null" "orbi" "apollo");
+/// So many dots wide is a small picture, and what is behind it.
+pub const STILL: u32 = 96;
+pub const GROUNDS: [u32; 2] = [0x1c1d20, 0xfbf8f2];
 /// Whether there is something here that draws them, see `patches/gpui-0.2.2/src/avatar.rs`.
 pub const DRAWS: bool = cfg!(target_os = "linux");
 /// How far Pip goes from his middle.
@@ -36,13 +33,13 @@ const LONG: usize = 16_000;
 /// The states, in the order of their pictures.
 pub const STATES: [State; 9] = [State::Idle, State::Listening, State::Thinking, State::Speaking, State::Working, State::Needs, State::Done, State::Trouble, State::Asleep];
 
-const BODIES: [&str; 5] = ["drop", "bot", "flame", "swarm", "shape"];
+pub const BODIES: [&str; 5] = ["drop", "bot", "flame", "swarm", "shape"];
 /// Where headwear sits on each.
 const TOPS: [f32; 5] = [0.86, 0.78, 0.98, 0.95, 0.95];
-const FINISHES: [&str; 5] = ["glossy", "metal", "jelly", "clay", "hologram"];
-const EYES: [&str; 5] = ["tall", "big", "pixel", "visor", "one eye"];
-const HEADWEAR: [&str; 7] = ["nothing", "cat ears", "horns", "antenna", "halo", "headphones", "crown"];
-const HANDS: [&str; 3] = ["none", "round", "blocks"];
+pub const FINISHES: [&str; 5] = ["glossy", "metal", "jelly", "clay", "hologram"];
+pub const EYES: [&str; 5] = ["tall", "big", "pixel", "visor", "one eye"];
+pub const HEADWEAR: [&str; 7] = ["nothing", "cat ears", "horns", "antenna", "halo", "headphones", "crown"];
+pub const HANDS: [&str; 3] = ["none", "round", "blocks"];
 const FACES: [&str; 3] = ["painted", "glowing", "visor"];
 
 #[derive(Clone, Debug)]
@@ -162,8 +159,55 @@ fn color(key: &str, value: &str) -> Result<u32, String> {
 
 /// A design that the graphics can draw.
 pub struct Worn {
+    pub text: String,
     pub design: Design,
     pub look: AvatarLook,
+}
+
+/// The same with other numbers, if the graphics need nothing new for this text: a color, or how it moves.
+pub fn like(worn: &Worn, text: &str) -> Option<Arc<Worn>> {
+    let design = Design::read(text).ok().filter(|d| d.shape == worn.design.shape)?;
+    Some(Arc::new(Worn { text: text.into(), design, look: worn.look.clone() }))
+}
+
+/// This text with another value for one of its lines. All else stays as it was written.
+pub fn with(text: &str, key: &str, value: &str) -> String {
+    let (mut head, code) = parts(text);
+    let line = format!("{key}: {value}");
+    match head.iter_mut().find(|l| key_of(l) == key) {
+        Some(l) => *l = &line,
+        None => head.push(&line),
+    }
+    tidy(&(head.join("\n") + "\n" + code))
+}
+
+/// As Swarm keeps it, so that the same one has the same text.
+pub fn tidy(text: &str) -> String {
+    text.replace("\r\n", "\n").trim().to_string()
+}
+
+/// This text with one of the bodies that Swarm has. A shape of its own goes, with what belongs to it alone.
+pub fn with_body(text: &str, body: &str) -> String {
+    let (mut head, code) = parts(text);
+    head.retain(|l| !["top", "face"].contains(&key_of(l)) && (code.is_empty() || key_of(l) != "about"));
+    with(&(head.join("\n") + "\n"), "body", body)
+}
+
+/// The lines with its numbers, and the rest from `shape:` on.
+fn parts(text: &str) -> (Vec<&str>, &str) {
+    let mut head = vec![];
+    for l in text.split_inclusive('\n') {
+        if key_of(l) == "shape" {
+            // A slice of the same text.
+            return (head, &text[l.as_ptr() as usize - text.as_ptr() as usize..]);
+        }
+        head.push(l.trim_end());
+    }
+    (head, "")
+}
+
+fn key_of(line: &str) -> &str {
+    line.split_once(':').map_or("", |(k, _)| k.trim())
 }
 
 /// Does this beside the thread that draws. It takes up to some seconds.
@@ -193,7 +237,7 @@ fn made(text: &str) -> Result<Arc<Worn>, String> {
     if pip.is_none() {
         let first = Design::read(READY[0])?;
         let look = make_avatar(&first.shape, Some(REACH))?;
-        *pip = Some(Arc::new(Worn { design: first, look }));
+        *pip = Some(Arc::new(Worn { text: READY[0].into(), design: first, look }));
     }
     if let Some(pip) = pip.as_ref().filter(|_| text == READY[0]) {
         return Ok(pip.clone());
@@ -207,7 +251,7 @@ fn made(text: &str) -> Result<Arc<Worn>, String> {
         return Ok(worn);
     }
     let look = make_avatar(&design.shape, None)?;
-    let worn = Arc::new(Worn { design, look });
+    let worn = Arc::new(Worn { text: text.into(), design, look });
     made.insert(text.to_string(), Arc::downgrade(&worn));
     Ok(worn)
 }
@@ -220,6 +264,26 @@ pub fn draw(text: &str, pictures: impl FnOnce(&Worn) -> Vec<AvatarPicture> + Sen
         let worn = made(&text)?;
         avatar_pictures(&worn.design.shape, &pictures(&worn))
     })
+}
+
+/// One small picture of this text that does not move, for a dark or a light ground.
+pub fn still(text: &str, light: bool) -> impl Future<Output = Result<Vec<u8>, String>> + 'static {
+    let all = draw(text, move |w| vec![Life::shows(&w.design, w.look.reach(), State::Idle, STILL, rgb(GROUNDS[light as usize]))]);
+    async { all.await?.pop().map(|p| p.1).ok_or("There is no picture of it.".into()) }
+}
+
+/// Dots, from red to alpha, for the window.
+pub fn image_of(dots: Vec<u8>) -> Option<Arc<RenderImage>> {
+    let mut picture = image::RgbaImage::from_raw(STILL, STILL, dots)?;
+    picture.pixels_mut().for_each(|p| p.0.swap(0, 2)); // as GPUI has them
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(picture)])))
+}
+
+/// The small picture of one of [`READY`].
+pub fn small(ready: usize, light: bool) -> Option<Arc<RenderImage>> {
+    static ALL: [[OnceLock<Option<Arc<RenderImage>>>; 2]; 12] = [const { [const { OnceLock::new() }; 2] }; 12];
+    let read = || image_of(image::load_from_memory(SMALL[ready][light as usize]).ok()?.into_rgba8().into_raw());
+    ALL[ready][light as usize].get_or_init(read).clone()
 }
 
 /// The nine states of this text on this ground, three in a row in the order of [`STATES`], each so many dots wide, as a PNG.

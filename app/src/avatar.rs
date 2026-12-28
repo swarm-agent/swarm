@@ -230,7 +230,6 @@ impl Life {
         hands.min(edge * 0.38 * (1. - far * far).sqrt() / far)
     }
 
-    #[allow(dead_code)] // see `mod design` in main.rs
     /// What it looks like some seconds after it went over to this state, with a voice where one belongs.
     pub fn shows(design: &Design, reach: f32, state: State, side: u32, ground: Rgba) -> AvatarPicture {
         let mut life = Life { chance: 1, ..Life::new() };
@@ -287,6 +286,7 @@ impl Avatar {
         Self { life: Life::new(), worn: None, asked: 0, failed: false, state: State::Idle, agents: 0, heard: 0., said: 0., voice: now, ground: linear_of(ground.into().into()), handle: AvatarHandle::default(), side: [0.; 2], stepped: now, runs: false, rests: false, soft: false, turns: 0 }
     }
 
+    #[allow(dead_code)] // the app uses `put_on`: see character.rs
     /// It becomes this character: the text of a design, as docs/avatar.md has it. That takes up to some seconds, and
     /// until then, or if something is wrong with the text, it stays who it is. The answer says what is wrong.
     pub fn wear(&mut self, text: &str, cx: &mut Context<Self>) -> Task<Result<(), String>> {
@@ -308,20 +308,34 @@ impl Avatar {
             };
             let _ = this.update(cx, |a, cx| {
                 if a.asked == asked {
-                    a.handle.wear(worn.look.clone());
-                    a.worn = Some(worn);
-                    a.life.since = 0.;
-                    a.rouse();
-                    a.step();
-                    cx.notify();
+                    a.put_on(worn, cx);
                 }
             });
             Ok(())
         })
     }
 
+    /// It becomes this one at once, whatever was asked for before.
+    #[allow(dead_code)] // the examples only use `wear`
+    pub fn put_on(&mut self, worn: Arc<Worn>, cx: &mut Context<Self>) {
+        self.asked += 1;
+        self.handle.wear(worn.look.clone());
+        self.worn = Some(worn);
+        self.life.since = 0.;
+        self.rouse();
+        self.step();
+        cx.notify();
+    }
+
+    /// Somebody else says who it is. If not, it begins as Pip by itself.
+    #[allow(dead_code)]
+    pub fn is_given(mut self) -> Self {
+        self.asked = 1;
+        self
+    }
+
     /// Who it is now.
-    #[allow(dead_code)] // see `mod design` in main.rs
+    #[allow(dead_code)] // for the examples
     pub fn worn(&self) -> Option<&Design> {
         self.worn.as_ref().map(|w| &w.design)
     }

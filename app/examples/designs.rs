@@ -4,6 +4,7 @@
 //!     cargo run --release --example designs -- times           how long a picture of each character takes, at 40 and 260 dots
 //!     cargo run --release --example designs -- FOLDER          pictures of all characters and their states
 //!     cargo run --release --example designs -- wear FILE       a design of your own, or why not
+//!     cargo run --release --example designs -- stills src/looks   the two small pictures that each has in Settings
 //!     cargo run --release --example designs -- asked        as the first, but the next one only after each line that it reads
 //!
 //! `go run ./bench/app designs` does the last, and looks at the screen meanwhile.
@@ -160,6 +161,18 @@ async fn times() -> Result<(), String> {
     Ok(())
 }
 
+async fn stills(folder: &str) -> Result<(), String> {
+    for text in READY {
+        let name = Design::read(text)?.name.to_lowercase();
+        for (light, ground) in [(false, "dark"), (true, "light")] {
+            let dots = design::still(text, light).await?;
+            let file = std::path::Path::new(folder).join(format!("{name}-{ground}.png"));
+            image::save_buffer(file, &dots, design::STILL, design::STILL, image::ColorType::Rgba8).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 async fn pictures(folder: &str) -> Result<(), String> {
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     for text in READY {
@@ -205,6 +218,7 @@ fn main() {
             let good = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
                 [] => refuses(&avatar, cx).await,
                 ["asked"] => asked(&avatar, cx).await,
+                ["stills", folder] => stills(folder).await.map_err(|e| println!("{e}")).is_ok(),
                 ["times"] => times().await.map_err(|e| println!("{e}")).is_ok(),
                 ["wear", file] => {
                     let answer = wear(&avatar, &std::fs::read_to_string(file).unwrap_or_default(), cx).await;

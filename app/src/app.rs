@@ -3,6 +3,7 @@
 use gpui::prelude::*;
 use gpui::{Context, Entity, FocusHandle, Focusable, ScrollHandle, Window, actions, div, px};
 
+use crate::character::Character;
 use crate::companion::Companion;
 use crate::computers::Computers;
 use crate::home::sides::{Pull, Side};
@@ -50,6 +51,7 @@ pub struct App {
     /// What voice mode looks like, before the thread it is on in.
     pub spoken: Entity<Spoken>,
     pub companion: Companion,
+    pub character: Character,
     /// In the settings: more than a few voices are shown.
     pub all_voices: bool,
     /// Has the keys while there is no box to write in.
@@ -104,8 +106,9 @@ impl App {
         let companion = Companion::new(theme, cx);
         // Whatever is different here can be different for it too.
         cx.observe_self(|a, cx| a.show_companion(cx)).detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, left: None, spoken, companion, all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, goals: Goals::default(), stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, goals: Goals::default(), stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
+        app.first_dress(cx);
         for name in servers {
             app.join(|cx| Swarm::new(Place::server(name, once), false, cx), cx);
         }
@@ -115,6 +118,7 @@ impl App {
     /// The app ends, and everything that must not outlast it.
     fn end(&mut self, cx: &mut gpui::App) {
         Held::no_more();
+        self.keep_character(cx);
         let ways: Vec<_> = self.all.iter().map(|on| on.update(cx, |s, _| s.end())).collect();
         // At the same time: each can take a moment.
         std::thread::scope(|all| {
@@ -195,6 +199,7 @@ impl App {
         }
         self.aim(cx);
         self.voice_changed(on, cx);
+        self.character_changed(cx);
         cx.notify();
     }
 
@@ -237,6 +242,7 @@ impl App {
             self.input.update(cx, |i, _| i.set_colors(self.theme.input()));
             self.show_voice(cx);
             self.companion.on(self.theme, cx);
+            self.character.on(self.theme, cx);
         }
         cx.notify();
     }
@@ -285,6 +291,7 @@ impl App {
 
     pub fn show(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.left_talk(page, cx);
+        self.at_character(page, cx);
         (self.delivering, self.keying, self.scroll) = (None, None, ScrollHandle::new());
         (self.page, self.picking, self.removing, self.stopping, self.tab, self.copied, self.menu) = (page, None, None, None, None, false, Menu::Closed);
         if matches!(page, Page::Automations | Page::Settings) {
@@ -422,6 +429,8 @@ impl Render for App {
                 } else if a.goals.form.is_some() && a.in_companion(cx) && !a.is_voiced(cx) {
                     a.close_goal(window, cx);
                 } else if a.hush(cx) || a.escape_voice(cx) {
+                } else if a.page == Page::Character {
+                    a.show(Page::Settings, window, cx);
                 } else if a.page != Page::Thread {
                     a.show(Page::Thread, window, cx);
                 }

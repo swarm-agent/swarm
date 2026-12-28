@@ -50,8 +50,12 @@ pub struct Companion {
 
 impl Companion {
     pub fn new(t: Theme, cx: &mut Context<App>) -> Companion {
-        let [small, large, greets] = [(t.panel, false), (t.bg, true), (t.bg, true)].map(|(ground, fades)| cx.new(|_| Avatar::new(ground, fades)));
+        let [small, large, greets] = [(t.panel, false), (t.bg, true), (t.bg, true)].map(|(ground, fades)| cx.new(|_| Avatar::new(ground, fades).is_given()));
         Companion { state: State::Asleep, small, large, greets, worked: false, done: None, goals: (0, Instant::now()), awake: Instant::now(), drafts: HashMap::new(), says: std::env::var_os("SWARM_APP_SAYS_KEY").is_some() }
+    }
+
+    pub fn avatars(&self) -> [&Entity<Avatar>; 3] {
+        [&self.small, &self.large, &self.greets]
     }
 
     /// The theme is another one.
@@ -63,11 +67,14 @@ impl Companion {
 }
 
 /// Its sign where there is no room for a picture. It is drawn here as the mark is. In a thread that is the person's now
-/// it has no color, and its eyes are closed.
-pub fn face(t: &Theme, yours: bool) -> Div {
-    let (color, w, h) = if yours { (t.faint, 3., 1.) } else { (t.accent, 2., 4.) };
-    let eye = || div().flex_none().w(px(w)).h(px(h)).rounded(t.round(1.)).bg(color);
-    row().flex_none().w(px(15.)).h(px(13.)).justify_center().gap(px(3.)).rounded(t.round(4.)).border_1().border_color(color).child(eye()).child(eye())
+/// it has no color, and its eyes are closed. They are those of the character: tall, big, pixel, visor, one eye.
+fn face(t: &Theme, yours: bool, eyes: u8) -> Div {
+    let color = if yours { t.faint } else { t.accent };
+    let (n, w, h) = [(2, 2., 4.), (2, 4., 4.), (2, 3., 3.), (1, 9., 3.), (1, 5., 5.)][eyes.min(4) as usize];
+    let (w, h) = if yours { (f32::max(w, 3.), 1.) } else { (w, h) };
+    let round = if eyes == 2 { px(0.) } else { t.round(if w == 2. { 1. } else { 2.5 }) };
+    let eye = || div().flex_none().w(px(w)).h(px(h)).rounded(round).bg(color);
+    row().flex_none().w(px(15.)).h(px(13.)).justify_center().gap(px(if w == 4. { 2. } else { 3. })).rounded(t.round(4.)).border_1().border_color(color).children((0..n).map(|_| eye()))
 }
 
 fn whose(x: &Session) -> &'static str {
@@ -96,8 +103,12 @@ impl App {
             .detach();
     }
 
+    pub fn face(&self, yours: bool) -> Div {
+        face(&self.theme, yours, self.character.eyes())
+    }
+
     /// The one of the computer where new threads go, or else of any other. One that is open stays.
-    fn companion(&self, cx: &gpui::App) -> Option<(Entity<Swarm>, String)> {
+    pub fn companion(&self, cx: &gpui::App) -> Option<(Entity<Swarm>, String)> {
         let of = |on: &Entity<Swarm>| on.read(cx).world().companion().map(|x| (on.clone(), x.id.clone()));
         let talks = self.mode.as_ref().and_then(|m| of(&m.on).filter(|(on, id)| m.is_in(on, id)));
         let open = || of(&self.swarm).filter(|(on, id)| on.read(cx).open == *id);
@@ -184,6 +195,7 @@ impl App {
                 a.says(own);
             });
         }
+        self.character.show(state, agents, [theirs, own], cx);
     }
 
     /// What stands in the conversation while that is in sight was seen.
@@ -395,6 +407,6 @@ impl App {
     pub fn from_companion(&self, text: &str) -> AnyElement {
         let t = self.theme;
         let text = div().min_w_0().max_w(px(460.)).px(px(BUBBLE)).py(px(10.)).rounded(t.round(14.)).border_1().border_color(t.accent.opacity(0.5)).text_size(px(15.)).line_height(px(23.)).text_color(t.text).child(words(text.trim().to_string()).kind(Kind::Bubble));
-        col().items_end().gap(px(5.)).child(row().gap(px(7.)).child(face(&t, false)).child(small(&t, "Companion").text_color(t.accent))).child(text).into_any_element()
+        col().items_end().gap(px(5.)).child(row().gap(px(7.)).child(self.face(false)).child(small(&t, "Companion").text_color(t.accent))).child(text).into_any_element()
     }
 }

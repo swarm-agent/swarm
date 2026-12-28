@@ -6,7 +6,6 @@ use gpui::{AnyElement, Context, Div, Entity, FontWeight, Pixels, SharedString, S
 use super::Page;
 use crate::app::App;
 use crate::chat::COMPOSER_MAX;
-use crate::companion::face;
 use crate::computers::key;
 use crate::kit::*;
 use crate::state::{Swarm, now};
@@ -103,7 +102,7 @@ impl App {
     /// Beside the name of a thread: the companion began it, and whose it is now.
     pub fn led(&self, i: usize, x: &Session) -> Option<Stateful<Div>> {
         let (yours, tip) = if x.taken().is_some() { (true, "Your companion began this, and it is yours now") } else { (false, "Your companion began this") };
-        x.is_led().then(|| div().id(("led", i)).flex_none().child(face(&self.theme, yours)).tooltip(self.tip(tip)))
+        x.is_led().then(|| div().id(("led", i)).flex_none().child(self.face(yours)).tooltip(self.tip(tip)))
     }
 
     pub fn line(&self, id: (&'static str, usize), on: &Entity<Swarm>, session: &Session, cx: &Context<Self>) -> Stateful<Div> {

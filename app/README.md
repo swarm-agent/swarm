@@ -33,6 +33,9 @@ The companion also begins by itself when one of its threads ends or needs someth
 and its line has a mark until you have seen it. In voice mode with it, that is read aloud once nobody has spoken for 1.5 seconds and nothing is being thought about. After a stop it begins nothing by itself until you
 write to it. If that or something else holds it back, the reason stands above its box. A risky command that waits in one of its threads can be allowed or refused from its conversation too.
 
+**What it looks like** you choose in the settings, under "Companion": one of twelve, or your own with another body, colors, finish, eyes, headwear, hands and name. "Describe one" asks the companion for one.
+Copy gives its text to share, and Paste puts on one that you got. The last ten are kept, to go back.
+
 **Goals** are what you want to get done. The open ones stand above the conversation of the companion: where each stands, what waits for you, and its threads, which a click opens.
 A click on the line above them, such as **1 open goal**, folds them to that line, which then says what waits for you, and another one unfolds them. They stay as you left them, also after a restart. Until you click it, they are folded while nothing waits for you.
 A long text stops after two lines. **More** shows all of it and what counts as done, and there you can change a goal, finish it, or open it again. **Add a goal** and **Done goals** are at the top. Without a goal nothing else is there. The goals are kept by Swarm, so every client has the same.
@@ -249,7 +252,7 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app over        # only talking over Swarm, with five minutes in which nobody does; it takes 12 minutes
     go run ./bench/app itself      # only Swarm that hears its own voice; it takes two minutes
     go run ./bench/app key         # only the key that works from any program
-    go run ./bench/app designs     # only bad designs for the companion; it takes some seconds
+    go run ./bench/app designs     # only choosing a character, with pictures, and bad designs; it takes two minutes
     go run ./bench/app companion   # only the companion, with pictures, also in a light theme
 
 Starts the app on a screen that nobody sees and does with mouse and keyboard what a person does:
@@ -288,6 +291,9 @@ time of each step says what took long.
   While nobody presses it, the thread that waits for it must not wake up. `SWARM_APP_SAYS_KEY` has the app write down when the key goes down and up.
 - The companion has a window of its own, with its goals and its character. Its whole way, with the scripted model: the person writes, it begins a thread, the thread ends, it wakes, and what it says stands in its conversation, while Pip thinks, works and is idle again.
   A turn with nothing to report must not show, and in voice mode its news must not come while it speaks.
+- In a small window, once that of what voice mode looks like is closed, the person chooses a character: a ready one, another finish and colors, a slider that Swarm hears of only when it is let go, a name, copying, pasting a good and a bad one,
+  another body for one with a shape of its own, and back to the last one. Another client puts one on, and one that cannot be drawn. It is there in voice mode, after a restart of the app, and without Swarm, where nothing can be chosen.
+  "Describe one" has to arrive at the companion. The colors on the screen say whether it is the right one.
 - A small window has Pip alone, once that of voice mode is closed, from `examples/designs.rs`, and gives him 22 bad designs one after the other. Each has to be refused with its reason. While each is tried and after it the screen
   has to show Pip, and he has to move. All bad ones are red, and at the end so is a good one that he does put on: that shows that the screen would tell.
 - After a FAIL the screen before the step and at its end are kept, with the logs, and it says where.
@@ -487,7 +493,7 @@ every second sentence of its answer is that one, whole or without its first two 
 
 ## The avatar
 
-The companion has a body that moves. The app only shows Pip so far; there are eleven more, and nobody can choose one yet. `src/companion.rs` places him and is the one place that says his state and how loud each voice is; `cargo run --release --example avatar` shows him alone.
+The companion has a body that moves. It is Pip until you choose another character in the settings. `src/companion.rs` places it and is the one place that says its state and how loud each voice is; `cargo run --release --example avatar` shows Pip alone.
 
 - `src/avatar.rs` has the nine states, and how it glides from one to the next. A place for it is a view of its own in a box of a fixed size:
   `cx.new(|_| Avatar::new(color_behind_it, false))`. His light ends round and softly before the edge of that box, whatever its size, so nothing of the box is to be seen. `is(state, agents, cx)` says what it does and how many cubes go
@@ -498,9 +504,12 @@ The companion has a body that moves. The app only shows Pip so far; there are el
   Without a graphics card a small one also gets only 4 pictures a second while something lasts, such as work.
 - A character is one text, see [docs/avatar.md](../docs/avatar.md); those of Swarm are in `src/looks`. `src/design.rs` reads it. `Avatar::wear(text, cx)` puts it on: a thread beside the one that draws checks it and makes the pipeline,
   until then the character before stays, and the answer says why if it does. `design::pictures(text, side, ground)` gives its nine states as a PNG.
-  The companion tries a design with these: Swarm asks the app over the live stream, and `App::draw` in `src/companion.rs` answers, also while the window is behind others. The character that is worn is not shown yet.
+  The companion tries a design with these: Swarm asks the app over the live stream, and `App::draw` in `src/companion.rs` answers, also while the window is behind others. What it puts on then is worn in every client, as if the person had chosen it.
   `avatar_check.rs` beside `avatar.wgsl` reads the shape before any graphics see it, and `blade_avatar.rs` tries it on a device of its own.
   Pip is only compiled there and not judged: when he was, and 24 windows began at once without a graphics card, he was too slow for every one of them and never came. Now he came to all, after 70 seconds.
+- `src/character.rs` has everything wear what Swarm keeps, and `src/home/character.rs` is the page. What the person changes shows at once, and goes to Swarm 1.2 seconds after they let go, 3 seconds after they wrote. If it cannot be shown, all stay who they were and the page says why.
+  Other colors, energy and glow need nothing compiled, so they show with the next picture. The text worn last is also in `swarm-app.json`, so that Pip is not seen first at the start.
+- The small pictures of the twelve are files in `src/looks`, for a dark and a light theme, 280 KB in all. After a change to one of the twelve make them again: `cargo run --release --example designs -- stills src/looks`. Those of other characters are drawn when the page opens.
 - `cargo run --release --example designs` gives Pip 22 bad designs, such as an endless loop, a binding and what is far too slow. Each was refused with its reason, and Pip stayed. The slowest answer took 2.7 seconds, and the window never waited longer than 29 ms; alone it was 16.
 - With `-- times` it says how long a picture takes. On software graphics with 8 very busy cores that was 0.6 to 1.3 ms at 40 dots and 12 to 32 at 260, Pip being the slowest.
 - It moves without any view being built again, but the window is put on the screen anew. Its picture is drawn again only when it has changed, not when something else moves.
@@ -610,6 +619,7 @@ environment for agents that work on Swarm has
 | `src/home/computers.rs` | the list of computers, adding and removing a server, and where a new thread goes |
 | `src/home/providers.rs` | the list of providers, and the field for a key |
 | `src/home/models.rs` | choosing a model and its effort, with a search: in the settings, and from the box to write in |
+| `src/home/character.rs` | the page where you choose what the companion looks like |
 | `src/home/goals.rs` | the goals above the conversation of the companion, and the form for one |
 | `src/home/voice.rs` | who hears and who speaks, in the settings |
 | `src/home/sides.rs` | the panels beside the middle: folding, moving, widening |
@@ -619,6 +629,7 @@ environment for agents that work on Swarm has
 | `src/update.rs` | a newer build of the app: seeing it, and going over to it |
 | `libs.sh` | the libraries for a fresh copy, already built |
 | `src/avatar.rs` | the avatar of the companion: its states and how it moves |
+| `src/character.rs` | the character that is worn: choosing, changing, copying and pasting it, and keeping it in Swarm |
 | `src/companion.rs` | the companion: its line, its conversation, its state and how loud each voice is |
 | `examples/over` | measures `src/ears.rs`, `src/over.rs` and `src/reel.rs`; not part of the app |
 | `src/design.rs`, `src/looks` | reads a character, has it checked and made, and draws pictures of it; the twelve of Swarm |

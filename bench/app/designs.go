@@ -55,15 +55,7 @@ func (p *person) refusesDesigns() {
 
 	now := p.look()
 	moved, longest := time.Now(), time.Duration(0)
-	red := func() int { // far more red than blue: nothing in Pip is
-		n := 0
-		now.each(designed, func(i int) {
-			if c := now.dots[i]; int(c>>16&255) > int(c&255)+90 {
-				n++
-			}
-		})
-		return n
-	}
+	red := func() int { return now.hots(designed) }
 	// moves looks once more, and says whether something moved since the last look.
 	moves := func() bool {
 		was := now
@@ -127,4 +119,14 @@ func (p *person) refusesDesigns() {
 	case <-time.After(patience):
 		fail("the window does not close")
 	}
+}
+
+// hots is how many dots are far more red than blue: nothing in Pip is.
+func (p *picture) hots(in image.Rectangle) (n int) {
+	p.each(in, func(i int) {
+		if c := p.dots[i]; int(c>>16&255) > int(c&255)+90 {
+			n++
+		}
+	})
+	return
 }

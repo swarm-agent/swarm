@@ -173,6 +173,9 @@ pub struct Swarm {
     pub refused: String,
     /// Why a goal could not be changed.
     pub goal_problem: String,
+    /// The character of the companion; an older Swarm has none. And why Swarm did not take one.
+    pub designs: Option<Designs>,
+    pub design_problem: Option<String>,
     /// A choice in the bar that Swarm said no to, and whether one is on its way.
     pub model_problem: String,
     pub changing_model: bool,
@@ -287,6 +290,8 @@ impl Swarm {
             problem: String::new(),
             refused: String::new(),
             goal_problem: String::new(),
+            designs: None,
+            design_problem: None,
             model_problem: String::new(),
             changing_model: false,
             providers: Default::default(),
@@ -521,11 +526,12 @@ impl Swarm {
 
     fn load(&mut self, cx: &mut Context<Self>) {
         self.ask(cx, |api| api.all(), |s, got, cx| {
-            let Some(All { sessions, seq, projects, settings, automations, now, goals }) = s.fail(got) else { return };
+            let Some(All { sessions, seq, projects, settings, automations, now, goals, designs }) = s.fail(got) else { return };
             s.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
             (s.world.projects, s.world.automations, s.world.sessions) = (projects, automations, sessions);
             s.companion(now, cx);
             s.world.goals = goals;
+            s.designs = designs;
             s.look_at_goals(cx);
             s.world.sort_automations();
             s.loaded = true;
@@ -679,7 +685,7 @@ impl Swarm {
     }
 
     fn reload(&mut self, got: Result<All, String>, cx: &mut Context<Self>) {
-        let Some(All { sessions, projects, settings, automations, now, goals, .. }) = self.fail(got) else { return };
+        let Some(All { sessions, projects, settings, automations, now, goals, designs, .. }) = self.fail(got) else { return };
         // What went wrong while the way was lost is over.
         self.problem.clear();
         self.refused.clear();
@@ -693,6 +699,9 @@ impl Swarm {
         self.goal_problem.clear();
         if goals.is_some() {
             self.world.goals = goals;
+        }
+        if designs.is_some() {
+            self.designs = designs;
         }
         self.look_at_goals(cx);
         self.read_messages(cx);
@@ -849,6 +858,9 @@ impl Swarm {
                 self.world.put_goal(g);
                 self.look_at_goals(cx);
             }
+            if let (Some(d), Some(all)) = (e.design, &mut self.designs) {
+                all.put_on(d);
+            }
             if let Some(c) = e.counts {
                 self.world.counts = c;
             }
@@ -897,6 +909,19 @@ impl Swarm {
         self.asked(cx, move |api| api.set_goal(id.as_deref(), body), |s, got, _| match got {
             Ok(g) => s.world.put_goal(g),
             Err(why) => s.goal_problem = why,
+        })
+    }
+
+    /// Puts on a character for every client. It is done when Swarm has answered.
+    pub fn wear(&mut self, body: Value, cx: &mut Context<Self>) -> Task<()> {
+        self.design_problem = None;
+        self.asked(cx, move |api| api.wear(body), |s, got, _| match got {
+            Ok(d) => {
+                if let Some(all) = &mut s.designs {
+                    all.put_on(d);
+                }
+            }
+            Err(why) => s.design_problem = Some(why),
         })
     }
 

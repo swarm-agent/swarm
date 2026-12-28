@@ -450,6 +450,7 @@ pub struct Event {
     pub project: Option<Project>,
     pub automation: Option<Automation>,
     pub goal: Option<Goal>,
+    pub design: Option<Design>,
     pub gone: Option<Gone>,
     pub counts: Option<Counts>,
     pub setting: Option<Setting>,
@@ -461,6 +462,39 @@ pub struct Event {
 pub struct Setting {
     pub key: String,
     pub value: Value,
+}
+
+/// A character of the companion: one text, see docs/avatar.md.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Design {
+    pub id: String,
+    pub name: String,
+    pub text: String,
+    pub at: i64,
+}
+
+/// The one that it wears, nothing for Pip, and those before it, the last one first.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Designs {
+    pub worn: Option<Design>,
+    pub before: Vec<Design>,
+}
+
+impl Designs {
+    /// As Swarm does it.
+    pub fn put_on(&mut self, d: Design) {
+        if self.worn.as_ref().is_some_and(|w| w.at > d.at) {
+            return; // the answer to a request can come after the news of a later one
+        }
+        self.before.retain(|b| b.id != d.id);
+        let id = d.id.clone();
+        if let Some(old) = self.worn.replace(d).filter(|o| o.id != id) {
+            self.before.insert(0, old);
+        }
+        self.before.truncate(10);
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -490,6 +524,7 @@ pub struct All {
     /// An older Swarm has none.
     pub now: Option<Now>,
     pub goals: Option<Vec<Goal>>,
+    pub designs: Option<Designs>,
 }
 
 /// Nothing was asked.
@@ -659,7 +694,7 @@ impl Api {
     /// is read comes with the stream.
     pub fn all(&self) -> Result<All, String> {
         let (sessions, seq) = self.sessions()?;
-        Ok(All { sessions, seq, projects: self.projects()?, settings: self.settings()?, automations: self.automations()?, now: self.now().ok(), goals: self.goals().ok() })
+        Ok(All { sessions, seq, projects: self.projects()?, settings: self.settings()?, automations: self.automations()?, now: self.now().ok(), goals: self.goals().ok(), designs: self.designs().ok() })
     }
 
     pub fn now(&self) -> Result<Now, String> {
@@ -676,6 +711,15 @@ impl Api {
             Some(id) => self.call("PATCH", &format!("/goals/{id}"), Some(body)),
             None => self.call("POST", "/goals", Some(body)),
         }
+    }
+
+    pub fn designs(&self) -> Result<Designs, String> {
+        self.call("GET", "/designs", None)
+    }
+
+    /// With `text` or the `id` of one from before.
+    pub fn wear(&self, body: Value) -> Result<Design, String> {
+        self.call("POST", "/designs", Some(body))
     }
 
     pub fn session(&self, id: &str) -> Result<Session, String> {

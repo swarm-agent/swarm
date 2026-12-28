@@ -147,8 +147,8 @@ var (
 	pauseAll      = image.Pt(width-93, 95)
 	graphite      = image.Pt(420, 149) // the first and the last theme, at the top of the settings
 	sand          = image.Pt(996, 149)
-	signIn        = image.Pt(960, 435)                  // of the first provider in the settings
-	allow         = image.Pt(960, 475)                  // the same button once somebody is signed in
+	signIn        = image.Pt(960, 543)                  // of the first provider in the settings
+	allow         = image.Pt(960, 583)                  // the same button once somebody is signed in
 	talk          = image.Rect(220, 0, 980, height-126) // the first conversation, above the box to write in
 	another       = image.Pt(270, 355)                  // below the provider there that is ready
 	modelOf       = image.Pt(-84, 263)                  // of the Orchestrator, from where the service had its button for a key

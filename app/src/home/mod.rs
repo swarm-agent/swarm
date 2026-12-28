@@ -2,6 +2,8 @@
 //! agents on the right. See sides.rs for how both can be moved and folded away.
 
 mod automations;
+mod character;
+pub use character::Fields;
 mod computers;
 mod deliver;
 mod goals;
@@ -41,6 +43,8 @@ pub enum Page {
     Settings,
     Usage,
     Automations,
+    /// What the companion looks like.
+    Character,
 }
 
 impl App {
@@ -71,6 +75,7 @@ impl App {
         let middle = match self.page {
             Page::Settings => self.settings(cx),
             Page::Usage => self.usage(cx),
+            Page::Character => self.character_page(space, cx),
             Page::Automations => self.automations(cx),
             Page::Now => self.now_page(cx),
             Page::Thread if new => self.start(space, cx),
@@ -94,9 +99,10 @@ impl App {
                     Page::Settings => "Settings",
                     Page::Automations => "Automations",
                     Page::Now => "Running now",
+                    Page::Character => "Your companion",
                     _ => "Usage",
                 }).font_weight(FontWeight::BOLD))
-                .child(link(&t, "close", "Close").on_click(cx.listener(|a, _, window, cx| a.show(Page::Thread, window, cx)))),
+                .child(link(&t, "close", if p == Page::Character { "Back to the settings" } else { "Close" }).on_click(cx.listener(move |a, _, window, cx| a.show(if p == Page::Character { Page::Settings } else { Page::Thread }, window, cx)))),
         };
         about(row().flex_none().h(px(52.)).px(px(28.)).gap(px(10.)).border_b_1().border_color(t.edge))
     }
