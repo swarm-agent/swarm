@@ -30,6 +30,7 @@ type Job struct {
 	Behind bool     // all others go first, for the processors and the disk
 	Out    io.Writer
 	Err    io.Writer // nil sends it to Out
+	Left   *[]string // if set, gets what else still ran when its shell ended or ctx ended it
 }
 
 // Killed is the code of a command that the system ended.
@@ -139,14 +140,24 @@ func (r *Runner) Run(ctx context.Context, j Job) (int, error) {
 	go func() { ended <- cmd.Wait() }()
 	var err error
 	most := 2 * time.Second
+	left := func() {
+		if j.Left != nil {
+			*j.Left = r.groups.others(cmd.Process.Pid, id)
+		}
+	}
 	select {
 	case err = <-ended:
+		if left(); j.Left != nil && len(*j.Left) > 0 {
+			time.Sleep(50 * time.Millisecond) // what is just ending was not left behind
+			left()
+		}
 		r.end(cmd.Process.Pid, id, j.Heavy)
 	case <-ctx.Done():
 		if word != nil && takeBack(word) {
 			most = 0 // it never begins, and what is there of it ends by itself
 			break
 		}
+		left()
 		r.end(cmd.Process.Pid, id, j.Heavy)
 		<-ended
 	}
@@ -155,6 +166,11 @@ func (r *Runner) Run(ctx context.Context, j Job) (int, error) {
 		select {
 		case <-copied:
 		case <-late: // something got away and still holds the output, or j.Out is slow
+			if j.Left != nil {
+				for _, name := range holders(outputs) {
+					*j.Left = append(*j.Left, name+" (got away and still runs)")
+				}
+			}
 			for _, f := range outputs {
 				f.SetReadDeadline(time.Now())
 			}

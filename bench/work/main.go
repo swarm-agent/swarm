@@ -644,7 +644,7 @@ func limits() {
 		Wrong("a loud command gives %d bytes, ending in %q", len(a[1].Text), a[1].Text[max(0, len(a[1].Text)-20):])
 	}
 	says("the rest of a loud one", a[2], false, "...150000\n...")
-	says("left in the background", a[3], false, "left it")
+	says("left in the background", a[3], false, "left it\n(its shell has ended, so it is over. Left behind, and ended with it unless it says otherwise: `sleep "+mark+"`, `sleep "+mark+"`)")
 	says("exit code", a[4], true, "(exit code 3)")
 	says("a wrong input", a[5], true, "...does not fit the tool...")
 	says("a tool that is not there", a[6], true, "...no tool called...")

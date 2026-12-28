@@ -17,7 +17,7 @@ func Looks(call provider.Call) bool {
 	return call.Name == Read.Name || call.Name == Search.Name || call.Name == wait.Name && decode(call.Input, &in) == nil && !in.Stop
 }
 
-var wait = New("wait", "Wait for a command of yours that goes on by itself, and get what it wrote. Only call it when there is nothing else to do. It can also stop one.",
+var wait = New("wait", "Wait for a command of yours that goes on by itself, and get what it wrote. Only call it when there is nothing else to do. If none ends for a while, it comes back by itself and says how long the command has run, when it last wrote something and its last lines; nothing is stopped by that. Then wait on, look what it does, or stop it.",
 	`{"type":"object","properties":{
 		"command":{"type":"integer","description":"its number; if left out, the first that ends"},
 		"stop":{"type":"boolean","description":"end it now, or all of them without a number"}},

@@ -72,7 +72,9 @@ does not work, the person decides. Choosing Bypass lets everything run that wait
   that only waits, such as for a server, nor a long build holds up the others.
   The others wait for their turn. The [check of a commit](delivering.md#while-agents-work) holds no turn, and nobody waits
   because it keeps the processors busy.
-- What a command starts ends with it, and all of it ends with Swarm.
+- What a command starts ends with it, and all of it ends with Swarm. A command is over when its shell ends, also if something
+  that it left behind still has the output open. The answer names what was left behind. A shell that itself waits for such a program has not
+  ended: `(app &) | tail`, `$(app &)` and `app & wait` go on until the app ends or the time is over, and then the answer names what still ran.
 - `$TMPDIR` is a scratch folder of the agent, deleted when it ends.
 - Reading, searching and changing files with the other tools stays inside the copy and
   that folder, also through links.
@@ -83,7 +85,7 @@ whenever it looks at files that an agent can change.
 
 ## Nothing holds up an agent
 
-- **What only looks or edits runs at once**: `ls`, `cat`, `grep`, `sed`, `git diff`, `mv` and the like, also joined with pipes and `&&`. It waits
+- **What only looks or edits runs at once**: `ls`, `cat`, `grep`, `sed`, `git diff`, `mv`, `ps` and the like, also joined with pipes and `&&`. It waits
   for no turn, no check, no setup and no other command. `internal/permit/light.go` has the list. What is not understood completely, such as a loop
   or `$(...)`, counts as one that builds. This says nothing about risk: that is judged as above.
   Only if many agents begin at the same moment, a few copies are filled at a time, so that they do not fill the disk.
@@ -93,6 +95,8 @@ whenever it looks at files that an agent can change.
 - **A command that takes long goes on by itself.** After 5 seconds of waiting for the setup or for a command of its own, and after a minute
   otherwise, the agent gets a number for it and hears what it waits for. Meanwhile it can do something else. What the command wrote comes with a later answer. The tool
   `wait` waits for it or stops it.
+- **`wait` comes back by itself after 2 minutes**, also if the command still runs. It says how long the command has run, when it last wrote something and
+  what its last lines are, or only that there is nothing new. The agent then waits on, looks, or stops it. Nothing ends a command because of this.
 - **Other commands of one agent run one after another**, in the order it asked. One that waits works with the files as they are when it begins, so with what the
   agent changed meanwhile.
 - **What the person has to allow runs with the files as they were at the question.** The agent stands still until the answer. If the command then waits or runs for long, the agent
@@ -191,6 +195,7 @@ built and checked with `go vet`, never run on a Mac. From the code, this is diff
 - Commands have no limit on memory or on how many programs they start, and no lower priority.
 - A command is ended together with its process group. A program that left the group, such as one
   started with `setsid` or by a shell with job control, goes on.
+- The answer of a command does not name what it left behind.
 - Swarm cannot tell whose command talks to it, so one can [speak as the person](#who-speaks).
 - If Swarm is killed, commands that were running go on, and the next Swarm neither finds nor ends
   them. They can still change a copy that an agent works in again.

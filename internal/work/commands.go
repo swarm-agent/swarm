@@ -31,6 +31,7 @@ const (
 	noteWait  = time.Second     // after which a wait is worth to be noted
 	holdWait  = 5 * time.Second // the most that an agent is held by something that can take long
 	holdMost  = time.Minute     // and by a command that runs or waits for room
+	waitMost  = 2 * time.Minute // and by the tool wait, before it says how far the command is
 )
 
 // commands are those of one agent, with the setup of its environment.
@@ -100,12 +101,23 @@ type command struct {
 	warned bool // the agent wanted to end and heard that this one goes on
 
 	waits func() (what string, long bool) // what it waits for; nil when it runs
+
+	progress
 }
 
 type setup struct {
-	done  chan struct{}
-	since time.Time // when it got its turn
-	err   error     // it could not even be tried
+	done chan struct{}
+	err  error // it could not even be tried
+
+	progress
+}
+
+// progress is how far something is that runs.
+type progress struct {
+	since time.Time // when it began, or the setup got its turn
+	out   *output   // nil until it can write
+	told  bool      // the agent waited for it and heard how far it was
+	size  int       // of what it had written then
 }
 
 var (
@@ -157,7 +169,7 @@ func (b *bench) launch(ctx context.Context, c *command, light bool, limit time.D
 			if done, c.err = b.w.look(c.ctx, b); c.err == nil {
 				c.text, c.err = b.inside(c.ctx, func() (string, error) {
 					time.AfterFunc(lookTime, done)
-					return b.shell(c.ctx, c.line, limit)
+					return b.shell(c.ctx, c.line, limit, &c.progress)
 				})
 				done()
 			}
@@ -248,7 +260,7 @@ func (b *bench) inTurn(c, before *command, s *setup, limit time.Duration) (strin
 	if err := b.move(c, nil); err != nil {
 		return "", fmt.Errorf("it did not begin: %w", err)
 	}
-	return b.inside(c.ctx, func() (string, error) { return b.shell(c.ctx, c.line, limit) })
+	return b.inside(c.ctx, func() (string, error) { return b.shell(c.ctx, c.line, limit, &c.progress) })
 }
 
 // inside does something in the copy while every file is there.
@@ -277,7 +289,8 @@ func (b *bench) fill(ctx context.Context) error {
 }
 
 // await waits until one of these commands has ended, and gives it. For one that takes long and
-// can go on without the agent, it gives what to tell the agent instead.
+// can go on without the agent, it gives what to tell the agent instead. If the agent only waits,
+// it gives nothing after a while.
 func (b *bench) await(goesOn bool, these ...*command) (ended *command, instead string) {
 	began, noted := time.Now(), false
 	note := func(waits bool) {
@@ -304,6 +317,9 @@ func (b *bench) await(goesOn bool, these ...*command) (ended *command, instead s
 		b.cmu.Unlock()
 		took := time.Since(began)
 		note(waiting && (noted || took >= noteWait))
+		if !goesOn && took >= waitMost {
+			return nil, ""
+		}
 		if goesOn {
 			what, long := "", false
 			if waiting {
@@ -401,7 +417,59 @@ func (b *bench) over(c *command) {
 	b.write()
 }
 
-// Wait gives nothing by itself: what a command wrote comes with every answer.
+// far says how far these commands are that the agent waited for.
+func (b *bench) far(these []*command) string {
+	var lines []string
+	first := false
+	for _, c := range these {
+		b.cmu.Lock()
+		over, waits, told := c.over, c.waits, c.told
+		first = first || !over && !told
+		how := ""
+		if !over && waits == nil {
+			how = "still runs" + c.how()
+		}
+		c.told = true
+		b.cmu.Unlock()
+		if over || waits != nil && told && len(lines) > 0 { // over just now: what it wrote comes with this answer
+			continue
+		}
+		if waits != nil {
+			what, _ := waits()
+			how = "has not begun: it waits for " + what
+		}
+		lines = append(lines, fmt.Sprintf("Your command %d, %s, %s", c.n, short(c.line), how))
+	}
+	if first {
+		lines = append(lines, "(It goes on. Call wait to wait on, or look what it does, or stop it with wait if it will not end by itself.)")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// how says since when it runs and what it wrote, but nothing twice.
+func (p *progress) how() string { // cmu is held
+	ago := func(t time.Time) time.Duration { return time.Since(t).Round(time.Second) }
+	text := ""
+	if !p.since.IsZero() {
+		text = fmt.Sprintf(", for %v now", ago(p.since))
+	}
+	if p.out == nil {
+		return text
+	}
+	size, wrote, lines := p.out.last()
+	was := p.size
+	p.size = size
+	switch {
+	case size == 0:
+		return text + ", and has written nothing"
+	case size == was:
+		return fmt.Sprintf("%s, and last wrote something %v ago: nothing new", text, ago(wrote))
+	}
+	return fmt.Sprintf("%s, and last wrote something %v ago. Its last lines:\n%s", text, ago(wrote), lines)
+}
+
+// Wait gives what a command wrote with every answer, like all other tools. If none ends for a while,
+// it says how far they are, so that nobody waits for ever for one that does not end.
 func (b *bench) Wait(ctx context.Context, n int, stop bool) (string, error) {
 	b.cmu.Lock()
 	var these []*command
@@ -418,8 +486,18 @@ func (b *bench) Wait(ctx context.Context, n int, stop bool) (string, error) {
 			b.waits(true)
 			defer b.waits(false)
 		}
-		<-s.done
-		return "The setup is over.", context.Cause(ctx)
+		select {
+		case <-s.done:
+			return "The setup is over.", context.Cause(ctx)
+		case <-time.After(waitMost):
+		}
+		text := b.about(s)
+		b.cmu.Lock()
+		defer b.cmu.Unlock()
+		if s.out != nil {
+			text = "the setup of the environment " + b.env.Name + " still runs" + s.how()
+		}
+		return "Not over yet: " + text, context.Cause(ctx)
 	case len(these) == 0 && !ready:
 		return "", errors.New("no command of yours goes on, or not the one with this number. They end when you are stopped or Swarm is restarted")
 	case len(these) == 0 || n == 0 && ready && !stop:
@@ -431,7 +509,9 @@ func (b *bench) Wait(ctx context.Context, n int, stop bool) (string, error) {
 			<-c.ended
 		}
 	default:
-		b.await(false, these...)
+		if ended, _ := b.await(false, these...); ended == nil {
+			return b.far(these), context.Cause(ctx)
+		}
 	}
 	return "", context.Cause(ctx)
 }
@@ -555,7 +635,7 @@ func (b *bench) setUp(ctx context.Context, s *setup) error {
 		if err != nil {
 			return "", err
 		}
-		text, failed := b.shell(ctx, b.env.Setup, setupTime)
+		text, failed := b.shell(ctx, b.env.Setup, setupTime, &s.progress)
 		if ctx.Err() != nil {
 			return "", context.Cause(ctx) // cut says so
 		}

@@ -223,12 +223,18 @@ func (b *bench) Search(ctx context.Context, pattern, p, files string) ([]string,
 	return list, err
 }
 
-// shell runs lines in a copy that is open.
-func (b *bench) shell(ctx context.Context, line string, limit time.Duration) (string, error) {
+// shell runs lines in a copy that is open, and shows in p how far they are.
+func (b *bench) shell(ctx context.Context, line string, limit time.Duration, p *progress) (string, error) {
 	out, err := newOutput(b.copy.Tmp, outName(b.nextOut()))
 	if err != nil {
 		return "", err
 	}
+	b.cmu.Lock()
+	p.out = out
+	if p.since.IsZero() {
+		p.since = time.Now()
+	}
+	b.cmu.Unlock()
 	in, cancel := context.WithTimeoutCause(ctx, limit, errTime)
 	defer cancel()
 	env := []string{"TMPDIR=" + b.copy.Tmp, "NO_COLOR=1", "PAGER=cat", "GIT_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "DEBIAN_FRONTEND=noninteractive", "SWARM_BASE=" + b.copy.Base}
@@ -237,11 +243,17 @@ func (b *bench) shell(ctx context.Context, line string, limit time.Duration) (st
 			env = append(env, k+"="+v)
 		}
 	}
-	code, err := b.w.runner.Run(in, run.Job{Args: run.Shell(line), Dir: b.copy.Dir, Env: env, Out: out, Heavy: true})
+	var left []string
+	code, err := b.w.runner.Run(in, run.Job{Args: run.Shell(line), Dir: b.copy.Dir, Env: env, Out: out, Heavy: true, Left: &left})
 	text := out.done()
 	switch {
 	case errors.Is(err, errTime):
-		err = fmt.Errorf("(stopped after %v: give it more seconds if it needs them)", limit)
+		err = fmt.Errorf("(stopped after %v: give it more seconds if it needs them%s)", limit, named(". Still running then: ", left))
+	case err != nil:
+	case len(left) > 0:
+		text = strings.TrimPrefix(text+named("\n(its shell has ended, so it is over. Left behind, and ended with it unless it says otherwise: ", left)+")", "\n")
+	}
+	switch {
 	case err != nil:
 	case code == run.Killed && b.w.runner.Memory > 0:
 		err = fmt.Errorf("(killed, most likely because it used more than %.1f GB of memory)", float64(b.w.runner.Memory)/(1<<30))
@@ -251,9 +263,28 @@ func (b *bench) shell(ctx context.Context, line string, limit time.Duration) (st
 	return text, err
 }
 
+// named puts the first few programs behind some words, or gives nothing if there are none.
+func named(words string, programs []string) string {
+	const most = 5
+	if len(programs) == 0 {
+		return ""
+	}
+	var list []string
+	for _, p := range programs[:min(most, len(programs))] {
+		list = append(list, short(p))
+	}
+	words += strings.Join(list, ", ")
+	if more := len(programs) - most; more > 0 {
+		words += fmt.Sprintf(" and %d more", more)
+	}
+	return words
+}
+
 // output keeps what a command writes: all of it in a file, and the start and the
 // end in memory.
 type output struct {
+	mu         sync.Mutex // an agent that waits looks at it meanwhile
+	wrote      time.Time  // the last time
 	file       io.WriteCloser
 	root       *os.Root
 	name       string
@@ -282,7 +313,10 @@ func newOutput(dir, name string) (*output, error) {
 }
 
 func (o *output) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
 	n := len(p)
+	o.wrote = time.Now()
 	if o.size < fileBytes {
 		o.file.Write(p) // if the disk is full, the rest still works
 	}
@@ -298,8 +332,30 @@ func (o *output) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+// last gives how much there is, since when nothing came, and the last lines.
+func (o *output) last() (size int, wrote time.Time, lines string) {
+	const most, long = 10, 200
+	o.mu.Lock()
+	text := string(o.tail)
+	if len(o.tail) < most*long && o.size == len(o.head)+len(o.tail) {
+		text = string(o.head) + text
+	}
+	size, wrote = o.size, o.wrote
+	o.mu.Unlock()
+	list := strings.Split(clean(text), "\n")
+	list = list[max(0, len(list)-most):]
+	for i, l := range list {
+		if r := []rune(l); len(r) > long {
+			list[i] = string(r[:long]) + "..."
+		}
+	}
+	return size, wrote, strings.Join(list, "\n")
+}
+
 // done gives the text for the model. The file stays only if something is left out.
 func (o *output) done() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
 	defer o.root.Close()
 	o.file.Close()
 	o.tail = o.tail[max(0, len(o.tail)-tailBytes):]

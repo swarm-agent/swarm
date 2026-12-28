@@ -22,6 +22,8 @@ func (groups) limited(string, bool) []string { return nil }
 func (groups) end(string) bool               { return true }
 func (groups) endAll()                       {}
 
+func (groups) others(int, string) []string         { return nil }
+func holders([]*os.File) []string                  { return nil }
 func (groups) endMarked(string, time.Duration) int { return 0 }
 
 func mayBegin(*exec.Cmd) (*os.File, error) { return nil, nil }

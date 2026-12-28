@@ -211,6 +211,61 @@ func (g groups) endMarked(mark string, most time.Duration) (left int) {
 	}
 }
 
+// others names the programs of a command besides its shell.
+func (g groups) others(shell int, id string) (names []string) {
+	var pids []string
+	if g.work() {
+		b, _ := os.ReadFile(filepath.Join(g.dir, g.name+id+".scope", "cgroup.procs"))
+		pids = strings.Fields(string(b))
+	} else {
+		envs, _ := filepath.Glob("/proc/[0-9]*/environ")
+		for _, p := range envs {
+			if env, err := os.ReadFile(p); err == nil && bytes.Contains(append([]byte{0}, env...), []byte("\x00"+markOne+"="+id+"\x00")) {
+				pids = append(pids, filepath.Base(filepath.Dir(p)))
+			}
+		}
+	}
+	for _, pid := range pids {
+		if name := called(pid); name != "" && pid != strconv.Itoa(shell) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// holders names the programs that have the other end of one of these pipes open.
+func holders(pipes []*os.File) (names []string) {
+	ends := map[string]bool{}
+	for _, f := range pipes {
+		if i, err := f.Stat(); err == nil {
+			ends[fmt.Sprintf("pipe:[%d]", i.Sys().(*syscall.Stat_t).Ino)] = true
+		}
+	}
+	list, _ := os.ReadDir("/proc")
+	for _, e := range list {
+		if pid, err := strconv.Atoi(e.Name()); err != nil || pid == os.Getpid() {
+			continue
+		}
+		dir := "/proc/" + e.Name() + "/fd"
+		open, _ := os.ReadDir(dir) // not of a program of somebody else
+		for _, f := range open {
+			if to, err := os.Readlink(filepath.Join(dir, f.Name())); err == nil && ends[to] {
+				if name := called(e.Name()); name != "" {
+					names = append(names, name)
+				}
+				break
+			}
+		}
+	}
+	return names
+}
+
+// called gives the line that a program was started with; it is empty if the program has ended.
+func called(pid string) string {
+	b, _ := os.ReadFile("/proc/" + pid + "/cmdline")
+	return strings.TrimSpace(strings.ReplaceAll(string(b), "\x00", " "))
+}
+
 func total() (bytes int64) {
 	f, err := os.Open("/proc/meminfo")
 	if err != nil {

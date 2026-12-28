@@ -67,7 +67,7 @@ var light = func() map[string]func([]string) bool {
 		},
 	}
 	for _, name := range strings.Fields(`ls cat head tail wc grep egrep fgrep echo printf pwd cut tr nl uniq diff cmp comm stat du df file basename dirname realpath
-		which sleep seq true false test [ exit date sha256sum md5sum nproc column tac rev paste sed jq tree uname whoami id
+		which sleep seq true false test [ exit date sha256sum md5sum nproc column tac rev paste sed jq tree uname whoami id ps pgrep
 		cd mkdir touch rm rmdir cp mv ln chmod tee gofmt`) {
 		m[name] = always
 	}
