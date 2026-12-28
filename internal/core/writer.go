@@ -16,23 +16,24 @@ var ErrClosed = errors.New("Swarm is shutting down")
 type telling struct{ title, text string }
 
 type Tx struct {
-	conn     *sql.Conn
-	st       map[string]*sql.Stmt
-	evs      []wire.Event
-	wake     []string       // sessions whose agents start once this is saved
-	freed    bool           // somebody no longer settles files
-	moved    bool           // how many work or wait can be different now
-	recount  bool           // it is time to count them
-	happened bool           // the companion can have something to look at
-	rouse    bool           // an automation can be due now, or no longer has to wait
-	deliver  bool           // there can be something to deliver, or no longer
-	tellings []telling      // what the person hears once this is saved
-	set      []wire.Setting // that count once this is saved
-	goals    []goalRow      // the same
-	designs  []wire.Design  // the same: all of them, or nil if they did not change
-	bonds    *bonds         // the same, see joined.go
-	last     int64          // the newest message
-	now      int64
+	conn      *sql.Conn
+	st        map[string]*sql.Stmt
+	evs       []wire.Event
+	wake      []string       // sessions whose agents start once this is saved
+	freed     bool           // somebody no longer settles files
+	moved     bool           // how many work or wait can be different now
+	recount   bool           // it is time to count them
+	happened  bool           // the companion can have something to look at
+	rouse     bool           // an automation can be due now, or no longer has to wait
+	deliver   bool           // there can be something to deliver, or no longer
+	tellings  []telling      // what the person hears once this is saved
+	set       []wire.Setting // that count once this is saved
+	goals     []goalRow      // the same
+	questions []questionRow  // the same
+	designs   []wire.Design  // the same: all of them, or nil if they did not change
+	bonds     *bonds         // the same, see joined.go
+	last      int64          // the newest message
+	now       int64
 }
 
 func (t *Tx) stmt(q string) (*sql.Stmt, error) {
@@ -222,7 +223,7 @@ func (c *Core) writer() {
 		if err == nil {
 			c.counts = counts
 			c.last = tx.last
-			c.keep(tx.set, tx.goals, tx.designs, tx.bonds)
+			c.keep(tx.set, tx.goals, tx.questions, tx.designs, tx.bonds)
 		}
 		held = c.hold(st)
 		if err == nil {
@@ -285,9 +286,9 @@ func (t *Tx) commit(batch []*op, was wire.Counts) (counts wire.Counts, err error
 		if _, err = t.exec("savepoint one"); err != nil {
 			return
 		}
-		mark, wakes, tellings, set, goals, designs, bonds := len(t.evs), len(t.wake), len(t.tellings), len(t.set), len(t.goals), t.designs, t.bonds
+		mark, wakes, tellings, set, goals, questions, designs, bonds := len(t.evs), len(t.wake), len(t.tellings), len(t.set), len(t.goals), len(t.questions), t.designs, t.bonds
 		if o.err = o.do(t); o.err != nil {
-			t.evs, t.wake, t.tellings, t.set, t.goals, t.designs, t.bonds = t.evs[:mark], t.wake[:wakes], t.tellings[:tellings], t.set[:set], t.goals[:goals], designs, bonds
+			t.evs, t.wake, t.tellings, t.set, t.goals, t.questions, t.designs, t.bonds = t.evs[:mark], t.wake[:wakes], t.tellings[:tellings], t.set[:set], t.goals[:goals], t.questions[:questions], designs, bonds
 			if _, err = t.exec("rollback to one"); err != nil {
 				return
 			}

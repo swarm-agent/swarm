@@ -183,6 +183,9 @@ func (c *Core) Join(ctx context.Context, in wire.Join) (out wire.Joined, err err
 		if out.Number, out.Packet = b.number, b.packet; b.news != "" {
 			out.Packet--
 		}
+		if err := t.withdrawAll("The companion of another computer works here now", "asker=?", c.companion); err != nil {
+			return err
+		}
 		if err := t.lendTo(in.By); err != nil {
 			return err
 		}

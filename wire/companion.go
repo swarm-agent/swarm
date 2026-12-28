@@ -4,7 +4,7 @@ package wire
 // agents that nobody hears from, count each by itself.
 type Counts struct {
 	Working int `json:"working"`
-	Waits   int `json:"waits"` // a risky command there waits for the person; these are not in Working
+	Waits   int `json:"waits"` // a risky command or a question there waits for the person; these are not in Working
 }
 
 // Now is the companion and how things are.

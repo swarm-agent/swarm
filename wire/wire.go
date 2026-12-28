@@ -289,6 +289,8 @@ type Message struct {
 	Quiet bool `json:"quiet,omitempty"`
 	// Failed is why a turn of the companion failed. It stays when the next one begins.
 	Failed string `json:"failed,omitempty"`
+	// Answers is the ID of the question that this is the answer to. Whose answer it is, the question says.
+	Answers string `json:"answers,omitempty"`
 	// GoesOn and CutAt are as they were sent, see NewMessage.
 	GoesOn bool    `json:"goes_on,omitempty"`
 	CutAt  *string `json:"cut_at,omitempty"`
@@ -362,6 +364,7 @@ type Event struct {
 	Environment *Environment `json:"environment,omitempty"`
 	Automation  *Automation  `json:"automation,omitempty"`
 	Goal        *Goal        `json:"goal,omitempty"`
+	Question    *Question    `json:"question,omitempty"`
 	Design      *Design      `json:"design,omitempty"` // the companion wears it now
 	Counts      *Counts      `json:"counts,omitempty"`
 	Gone        *Gone        `json:"gone,omitempty"`

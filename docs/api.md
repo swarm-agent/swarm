@@ -1,7 +1,7 @@
 # Swarm API
 
 HTTP over the socket `~/.swarm/swarm.sock`. Only the same user can open it, so
-there is no key. A command of an agent is only answered with `GET`, and not for goals, other computers and what the companion says: see [Who speaks](agents.md#who-speaks). Bodies and answers are JSON. Times are milliseconds since 1970.
+there is no key. A command of an agent is only answered with `GET`, and not for goals, questions, other computers and what the companion says: see [Who speaks](agents.md#who-speaks). Bodies and answers are JSON. Times are milliseconds since 1970.
 
     curl --unix-socket ~/.swarm/swarm.sock http://swarm/v1/status
 
@@ -10,6 +10,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/status` | version, agents working, clients connected; the `commit` that Swarm was built from, if it knows, and whether there was more in it (`changed`); `dev`, see [Dev mode](#dev-mode); and `deliveries`, see [Delivering](#delivering) |
 | `GET /v1/companion` | the companion, how many work and how many wait for the person; see [The companion](#the-companion) |
 | `GET /v1/goals?limit=100`, `POST /v1/goals`, `PATCH /v1/goals/{id}` | what the person wants to get done; see [Goals](#goals) |
+| `GET /v1/questions?limit=100`, `POST /v1/questions/{id}/answer` `{key, choice}` or `{key, text}` | what is asked, and the person's answer; see [Questions](#questions) |
 | `GET /v1/designs`, `POST /v1/designs` `{text}` or `{id}` | the character of the companion and the last ones before it; see [Its character](#its-character) |
 | `GET /v1/sessions?limit=100` | sessions without the companion, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
 | `GET /v1/computer` | the computer Swarm runs on: `name`, `system`, `cores`, how busy it is (`cpu`, from 0 to 1) and its `memory` and `memory_used` in bytes. What the system does not tell is `null` |
@@ -261,6 +262,7 @@ Each `data` line is one update. Apply `text` first, then `events`.
   - `gone`: the `kind` and `id` of a project, environment or automation that was removed.
   - `setting`: the new value.
   - `goal`: the goal as it is now, after each change of it; see [Goals](#goals).
+  - `question`: the question as it is now, after each change of it; see [Questions](#questions). Commands of agents do not get it.
   - `design`: the companion wears this character now; see [Its character](#its-character).
   - `counts`: how many work and wait now, whenever that changes; see [The companion](#the-companion).
 - `reset`: you are too far behind (changes are kept for 7 days). Load
@@ -370,7 +372,7 @@ It is not in `GET /v1/sessions`, but its `session` events come like all others, 
 - The companion is told its name, and changes it with its tool `character` when the person says so, such as "you are Max now". Commands of agents are refused.
 - `name` in `GET /v1/companion` is the same. A Swarm from before has no `name` there: then do not offer to change it, as it would keep the setting and do nothing with it.
 
-**How things are.** `working` is how much works and `waits` how much waits for the person to allow a risky command. A thread counts with all its tasks as
+**How things are.** `working` is how much works and `waits` how much waits for the person: a risky command that they have to allow, or a [question](#questions) that is with them. A thread counts with all its tasks as
 one, and only in `waits` if anything in it waits. An agent without a chat and each task of the companion count one by one. The companion counts only
 if it waits itself. When a number changes, the event `counts` has both: `{"working": 2, "waits": 1}`. Load `GET /v1/companion` once and follow from its `seq`.
 
@@ -458,6 +460,52 @@ What the person stopped rests until they say otherwise. A goal never allows a ri
 A goal has only threads of its own Swarm. The companion of another computer has [requests of its own](#from-another-computer) for them, with the same limits.
 
 Commands of agents can neither read nor change goals with these requests.
+
+### Questions
+
+A question is data of its own: who asks, one short sentence, and two choices that the one who asks wrote. Own words are always possible too. It is the same for an agent, an Orchestrator and the companion.
+
+    GET /v1/questions
+    {"seq": 812, "questions": [{"id": "q…", "thread": "s…", "title": "Shop", "place": "my-pc", "text": "Which bank?", "choices": ["The one you have", "A new one"], "waits": true,
+      "with": "person", "way": [{"who": "agent", "session": "s…", "title": "Build the till", "at": …}, {"who": "orchestrator", "session": "s…", "title": "Shop", "at": …}, {"who": "person", "at": …}],
+      "status": "open", "created": …, "updated": …}]}
+
+- **Show the block** for each one with `status` `open` and `with` `person`. No other is for the person now. `thread` is the chat that it comes from, and `title` what that was called then. For a question of the companion, `thread` is
+  the companion's own session. An agent without a chat is its own `thread`.
+- **Which computer** it is from is the one whose list or live stream has it: ask each Swarm, as for sessions, and answer there. `place` is only the name that this computer gives itself.
+- **`way`** has who asked, and then everybody who got it, with the one who has it now last. `who` is `agent`, `orchestrator`, `companion` or `person`; the person has no `session`. So `way[0]` asks, and with a `companion` between
+  that one and the person, the companion passed it on: show it in its conversation too.
+- **`choices`** are always two, and the first is what the one who asks recommends. `waits` says that they cannot go on without the answer. Nothing else waits for it.
+- **`offer`** marks "what next": two next steps after something is done. Show the same block, but not as something that waits: it is not in `waits` of the counts and there is no notification.
+  It becomes `withdrawn` by itself when somebody writes in that chat, or with a newer offer. There is at most one for each chat, and it goes to the person at once.
+- The list has all open ones, the oldest first, and then up to `limit` that ended, the last one first. Each change is an event `question` with all of it. Follow from the `seq`. Nothing removes a question.
+
+**The answer of the person** is `POST /v1/questions/{id}/answer` with `{"choice": 1}` or `2`, or with `{"text": "…"}` for own words, and a `key`. It returns the question. They can answer also while it is with somebody else.
+
+- Then `status` is `answered`, and `answer` has `by` (`person`, `orchestrator` or `companion`), its `session`, the `choice` if it was one, the `text` in any case, and `at`. `message` is the number of the message with it in the session
+  of `way[0]`: it was saved in the same change, so the one who asked is told exactly once. That message has the question's ID as `answers`. Do not send the answer as a message too.
+- The answer of the person has the role `user` there, but it takes no thread over from the companion. That of the companion has the role `companion`. In a task that of its Orchestrator has the role `user`, like all that it writes there: `answer.by` says whose it is.
+- **The first answer counts.** A second one is refused with 400, and `error` says what was answered. With the same `key` it is no second one.
+- `"spoken": true` is for an answer that the person said. It counts as [spoken](#messages-that-are-spoken) only for a chat or the companion that asked the person itself, and is no error elsewhere.
+- **What it never does:** allow a risky command. That is only `POST /v1/sessions/{id}/answer`, whatever a question says.
+
+`withdrawn` means that nobody has to answer any more, and `why` can say the reason. The person puts an offer away with `POST /v1/questions/{id}/withdraw` `{}`. A question they answer in their own words.
+
+**The way up.** An agent asks the Orchestrator of its chat. An Orchestrator asks the companion if that leads the thread, else the person: so also if the person took the thread over or stopped it, or if the companion is stopped or held back.
+Who has it gets it as an `update`, and answers or passes the same one on. What they still have when their turn ends goes on by itself. When the person answers, everybody in between hears it, which wakes nobody.
+If the person takes over or stops a thread, its questions that are with the companion go to them.
+
+What the one who asks and the ones in between do has requests too, but an app does not need them:
+
+| Request | What it does |
+| --- | --- |
+| `POST /v1/questions` `{key, from, text, choices, waits, offer}` | the session `from` asks. `text` has at most 300 bytes and each choice 120. A session can have three open questions |
+| `POST /v1/questions/{id}/pass` `{from}` | the session `from`, which has it now, passes it on |
+| `POST /v1/questions/{id}/withdraw` `{from, why}` | the session `from`, which asked, takes it back |
+
+There is no request for an answer of an Orchestrator or the companion: each answer that comes over the API is the person's.
+
+**An older Swarm** answers `GET /v1/questions` with 404. Then say that this computer needs a newer Swarm before its questions can be shown. Commands of agents can neither read, ask nor answer questions with these requests.
 
 ### Its character
 

@@ -200,6 +200,7 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	cards(c, on)
 	companion(c, on, byAgent)
 	goals(c, on, byAgent)
+	questions(c, on, byAgent)
 	afar(c, on)
 	designs(c, on)
 	on("GET /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) { return deliver.Get(r.Context(), r.PathValue("ref")) })
@@ -272,6 +273,8 @@ func whose(r *http.Request) string {
 		return "only the companion of another computer does this"
 	case "goals":
 		return ownGoals
+	case "questions":
+		return ownQuestions
 	case "designs":
 		return "only the person chooses the character of the companion"
 	case "drawings":
@@ -424,14 +427,14 @@ func events(c *core.Core, w http.ResponseWriter, r *http.Request, draws, agent b
 	}
 }
 
-// without takes what a session says out of an update, for a command of an agent.
+// without takes what a session says, and the questions, out of an update, for a command of an agent.
 func without(update []byte, session string) []byte {
 	_, data, ok := bytes.Cut(update, []byte("data: "))
 	var f wire.Frame
-	if !ok || !bytes.Contains(data, []byte(session)) || json.Unmarshal(data, &f) != nil {
+	if !ok || !bytes.Contains(data, []byte(session)) && !bytes.Contains(data, []byte(`"question":`)) || json.Unmarshal(data, &f) != nil {
 		return update
 	}
 	f.Text = slices.DeleteFunc(f.Text, func(d wire.Delta) bool { return d.Session == session })
-	f.Events = slices.DeleteFunc(f.Events, func(e wire.Event) bool { return e.Message != nil && e.Message.Session == session })
+	f.Events = slices.DeleteFunc(f.Events, func(e wire.Event) bool { return e.Question != nil || e.Message != nil && e.Message.Session == session })
 	return core.Encode(f)
 }

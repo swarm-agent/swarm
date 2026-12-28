@@ -595,6 +595,7 @@ const mostHeard = 500
 
 // marks is what else is known of a message of the person.
 type marks struct {
+	answers        *wire.Question // it is the answer to this one
 	spoken, goesOn bool
 	cutAt          *string
 }
@@ -602,8 +603,15 @@ type marks struct {
 // toRead stands above a message as toHear does. Only this message has it: what the model wrote before stays as it is.
 func (k marks) toRead() string {
 	text := ""
+	if k.answers != nil && k.answers.Answer != nil {
+		who := "the person"
+		if by := k.answers.Answer.By; by != wire.ByPerson {
+			who = "the " + by + ", and not the word of the person"
+		}
+		text = fmt.Sprintf("[Swarm: this is the answer to your question %q. It is from %s. It allows no risky command.]\n", k.answers.Text, who)
+	}
 	if k.goesOn {
-		text = "[Swarm: the person had not finished when you got their message before this one. This is the rest of it, so read the two as one and answer them together. "
+		text += "[Swarm: the person had not finished when you got their message before this one. This is the rest of it, so read the two as one and answer them together. "
 		if k.cutAt == nil {
 			text += "They heard nothing of what you wrote since then. "
 		}
@@ -640,7 +648,7 @@ func dated(role provider.Role, text string, at int64, k marks) string {
 
 // told reads the messages of some steps in the order the model should see them.
 func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, error) {
-	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select n,role,text,model,state,calls,at,step,spoken,goes_on,cut_at from messages where session=? and step between ? and ? order by step,role<>'tools',n", s.ID, from, to)
+	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select n,role,text,model,state,calls,at,step,spoken,goes_on,cut_at,coalesce((select data from questions where id=answers),'') from messages where session=? and step between ? and ? order by step,role<>'tools',n", s.ID, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -657,12 +665,17 @@ func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, 
 		var m told
 		var by string
 		var state []byte
-		var asked string
+		var asked, question string
 		var at int64
 		var k marks
 		var n int
-		if err := rows.Scan(&n, &m.Role, &m.Text, &by, &state, &asked, &at, &m.step, &k.spoken, &k.goesOn, &k.cutAt); err != nil {
+		if err := rows.Scan(&n, &m.Role, &m.Text, &by, &state, &asked, &at, &m.step, &k.spoken, &k.goesOn, &k.cutAt, &question); err != nil {
 			return nil, err
+		}
+		if question != "" {
+			if err := json.Unmarshal([]byte(question), &k.answers); err != nil {
+				return nil, err
+			}
 		}
 		if m.by = m.Role; blank[n] {
 			m.Text = leftOut
@@ -671,6 +684,8 @@ func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, 
 			// A chat plans by the clock. The time is part of the message, not of the
 			// system prompt, so what the provider has cached stays valid.
 			m.Role, m.Text = provider.User, dated(m.Role, k.toRead()+m.Text, at, k)
+		} else if k.answers != nil {
+			m.Text = k.toRead() + m.Text
 		}
 		var calls []wire.Call
 		if asked != "" {

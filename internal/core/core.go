@@ -63,6 +63,8 @@ type Core struct {
 	last      int64              // the newest message that Swarm wrote
 	kept      map[string]goalRow // the goals, which only the writer uses; see own.go
 
+	open map[string]questionRow // the open questions, the same
+
 	mu      sync.Mutex
 	runs    map[string]*run
 	lanes   map[string]chan struct{} // for each repository: who lands work there now
@@ -122,7 +124,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 		r.Close()
 		return nil, err
 	}
-	if err = errors.Join(c.readSettings(), c.readGoals(), c.readDesigns(), c.readBonds()); err != nil {
+	if err = errors.Join(c.readSettings(), c.readGoals(), c.readQuestions(), c.readDesigns(), c.readBonds()); err != nil {
 		wdb.Close()
 		r.Close()
 		return nil, err
@@ -312,6 +314,9 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 	}
 	if ended, asks := was == wire.Running && s.Status != wire.Running, s.Asks != nil && !asked; ended || asks {
 		err = t.happens(s.Session, ended, asks)
+		if err == nil && ended && talks(s.Kind) {
+			err = t.turnOver(s.Session)
+		}
 	}
 	t.rouse = t.rouse || was == wire.Running && s.Status != wire.Running || waits != s.Waits
 	return s.Session, err
@@ -355,7 +360,7 @@ func (t *Tx) hearAs(m wire.Message, key string, wake bool) (wire.Message, error)
 		}
 		if s.Lead != nil && (role == "user" || role == wire.Companion) { // its time begins anew
 			s.Lead.Stopped, s.Late = false, false
-			if role == "user" && s.Lead.Started && s.Lead.Taken == 0 {
+			if role == "user" && s.Lead.Started && s.Lead.Taken == 0 && m.Answers == "" { // an answer takes over nothing
 				s.Lead.Taken = m.N
 				if err := t.taken(id); err != nil {
 					return err
@@ -379,6 +384,9 @@ func (t *Tx) hearAs(m wire.Message, key string, wake bool) (wire.Message, error)
 	})
 	if err == nil && role == "user" {
 		err = t.acts("id=?", id)
+	}
+	if err == nil && (role == "user" || role == wire.Companion) {
+		err = t.dropOffers(id, "The conversation went on")
 	}
 	return m, err
 }
@@ -407,8 +415,8 @@ func (t *Tx) addMessage(m *wire.Message, key string, state []byte) error {
 		}
 		calls = string(b)
 	}
-	if _, err := t.exec("insert into messages(session,n,step,try,role,model,text,think,calls,cut,spoken,goes_on,cut_at,quiet,failed,at,key,state) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-		m.Session, m.N, m.Step, m.Try, m.Role, m.Model, m.Text, m.Think, calls, m.Cut, m.Spoken, m.GoesOn, m.CutAt, m.Quiet, m.Failed, m.At, nullable(key), state); err != nil {
+	if _, err := t.exec("insert into messages(session,n,step,try,role,model,text,think,calls,cut,spoken,goes_on,cut_at,quiet,failed,answers,at,key,state) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		m.Session, m.N, m.Step, m.Try, m.Role, m.Model, m.Text, m.Think, calls, m.Cut, m.Spoken, m.GoesOn, m.CutAt, m.Quiet, m.Failed, m.Answers, m.At, nullable(key), state); err != nil {
 		return err
 	}
 	e := *m

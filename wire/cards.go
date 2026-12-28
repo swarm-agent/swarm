@@ -127,9 +127,9 @@ type Automation struct {
 
 // How the run of an automation ended, besides Failed and Stopped.
 const (
-	Quiet    = "quiet"    // there is nothing the person has to know
-	News     = "news"     // there is
-	Question = "question" // it cannot finish without the person
+	Quiet       = "quiet"    // there is nothing the person has to know
+	News        = "news"     // there is
+	NeedsPerson = "question" // it cannot finish without the person
 )
 
 // AutomationChange changes only what it holds. Paused also forgets why it paused.

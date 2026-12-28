@@ -30,12 +30,13 @@ const (
 
 // The kinds of notes. For one thread there is one of each.
 const (
-	hasEnded  = "ended"
-	hasFailed = "failed"
-	hasAsked  = "asks"
-	isLate    = "late"
-	isTaken   = "taken" // the person took it over
-	isGiven   = "given" // and gave it back
+	hasEnded    = "ended"
+	hasFailed   = "failed"
+	hasAsked    = "asks"
+	isLate      = "late"
+	hasQuestion = "question" // there is something to hear of one: see questions.go
+	isTaken     = "taken"    // the person took it over
+	isGiven     = "given"    // and gave it back
 )
 
 func (t *Tx) note(thread, what string) error {
@@ -333,6 +334,16 @@ func (t *Tx) gathered(id string) (g gathering, err error) {
 		if err != nil {
 			return g, err
 		}
+		if n.what == hasQuestion {
+			text, wake, err := t.questionNews(th)
+			if err != nil {
+				return g, err
+			}
+			if text != "" {
+				g.texts, g.threads, g.wake = append(g.texts, text+goals), append(g.threads, n.thread), g.wake || wake
+			}
+			continue
+		}
 		text, now, err := t.noted(id, th, n.what, goals != "")
 		if err != nil {
 			return g, err
@@ -344,6 +355,12 @@ func (t *Tx) gathered(id string) (g gathering, err error) {
 			g.wake = g.wake || n.what != isTaken && th.halted == 0 // or it has nothing to do there
 		}
 		if n.what == hasEnded || n.what == hasFailed {
+			// While it waits for an answer it has not ended for the companion.
+			if asks, err := questionRows(t.conn, "thread=? and ended=0 and data->>'offer' is null", th.ID); err != nil {
+				return g, err
+			} else if len(asks) > 0 {
+				continue
+			}
 			if err := t.answered(th); err != nil {
 				return g, err
 			}

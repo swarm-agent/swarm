@@ -217,8 +217,10 @@ func (c *Core) rests(ctx context.Context) error {
 		if err != nil || s.Status == wire.Running || s.Status == wire.Stopped {
 			return err
 		}
-		_, err = t.change(c.companion, func(s *sessionRow) error { s.Status, s.Error = wire.Stopped, ""; return nil })
-		return err
+		if _, err = t.change(c.companion, func(s *sessionRow) error { s.Status, s.Error = wire.Stopped, ""; return nil }); err != nil {
+			return err
+		}
+		return t.passAll("holder=?", c.companion)
 	})
 }
 
@@ -365,6 +367,9 @@ func (c *Core) halt(ctx context.Context, which string, args ...any) error {
 		if _, err := t.exec("delete from tidings where what not in ('taken','given') and thread in (select id from sessions where "+which+")", args...); err != nil {
 			return err
 		}
+		if err := t.passAll(withCompanion+" and thread in (select id from sessions where "+which+")", args...); err != nil {
+			return err
+		}
 		list, err := listed(t.conn, "lead<>'' and lead->>'stopped' is null and "+which, args...)
 		if err != nil {
 			return err
@@ -398,6 +403,9 @@ func (c *Core) halt(ctx context.Context, which string, args ...any) error {
 // taken notes that the person took over a thread. What was to be told of it is no longer for the companion.
 func (t *Tx) taken(id string) error {
 	if _, err := t.exec("delete from tidings where thread=?", id); err != nil {
+		return err
+	}
+	if err := t.passAll(withCompanion+" and thread=?", id); err != nil { // these are the person's too
 		return err
 	}
 	return t.note(id, isTaken)
@@ -550,7 +558,8 @@ func (t *Tx) counts() (n wire.Counts, err error) {
 		return n, err
 	}
 	err = t.row(`select count(distinct k) filter(where waits), count(distinct k) filter(where waits or id<>?1) from (
-		select id, case when chat in ('',?1) then id else chat end k, case when asks='' then 0 else asks->>'answer' is null end waits from sessions where status='running')`, id).Scan(&n.Waits, &n.Working)
+		select id, case when chat in ('',?1) then id else chat end k, case when asks='' then 0 else asks->>'answer' is null end waits from sessions where status='running'
+		union all select asker, case thread when ?1 then asker else thread end, 1 from questions where ended=0 and holder='person' and data->>'offer' is null)`, id).Scan(&n.Waits, &n.Working)
 	n.Working -= n.Waits
 	return n, err
 }

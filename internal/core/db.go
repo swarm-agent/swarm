@@ -346,6 +346,23 @@ create table shortened(
 	primary key(session, step)
 ) without rowid;
 insert into shortened select session, made, max(at), 'swarm', 0 from shorter group by session, made;
+`, `
+-- What agents, Orchestrators and the companion ask, and what they offer to do next: see questions.go.
+create table questions(
+	id text primary key,
+	key text unique,
+	answer_key text not null, -- given with the answer, so a retry is no second one
+	asker text not null,      -- the session
+	thread text not null,     -- the chat that it comes from
+	holder text not null,     -- who has it now: a session, or person; empty once it is not open any more
+	news text not null,       -- what the companion has yet to hear of it
+	ended integer not null,   -- 0: it is open
+	data text not null        -- all of it, as JSON
+) without rowid;
+create index questions_open on questions(asker) where ended=0;
+create index questions_ended on questions(ended);
+create index questions_news on questions(thread) where news<>'';
+alter table messages add column answers text not null default ''; -- the ID of the question that this answers
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

@@ -847,9 +847,9 @@ func (t *Tx) came(a wire.Automation, run wire.Session, said string) error {
 	case run.Status == wire.Stopped:
 		return t.ended(a, wire.Stopped, "")
 	case run.Waits != "":
-		return t.ended(a, wire.Question, run.Waits)
+		return t.ended(a, wire.NeedsPerson, run.Waits)
 	case run.Unfinished:
-		return t.ended(a, wire.Question, said)
+		return t.ended(a, wire.NeedsPerson, said)
 	case said == "" || saysNothing(said):
 		return t.ended(a, wire.Quiet, said)
 	}
@@ -882,7 +882,7 @@ func (t *Tx) ended(a wire.Automation, state, said string) error {
 	if err := t.put(a); err != nil {
 		return err
 	}
-	how := map[string]string{wire.Failed: "failed", wire.Question: "needs the person", wire.News: "has news", wire.Quiet: "has nothing to report", wire.Stopped: "was stopped"}[state]
+	how := map[string]string{wire.Failed: "failed", wire.NeedsPerson: "needs the person", wire.News: "has news", wire.Quiet: "has nothing to report", wire.Stopped: "was stopped"}[state]
 	if state != wire.Quiet && state != wire.Stopped {
 		t.tellings = append(t.tellings, telling{a.Name + " " + how, strings.TrimSpace(said + " " + a.Why)})
 	}
