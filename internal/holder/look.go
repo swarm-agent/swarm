@@ -15,6 +15,7 @@ import (
 type Look struct {
 	ID, Name string
 	Old      bool              // Swarm there is too old for this
+	Gone     bool              // the person took it off: it is only to be told that
 	To       http.RoundTripper // asks there as the companion, see looker; nil while there is no connection
 }
 
@@ -25,6 +26,14 @@ func (h *Holder) Looks() ([]Look, <-chan struct{}) {
 	var list []Look
 	used := map[string]bool{}
 	for _, s := range h.all {
+		if s.gone {
+			l := Look{ID: s.ID, Old: s.old, Gone: true}
+			if s.way != nil && !s.old {
+				l.To = looker{s.way.to}
+			}
+			list = append(list, l)
+			continue
+		}
 		name := called(s.Address)
 		for n := 2; used[strings.ToLower(name)]; n++ {
 			name = fmt.Sprint(called(s.Address), " ", n)

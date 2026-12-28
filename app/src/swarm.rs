@@ -200,6 +200,8 @@ pub struct Lead {
     pub taken: i64,
     /// The person stopped the thread, so the companion goes on there only if they say so.
     pub stopped: bool,
+    /// The companion of another computer that has it. In the companion itself: that one works for this Swarm, and it rests.
+    pub afar: String,
 }
 
 /// Something that the person wants to get done.
@@ -758,6 +760,10 @@ impl Api {
     }
 
     /// The thread is the companion's again.
+    pub fn work_again(&self) -> Result<Now, String> {
+        self.call("POST", "/companion/work_again", Some(json!({})))
+    }
+
     pub fn give_back(&self, id: &str) -> Result<Session, String> {
         self.call("POST", &format!("/sessions/{id}/give_back"), Some(json!({})))
     }

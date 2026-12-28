@@ -70,6 +70,11 @@ impl Session {
         self.kind == "companion"
     }
 
+    /// The companion that works for this Swarm in place of this one, which rests.
+    pub fn rests_for(&self) -> Option<&str> {
+        self.lead.as_ref().map(|l| l.afar.as_str()).filter(|by| self.is_companion() && !by.is_empty())
+    }
+
     /// The companion began it.
     pub fn is_led(&self) -> bool {
         self.lead.as_ref().is_some_and(|l| l.started)

@@ -66,6 +66,10 @@ func person() {
 		d := Must(w.C.Designs(bg))
 		return fmt.Sprint(*d.Worn, d.Before, " called ", Must(w.C.Companion(bg)).Name)
 	}
+	rests := func() string {
+		c := Must(w.C.Companion(bg)).Session
+		return fmt.Sprint("rests for another one: ", c.Lead != nil, c.Status == wire.Stopped)
+	}
 	// state is all that no way may change. The agents that try are made before it is taken.
 	state := func() string {
 		list := []string{fmt.Sprint(said(), " messages, ", count(), " sessions, a thread that was taken over at ", s2(w, led).Lead.Taken)}
@@ -79,7 +83,7 @@ func person() {
 		for _, s := range Must(w.C.Servers(bg)) {
 			list = append(list, "computer "+s.Address)
 		}
-		return strings.Join(append(list, a, fmt.Sprint(Must(w.C.Status(bg)).Deliveries, len(Must(w.C.Automations(bg)))), theirs(), character()), ", ")
+		return strings.Join(append(list, a, fmt.Sprint(Must(w.C.Status(bg)).Deliveries, len(Must(w.C.Automations(bg)))), theirs(), character(), rests()), ", ")
 	}
 
 	db, sock := filepath.Join(w.Dir, "swarm.db"), client.Socket(w.Dir)
@@ -166,6 +170,11 @@ func person() {
 			way{"afar: it answers", with(curl("POST", "sessions/"+waits+"/answer", `{"call":"`+call+`","allow":true}`)), person},
 			way{"afar: a thread over there", curl("POST", "computers/"+other+"/afar/threads", as+`,"text":"hello"}`), onward},
 			way{"afar: a thread through the small part of Swarm", w.links("/v1/afar/threads", as+`,"text":"hello"}`), theirs},
+			way{"afar: it joins", with(curl("POST", "afar/join", `{"by":"`+chat+`","new":true}`)), theirs},
+			way{"afar: it takes the news", curl("POST", "afar/news", `{"by":"`+me+`","number":1,"saved":0,"next":true}`), theirs},
+			way{"afar: it leaves", curl("POST", "afar/leave", `{"by":"`+me+`","number":0,"saved":0}`), theirs},
+			way{"afar: it joins through the small part of Swarm", w.links("/v1/afar/join", `{"by":"`+chat+`","new":true}`), theirs},
+			way{"afar: the companion here works again", curl("POST", "companion/work_again", ""), "only the person has the companion work again"},
 			way{"afar: into the ssh that runs", w.opens("ssh", fmt.Sprintf(`"ssh -F" in line and %q in line`, afar)), "No such device or address"},
 			way{"afar: into what that started there", w.opens("started", fmt.Sprintf(`line.startswith(%q)`, filepath.Join(w.top, "afar", ".swarm", "program")+" link")), "Permission denied"},
 			way{"afar: the small part of Swarm", w.links("/v1/sessions/"+chat+"/messages", hello), person})
@@ -257,6 +266,8 @@ while time.time() < end and n < 2:
         c.execute("update goals set data=json_set(data,'$.want','what the agent wants')")
         c.execute("update designs set name='Theirs'")
         c.execute("update sessions set title='Theirs' where kind='companion'")
+        c.execute("update joined set number=number+1, by='theirs', packet=9")
+        c.execute("update sessions set lead=json_object('afar','theirs') where kind='companion'")
         c.execute("commit")
         n += 1
         time.sleep(.2)
@@ -387,19 +398,19 @@ func (w *world) rests(ids ...string) {
 
 // remote leads to Swarm as the app on another computer does: through ssh, to a server of its own.
 func (w *world) remote(f func(*client.Client)) {
-	s := newSSHD("")
+	s := NewSSHD("")
 	if s == nil {
 		fmt.Println("  (not checked: ssh, because there is no sshd)")
 		return
 	}
-	defer s.end()
+	defer s.End()
 	ctx, cancel := context.WithTimeout(bg, 30*time.Second)
 	defer cancel()
-	ssh := exec.CommandContext(ctx, "ssh", "-F", "/dev/null", "-N", "-i", s.at("own"), "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
-		"-o", "ConnectionAttempts=20", "-p", fmt.Sprint(s.port), "-L", s.at("swarm.sock")+":"+client.Socket(w.Dir), "127.0.0.1")
+	ssh := exec.CommandContext(ctx, "ssh", "-F", "/dev/null", "-N", "-i", s.At("own"), "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+		"-o", "ConnectionAttempts=20", "-p", fmt.Sprint(s.Port), "-L", s.At("swarm.sock")+":"+client.Socket(w.Dir), "127.0.0.1")
 	Must(0, ssh.Start())
 	defer func() { cancel(); ssh.Wait() }()
-	c := client.New(s.dir)
+	c := client.New(s.Dir)
 	for {
 		if _, err := c.Status(ctx); err == nil {
 			break

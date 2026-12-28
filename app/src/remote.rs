@@ -63,6 +63,8 @@ struct There {
     why: String,
     home: PathBuf,
     zone: String,
+    /// Only in the file: it was taken out of the list, and Swarm there has not been told.
+    gone: bool,
 }
 
 impl There {
@@ -84,7 +86,7 @@ struct List {
 /// The list in Swarm's folder, for the start: nobody has to answer for that.
 pub fn listed(dir: &Path) -> Vec<String> {
     let list: List = std::fs::read(dir.join("computers.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    list.computers.into_iter().map(|c| c.address).collect()
+    list.computers.into_iter().filter(|c| !c.gone).map(|c| c.address).collect()
 }
 
 /// The list has another computer now, or one less.

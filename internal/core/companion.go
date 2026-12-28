@@ -49,6 +49,7 @@ const (
 	sayTheirs   = "the thread %s is the person's own, and they did not ask you now to do something there, or wrote there or stopped it since. You can only read it"
 	sayNotBegun = "you did not begin the thread %s: it is the person's own"
 	sayNotSaid  = "the person took over the thread %s, and they said nothing to you in this turn since they last did something there. It is theirs until they give it back or tell you to go on with it"
+	sayBegun    = "you began %d threads since the person last said something to you, and that is the most. Tell them how it stands and what you would do next"
 	sayNotWords = "these are not words that the person said to you now. Give those with which they told you to go on with the thread, word for word. If they did not, it stays theirs"
 )
 
@@ -525,7 +526,7 @@ func (t *Tx) mayBegin(companion string) error {
 	err := t.row(`select count(*) from sessions where lead like '%"started":true%' and lead not like '%"afar":%' and created>=(select min(at) from messages where session=?1 and role='update'
 		and n>coalesce((select n from messages where session=?1 and role='user' order by n desc limit 1),0)) and lead<>''`, companion).Scan(&n)
 	if err == nil && n >= mostAlone {
-		return refuse("you began %d threads since the person last said something to you, and that is the most. Tell them how it stands and what you would do next", n)
+		return refuse(sayBegun, n)
 	}
 	return err
 }

@@ -63,11 +63,16 @@ impl App {
         let mut tip = vec![s.place.name().to_string().into()];
         tip.extend(machine.map(|m| format!("Online as {}, {}", m.name, count(m.cores, "core")).into()));
         let (this, sure) = (key(on, ""), self.removing.as_ref() == Some(&key(on, "")));
-        let remove = link(&t, ("forget", i), "Remove").absolute().right_0().bg(t.panel).invisible().group_hover("computer", |s| s.visible()).on_click(cx.listener(move |a, _, _, cx| {
+        let remove = link(&t, ("forget", i), "Remove").on_click(cx.listener(move |a, _, _, cx| {
             a.removing = Some(this.clone());
             cx.notify();
         }));
         let may = server && !self.trial && !sure;
+        // The one that the line at the left does not lead to: it rests, or works only there.
+        let other = s.world().companion().filter(|_| on != self.companion_on(cx)).map(|x| x.id.clone());
+        let to = on.clone();
+        let chat = other.map(|id| link(&t, ("its-companion", i), "Its companion").on_click(cx.listener(move |a, _, window, cx| a.open(&to, &id, window, cx))));
+        let has = may || chat.is_some();
         let line = row()
             .id(("computer", i))
             .group("computer")
@@ -76,8 +81,8 @@ impl App {
             .gap(px(8.))
             .child(sign)
             .child(cut(13.5, self.all.name(on, cx)))
-            .child(small(&t, state).flex_none().when(may, |d| d.group_hover("computer", |s| s.invisible())))
-            .when(may, |d| d.child(remove))
+            .child(small(&t, state).flex_none().when(has, |d| d.group_hover("computer", |s| s.invisible())))
+            .when(has, |d| d.child(row().absolute().right_0().bg(t.panel).invisible().group_hover("computer", |s| s.visible()).children(chat).when(may, |d| d.child(remove))))
             .tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into());
         let gone = on.clone();
         col()
@@ -87,7 +92,7 @@ impl App {
                 d.child(
                     col()
                         .pl(px(22.))
-                        .child(small(&t, "Only from this list. Nothing changes on the server."))
+                        .child(small(&t, "Its threads stay there, and its own companion looks after them again."))
                         .child(row().ml(px(-8.)).child(link(&t, ("forget-sure", i), "Remove it").text_color(t.err).on_click(cx.listener(move |a, _, _, cx| a.forget_server(&gone, cx)))).child(link(&t, ("forget-keep", i), "Keep").on_click(cx.listener(|a, _, _, cx| {
                             a.removing = None;
                             cx.notify();

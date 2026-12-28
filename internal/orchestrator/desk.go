@@ -77,6 +77,9 @@ func (b *bench) Judged(provider.Call) (permit.Command, bool) { return permit.Com
 
 func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
 	b.afield = false
+	if err := b.astray(ctx, call); err != nil {
+		return provider.Result{ID: call.ID, Name: call.Name, Text: err.Error(), Failed: true, Afar: true}
+	}
 	r := tools.Run(ctx, b.can, b, call)
 	r.Afar = b.afield
 	return r

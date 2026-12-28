@@ -133,9 +133,41 @@ impl App {
     }
 
     /// The computer whose companion it is: always the same one, whether it answers or not, so that it is one
-    /// conversation.
+    /// conversation. If that one rests, it is the one that works in its place.
     pub fn companion_on(&self, cx: &gpui::App) -> &Entity<Swarm> {
-        self.known.companion.as_deref().and_then(|name| self.all.find(name, cx)).unwrap_or_else(|| self.first_companion())
+        let on = self.known.companion.as_deref().and_then(|name| self.all.find(name, cx)).unwrap_or_else(|| self.first_companion());
+        let Some(by) = on.read(cx).world().companion().and_then(|x| x.rests_for()) else { return on };
+        let works = |o: &&Entity<Swarm>| o.read(cx).world().companion().is_some_and(|x| x.rests_for().is_none());
+        let is = |o: &&Entity<Swarm>| works(o) && o.read(cx).world().companion().is_some_and(|x| x.id == by);
+        self.all.iter().find(is).or_else(|| Some(self.first_companion()).filter(works)).unwrap_or(on)
+    }
+
+    /// The one that was theirs rests now: the app remembers the one in its place, also for when the first does not answer.
+    fn moves_on(&mut self, cx: &gpui::App) {
+        let name = self.companion_on(cx).read(cx).place.server.clone().unwrap_or_default();
+        if !self.once && self.known.companion.as_ref().is_some_and(|k| *k != name) && self.known.companion.as_deref().is_some_and(|k| self.all.find(k, cx).is_some()) {
+            self.known.change(|k| k.companion = Some(name.clone()));
+        }
+    }
+
+    /// In place of the box to write in, while the companion that is open rests.
+    pub fn rests_line(&self, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let on = self.swarm.read(cx);
+        let by = on.world().companion().and_then(|x| x.rests_for()).unwrap_or_default();
+        let is = |o: &&Entity<Swarm>| o.read(cx).world().companion().is_some_and(|x| x.id == by);
+        let who = self.all.iter().find(is).map_or("your companion on another computer".to_string(), |o| format!("{} on {}", o.read(cx).world().companion_called(), self.all.there(o, cx)));
+        let again = link(&t, "work-again", "Let this one work again").text_color(t.accent).tooltip(self.tip("For when that computer is gone for good. Until you remove this one there and add it again, that companion does nothing here"));
+        col()
+            .w_full()
+            .gap(px(4.))
+            .p(px(12.))
+            .rounded(t.round(14.))
+            .bg(t.card)
+            .border_1()
+            .border_color(t.frame)
+            .child(small(&t, format!("This companion rests: {who} works here now. Everything can still be read.")).w_full())
+            .child(row().ml(px(-8.)).when(on.is_up(), |d| d.child(again.on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.work_again(cx)))))))
     }
 
     /// None as long as nothing is known of it.
@@ -212,6 +244,7 @@ impl App {
 
     /// Tells the pictures how it is. This comes with every change of the app, and often while there is sound.
     pub fn show_companion(&mut self, cx: &mut Context<Self>) {
+        self.moves_on(cx);
         let now = self.all.counts(cx);
         let works = now.working + now.waits > 0;
         if std::mem::replace(&mut self.companion.worked, works) && !works && self.ended_well(cx) {
@@ -298,6 +331,7 @@ impl App {
         let now = self.all.counts(cx);
         let w = on.read(cx).world();
         let stopped = w.companion().is_some_and(|x| x.status == "stopped");
+        let rests = w.companion().is_some_and(|x| x.rests_for().is_some());
         // Commands and goals.
         let waits = now.waits + self.all.goals_waiting(cx);
         // Only its own threads. What it does itself is said apart from them.
@@ -309,6 +343,7 @@ impl App {
             (0, _) if waits > 0 => format!("{waits} wait for you"),
             (_, _) if waits > 0 => format!("{work}, {waits} {}", if waits == 1 { "waits" } else { "wait" }), // all of it has room
             (0, _) if self.has_news(cx) => "Has something for you".into(),
+            (0, _) if rests => "Rests: another one works here".into(),
             (0, _) if stopped => "Stopped until you write".into(),
             (_, _) if !w.held.is_empty() => "Held back for now".into(),
             (0, State::Trouble) => "Something went wrong".into(),
@@ -524,6 +559,7 @@ impl App {
         let x = s.world().session(&s.open).filter(|x| x.is_companion())?;
         let (paused, held) = (s.all_paused(), &s.world().held);
         let why = match () {
+            _ if x.rests_for().is_some() => return None, // the line below says it
             _ if x.status == "stopped" => "It is stopped, and does nothing by itself until you write to it.".to_string(),
             _ if held.is_empty() => return None,
             _ if paused => "Something happened in its threads. It does not look at that now, because automations are paused.".into(),

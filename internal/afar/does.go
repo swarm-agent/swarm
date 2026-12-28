@@ -38,7 +38,7 @@ func (f *Far) Seen() string {
 func (f *Far) place(id string) (p *place, there *client.Client) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	i := slices.IndexFunc(f.all, func(p *place) bool { return p.look.ID == id })
+	i := slices.IndexFunc(f.all, func(p *place) bool { return p.look.ID == id && !p.look.Gone })
 	if i < 0 {
 		return nil, nil
 	}

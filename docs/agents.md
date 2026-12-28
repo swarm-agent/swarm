@@ -132,7 +132,7 @@ command `swarm`, and for what a command leaves running. There is no key or passw
   names that begin with `app-`, and those are let in.
 - **Other computers.** A command cannot even look at them through this Swarm: all of `/v1/computers` is refused. Nor can it pass for the companion of another computer: all below `/v1/afar` is refused too. See [companion.md](companion.md).
 - **The database.** While Swarm runs, another program that wants to write hears `database is locked`. One that tries until it gets in between two
-  changes is noticed at once: its messages, answers, settings, goals and the character and name of the companion are undone, and the person gets a notification. See `internal/core/own.go`.
+  changes is noticed at once: its messages, answers, settings, goals, the character and name of the companion and for whom it works are undone, and the person gets a notification. See `internal/core/own.go`.
 
 A Swarm that an agent starts in a folder of its own, such as for a test, takes that agent's commands for its person.
 

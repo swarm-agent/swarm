@@ -18,8 +18,9 @@ import (
 // know. The core knows nothing about either.
 type Desk interface {
 	Open(ctx context.Context, c *Core, chat wire.Session) (Bench, error)
-	// Elsewhere tells the companion how things are on other computers. It is empty if there are none, and never waits.
-	Elsewhere() string
+	// Elsewhere tells the companion how things are on other computers, or on only one of them. It is empty if there are none,
+	// and never waits.
+	Elsewhere(only string) string
 	// Seen says for each of them how far it is known, as the person speaks now: see Word. It is empty if there are none.
 	Seen() string
 }

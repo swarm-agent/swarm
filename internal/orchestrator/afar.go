@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -11,6 +12,7 @@ import (
 
 	"swarm/internal/afar"
 	"swarm/internal/core"
+	"swarm/internal/provider"
 	"swarm/internal/tools"
 	"swarm/wire"
 )
@@ -41,9 +43,12 @@ func brief(s string, most int) string {
 	return fmt.Sprintf("%q", s)
 }
 
-// Elsewhere is told to the companion with each message of the person.
-func (d *Desk) Elsewhere() string {
+// Elsewhere is told to the companion with each message of the person, and with news from another computer how that one is.
+func (d *Desk) Elsewhere(only string) string {
 	all := d.far.Computers()
+	if only != "" {
+		all = slices.DeleteFunc(all, func(c afar.Computer) bool { return c.ID != only })
+	}
 	if len(all) == 0 {
 		return ""
 	}
@@ -107,6 +112,12 @@ func how(c afar.Computer) string {
 	switch {
 	case c.Old:
 		return c.Name + " needs a newer Swarm before you can see what is there: the person has to update it."
+	case c.Not == wire.JoinedNot:
+		return "On " + c.Name + " its own companion works, as the person wanted it to, so you see nothing of it. If they want you there, they can remove it in the app here and add it again."
+	case c.Not == wire.JoinedOwn:
+		return c.Name + " is this computer itself, so nothing more is said of it."
+	case c.Not != "":
+		return c.Name + " belongs to the companion on another computer of the person, so you see nothing of it."
 	case c.Answers:
 		return c.Name + ":"
 	case c.Since.IsZero():
@@ -210,15 +221,22 @@ func (t thread) line() string {
 
 var errAsk = errors.New("you see other computers only in a turn in which the person has written to you")
 
-// afar gives the other computers. In a turn that the person did not begin there are none.
+// afar gives the other computers. In a turn that the person did not begin there is only the one that it is about.
 func (b *bench) afar(ctx context.Context) ([]afar.Computer, error) {
 	if b.chat.Kind != wire.Companion {
 		return nil, errAsk
 	}
-	if _, _, _, err := b.core.Word(ctx, ""); err != nil {
+	theirs, news, err := b.core.Begun(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	if !theirs && news.From == "" {
 		return nil, errAsk
 	}
 	all := b.far.Computers()
+	if !theirs {
+		all = slices.DeleteFunc(all, func(c afar.Computer) bool { return c.ID != news.From })
+	}
 	b.afield = b.afield || len(all) > 0
 	return all, nil
 }
@@ -260,19 +278,50 @@ func (b *bench) there(ids ...string) (afar.Computer, string, bool) {
 	return afar.Computer{}, "", false
 }
 
-// does does something on another computer for the person, with what they said last or the last message that has these words.
+// does does something on another computer, with the reason that counts there: what the person said last, or the last message that
+// has these words, or the news from there.
 func (b *bench) does(ctx context.Context, c afar.Computer, words string, do func(wire.Afar) error) error {
-	by, word, seen, err := b.core.Word(ctx, words)
+	a, err := b.core.Word(ctx, c.ID, c.Name, words)
 	if err != nil {
 		return err
 	}
-	if err = do(wire.Afar{By: by, Word: word, Seen: seen[c.ID]}); err != nil {
+	if err = do(a); err != nil {
 		b.afield = true // it can be in the words of the other one
 	}
 	return err
 }
 
-const unheard = " You hear nothing of it by yourself: look when the person asks."
+// astray says why a call is not for a turn that began because of news from another computer: such a turn does and reads only what
+// is there. What a thread there says must reach nothing on any other computer.
+func (b *bench) astray(ctx context.Context, call provider.Call) error {
+	if b.chat.Kind != wire.Companion {
+		return nil
+	}
+	theirs, news, err := b.core.Begun(ctx, false)
+	if err != nil || theirs || news.From == "" {
+		return err
+	}
+	name := "that computer"
+	for _, c := range b.far.Computers() {
+		if c.ID == news.From {
+			name = c.Name
+		}
+	}
+	var in struct{ Computer, Thread, Task string }
+	json.Unmarshal(call.Input, &in) // what it cannot read is not there
+	there := false
+	switch call.Name {
+	case "read_computer", "list_threads", "start_thread":
+		there = strings.EqualFold(strings.TrimSpace(in.Computer), name)
+	case "read_thread", "write_thread", "stop_thread", "lead_thread", "read_task":
+		c, _, yes := b.there(cmp.Or(in.Thread, in.Task))
+		there = yes && c.ID == news.From
+	}
+	if there {
+		return nil
+	}
+	return fmt.Errorf("this turn began because of news from %s, so you only see and do what is there now: name it as computer, or give an ID from there. For anything else tell the person what you would do: their answer lets you", name)
+}
 
 // own says that something is on this computer: the list can have this one again, under another name.
 func (b *bench) own(id string) bool {
@@ -297,7 +346,7 @@ var afarTools = []tools.Tool[*bench]{
 
 func (b *bench) all(c afar.Computer) string {
 	s := how(c)
-	if c.Old || !c.Answers && c.Since.IsZero() {
+	if c.Old || c.Not != "" || !c.Answers && c.Since.IsZero() {
 		return s
 	}
 	s += "\nProjects:"
@@ -358,7 +407,7 @@ func (b *bench) threadsThere(ctx context.Context, only string) (list []placed, n
 		return nil, nil, err
 	}
 	for _, c := range all {
-		if c.Old || !c.Answers && c.Since.IsZero() {
+		if c.Old || c.Not != "" || !c.Answers && c.Since.IsZero() {
 			notes = append(notes, how(c))
 		}
 		for _, s := range c.Threads {

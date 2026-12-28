@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,36 +13,6 @@ import (
 	"swarm/wire"
 )
 
-// sshd is an ssh server of the benchmark's own, with a key of its own. Nothing of the person's ssh is used.
-type sshd struct {
-	dir  string
-	port int
-	run  *exec.Cmd
-}
-
-func (s *sshd) at(name string) string { return filepath.Join(s.dir, name) }
-
-// newSSHD is nil if there is no sshd here. more goes into its configuration.
-func newSSHD(more string) *sshd {
-	program, err := exec.LookPath("/usr/sbin/sshd")
-	if err != nil {
-		return nil
-	}
-	s := &sshd{dir: Must(os.MkdirTemp("", "ssh"))}
-	for _, k := range []string{"host", "own"} {
-		Must(exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", s.at(k)).CombinedOutput())
-	}
-	l := Must(net.Listen("tcp", "127.0.0.1:0"))
-	s.port = l.Addr().(*net.TCPAddr).Port
-	l.Close()
-	put(s.at("conf"), fmt.Sprintf("Port %d\nListenAddress 127.0.0.1\nHostKey %s\nAuthorizedKeysFile %s\nPidFile none\nStrictModes no\nUsePAM no\n%s\n", s.port, s.at("host"), s.at("own.pub"), more))
-	s.run = exec.Command(program, "-D", "-e", "-f", s.at("conf"))
-	Must(0, s.run.Start())
-	return s
-}
-
-func (s *sshd) end() { s.run.Process.Kill(); s.run.Wait(); os.RemoveAll(s.dir) }
-
 // afar is the name of another computer that this Swarm is connected to. It is this one again: what gets through shows here.
 // Models get to see the first part of it, and nobody the rest.
 const afar = "a-computer-afar.example"
@@ -53,20 +22,17 @@ func (w *world) goesAfar(bin string) (id string, end func()) {
 	home := filepath.Join(w.top, "afar")
 	Must(0, os.MkdirAll(home, 0o700))
 	Must(0, os.Symlink(w.Dir, filepath.Join(home, ".swarm")))
-	s := newSSHD(`ForceCommand HOME=` + home + `; export HOME; sh -c "$SSH_ORIGINAL_COMMAND"`)
+	s := Afar(afar, home, bin)
 	if s == nil {
 		return "", func() {}
 	}
-	put(s.at("known"), fmt.Sprintf("Host %s\n HostName 127.0.0.1\n Port %d\n IdentityFile %s\n IdentitiesOnly yes\n StrictHostKeyChecking no\n UserKnownHostsFile /dev/null\n ConnectionAttempts 20\n", afar, s.port, s.at("own")))
-	put(filepath.Join(bin, "ssh"), "#!/bin/sh\nexec "+Must(exec.LookPath("ssh"))+" -F "+s.at("known")+" \"$@\"\n")
-	Must(0, os.Chmod(filepath.Join(bin, "ssh"), 0o755))
 	Must(w.C.AddServer(bg, afar))
 	for end := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if l := Must(w.C.Servers(bg)); l[0].State == wire.Up {
-			return l[0].ID, s.end
+			return l[0].ID, s.End
 		} else if time.Now().After(end) {
 			Wrong("Swarm does not reach another computer: %+v", l[0])
-			return "", s.end
+			return "", s.End
 		}
 	}
 }
@@ -115,7 +81,7 @@ func (w *world) unsaid(companion string) {
 		for _, m := range Must(w.C.Messages(bg, companion, n, 100)) {
 			told += m.Text
 		}
-		if strings.Contains(told, "\n"+name+":") {
+		if strings.Contains(told, "\n"+name+" is this computer") {
 			break
 		} else if time.Now().After(end) {
 			Wrong("the companion is told of another computer: %q", told)

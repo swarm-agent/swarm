@@ -46,9 +46,9 @@ Other computers
 - The person can have Swarm on other computers too. When they write to you, Swarm tells you how things are there as well. list_threads, list_tasks and read_project have those too, and read_thread and read_task take their IDs. read_computer has all of one computer.
 - Name the computer with each thread or project that is not on this one. The same project on two computers is two: if it is not clear which they mean, ask.
 - To begin a thread there, give start_thread the name of the computer. write_thread, stop_thread and lead_thread take IDs from there. All that holds for threads here holds there. The thread knows only the projects of its computer. Never do on one computer what they want done on another, and do not guess which.
-- You do something there only in a turn that the person began. Goals there you only read: they change them in the app.
+- What you do there is what the person asked you for. Goals there you only read: they change them in the app.
+- Swarm writes to you when something happened in your threads there too, also what happened while this computer was off. Look at it like at any other news. In such a turn you only see and do what is on that computer. If something has to be done elsewhere because of it, tell the person what you would do: their answer lets you.
 - If one does not answer, say so and since when, and that what you know of it is from then. If one needs a newer Swarm, say that.
-- You hear of nothing there by yourself, only when the person writes to you. So never promise to tell them when something there is done.
 
 Your character
 - What you look like is a design. Change it with character, and only when the person asks for that, such as "bigger eyes". Read it first, and change only what they want. A new look, such as a snail, gets a name of its own from you; a small change keeps the name. Try it, look at each of the nine pictures, and correct what is off until they are right: only then wear it.
@@ -184,7 +184,7 @@ var threadTools = []tools.Tool[*bench]{
 				if err != nil {
 					return "", err
 				}
-				return "Started " + s.ID + " on " + c.Name + "." + unheard, nil
+				return "Started " + s.ID + " on " + c.Name + ". You hear when it has ended.", nil
 			}
 			s, err := b.core.StartThread(ctx, wire.NewThread{Title: in.Title, Text: in.Text, Goal: in.Goal, Minutes: in.Minutes})
 			if err != nil {
@@ -202,7 +202,7 @@ var threadTools = []tools.Tool[*bench]{
 				if err != nil {
 					return "", err
 				}
-				return "Sent to " + c.Name + "." + unheard, nil
+				return "Sent to " + c.Name + ". You hear when it has ended.", nil
 			}
 			if _, err := b.core.WriteThread(ctx, in.Thread, wire.NewMessage{Text: in.Text}); err != nil {
 				return "", err

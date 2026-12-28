@@ -260,6 +260,9 @@ func whose(r *http.Request) string {
 		}
 		return "only the person writes to chats and agents, and starts and stops them"
 	case "companion":
+		if rest == "work_again" {
+			return "only the person has the companion work again"
+		}
 		return "only the companion does this"
 	case "afar":
 		return "only the companion of another computer does this"

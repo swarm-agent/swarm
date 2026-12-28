@@ -242,6 +242,7 @@ func daemon(dir, home string, scripted, notify bool, standIn string, playedVoice
 	if err != nil {
 		return err
 	}
+	go seen.Serve(ctx, c, c.Free)
 	sock := client.Socket(dir)
 	os.Remove(sock) // left over from a crash; the lock says nobody uses it
 	ln, err := net.Listen("unix", sock)

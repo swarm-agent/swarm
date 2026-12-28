@@ -24,6 +24,27 @@ func afar(c *core.Core, on func(pattern string, f func(r *http.Request) (any, er
 		}
 		return c.WriteAfar(r.Context(), r.PathValue("id"), in)
 	})
+	on("POST /v1/afar/join", func(r *http.Request) (any, error) {
+		var in wire.Join
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		return c.Join(r.Context(), in)
+	})
+	on("POST /v1/afar/news", func(r *http.Request) (any, error) {
+		var in wire.NewsAsked
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		return c.News(r.Context(), in)
+	})
+	on("POST /v1/afar/leave", func(r *http.Request) (any, error) {
+		var in wire.NewsAsked
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		return struct{}{}, c.Leave(r.Context(), in)
+	})
 	for what, do := range map[string]func(r *http.Request, in wire.Afar) (wire.Session, error){
 		"stop": func(r *http.Request, in wire.Afar) (wire.Session, error) {
 			return c.StopAfar(r.Context(), r.PathValue("id"), in)

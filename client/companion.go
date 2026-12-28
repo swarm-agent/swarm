@@ -13,6 +13,12 @@ func (c *Client) Companion(ctx context.Context) (o wire.Now, err error) {
 	return
 }
 
+// WorkAgain has the companion of this Swarm work again, in place of the one on another computer.
+func (c *Client) WorkAgain(ctx context.Context) (o wire.Now, err error) {
+	err = c.call(ctx, "POST", "/companion/work_again", nil, &o)
+	return
+}
+
 // GiveBack gives a thread that the person took over back to the companion.
 func (c *Client) GiveBack(ctx context.Context, thread string) (s wire.Session, err error) {
 	err = c.call(ctx, "POST", "/sessions/"+url.PathEscape(thread)+"/give_back", nil, &s)

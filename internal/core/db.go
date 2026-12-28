@@ -311,6 +311,23 @@ update sessions set acted=(select coalesce((select seq from sqlite_sequence wher
 alter table messages add column afar text not null default '';
 update messages set afar=case role when 'user' then '{}' else 'read' end where session in (select id from sessions where kind='companion')
 	and (role='user' or role='tools' and calls->0->>'name' in ('list_threads','read_thread','list_tasks','read_task','read_project','read_computer'));
+`, `
+-- The companion of another computer that works for this Swarm, while the own one rests. There is one row: see joined.go.
+create table joined(
+	one integer primary key check(one=1),
+	number integer not null,  -- of this joining: only the current one counts
+	by text not null,         -- the ID of that companion; empty: nobody has joined
+	alone integer not null,   -- the person said that the own one works again
+	packet integer not null,  -- the number of the last news that were handed over
+	news text not null        -- and these, until they have been saved over there
+);
+insert into joined values(1,0,'',0,0,'');
+-- The other end of that: the Swarms that the companion of this one works for.
+create table joins(
+	computer text primary key, -- its ID in the list
+	number integer not null,   -- of the joining; 0: there is none, -1: that is not known yet
+	packet integer not null    -- the number of the last news from there that are saved here
+) without rowid;
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

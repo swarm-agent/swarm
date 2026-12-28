@@ -24,12 +24,12 @@ opens its conversation, which never ends and is not in the list of threads. A th
 began has a tag with its small face and its name, in the list and at the top of the thread, and what it wrote there has its name too. Its model is chosen in its own box and changes nothing for threads.
 
 **A double click on its name**, at the left or above its conversation, makes that a field. Enter keeps the new name, which can have 20 letters, and Escape or a click elsewhere leaves the old one. Nothing is no name: the field stays.
-One click opens the conversation at once, as before. Swarm keeps the name, so every client has it, and the companion knows it: "you are Max now" does the same. Each Swarm has its own companion, and a tag has the name of the one on the computer
+One click opens the conversation at once, as before. Swarm keeps the name, so every client has it, and the companion knows it: "you are Max now" does the same. A tag has the name of the one on the computer
 of the thread. Until it has a name it is called Companion, and so it stays on a Swarm that is too old for this.
 
-**It is one conversation.** The app keeps whose companion you last wrote to, and until you did it is the one of this PC. The line, the key and voice mode all go to that one. No connection that comes or goes changes it, and neither does
+**It is one conversation.** The app keeps whose companion you last wrote to, and until you did it is the one of this PC. The line, the key and voice mode all go to that one. If that one [rests](../docs/companion.md#joining-and-taking-off-built), because another one works in its place, they go to that one from then on. No connection that comes or goes changes it, and neither does
 where new threads go. If its computer does not answer, its line and its conversation say so, and what was said is there as far as this window had it open; no other companion takes its place. If nothing is known of it yet, it opens as soon as its computer answers.
-If you remove that server from the list, it is the one of this PC again. Without a Swarm on this PC, **Start** above the box starts one. The first choice is `first_companion` in `src/companion.rs` alone.
+If you remove that server from the list, it is the one of this PC again. The conversation of any other companion opens with **Its companion**, which stands on the line of its computer at the bottom right while the mouse is there. If it rests, a line in place of the box says who works there, with **Let this one work again**. Without a Swarm on this PC, **Start** above the box starts one. The first choice is `first_companion` in `src/companion.rs` alone.
 
 In **3 threads working** a thread counts if its Orchestrator or one of its agents works. Only those count that a companion began and that you did not take over. While it thinks itself, **Thinking** stands before that.
 

@@ -945,6 +945,14 @@ impl Swarm {
         })
     }
 
+    /// The companion of this Swarm works again, in place of the one of another computer.
+    pub fn work_again(&mut self, cx: &mut Context<Self>) {
+        self.ask(cx, |api| api.work_again(), |s, got, _| match got {
+            Err(why) if s.is_up() => s.problem = why,
+            _ => {}
+        });
+    }
+
     /// The thread is the companion's again.
     pub fn give_back(&mut self, id: &str, cx: &mut Context<Self>) {
         let id = id.to_string();
@@ -1284,8 +1292,13 @@ impl Swarm {
         !model.is_empty() && self.example.is_none() && (self.signed_out || self.provider_of(model).is_none_or(|p| !p.ready))
     }
 
+    /// Its own companion is open, and rests because the one of another computer works here.
+    pub fn is_resting(&self) -> bool {
+        self.world().session(&self.open).is_some_and(|x| x.rests_for().is_some())
+    }
+
     pub fn can_send(&self) -> bool {
-        self.is_up() && !self.changing_model && if let Some(s) = self.world().session(&self.open).filter(|s| !s.model.is_empty()) {
+        self.is_up() && !self.changing_model && !self.is_resting() && if let Some(s) = self.world().session(&self.open).filter(|s| !s.model.is_empty()) {
             !self.model_unavailable(&s.model)
         } else {
             self.is_ready()

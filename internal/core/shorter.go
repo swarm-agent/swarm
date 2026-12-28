@@ -172,8 +172,8 @@ func (c *Core) moved(ctx context.Context, s wire.Session, names []string) (yes b
 	return
 }
 
-func asJSON(names []string) string {
-	b, _ := json.Marshal(names) // texts always can be
+func asJSON(v any) string {
+	b, _ := json.Marshal(v) // what is given here always can be
 	return string(b)
 }
 

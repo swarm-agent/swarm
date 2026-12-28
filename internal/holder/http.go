@@ -73,7 +73,7 @@ func (h *Holder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (h *Holder) pass(w http.ResponseWriter, r *http.Request, id, rest string) {
 	h.mu.Lock()
-	s := h.find(func(s *server) bool { return s.ID == id })
+	s := h.find(func(s *server) bool { return s.ID == id && !s.gone })
 	var to *way
 	if s != nil {
 		to = s.way

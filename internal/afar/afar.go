@@ -2,7 +2,7 @@
 // does and keeps how things are there, so that nobody who asks for that waits for another computer. When one
 // is gone, what was last known stays.
 //
-// It can look, and do what is in does.go: see Look in internal/holder. Nothing here has an address, and no error of a connection is passed on.
+// It can look, do what is in does.go, and join: see join.go, and Look in internal/holder. Nothing here has an address, and no error of a connection is passed on.
 package afar
 
 import (
@@ -33,6 +33,8 @@ type Far struct {
 	h     *holder.Holder
 	end   context.CancelFunc
 	lines sync.WaitGroup
+	own   Companion     // see join.go
+	ready chan struct{} // closed once own is there
 
 	mu  sync.Mutex
 	all []*place
@@ -40,9 +42,14 @@ type Far struct {
 
 // place is one of them. What is in it is guarded by Far.
 type place struct {
+	id   string // in the list; it never changes
 	look holder.Look
 	stop context.CancelFunc // of who follows it
+	over <-chan struct{}    // closed when that has ended
 	seen *seen              // nil until it has answered
+	news chan struct{}      // something can have happened there, or the companion is free to hear it
+	old  bool               // no companion can join it
+	not  string             // why this one does not work for it: see wire.Joined
 }
 
 // seen is how things are there, or were.
@@ -60,6 +67,7 @@ type Computer struct {
 	ID       string
 	Name     string
 	Old      bool      // it needs a newer Swarm before anything can be seen
+	Not      string    // why the companion does not work for it, and sees nothing of it: see wire.Joined
 	Answers  bool      // else all of this is as it was at Since
 	Since    time.Time // zero: it has not answered since Swarm started here
 	Threads  []wire.Session
@@ -72,7 +80,7 @@ type Computer struct {
 // Watch follows all computers of a holder.
 func Watch(h *holder.Holder) *Far {
 	ctx, end := context.WithCancel(context.Background())
-	f := &Far{h: h, end: end}
+	f := &Far{h: h, end: end, ready: make(chan struct{})}
 	f.lines.Go(func() {
 		for {
 			list, change := h.Looks()
@@ -97,18 +105,30 @@ func (f *Far) sync(ctx context.Context, list []holder.Look) {
 	defer f.mu.Unlock()
 	var all []*place
 	for _, l := range list {
-		p := &place{stop: func() {}}
+		p := &place{id: l.ID, stop: func() {}, news: make(chan struct{}, 1)}
 		if i := slices.IndexFunc(f.all, func(p *place) bool { return p.look.ID == l.ID }); i >= 0 {
 			p = f.all[i]
 		}
-		if p.look.To != l.To {
+		if p.look.To != l.To || p.over == nil || p.look.Gone != l.Gone {
 			p.stop()
-			p.stop = func() {}
+			on, stop := context.WithCancel(ctx)
+			over, before := make(chan struct{}), p.over
+			p.stop, p.over = stop, over
+			var there *client.Client
 			if l.To != nil {
-				on, stop := context.WithCancel(ctx)
-				p.stop = stop
-				f.lines.Go(func() { f.follow(on, p, client.Over(l.To)) })
+				there = client.Over(l.To)
 			}
+			f.lines.Go(func() {
+				defer close(over)
+				if before != nil {
+					<-before
+				}
+				if l.Gone {
+					f.leave(on, l.ID, there)
+				} else if there != nil {
+					f.follow(on, p, there)
+				}
+			})
 		}
 		p.look = l
 		all = append(all, p)
@@ -147,8 +167,11 @@ func (f *Far) once(ctx context.Context, p *place, there *client.Client) error {
 		s.live, s.until = false, time.Now()
 		f.mu.Unlock()
 	}()
+	var lines sync.WaitGroup
+	defer lines.Wait()
 	ctx, end := context.WithCancel(ctx)
 	defer end()
+	lines.Go(func() { f.work(ctx, p, there) })
 	go func() {
 		for {
 			select {
@@ -172,6 +195,9 @@ func (f *Far) once(ctx context.Context, p *place, there *client.Client) error {
 		defer f.mu.Unlock()
 		for _, e := range fr.Events {
 			s.take(e)
+			if x := e.Session; x != nil && (x.Status != wire.Running || x.Asks != nil || x.Late) {
+				p.kick()
+			}
 		}
 		s.last = max(s.last, at)
 		return nil
@@ -225,8 +251,11 @@ func (f *Far) Computers() (list []Computer) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, p := range f.all {
-		c := Computer{ID: p.look.ID, Name: p.look.Name, Old: p.look.Old}
-		if s := p.seen; s != nil && !c.Old {
+		if p.look.Gone {
+			continue
+		}
+		c := Computer{ID: p.look.ID, Name: p.look.Name, Old: p.look.Old || p.old, Not: p.not}
+		if s := p.seen; s != nil && !c.Old && c.Not == "" {
 			c.Answers, c.Since, c.Goals, c.Projects = s.live && p.look.To != nil, s.until, s.goals, s.projects
 			if !c.Answers && s.live { // it is just being noticed
 				c.Since = time.Now()

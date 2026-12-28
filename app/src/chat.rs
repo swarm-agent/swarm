@@ -330,6 +330,9 @@ impl App {
     pub fn composer(&self, space: Size<Pixels>, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let s = self.swarm.read(cx);
+        if s.is_resting() {
+            return div().w_full().child(self.rests_line(cx));
+        }
         // Something can also be said while it works.
         let send = s.can_send() && s.example.is_none();
         let (stop, open, there) = (s.running && s.is_up() && self.input.read(cx).is_empty(), s.open.clone(), self.swarm.clone());

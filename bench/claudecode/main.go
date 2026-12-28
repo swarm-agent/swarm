@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -266,6 +267,12 @@ func inFront(real, dir string, s http.Handler) *httptest.Server {
 
 func main() {
 	real := kit.Must(exec.LookPath("claude"))
+	if slices.Contains(os.Args[1:], "apart") { // only this
+		if apart(real); failed {
+			os.Exit(1)
+		}
+		return
+	}
 	dir, err := os.MkdirTemp("", "swarm-claudecode")
 	if err != nil {
 		panic(err)
@@ -408,6 +415,7 @@ func main() {
 	wg.Wait()
 	os.Setenv("PATH", before)
 	compacts(real)
+	apart(real)
 	if failed {
 		os.RemoveAll(dir)
 		os.Exit(1)

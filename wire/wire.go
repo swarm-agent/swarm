@@ -72,7 +72,8 @@ type Lead struct {
 	// Taken is the number of the message with which the person took over a chat that it began. While it
 	// is there, the companion only reads the chat.
 	Taken int `json:"taken,omitempty"`
-	// Afar is the companion of another computer that began the chat, by its ID. The one of this computer has nothing to do with it.
+	// Afar is the companion of another computer that has the chat, by its ID. In the companion's own session it works for this
+	// Swarm, and the one here rests.
 	Afar string `json:"afar,omitempty"`
 }
 

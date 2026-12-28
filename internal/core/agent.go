@@ -108,6 +108,9 @@ func (c *Core) start(id string, l *Live) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	r, before := &run{cancel, make(chan struct{})}, c.runs[id]
 	c.runs[id] = r
+	if id == c.companion && c.bonds.own.by != "" { // it rests: Swarm was killed before its turn had ended
+		cancel(errStopped)
+	}
 	go func() {
 		defer cancel(nil)
 		if before != nil {

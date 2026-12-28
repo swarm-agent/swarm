@@ -20,6 +20,8 @@ func companion(c *core.Core, all func(pattern string, f func(r *http.Request) (a
 		})
 	}
 	all("GET /v1/companion", func(r *http.Request) (any, error) { return c.Now(r.Context()) })
+	// This one is the person's.
+	all("POST /v1/companion/work_again", func(r *http.Request) (any, error) { return c.WorkAgain(r.Context()) })
 	on("POST /v1/companion/threads", func(r *http.Request) (any, error) {
 		var in wire.NewThread
 		if err := body(r, &in); err != nil {

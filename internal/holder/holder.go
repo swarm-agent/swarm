@@ -52,6 +52,7 @@ type Holder struct {
 type kept struct {
 	ID      string `json:"id"`
 	Address string `json:"address"`
+	Gone    bool   `json:"gone,omitempty"` // the person took it off, and Swarm there has not been told
 }
 
 type file struct {
@@ -62,11 +63,11 @@ type file struct {
 type server struct {
 	wire.Server
 	kept   bool // it answered once
+	gone   bool // see kept
 	way    *way // nil while there is none
 	old    bool // Swarm there was from before when it answered last
 	again  chan struct{}
 	cancel context.CancelFunc
-	over   chan struct{}
 }
 
 // Open begins to connect to all that are in the list.
@@ -85,11 +86,13 @@ func Open(o Options) (*Holder, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, k := range list {
-		h.begin(k, true)
+		if !k.Gone || !o.Shared { // only Swarm itself has something to tell there
+			h.begin(k, true)
+		}
 	}
 	for _, a := range o.Only {
 		if a, err := address(a); err == nil {
-			h.begin(kept{newID(), a}, true)
+			h.begin(kept{ID: newID(), Address: a}, true)
 		}
 	}
 	return h, nil
@@ -133,7 +136,7 @@ func (h *Holder) read() ([]kept, error) {
 	for _, k := range f.Computers {
 		a, err := address(k.Address)
 		if err == nil && k.ID != "" && !slices.ContainsFunc(list, func(o kept) bool { return o.Address == a || o.ID == k.ID }) {
-			list = append(list, kept{k.ID, a})
+			list = append(list, kept{k.ID, a, k.Gone})
 		}
 	}
 	return list, nil
@@ -154,7 +157,7 @@ func (h *Holder) save(change func([]kept) []kept) error {
 	} else {
 		for _, s := range h.all {
 			if s.kept {
-				list = append(list, kept{s.ID, s.Address})
+				list = append(list, kept{s.ID, s.Address, s.gone})
 			}
 		}
 	}
@@ -188,12 +191,9 @@ func (h *Holder) find(is func(*server) bool) *server {
 // begin adds a computer and connects to it. h.mu is held.
 func (h *Holder) begin(k kept, answered bool) *server {
 	ctx, cancel := context.WithCancel(h.ctx)
-	s := &server{Server: wire.Server{ID: k.ID, Address: k.Address, State: wire.Connecting}, kept: answered, again: make(chan struct{}, 1), cancel: cancel, over: make(chan struct{})}
+	s := &server{Server: wire.Server{ID: k.ID, Address: k.Address, State: wire.Connecting}, kept: answered, gone: k.Gone, again: make(chan struct{}, 1), cancel: cancel}
 	h.all = append(h.all, s)
-	h.lines.Go(func() {
-		defer close(s.over)
-		h.keep(ctx, s)
-	})
+	h.lines.Go(func() { h.keep(ctx, s) })
 	return s
 }
 
@@ -209,8 +209,14 @@ func (h *Holder) Add(name string, known bool) (wire.Server, error) {
 		return wire.Server{}, errOver
 	}
 	s := h.find(func(s *server) bool { return s.Address == a })
+	if s != nil && s.gone { // it is a new one for whoever was still to tell it that it is off
+		if err := h.drop(s); err != nil {
+			return wire.Server{}, err
+		}
+		s = nil
+	}
 	if s == nil {
-		s = h.begin(kept{newID(), a}, false)
+		s = h.begin(kept{ID: newID(), Address: a}, false)
 		h.changed()
 	}
 	if known {
@@ -221,44 +227,74 @@ func (h *Holder) Add(name string, known bool) (wire.Server, error) {
 
 // keeps notes that a computer has answered. h.mu is held.
 func (h *Holder) keeps(s *server) error {
-	if s.kept {
+	if s.kept || !slices.Contains(h.all, s) {
 		return nil
 	}
 	s.kept = true
 	err := h.save(func(list []kept) []kept {
-		if slices.ContainsFunc(list, func(k kept) bool { return k.Address == s.Address }) {
+		if i := slices.IndexFunc(list, func(k kept) bool { return k.Address == s.Address }); i >= 0 {
+			list[i].Gone = false // it is on it again
 			return list
 		}
-		return append(list, kept{s.ID, s.Address})
+		return append(list, kept{ID: s.ID, Address: s.Address})
 	})
 	s.kept = err == nil
 	return err
 }
 
-// Remove takes a computer off the list. Nothing changes there.
+// Remove takes a computer off the list. Swarm goes on in the background until that one was told: see Forget.
 func (h *Holder) Remove(id string) error {
 	h.mu.Lock()
-	s := h.find(func(s *server) bool { return s.ID == id })
+	defer h.mu.Unlock()
+	s := h.find(func(s *server) bool { return s.ID == id && !s.gone })
 	if s == nil {
-		h.mu.Unlock()
 		return errUnknown
 	}
-	h.all = slices.DeleteFunc(h.all, func(o *server) bool { return o == s })
-	err := h.save(func(list []kept) []kept {
+	if !s.kept {
+		return h.drop(s) // nobody ever got there
+	}
+	if h.o.File == "" || h.o.Shared { // Swarm finds it in the file
+		h.end(s)
+	}
+	s.gone = true
+	defer h.changed()
+	return h.save(func(list []kept) []kept {
+		for i := range list {
+			list[i].Gone = list[i].Gone || list[i].Address == s.Address
+		}
+		return list
+	})
+}
+
+// Forget is for a computer that was removed and has nothing more to be told.
+func (h *Holder) Forget(id string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s := h.find(func(s *server) bool { return s.ID == id && s.gone }); s != nil {
+		return h.drop(s)
+	}
+	return nil
+}
+
+// drop ends the connection and takes a computer out of the file. h.mu is held.
+func (h *Holder) drop(s *server) error {
+	h.end(s)
+	h.changed()
+	return h.save(func(list []kept) []kept {
 		return slices.DeleteFunc(list, func(k kept) bool { return k.Address == s.Address })
 	})
+}
+
+func (h *Holder) end(s *server) {
+	h.all = slices.DeleteFunc(h.all, func(o *server) bool { return o == s })
 	s.cancel()
-	h.changed()
-	h.mu.Unlock()
-	<-s.over
-	return err
 }
 
 // Again tries now to reach a computer, also if there seems to be a connection.
 func (h *Holder) Again(id string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	s := h.find(func(s *server) bool { return s.ID == id })
+	s := h.find(func(s *server) bool { return s.ID == id && !s.gone })
 	if s == nil {
 		return errUnknown
 	}
@@ -334,7 +370,9 @@ func (h *Holder) List() ([]wire.Server, <-chan struct{}) {
 	defer h.mu.Unlock()
 	list := []wire.Server{}
 	for _, s := range h.all {
-		list = append(list, s.Server)
+		if !s.gone {
+			list = append(list, s.Server)
+		}
 	}
 	return list, h.change
 }

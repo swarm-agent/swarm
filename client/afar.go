@@ -29,3 +29,17 @@ func (a Afar) Lead(ctx context.Context, thread string, in wire.Afar) (s wire.Ses
 	err = a.C.call(ctx, "POST", "/afar/threads/"+url.PathEscape(thread)+"/lead", in, &s)
 	return
 }
+
+func (a Afar) Join(ctx context.Context, in wire.Join) (out wire.Joined, err error) {
+	err = a.C.call(ctx, "POST", "/afar/join", in, &out)
+	return
+}
+
+func (a Afar) News(ctx context.Context, in wire.NewsAsked) (out wire.AfarNews, err error) {
+	err = a.C.call(ctx, "POST", "/afar/news", in, &out)
+	return
+}
+
+func (a Afar) Leave(ctx context.Context, in wire.NewsAsked) error {
+	return a.C.call(ctx, "POST", "/afar/leave", in, nil)
+}

@@ -72,6 +72,7 @@ type Core struct {
 	held    chan struct{}     // while no agent may begin; see hold.go
 	set     map[string]string // the settings; see own.go
 	designs []wire.Design     // the one that the companion wears, then those before it; only the writer changes them
+	bonds   bonds             // see joined.go; only the writer changes them
 	tried   tried             // see draw.go
 	later   map[string]*Live  // who begins after that
 	quiet   map[string]bool   // agents that only wait
@@ -80,6 +81,9 @@ type Core struct {
 	// Deliver gets something when work went into a branch, or when the delivering of a project
 	// was changed; see delivery.go.
 	Deliver chan struct{}
+
+	// Free gets something when the companion can perhaps be told what happened on another computer; see Hears.
+	Free chan struct{}
 }
 
 type run struct {
@@ -101,7 +105,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	place, _ := os.Hostname()
 	c := &Core{w: w, wdb: wdb, r: r, album: album, providers: providers, workshop: workshop, desk: desk, tell: tell, place: place, ops: make(chan *op, 1024),
 		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), bell: make(chan struct{}, 1), happened: make(chan struct{}, 1), runs: map[string]*run{}, lanes: map[string]chan struct{}{}, free: make(chan struct{}), asked: map[string]chan struct{}{},
-		later: map[string]*Live{}, quiet: map[string]bool{}, Deliver: make(chan struct{}, 1)}
+		later: map[string]*Live{}, quiet: map[string]bool{}, Deliver: make(chan struct{}, 1), Free: make(chan struct{}, 1)}
 	if held {
 		c.held = make(chan struct{})
 	}
@@ -118,7 +122,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 		r.Close()
 		return nil, err
 	}
-	if err = errors.Join(c.readSettings(), c.readGoals(), c.readDesigns()); err != nil {
+	if err = errors.Join(c.readSettings(), c.readGoals(), c.readDesigns(), c.readBonds()); err != nil {
 		wdb.Close()
 		r.Close()
 		return nil, err
@@ -501,6 +505,13 @@ func (c *Core) Send(ctx context.Context, session string, in wire.NewMessage) (m 
 			if err != ErrNotFound {
 				m = old
 				return err
+			}
+		}
+		if session == c.companion {
+			if j, err := t.joined(); err != nil {
+				return err
+			} else if j.by != "" {
+				return refuse(sayRests)
 			}
 		}
 		if in.Spoken || in.GoesOn || in.CutAt != nil {

@@ -30,6 +30,7 @@ type Tx struct {
 	set      []wire.Setting // that count once this is saved
 	goals    []goalRow      // the same
 	designs  []wire.Design  // the same: all of them, or nil if they did not change
+	bonds    *bonds         // the same, see joined.go
 	last     int64          // the newest message
 	now      int64
 }
@@ -221,7 +222,7 @@ func (c *Core) writer() {
 		if err == nil {
 			c.counts = counts
 			c.last = tx.last
-			c.keep(tx.set, tx.goals, tx.designs)
+			c.keep(tx.set, tx.goals, tx.designs, tx.bonds)
 		}
 		held = c.hold(st)
 		if err == nil {
@@ -284,9 +285,9 @@ func (t *Tx) commit(batch []*op, was wire.Counts) (counts wire.Counts, err error
 		if _, err = t.exec("savepoint one"); err != nil {
 			return
 		}
-		mark, wakes, tellings, set, goals, designs := len(t.evs), len(t.wake), len(t.tellings), len(t.set), len(t.goals), t.designs
+		mark, wakes, tellings, set, goals, designs, bonds := len(t.evs), len(t.wake), len(t.tellings), len(t.set), len(t.goals), t.designs, t.bonds
 		if o.err = o.do(t); o.err != nil {
-			t.evs, t.wake, t.tellings, t.set, t.goals, t.designs = t.evs[:mark], t.wake[:wakes], t.tellings[:tellings], t.set[:set], t.goals[:goals], designs
+			t.evs, t.wake, t.tellings, t.set, t.goals, t.designs, t.bonds = t.evs[:mark], t.wake[:wakes], t.tellings[:tellings], t.set[:set], t.goals[:goals], designs, bonds
 			if _, err = t.exec("rollback to one"); err != nil {
 				return
 			}
