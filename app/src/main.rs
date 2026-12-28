@@ -58,6 +58,7 @@ mod text_input;
 mod theme;
 mod turns;
 mod update;
+mod video;
 mod voice;
 mod world;
 mod written;

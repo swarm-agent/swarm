@@ -708,6 +708,14 @@ impl Api {
         Api::ask_on(self.connect()?, method, path, body)
     }
 
+    /// Asks for so many bytes of something large, only as long as it is still the one with this `ETag`.
+    pub fn ask_part(&self, path: &str, tag: &str, from: u64, size: u64) -> Result<(u16, BufReader<UnixStream>), String> {
+        let (mut s, before) = self.connect()?;
+        let last = from + size.max(1) - 1;
+        write!(s, "GET /v1{before}{path} HTTP/1.0\r\nHost: swarm\r\nIf-Match: \"{tag}\"\r\nRange: bytes={from}-{last}\r\n\r\n").map_err(|_| CUT)?;
+        Api::answer_of(s)
+    }
+
     /// Something will be sent soon. To a Swarm on another computer it takes a whole way there and back
     /// until a new connection takes anything, so one is opened now for `send`.
     pub fn knock(&self) {

@@ -14,6 +14,7 @@ use crate::page::Site;
 use crate::picture::{self, Picture};
 use crate::state::Swarm;
 use crate::swarm::Api;
+use crate::video::Video;
 
 /// A text with more bytes is not shown: all of it is laid out again whenever something moves.
 const MOST_TEXT: u64 = 300_000;
@@ -78,6 +79,7 @@ enum Kind {
     /// Also what no name says: then its content decides.
     Text,
     Page,
+    Video,
     Other,
 }
 
@@ -86,6 +88,7 @@ fn kind(path: &str) -> Kind {
         ["image/svg+xml", ..] => Kind::Drawing,
         ["image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/bmp" | "image/tiff" | "image/vnd.microsoft.icon"] => Kind::Picture,
         ["text/html" | "application/xhtml+xml", ..] => Kind::Page,
+        [t, ..] if t.starts_with("video/") => Kind::Video,
         ["text/markdown", ..] => Kind::Markdown,
         [] | [.., TEXT] => Kind::Text,
         _ => Kind::Other,
@@ -98,9 +101,44 @@ pub enum What {
     Text(Vec<Piece>),
     Picture(Picture),
     Page(Paper),
+    Video(Video),
     TooLarge,
     /// Why it is not shown.
     Not(String),
+}
+
+/// What the Chrome of this PC draws.
+#[derive(Clone)]
+pub enum Drawn {
+    Page(Paper),
+    Video(Video),
+}
+
+impl What {
+    pub fn drawn(&self) -> Option<Drawn> {
+        match self {
+            What::Page(p) => Some(Drawn::Page(p.clone())),
+            What::Video(v) => Some(Drawn::Video(v.clone())),
+            _ => None,
+        }
+    }
+}
+
+impl Drawn {
+    pub fn site(&self) -> Site {
+        match self {
+            Drawn::Page(p) => p.site(),
+            Drawn::Video(v) => v.site(),
+        }
+    }
+
+    pub fn is(&self, other: &Drawn) -> bool {
+        match (self, other) {
+            (Drawn::Page(a), Drawn::Page(b)) => a.is(b),
+            (Drawn::Video(a), Drawn::Video(b)) => a.is(b),
+            _ => false,
+        }
+    }
 }
 
 /// A web page in one state, with the files beside it that it asked for. What it has does not change: a new state is another one, so the
@@ -172,7 +210,7 @@ impl Paper {
     pub fn site(&self) -> Site {
         let (folder, name) = self.path.rsplit_once('/').map_or((String::new(), self.path.as_str()), |(f, n)| (format!("{f}/"), n));
         let (id, start, paper) = (self.id.clone(), name.to_string(), self.clone());
-        Site { id, start, files: Arc::new(move |path| paper.give(format!("{folder}{path}"))) }
+        Site { id, start, files: Arc::new(move |path| paper.give(format!("{folder}{path}"))), video: None }
     }
 
     fn give(&self, path: String) -> Result<Option<Vec<u8>>, String> {
@@ -420,7 +458,8 @@ impl Swarm {
     /// Reads the content of the version that is shown. With `anew` it is another one than before; if not, what is there stays until
     /// the new state has come.
     pub fn read_beside(&mut self, anew: bool, cx: &mut Context<Self>) {
-        let there = self.api().is_some();
+        let api = self.api();
+        let there = api.is_some();
         let Some(b) = &mut self.beside else { return };
         if b.loading && !anew {
             b.again = true;
@@ -436,6 +475,8 @@ impl Swarm {
             _ if v.deleted => Some(What::Reading),
             Kind::Page => (v.size > MOST_PAGE).then_some(What::TooLarge),
             Kind::Other => Some(What::Not("This kind of file cannot be shown here.".into())),
+            // It is read in pieces while it plays, so nothing is too large.
+            Kind::Video => api.map(|api| What::Video(Video::new(api, &b.file.id, &v))),
             Kind::Picture => (v.size > MOST_PICTURE).then_some(What::TooLarge),
             Kind::Drawing => (v.size > MOST_DRAWING).then_some(What::TooLarge),
             Kind::Markdown => (v.size > MOST_MARKDOWN).then_some(What::TooLarge),

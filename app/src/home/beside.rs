@@ -11,7 +11,7 @@ use super::files::much;
 use super::parts::{Tip, heading};
 use super::sides::Side;
 use crate::app::App;
-use crate::beside::{Beside, Paper, What};
+use crate::beside::{Beside, Drawn, What};
 use crate::computers::key;
 use crate::files::{File, Version};
 use crate::kit::*;
@@ -41,8 +41,8 @@ pub struct Reader {
     focus: FocusHandle,
     /// The picture that the window keeps.
     picture: Option<Arc<RenderImage>>,
-    /// The web page that is in sight, and what it is drawn from. Its Chrome ends with it.
-    pub page: Option<(Paper, Entity<page::Page>)>,
+    /// The web page or video that is in sight, and what it is drawn from. Its Chrome ends with it.
+    pub page: Option<(Drawn, Entity<page::Page>)>,
     all: bool,
     versions: bool,
 }
@@ -61,7 +61,7 @@ impl App {
         let folded = b.is_some_and(|b| b.folded);
         let of = b.map(|b| (key(&self.swarm, &b.file.id), b.old.as_ref().map(|v| v.n)));
         let picture = b.and_then(|b| if let What::Picture(p) = &b.what { Some(p.image.clone()) } else { None });
-        let paper = b.filter(|b| !b.folded).and_then(|b| if let What::Page(p) = &b.what { Some(p.clone()) } else { None });
+        let drawn = b.filter(|b| !b.folded).and_then(|b| b.what.drawn());
         let r = &mut self.reader;
         let other = of.as_ref().is_some_and(|of| r.of != *of);
         (r.shown, r.folded, r.window) = (shown, folded, window.viewport_size().width.into());
@@ -75,32 +75,32 @@ impl App {
             cx.drop_image(old, Some(window));
         }
         self.reader.tight = shown && self.lacks_room();
-        self.keep_page(paper, other, window, cx);
+        self.keep_page(drawn, other, window, cx);
     }
 
     /// Each version of each file gets a view of its own, so what is seen always belongs to what stands above it.
-    fn keep_page(&mut self, paper: Option<Paper>, other: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if (other || paper.is_none())
+    fn keep_page(&mut self, drawn: Option<Drawn>, other: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if (other || drawn.is_none())
             && let Some((_, old)) = self.reader.page.take()
             && old.focus_handle(cx).is_focused(window)
         {
             // Without it no key of the app would work.
             window.focus(&self.input.focus_handle(cx));
         }
-        let Some(paper) = paper else { return };
+        let Some(drawn) = drawn else { return };
         let t = self.theme;
         let colors = Colors { ground: t.panel, text: t.text, faint: t.muted, card: t.card, line: t.strong, hover: t.pick };
         match &mut self.reader.page {
             Some((was, page)) => page.update(cx, |p, cx| {
                 p.on(colors, cx);
-                if !was.is(&paper) {
-                    p.show(paper.site(), cx);
-                    *was = paper;
+                if !was.is(&drawn) {
+                    p.show(drawn.site(), cx);
+                    *was = drawn;
                 }
             }),
             none => {
-                let site = paper.site();
-                *none = Some((paper, cx.new(|cx| page::Page::new(site, colors, window, cx))));
+                let site = drawn.site();
+                *none = Some((drawn, cx.new(|cx| page::Page::new(site, colors, window, cx))));
             }
         }
     }
@@ -335,7 +335,7 @@ impl App {
             What::Reading => return says(if empty { String::new() } else { "Reading it…".into() }).into_any_element(),
             What::TooLarge => return says(format!("With {} this is too large to be shown here. You can open it with a program.", much(v.size))).into_any_element(),
             What::Not(why) => return says(format!("{why} You can open it with a program.")).into_any_element(),
-            What::Page(_) => return self.page_beside(),
+            What::Page(_) | What::Video(_) => return self.page_beside(),
             What::Text(pieces) if pieces.is_empty() => return says("There is nothing in this file.".into()).into_any_element(),
             What::Text(pieces) => {
                 r.select.of(&self.reader.of.0, t);
@@ -365,7 +365,7 @@ impl App {
             .into_any_element()
     }
 
-    /// A web page fills all below the head.
+    /// A web page or a video fills all below the head.
     fn page_beside(&self) -> AnyElement {
         div().flex_1().min_h_0().w(px(self.width(Side::Agents) - 1.)).children(self.reader.page.as_ref().map(|(_, page)| page.clone())).into_any_element()
     }

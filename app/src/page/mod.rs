@@ -34,6 +34,18 @@ pub struct Site {
     /// The path of the page, such as "report/index.html". Everything that `files` gives can be read by it.
     pub start: String,
     pub files: Files,
+    /// Only for a page that the app itself wrote.
+    pub video: Option<Video>,
+}
+
+/// A video for the page. It can be large, so Chrome gets it in pieces, and only a site with one has sound.
+#[derive(Clone)]
+pub struct Video {
+    /// The path that it has for the page. Another content needs another one.
+    pub path: String,
+    pub size: u64,
+    /// Gives so many bytes from there on.
+    pub piece: Arc<dyn Fn(u64, u64) -> Result<Vec<u8>, String> + Send + Sync>,
 }
 
 /// For what the app itself says and shows here.
@@ -176,8 +188,10 @@ impl Page {
 
     /// Shows this in the same place. A new state of the same page stays where it was scrolled to.
     pub fn show(&mut self, site: Site, cx: &mut Context<Self>) {
+        // Whether there is sound is told to Chrome only once.
+        let other = self.site.video.is_some() != site.video.is_some();
         self.site = site.clone();
-        if self.chrome.is_none() || self.open > 0 && self.silent.elapsed() > FRAME * 30 && self.asked.is_none() {
+        if other || self.chrome.is_none() || self.open > 0 && self.silent.elapsed() > FRAME * 30 && self.asked.is_none() {
             return self.again(cx);
         }
         self.answer(false, cx);
@@ -535,7 +549,9 @@ impl Page {
             let _ = window.paint_image(at, Default::default(), looks.clone(), 0, false);
         }
         if !self.seen.is_empty() {
-            let wait = FRAME.saturating_sub(self.told.elapsed());
+            // The pictures of a video come so often by themselves, and none is to be missed.
+            let frame = if self.site.video.is_some() { FRAME / 2 } else { FRAME };
+            let wait = frame.saturating_sub(self.told.elapsed());
             self.told = Instant::now() + wait;
             let (seen, turn) = (std::mem::take(&mut self.seen), self.turn);
             cx.spawn(async move |this, cx| {
@@ -685,7 +701,7 @@ impl Render for Page {
                     .on_mouse_up_out(MouseButton::Left, cx.listener(Self::lets_go))
                     .child(canvas(|_, _, _| {}, paint).size_full()),
             )
-            .when(!shown && self.wrong.is_none(), |d| d.child(self.says("Opening the page…".into())))
+            .when(!shown && self.wrong.is_none(), |d| d.child(self.says("Opening it…".into())))
             .when_some(self.wrong.clone(), |d, why| {
                 d.child(self.says(why).occlude().child(self.button("again", "Try again").on_click(cx.listener(|p, _, _, cx| {
                     p.again(cx);

@@ -1,0 +1,55 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+    body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: #111; color: #ccc; font: 14px/1.5 sans-serif; }
+    video { flex: 1; min-height: 0; width: 100%; }
+    p { margin: 0; padding: 12px 18px; }
+    button { padding: 5px 12px; border: 1px solid #555; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+    [hidden] { display: none; }
+</style>
+<video src="VIDEO" controls preload="metadata" controlslist="nodownload nofullscreen noremoteplayback" disablepictureinpicture></video>
+<p hidden></p>
+<p hidden><button>Try again</button></p>
+<script>
+    const video = document.querySelector('video'), [text, again] = document.querySelectorAll('p');
+    let at = 0, sound = false;
+    // Chrome tells the app of no change that comes too soon after others. So for a moment it draws all of this again, and the app
+    // has seen the last one.
+    const draws = () => document.body.animate({ opacity: [0.999, 1] }, 500);
+    for (const what of ['loadeddata', 'seeked', 'pause']) video.addEventListener(what, draws);
+    addEventListener('resize', draws);
+    const says = what => {
+        text.textContent = what;
+        text.hidden = !what;
+        draws();
+    };
+    video.onerror = async () => {
+        const why = await fetch('why').then(r => r.text()).catch(() => '');
+        video.hidden = true;
+        again.hidden = !why;
+        says(why ? `The video could not be read: ${why}` : 'This video cannot be played here: the Chrome of this PC does not know this kind, or the file is broken. You can open it with a program.');
+    };
+    again.onclick = () => {
+        const from = at;
+        video.hidden = false;
+        again.hidden = true;
+        says('');
+        video.load();
+        video.currentTime = from;
+    };
+    // Chrome's own controls are at the bottom, and only their button does this.
+    video.onclick = e => {
+        if (e.offsetY < video.clientHeight - 90) video.paused ? video.play() : video.pause();
+    };
+    video.onloadedmetadata = () => {
+        if (!video.videoWidth) says('Only its sound can be played here: the Chrome of this PC does not know this kind of picture. You can open it with a program.');
+    };
+    video.ontimeupdate = async () => {
+        if (video.currentTime) at = video.currentTime;
+        if (sound || !video.videoWidth || video.played.length === 0 || video.played.end(0) - video.played.start(0) < 2) return;
+        sound = true;
+        const all = await navigator.mediaDevices.enumerateDevices();
+        if (!all.some(d => d.kind === 'audiooutput')) says('Chrome found no loudspeaker on this PC, so nothing is heard.');
+        else if (!video.webkitAudioDecodedByteCount) says('It has no sound, or one that the Chrome of this PC does not know. With a program you may hear it.');
+    };
+</script>

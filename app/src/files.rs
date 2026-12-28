@@ -253,6 +253,19 @@ impl Api {
             got => Err(Api::read::<serde_json::Value>(got, &path).err().unwrap_or("Swarm gave no proper answer".into())),
         }
     }
+
+    /// So many bytes of a version, from there on.
+    pub fn piece(&self, id: &str, v: &Version, from: u64, size: u64) -> Result<Vec<u8>, String> {
+        if !good(id) {
+            return Err("Swarm gave a file without a proper ID.".into());
+        }
+        let (path, mut body) = (format!("/files/{id}/versions/{}", v.n), vec![]);
+        match self.ask_part(&path, &v.hash, from, size)? {
+            (206, from) => crate::opening::take(from, &mut body, size).map(|()| body),
+            (412, _) => Err("The file has changed meanwhile.".into()),
+            got => Err(Api::read::<serde_json::Value>(got, &path).err().unwrap_or("Swarm gave no proper answer".into())),
+        }
+    }
 }
 
 impl Swarm {

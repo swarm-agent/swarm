@@ -347,6 +347,13 @@ What was made in the open thread, task or conversation with the companion stands
   - With an older version, what it uses from beside it is as it is now, and the frame above says that.
   - Escape closes a list or a question of the page first, and then the file. The other keys of the app, such as Ctrl B, never reach the page.
   - Its Chrome runs only while the page is in sight: it ends when the file is closed or folded away, and with another version, file, thread or page of the app.
+- **A video** plays there, with sound. A click on it or Space starts and stops it, and the line below it winds. It never begins by itself.
+  - **Kinds:** what the Chrome of this PC knows. MP4 and MOV with H.264 and AAC, WebM, and MKV with the same in it played. H.265 depends on Chrome and the graphics card; without it only the sound plays. AVI does not play, and of a video with AC-3 only the picture does. The place says each of these in words, and **Open with a program** stays above it.
+  - **Size:** it is read from Swarm in pieces of 1 MB while it plays, so it can be as large as it wants, and nothing of it is kept on the disk.
+  - **On a server** it plays well if the connection carries more than the video needs. If not, it stops now and then to load. If a piece does not arrive, the place says why, with **Try again**, which leads back to where it last played.
+  - A new version comes in place of the old one, at its beginning and stopped. Older ones play too.
+  - Its Chrome ends like that of a page, and the sound with it. Who comes back finds the video at its beginning.
+  - **Needs** Chrome [as for a page](#a-web-page-in-the-window), and nothing else. Chrome plays the sound itself, through PulseAudio, PipeWire or ALSA. If it finds no loudspeaker, the place says so.
 - **Versions** are a click away, with when and who as on the page Files. An older one has a frame above it that says so, and leads back to the file as it is now.
 - **When the file changes** the new state comes by itself, and the text that you read stays in place: `src/document.rs` names each piece by what is in it. A deleted file says so, and offers the version before.
 - **On a server** it is the same. If one does not answer, a line says so and what was read stays. A Swarm too old for this is named in place of the list.
@@ -740,6 +747,10 @@ The mouse and the keys go to Chrome. A webview of the system would be a window o
 - **Costs.** No library is added. Chrome takes 350 to 420 MB, and the first picture about a second. When nothing moves, Chrome used less than 1 % of a processor. A page that moves all the time is a new picture up to 30 times a second:
   60 % of one for Chrome, and on software graphics two processors for the app.
 
+**A video** uses the same Chrome with the same wall. The page is then `src/video.html`, which the app wrote, and `src/video.rs` gives it the pieces. Two things are different for it: Chrome is told
+where the sound of this PC is (`XDG_RUNTIME_DIR` and `PULSE_SERVER`), and its pictures are JPEG, which is quicker. A page from a file never gets either.
+With 1280 x 720 at 30 pictures a second, in a place 510 wide on software graphics, all 30 arrived. Chrome took 410 MB and half a processor, the app 200 MB and 2.6 processors. With a graphics card that was not measured.
+
 **The wall**, in `src/page/chrome.rs`:
 
 - The app and Chrome talk through two pipes, so there is no port. Chrome ends when they close, also if the app is killed.
@@ -836,6 +847,7 @@ environment for agents that work on Swarm has
 | `src/home/voice.rs` | who hears and who speaks, in the settings |
 | `src/beside.rs`, `src/home/beside.rs` | the files of the open chat, and the one that is shown beside it |
 | `src/document.rs`, `src/picture.rs` | what a text or a picture from a file looks like |
+| `src/video.rs`, `src/video.html` | a video from a file: how it gets to Chrome, and the page that plays it |
 | `src/home/sides.rs` | the panels beside the middle: folding, moving, widening |
 | `src/world.rs` | projects, threads, agents and what was used, on one computer |
 | `src/example.rs` | the made-up busy day, only for `--try` |

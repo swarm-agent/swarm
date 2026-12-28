@@ -128,7 +128,7 @@ fn main() {
     let ports = listen();
     let id = folder.join(&start).display().to_string();
     let files = move |path: &str| if path == "ports.json" { Ok(Some(ports.clone().into_bytes())) } else { read(&folder, path) };
-    let site = Site { id, start, files: Arc::new(files) };
+    let site = Site { id, start, files: Arc::new(files), video: None };
     Application::new().run(move |cx: &mut App| {
         let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1200.), px(800.)), cx))), ..Default::default() };
         cx.open_window(options, |window, cx| {

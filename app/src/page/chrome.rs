@@ -82,6 +82,8 @@ pub const WORLD: &str = "swarm";
 const READERS: usize = 4;
 /// Chrome has so long to end by itself.
 const ENDS: Duration = Duration::from_secs(2);
+/// So much of a video is given at once: soon there, also from another computer.
+const PIECE: u64 = 1 << 20;
 const PROFILE: &str = "swarm-page-";
 
 /// What Chrome says.
@@ -237,7 +239,7 @@ impl Drop for Profile {
     }
 }
 
-fn launch(program: &Path, dir: &Path, scale: f32, from: &impl AsRawFd, to: &impl AsRawFd) -> std::io::Result<Child> {
+fn launch(program: &Path, dir: &Path, scale: f32, sound: bool, from: &impl AsRawFd, to: &impl AsRawFd) -> std::io::Result<Child> {
     let rules = LIBRARIES.iter().fold("MAP * ~NOTFOUND".to_string(), |all, one| format!("{all}, EXCLUDE {one}"));
     let mut c = Command::new(program);
     c.args(FLAGS).arg(format!("--host-resolver-rules={rules}")).arg(format!("--force-device-scale-factor={scale}")).arg(format!("--user-data-dir={}", dir.display())).arg("about:blank");
@@ -246,6 +248,14 @@ fn launch(program: &Path, dir: &Path, scale: f32, from: &impl AsRawFd, to: &impl
     for name in ["PATH", "LANG", "LANGUAGE", "LC_ALL", "TZ"] {
         if let Some(v) = std::env::var_os(name) {
             c.env(name, v);
+        }
+    }
+    if sound {
+        // Where the loudspeaker is.
+        for name in ["XDG_RUNTIME_DIR", "PULSE_SERVER"] {
+            if let Some(v) = std::env::var_os(name) {
+                c.env(name, v);
+            }
         }
     }
     c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(File::create(dir.join("said"))?).process_group(0);
@@ -280,11 +290,12 @@ impl Drop for Running {
 }
 
 fn run(shared: &Arc<Shared>, size: (u32, u32), scale: f32, out: Sender<String>, lines: Receiver<String>, tell: &UnboundedSender<Told>) -> Result<(), String> {
-    let program = program().ok_or("Pages are shown with Chrome or Chromium, and neither is installed on this PC. A Chromium that is a snap cannot be used.")?;
+    let program = program().ok_or("Pages and videos are shown with Chrome or Chromium, and neither is installed on this PC. A Chromium that is a snap cannot be used.")?;
     let wrong = |e: std::io::Error| format!("Chrome could not be started: {e}");
     let profile = Profile::new().map_err(wrong)?;
     let ((from, its_out), (its_in, mut to)) = (pipe().map_err(wrong)?, pipe().map_err(wrong)?);
-    let running = Running(launch(&program, &profile.0, scale, &its_in, &its_out).map_err(wrong)?);
+    let video = lock(&shared.site).video.is_some();
+    let running = Running(launch(&program, &profile.0, scale, video, &its_in, &its_out).map_err(wrong)?);
     drop((its_in, its_out));
 
     let group = running.0.id() as i32;
@@ -304,7 +315,7 @@ fn run(shared: &Arc<Shared>, size: (u32, u32), scale: f32, out: Sender<String>, 
         }
     });
     let mut talk = Talk { from, held: vec![], out: out.clone() };
-    let result = begin(&mut talk, shared, size).and_then(|session| follow(&mut talk, shared, &session, tell));
+    let result = begin(&mut talk, shared, size, video).and_then(|session| follow(&mut talk, shared, &session, if video { ImageFormat::Jpeg } else { ImageFormat::Png }, tell));
     gone.store(true, Ordering::Relaxed);
     let _ = out.send(String::new());
     drop(running);
@@ -368,7 +379,7 @@ impl<R: Read> Talk<R> {
 }
 
 /// Everything that has to be there before the first page. If any of it does not work, no page is shown.
-fn begin(talk: &mut Talk<impl Read>, shared: &Shared, size: (u32, u32)) -> Result<String, String> {
+fn begin(talk: &mut Talk<impl Read>, shared: &Shared, size: (u32, u32), video: bool) -> Result<String, String> {
     let mut id = 0;
     let mut nth = || {
         id += 1;
@@ -398,7 +409,7 @@ fn begin(talk: &mut Talk<impl Read>, shared: &Shared, size: (u32, u32)) -> Resul
         ("Runtime.addBinding", json!({"name": "swarmTold", "executionContextName": WORLD})),
         ("Page.addScriptToEvaluateOnNewDocument", json!({"source": BESIDE, "worldName": WORLD})),
         ("Emulation.setDeviceMetricsOverride", metrics(size)),
-        ("Page.startScreencast", json!({"format": "png"})),
+        ("Page.startScreencast", if video { json!({"format": "jpeg", "quality": 90}) } else { json!({"format": "png"}) }),
     ] {
         talk.ask(nth(), what, with, Some(&session))?;
     }
@@ -426,16 +437,16 @@ struct Shot<'a> {
     session_id: i64,
 }
 
-fn follow(talk: &mut Talk<impl Read>, shared: &Arc<Shared>, session: &str, tell: &UnboundedSender<Told>) -> Result<(), String> {
-    let (wanted, all) = channel::<(Value, String)>();
+fn follow(talk: &mut Talk<impl Read>, shared: &Arc<Shared>, session: &str, looks: ImageFormat, tell: &UnboundedSender<Told>) -> Result<(), String> {
+    let (wanted, all) = channel::<(Value, String, Option<String>)>();
     let all = Arc::new(Mutex::new(all));
     for _ in 0..READERS {
         let (all, shared, out, session) = (all.clone(), shared.clone(), talk.out.clone(), session.to_string());
         thread::spawn(move || {
             loop {
                 let next = lock(&all).recv();
-                let Ok((request, path)) = next else { return };
-                let _ = out.send(give(&shared, request, &path, &session));
+                let Ok((request, path, part)) = next else { return };
+                let _ = out.send(give(&shared, request, &path, part, &session));
             }
         });
     }
@@ -443,7 +454,7 @@ fn follow(talk: &mut Talk<impl Read>, shared: &Arc<Shared>, session: &str, tell:
     while let Some(said) = talk.next() {
         if said.starts_with(br#"{"method":"Page.screencastFrame","#) {
             let Ok(cast) = serde_json::from_slice::<Cast>(&said) else { continue };
-            let Ok(shot) = image::load_from_memory_with_format(&bytes(cast.params.data), ImageFormat::Png) else { continue };
+            let Ok(shot) = image::load_from_memory_with_format(&bytes(cast.params.data), looks) else { continue };
             let mut shot = shot.into_rgba8();
             for dot in shot.chunks_exact_mut(4) {
                 dot.swap(0, 2);
@@ -465,7 +476,8 @@ fn follow(talk: &mut Talk<impl Read>, shared: &Arc<Shared>, session: &str, tell:
                     let _ = talk.out.send(line.to_string());
                 };
                 if let Some(path) = address.strip_prefix(&own).and_then(|p| p.strip_prefix('/')) {
-                    let _ = wanted.send((id.clone(), path.split(['?', '#']).next().unwrap_or_default().into()));
+                    let part = with["request"]["headers"].as_object().into_iter().flatten().find(|(name, _)| name.eq_ignore_ascii_case("range")).and_then(|(_, v)| v.as_str());
+                    let _ = wanted.send((id.clone(), path.split(['?', '#']).next().unwrap_or_default().into(), part.map(str::to_string)));
                 } else if with["resourceType"] == "Document" {
                     // Nothing of the answer stays, so the page stays.
                     to("Fetch.fulfillRequest", json!({"responseCode": 204}));
@@ -503,16 +515,40 @@ fn follow(talk: &mut Talk<impl Read>, shared: &Arc<Shared>, session: &str, tell:
 }
 
 /// Gives a file of the site to Chrome.
-fn give(shared: &Shared, request: Value, path: &str, session: &str) -> String {
-    let files = lock(&shared.site).files.clone();
-    let (code, kind, body) = match decoded(path).map(|p| (files(&p), p)) {
-        Some((Ok(Some(body)), p)) => (200, kind(&p), body),
-        Some((Err(why), _)) => (502, "text/plain; charset=utf-8", why.into_bytes()),
+fn give(shared: &Shared, request: Value, path: &str, part: Option<String>, session: &str) -> String {
+    let site = lock(&shared.site).clone();
+    let mut place = None;
+    let (code, kind, body) = match (site.video.filter(|v| v.path == path), decoded(path)) {
+        (Some(v), _) => {
+            let (from, end) = piece(part.as_deref(), v.size);
+            match (v.piece)(from, end - from) {
+                Ok(body) => {
+                    place = Some(format!("bytes {from}-{}/{}", end - 1, v.size));
+                    // Chrome finds out itself which kind it is.
+                    (206, "video/mp4", body)
+                }
+                Err(why) => (502, "text/plain; charset=utf-8", why.into_bytes()),
+            }
+        }
+        (None, Some(p)) => match (site.files)(&p) {
+            Ok(Some(body)) => (200, kind(&p), body),
+            Ok(None) => (404, "text/plain; charset=utf-8", b"This file is not there.".to_vec()),
+            Err(why) => (502, "text/plain; charset=utf-8", why.into_bytes()),
+        },
         _ => (404, "text/plain; charset=utf-8", b"This file is not there.".to_vec()),
     };
     let header = |name: &str, value: &str| json!({"name": name, "value": value});
-    let headers = [header("Content-Type", kind), header("Cache-Control", "no-store"), header("Permissions-Policy", RIGHTS)];
+    let mut headers = vec![header("Content-Type", kind), header("Cache-Control", "no-store"), header("Permissions-Policy", RIGHTS)];
+    headers.extend(place.map(|p| header("Content-Range", &p)));
     json!({"id": 0, "method": "Fetch.fulfillRequest", "sessionId": session, "params": {"requestId": request, "responseCode": code, "responseHeaders": headers, "body": base64(&body)}}).to_string()
+}
+
+/// From where to where a video is given, for what Chrome asks: "bytes=0-" or "bytes=0-99". It asks again for what comes after that.
+fn piece(asked: Option<&str>, size: u64) -> (u64, u64) {
+    let (from, to) = asked.and_then(|a| a.strip_prefix("bytes=")?.split_once('-')).unwrap_or_default();
+    let from = from.parse().unwrap_or(0).min(size);
+    let last = to.parse().unwrap_or(u64::MAX - 1);
+    (from, (last + 1).min(size).min(from + PIECE))
 }
 
 /// The path of a file below the folder of the site, and never one above.
