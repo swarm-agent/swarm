@@ -2,7 +2,7 @@
 // a screen that nobody sees, with a Swarm, a home folder and a repository of its own, and
 // does with mouse and keyboard what a person does:
 //
-//	go run ./bench/app [pictures|far|voice|over|first|itself|key|companion|designs]
+//	go run ./bench/app [works|pictures|far|voice|over|first|itself|key|companion|designs]
 //
 // Without a word it does all of that in seven windows at once, and ends after 5 minutes at the latest: see both.
 // After each step it asks Swarm whether the right thing happened, and looks at the screen.
@@ -41,19 +41,27 @@ func main() {
 	onlyFirst := len(os.Args) == 2 && os.Args[1] == "first"
 	onlyKey := len(os.Args) == 2 && os.Args[1] == "key"
 	onlyCompanion := len(os.Args) == 2 && os.Args[1] == "companion"
+	onlyWorks := len(os.Args) == 2 && os.Args[1] == "works"
 	onlyDesigns := len(os.Args) == 2 && os.Args[1] == "designs"
-	if len(os.Args) > 1 && !onlyDesigns && !onlyCompanion && !onlyFirst && !onlyKey && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {
-		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [pictures|far|voice|over|first|itself|key|companion|designs]")
+	if len(os.Args) > 1 && !onlyWorks && !onlyDesigns && !onlyCompanion && !onlyFirst && !onlyKey && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {
+		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [works|pictures|far|voice|over|first|itself|key|companion|designs]")
 		os.Exit(2)
 	}
 	os.Args = os.Args[:1]
 	r := begin()
-	build := exec.Command("cargo", "build", "--release", "--quiet", "--bins", "--example", "designs")
+	build := exec.Command("cargo", "build", "--release", "--quiet", "--bins")
+	if !onlyWorks {
+		build.Args = append(build.Args, "--example", "designs")
+	}
 	build.Dir = "app"
 	if out, err := build.CombinedOutput(); err != nil {
 		Must(0, fmt.Errorf("build of the app: %w\n%s", err, out))
 	}
 	Main("app", Part{Name: "app", Run: func() {
+		if onlyWorks {
+			r.itWorks()
+			return
+		}
 		if onlyFar {
 			newRun(r.tmp).distant("times", (*person).farTimes, true, "")
 			newRun(r.tmp).distant("waits", (*person).farWaits, true, "")

@@ -107,56 +107,37 @@ Agents that work on Swarm itself build it quickly with the environment in
 12. Before a conversation no longer fits into the model, the model gets its beginning in short. The person
     still sees all of it: see [providers](docs/providers.md#a-conversation-that-gets-too-long).
 
-## Is a commit good?
+## Does it work?
 
     go run ./cmd/check                 # the last commit of this folder
     go run ./cmd/check COMMIT          # or any other: a branch, or the start of its number
-    go run ./cmd/check -keep FOLDER    # also keeps all output, and the pictures if bench/app fails
-    go run ./cmd/check -part changed   # a quick look at this folder as it is, also at what is in no commit
 
-Looks for keys, tokens and home folders in the new lines, builds the daemon and the app, and runs `go vet`
-and every benchmark that uses no plan. It ends with a few lines: the commit, **GOOD**, **BAD** and why, or
-**NOT CHECKED** and why. Only GOOD exits with 0.
+Looks for keys and home folders in the new lines, builds the daemon and the app, runs `go vet`, and then opens the app on
+a screen that nobody sees and uses it like a person, from the first start on: a project, a message and its answer, an agent
+whose work goes into the project, a risky command that waits for an OK, an agent that is stopped, the companion, the settings, and
+Swarm killed while an agent works. That is the list `works` in `bench/app/works.go`. A script plays the model, so no plan is used.
+It ends with **GOOD**, **BAD** and why, or **NOT CHECKED** and why. Only GOOD exits with 0.
 
-- It takes about three and a half minutes with 8 processors, and up to a minute more for each benchmark that runs again. The first time after a
-  change to the app's libraries it builds those too: eight to nine minutes more, with 6 processors. An
-  agent gives the command 1800 seconds; if that is not enough for the libraries, the next run goes on
-  where this one was cut off.
-- Only what is in the commit is tested, in a folder of its own. With changes that are in no commit it
-  does not start, unless you name the commit; then it says that they were not tested.
-- First it looks at the new lines: every commit that `@{upstream}` of this folder does not have, or without an
-  upstream the one commit. A private key, a token of GitHub, Anthropic, OpenAI, Google, AWS or Slack, or the
-  home folder of a user is BAD, also in a commit message, and also if a later commit removes it, because every
-  commit is published. It names file, line and commit, never the value, and then builds nothing. Names in
-  examples, such as `/home/me` and `/home/you`, are fine: the list is in `cmd/check/lines.go`.
-- What tests only correctness runs at the same time, also while the app is still being built. All that has a
-  limit is measured afterwards, each alone: a benchmark says with `kit.Quiet` when. One that fails only on
-  time or processor use runs once more, and the second result counts. Everything else that fails counts at once.
-- `-part changed` runs only the parts that look at what differs from `$SWARM_BASE` or `@{upstream}`: the list is
-  in `cmd/check/part.go`. It leaves out the longest ones and names all that it did not run. `-part work/auto,chat`
-  runs these. It never says GOOD, and says NOT CHECKED when a commit is to be delivered.
-- Several checks can run on the same computer at once, each in a folder of its own. None waits for another.
-  Other work on the computer can still make a benchmark late, so a late one is shown with how busy the computer was.
-- What measures time is not in it, because a busy computer is slower and nothing is wrong with Swarm then. Such a part is
-  run by hand and by its name, such as `go run ./bench/core speed` or `go run ./bench/merge time`: it is `ByHand` in its
-  benchmark, and only there does a limit of `kit.Number` count.
-- Nothing stays behind, also when it is interrupted, and `bench/results` of your folder does not change.
-- It needs what `bench/app` needs, and Claude Code, which can be signed out. Without them it says
-  NOT CHECKED: a commit that was only partly checked is not called good.
-- If `$SWARM_NOT_CHECKED` names a file, NOT CHECKED also writes there why. So Swarm can tell it from BAD when it
-  [delivers](docs/delivering.md) its own work.
-- If `$SWARM_AGAIN` names a folder, it builds there and writes down each step that was good. A second check of the same commit
-  with that folder runs only the others, and says which: see [While agents work](docs/delivering.md#while-agents-work).
-- A new benchmark goes into one of the lists in `cmd/check/bench.go`; until then it says NOT CHECKED.
+- It stands between finished work and GitHub, and nothing else does. It holds up nobody, needs no quiet computer and
+  measures no time. If using the app fails, it is tried once more, and the result says so.
+- A new step goes into `works` only if a person would say "the app is broken" without it. All of `works` stays under half a minute.
+- Only what is in the commit is tested. It is built in `~/.cache/swarm-check`, which is kept, so only what changed is built. The
+  first time takes minutes. Checks on one computer use it one after the other.
+- Every commit that `@{upstream}` of this folder does not have is published. A private key, a token, or the home folder of a
+  user in one is BAD, also in a message, and also if a later commit removes it. It names file, line and commit, never the
+  value. Names in examples, such as `/home/me` and `/home/you`, are fine: the list is in `cmd/check/lines.go`.
+- It needs what `bench/app` needs. If `$SWARM_NOT_CHECKED` names a file, NOT CHECKED also writes there why.
+
+`go run ./bench/app works` does the same with the folder as it is, and keeps a picture of every step.
 
 ## Rules for changes
 
-- No unit tests. The benchmark says whether a part works and how fast.
+- No unit tests. Whether Swarm works is answered by using it: see above. The other benchmarks are for a person who wants to know more, and hold up nothing.
 - Build what you changed, try that one change once in the quickest way that really shows it, and end. One part of a
   benchmark can be that, such as `go run ./bench/chat many`. If the try takes more than about two minutes, leave it out
   and say so. Say plainly what is not proven.
 - If it fails, fix the cause. Never get around a test, weaken it, or write code that only fits the test.
-- An agent does not run `cmd/check`, also not with `-part`, and no whole benchmark, unless the person asked for it in
+- An agent does not run `cmd/check` and no whole benchmark, unless the person asked for it in
   its task. Its work goes in at once. Where Swarm [delivers](docs/delivering.md) the project, it checks by itself.
 - What shows more, for a person or when they ask for it:
   - `go run ./bench/core`, `./bench/work`, `./bench/chat`, `./bench/merge` or `./bench/usage` for these parts.

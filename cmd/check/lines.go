@@ -106,7 +106,7 @@ func (c *check) lines(ctx context.Context) (bool, error) {
 		c.wrong("and %d more like these", len(bad)-most)
 	}
 	if len(bad) > 0 {
-		c.note("nothing was built and no benchmark was run, because of that. Every new commit is published, so it does not help to remove a value in a later one: change the commit that adds it")
+		c.wrong("nothing was built because of that. Every new commit is published, so it does not help to remove a value in a later one: change the commit that adds it")
 	}
 	return len(bad) == 0, nil
 }
