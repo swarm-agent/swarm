@@ -17,6 +17,7 @@ var (
 	addGoal   = image.Pt(right.Min.X-67, 26)
 	doneGoals = image.Pt(right.Min.X-146, 26)
 	goalList  = image.Rect(left.Max.X+28, 56, right.Min.X-28, 340)
+	foldLine  = image.Pt(left.Max.X+60, 74)   // how many there are
 	moreGoal  = image.Pt(right.Min.X-60, 111) // of the first one
 )
 
@@ -33,22 +34,112 @@ func (p *picture) lowestAccent(in image.Rectangle) (at image.Point, ok bool) {
 	return image.Pt((from+to)/2, low-4), low > 0
 }
 
-// goalCard is the area that the goals have now.
-func (p *picture) goalCard() image.Rectangle {
-	in, x, from, to := goalList, goalList.Min.X+4, 0, 0
-	for y := in.Min.Y; y < middle.Max.Y && (to == 0 || y < to+4); y++ { // a line is between two of them
-		if p.at(x, y) == card {
+// goalBox is the area that the goals have now, in any theme and window: from its first line that is not the ground
+// of the window to the last one before a gap. It is empty if they are folded. The conversation can have such areas too.
+func (p *person) goalBox(s *picture) image.Rectangle {
+	bar, from, to, gap := p.composer(), 0, 0, 0
+	ground := s.at(bar.Min.X-10, foldLine.Y)
+	for y := middle.Min.Y; y < bar.Min.Y-30 && gap < 14 && (from > 0 || y < 110); y++ {
+		gap++
+		for x := bar.Min.X; x < bar.Max.X; x++ {
+			if apart(s.at(x, y), ground) > 2 || from == 0 {
+				gap = 0
+				break
+			}
+		}
+		color, whole := s.at(bar.Min.X+15, y), true
+		for x := bar.Min.X + 15; x < bar.Min.X+270 && whole; x++ {
+			whole = s.at(x, y) == color
+		}
+		if whole && apart(color, ground) >= 3 {
 			if from == 0 {
 				from = y
 			}
 			to = y
 		}
 	}
-	return image.Rect(in.Min.X, from, in.Max.X, to+1)
+	if from == 0 {
+		return image.Rectangle{}
+	}
+	return image.Rect(bar.Min.X, from, bar.Max.X, to+1)
 }
 
 // goalButton is the lowest words there that can be clicked.
-func (p *picture) goalButton() (image.Point, bool) { return p.lowestAccent(p.goalCard()) }
+func (p *person) goalButton() (image.Point, bool) {
+	s := p.look()
+	return s.lowestAccent(p.goalBox(s))
+}
+
+// foldsGoals clicks the line above the goals, which folds or unfolds them.
+func (p *person) foldsGoals(to bool) {
+	p.click(foldLine)
+	p.until(fmt.Sprint("a click on the line of the goals does not do this: folded ", to), func() bool { return p.goalBox(p.look()).Empty() == to })
+	p.still()
+}
+
+// strongest is how much the clearest dot there differs from the color of the card.
+func (p *picture) strongest(in image.Rectangle, card uint32) (most int) {
+	p.each(in, func(i int) { most = max(most, int(apart(p.dots[i], card))) })
+	return
+}
+
+// textLines is how many lines of text are there.
+func (p *picture) textLines(in image.Rectangle) (n int) {
+	was := false
+	for y := in.Min.Y; y < in.Max.Y; y++ {
+		is := p.ink(image.Rect(in.Min.X, y, in.Max.X, y+1)) > 0
+		if is && !was {
+			n++
+		}
+		was = is
+	}
+	return
+}
+
+// goalsLook is what holds for the box of the goals whatever is in it: it has an end of its own, and text runs out softly.
+func (p *person) goalsLook(what string) *picture {
+	p.still()
+	p.modelPicture("goals, " + what)
+	s := p.look()
+	what = fmt.Sprintf("%s, %s, %dx%d", what, p.looks().Theme, p.view.Dx(), p.view.Dy())
+	box := p.goalBox(s)
+	ground := s.at(box.Min.X-10, foldLine.Y)
+	if box.Dy() < 40 {
+		fail("%s: the goals are not there: %v", what, box)
+	}
+	for y := box.Max.Y + 1; y < box.Max.Y+15; y++ {
+		for x := box.Min.X; x < box.Max.X; x++ {
+			if apart(s.at(x, y), ground) > 2 {
+				fail("%s: %d below the goals is not the ground of the window, but %06x", what, y-box.Max.Y, s.at(x, y))
+			}
+		}
+	}
+	for _, at := range []image.Point{box.Min, {box.Max.X - 1, box.Min.Y}, {box.Min.X, box.Max.Y - 1}, box.Max.Sub(image.Pt(1, 1))} {
+		if round := apart(s.at(at.X, at.Y), ground) <= 2; round == (p.looks().Theme == "ink") { // it has no round ones
+			fail("%s: the corner at %v has the color %06x", what, at, s.at(at.X, at.Y))
+		}
+	}
+	card := s.at(box.Min.X+6, box.Min.Y+12)
+	full := s.strongest(box.Inset(2), card)
+	for _, y := range []int{box.Min.Y + 2, box.Max.Y - 8} {
+		if n := s.strongest(image.Rect(box.Min.X+6, y, box.Max.X-6, y+6), card); n > full/3 {
+			fail("%s: something is cut off hard at %d of %v: %d of %d", what, y, box, n, full)
+		}
+	}
+	return s
+}
+
+// inBothSizes looks at the goals in the usual window and in the smallest one.
+func (p *person) inBothSizes(what string) {
+	p.goalsLook(what)
+	p.resize(900, 600)
+	p.goalsLook(what + ", small")
+	if s, box, bar := p.look(), p.goalBox(p.look()), p.composer(); bar.Min.Y-box.Max.Y < 60 {
+		fail("%s: the goals leave no room at 900x600: they end at %d of %d", what, box.Max.Y, s.h)
+	}
+	p.resize(width, height)
+	p.still()
+}
 
 func (p *person) goals(status string) (list []wire.Goal) {
 	all, _, err := p.C.Goals(bg)
@@ -89,17 +180,31 @@ func (p *person) keepsGoals() {
 	p.key("Return")
 	p.until("the goal was not added", func() bool { g := p.goals(wire.GoalOpen); return len(g) == 1 && g[0].Want == "a shop for my tea" })
 	id := p.goals(wire.GoalOpen)[0].ID
+	p.shows("how many goals there are", image.Rect(goalList.Min.X, 60, goalList.Max.X, 86), empty)
 	p.still()
+	p.modelPicture("goals, folded")
+	if box := p.goalBox(p.look()); !box.Empty() {
+		fail("nothing waits, and the goals are not folded from the start: %v", box)
+	}
+	p.foldsGoals(false)
 
 	// One click away: what counts as done, and the buttons.
 	p.click(moreGoal)
-	p.until("a click does not show more of the goal", func() bool { _, ok := p.look().goalButton(); return ok })
+	p.until("a click does not show more of the goal", func() bool { _, ok := p.goalButton(); return ok })
 	p.still()
 	p.modelPicture("goals, more of one")
-	at, _ := p.look().goalButton()   // "It is done"
+	at, _ := p.goalButton()          // "It is done"
 	p.click(at.Add(image.Pt(70, 0))) // "Change"
 	p.still()
 	p.modelPicture("goals, changing one")
+	saves := p.saveButton()
+	p.resize(900, 600)
+	p.goalsLook("changing one, small")
+	if !slices.Equal(p.saveButton(), saves) {
+		fail("Save and Cancel do not look the same at 900x600")
+	}
+	p.resize(width, height)
+	p.still()
 	stands := "Somebody else changed this."
 	need(p.C.ChangeGoal(bg, id, wire.GoalChange{Stands: &stands}))
 	p.write(", online")
@@ -109,7 +214,7 @@ func (p *person) keepsGoals() {
 		return g.Want == "a shop for my tea, online" && g.Stands == stands
 	})
 	p.still()
-	at, ok := p.look().goalButton()
+	at, ok := p.goalButton()
 	if !ok {
 		fail("the button that finishes a goal is not there")
 	}
@@ -120,7 +225,7 @@ func (p *person) keepsGoals() {
 	p.shows("the goals that are done", goalList, empty)
 	p.still()
 	p.modelPicture("goals, a done one")
-	at, ok = p.look().goalButton()
+	at, ok = p.goalButton()
 	if !ok {
 		fail("the button that opens a goal again is not there")
 	}
@@ -128,6 +233,46 @@ func (p *person) keepsGoals() {
 	p.until("the goal was not opened again", func() bool { return len(p.goals(wire.GoalOpen)) == 1 })
 	p.click(moreGoal) // less
 	p.still()
+}
+
+// saveButton is the dots around "Save" and "Cancel".
+func (p *person) saveButton() (dots []uint32) {
+	s := p.look()
+	at, ok := p.goalButton()
+	if !ok {
+		fail("Save is not there")
+	}
+	s.each(image.Rect(p.goalBox(s).Min.X+8, at.Y-10, p.goalBox(s).Min.X+110, at.Y+8), func(i int) { dots = append(dots, s.dots[i]) })
+	return
+}
+
+// keepsFolded: once the person folded them they stay so, whatever begins to wait and also after a restart.
+func (p *person) keepsFolded(id string) {
+	line := image.Rect(goalList.Min.X, 60, goalList.Max.X, 86)
+	says := func() bool { return p.look().accents(line) > 60 }
+	waits := func(what string) { need(p.C.ChangeGoal(bg, id, wire.GoalChange{Waits: &what})) }
+	folded := func(when string) {
+		p.still()
+		if box := p.goalBox(p.look()); !box.Empty() {
+			fail("the goals did not stay folded %s: %v", when, box)
+		}
+	}
+	p.foldsGoals(true)
+	p.until("the line does not say what waits", says)
+	p.modelPicture("goals, folded, and one waits")
+	waits("")
+	p.until("the line still says that something waits", func() bool { return !says() })
+	waits("choose a bank")
+	p.until("the line does not say what waits now", says)
+	folded("when something began to wait")
+	p.closes()
+	p.open()
+	p.drawn()
+	p.click(center(companionRow))
+	p.until("a click did not open the companion", p.companionOpen)
+	p.until("the line does not say what waits after a restart", says)
+	folded("after a restart of the app")
+	p.foldsGoals(false)
 }
 
 // takesOver: the person goes from a goal to its thread, writes there, and gives it back.
@@ -142,8 +287,9 @@ func (p *person) takesOver() {
 	p.shows("what another client changed in a goal", goalList, was)
 	p.rest()
 	p.still()
-	p.modelPicture("goals, with threads")
-	face, ok := p.look().faceIn(p.look().goalCard())
+	p.inBothSizes("with threads")
+	p.keepsFolded(goal.ID)
+	face, ok := p.look().faceIn(p.goalBox(p.look()))
 	if !ok {
 		fail("the thread of the goal is not there with its mark")
 	}
@@ -239,24 +385,66 @@ func (p *person) manyGoals() {
 	need(0, p.start(p.command("swarm", "daemon", "--dir", p.swarm, "--home", p.home), "swarm/app-start.log"))
 	p.until("Swarm is not there again", func() bool { _, err := p.C.Status(bg); return err == nil })
 	const long = "a book about tea that my mother can read, with a chapter for each country where it grows, and pictures "
-	need(p.C.AddGoal(bg, wire.NewGoal{Want: strings.TrimSpace(strings.Repeat(long, 9)), Stands: "Two chapters are written."}))
+	text := strings.TrimSpace(strings.Repeat(long, 9))
+	need(p.C.AddGoal(bg, wire.NewGoal{Want: text, Stands: strings.TrimSpace(strings.Repeat(long, 3))}))
 	p.until("the window does not have what changed while it had no Swarm", func() bool {
 		return p.look().changed(was, goalList.Intersect(image.Rect(0, 230, width, 340))) > 1000
 	})
 	p.still()
-	p.modelPicture("goals, a long one")
-	for i := range 28 {
+	p.inBothSizes("a long one")
+	between := func(s *picture) (y int) { // the lowest line between two goals
+		box := p.goalBox(s)
+		for y = box.Max.Y - 20; y > box.Min.Y; y-- {
+			if c := s.at(box.Min.X+15, y); c != card && s.ink(image.Rect(box.Min.X+15, y, box.Max.X-15, y+1)) == 0 && c == s.at(box.Max.X-16, y) {
+				return
+			}
+		}
+		fail("there is no line between two goals")
+		return
+	}
+	s, y := p.look(), between(p.look())
+	of := func(s *picture, y int) int {
+		return s.textLines(image.Rect(goalList.Min.X+15, y+2, goalList.Max.X-70, p.goalBox(s).Max.Y-2))
+	}
+	if n := of(s, y); n != 4 {
+		fail("a long goal and a long word on where it stands take %d lines and not two each", n)
+	}
+	p.click(image.Pt(moreGoal.X, y+20))
+	p.until("More does not show all of a long goal", func() bool {
+		s := p.look()
+		return s.changed(was, goalList) > 1000 && s.textLines(p.goalBox(s).Inset(6)) > 9
+	})
+	p.goalsLook("all of a long one")
+	p.click(image.Pt(moreGoal.X, p.goalBox(p.look()).Min.Y+36)) // less: it does not fit, so its beginning is at the top
+	p.until("Less still shows all of a long goal", func() bool { s := p.look(); return s.textLines(p.goalBox(s).Inset(6)) < 13 })
+	need(p.C.AddGoal(bg, wire.NewGoal{Want: "a tea for day 0", Stands: "Nobody looked for it yet."}))
+	p.still()
+	p.inBothSizes("three")
+	for i := range 27 {
 		need(p.C.AddGoal(bg, wire.NewGoal{Want: fmt.Sprint("a tea for day ", i+1), Stands: "Nobody looked for it yet."}))
 	}
 	p.still()
-	p.modelPicture("goals, 30 of them")
+	p.inBothSizes("30 of them")
 	was = p.look()
 	if s := was.ink(image.Rect(middle.Min.X, 400, middle.Max.X, middle.Max.Y)); s < 100 {
 		fail("the goals leave no room for the conversation")
 	}
 	p.xdo("mousemove", "600", "250", "click", "--repeat", "60", "--delay", "10", "5", "mousemove", fmt.Sprint(width/2), "2")
 	p.shows("the last goals", goalList, was)
-	p.modelPicture("goals, the last of 30")
+	s = p.goalsLook("the last of 30")
+	// The last one says the same as the one above it, and is as clear: nothing goes on below it.
+	low := p.goalBox(s).Max.Y - 34
+	clear := func(y int) (n int) {
+		s.each(image.Rect(goalList.Min.X+10, y, goalList.Max.X-70, y+20), func(i int) { n += int(apart(s.dots[i], card)) })
+		return
+	}
+	if last, above := clear(low), clear(low-65); last*10 < above*9 || last == 0 {
+		fail("the end of the goals is not clear: %d, and %d above it", last, above)
+	}
+	for range 6 { // wherever it stands, also in the middle of a line
+		p.xdo("mousemove", "600", "250", "click", "4", "mousemove", fmt.Sprint(width/2), "2")
+		p.goalsLook("between")
+	}
 	p.click(addGoal)
 	p.write("one too many")
 	p.key("Return")
@@ -278,7 +466,10 @@ func (p *person) manyGoals() {
 			p.click(center(companionRow))
 			p.until("a click did not open the companion", p.companionOpen)
 			p.still()
-			p.modelPicture("goals, " + p.looks().Theme)
+			p.inBothSizes("in " + p.looks().Theme)
+			p.foldsGoals(true)
+			p.modelPicture("goals, folded in " + p.looks().Theme)
+			p.foldsGoals(false)
 			face, ok := p.look().faceIn(goalList)
 			if !ok {
 				fail("the thread of a goal has no mark in the theme %s", p.looks().Theme)
@@ -311,9 +502,6 @@ func (p *person) keepsReason() {
 		need(p.C.ChangeGoal(bg, g.ID, wire.GoalChange{Status: &done}))
 	}
 	p.still()
-	was := p.look()
-	p.click(doneGoals) // hides them
-	p.changes("that the goals that are done were hidden", goalList, was)
 	p.rest()
 	time.Sleep(3 * time.Second) // what was there before is told, if there is something
 	p.rest()

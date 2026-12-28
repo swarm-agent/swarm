@@ -31,7 +31,8 @@ and its line has a mark until you have seen it. In voice mode with it, that is r
 write to it. If that or something else holds it back, the reason stands above its box. A risky command that waits in one of its threads can be allowed or refused from its conversation too.
 
 **Goals** are what you want to get done. The open ones stand above the conversation of the companion: where each stands, what waits for you, and its threads, which a click opens.
-**More** shows what counts as done, and there you can change a goal, finish it, or open it again. **Add a goal** and **Done goals** are at the top. Without a goal nothing else is there. The goals are kept by Swarm, so every client has the same.
+A click on the line above them, such as **1 open goal**, folds them to that line, which then says what waits for you, and another one unfolds them. They stay as you left them, also after a restart. Until you click it, they are folded while nothing waits for you.
+A long text stops after two lines. **More** shows all of it and what counts as done, and there you can change a goal, finish it, or open it again. **Add a goal** and **Done goals** are at the top. Without a goal nothing else is there. The goals are kept by Swarm, so every client has the same.
 
 As soon as you write in a thread that the companion began, it is yours: a quiet line there says so, with **Give it back**, and its small face at the left has no color and closed eyes. After you stopped a thread that it began, the line says
 that the companion does nothing there until you say so. Why a turn of the companion failed stays in its conversation.

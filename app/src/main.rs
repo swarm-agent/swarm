@@ -34,6 +34,7 @@ mod reel;
 mod remote;
 mod select;
 mod shown;
+mod soft;
 mod signin;
 mod sound;
 mod spoken;

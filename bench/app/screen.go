@@ -217,6 +217,11 @@ func (p *person) arrange(command string, w, h int) {
 		out, err := p.command("xdotool", "getactivewindow", "getwindowgeometry", "--shell").Output()
 		return err == nil && strings.Contains(string(out), fmt.Sprintf("WIDTH=%d\nHEIGHT=%d\n", w, h))
 	})
+	if theme := p.looks().Theme; theme != "" && theme != "graphite" { // the box has another color
+		time.Sleep(time.Second)
+		p.still()
+		return
+	}
 	// The window has its new size before the app has drawn in it: then nothing moves, and all is old.
 	bar := p.composer()
 	x, y := bar.Max.X-5, bar.Max.Y-4

@@ -61,6 +61,8 @@ pub struct Known {
     pub told: Vec<String>,
     /// Up to which message the person saw what the companion says, by the server, or nothing for this PC.
     pub saw: BTreeMap<String, i64>,
+    /// Whether the person folded the goals, by the same names. None if they never said.
+    pub goals_folded: BTreeMap<String, bool>,
     /// Only while trying things out: nothing is kept.
     #[serde(skip)]
     pub trial: bool,

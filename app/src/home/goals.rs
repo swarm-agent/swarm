@@ -2,7 +2,7 @@
 //! and its threads. Swarm keeps the goals, see docs/api.md.
 
 use gpui::prelude::*;
-use gpui::{ClickEvent, Context, Div, Entity, Focusable, FontWeight, Pixels, ScrollHandle, Size, Stateful, Window, div, px};
+use gpui::{ClickEvent, Context, Div, Entity, Focusable, FontWeight, Pixels, ScrollHandle, Size, Stateful, Window, div, font, px};
 use serde_json::{Value, json};
 
 use super::parts::{heading, sign};
@@ -10,6 +10,7 @@ use crate::app::App;
 use crate::chat::COMPOSER_MAX;
 use crate::computers::key;
 use crate::kit::*;
+use crate::soft::{soft_ends, two_lines, whole};
 use crate::state::{Swarm, now};
 use crate::swarm::{Goal, Session};
 use crate::text_input::TextInput;
@@ -42,6 +43,7 @@ pub struct GoalForm {
     /// What was sent, and its key: the same again makes no second goal.
     sent: Option<(Value, String)>,
     waits: bool,
+    scroll: ScrollHandle,
 }
 
 impl Goal {
@@ -57,11 +59,6 @@ impl Goal {
             _ => &self.waits,
         }
     }
-}
-
-/// Text of the person or of a model that wraps and is shown whole.
-fn whole(size: f32, text: &str) -> Div {
-    div().w_full().min_w_0().text_size(px(size)).line_height(px(size + 6.)).child(text.to_string())
 }
 
 impl App {
@@ -91,46 +88,95 @@ impl App {
         let s = self.swarm.read(cx);
         let all = s.world().goals.as_ref().filter(|_| self.in_companion(cx))?;
         let form = self.goals.form.as_ref().filter(|f| f.on == self.swarm);
-        // One that is being changed stays, also if somebody else has finished it meanwhile.
-        let changes = |g: &Goal| form.is_some_and(|f| f.id.as_ref() == Some(&g.id));
         let open: Vec<_> = all.iter().filter(|g| g.is_open()).collect();
-        let done: Vec<_> = all.iter().filter(|g| !g.is_open() && (self.goals.done || changes(g))).collect();
-        let new = form.filter(|f| f.id.is_none());
+        let done: Vec<_> = all.iter().filter(|g| !g.is_open() && self.goals.done).collect();
         let problem = Some(&s.goal_problem).filter(|p| !p.is_empty() && form.is_none());
-        if open.is_empty() && done.is_empty() && new.is_none() && problem.is_none() {
+        if open.is_empty() && done.is_empty() && form.is_none() && problem.is_none() {
             return None;
         }
-        // The conversation keeps most of the room, and more if a command waits there too.
-        let most = space.height * if self.all.asking(cx).is_empty() { 0.36 } else { 0.2 };
-        let mut first = true;
-        let mut part = |d: Stateful<Div>| if std::mem::take(&mut first) { d } else { d.border_t_1().border_color(t.line) };
-        let one = |g: &Goal| match form.filter(|_| changes(g)) {
-            Some(f) => self.goal_form(f, cx),
-            None => self.goal(g, cx),
+        let folded = self.goals_folded(&open, cx);
+        let (inside, scroll) = match form {
+            // Alone, so that its buttons are always in sight.
+            Some(f) => (Some(col().child(self.goal_form(f, cx))), &f.scroll),
+            None => {
+                let mut parts: Vec<_> = if folded { vec![] } else { open.iter().map(|g| self.goal(g, space, cx)).collect() };
+                if !done.is_empty() {
+                    parts.push(div().id("goals-ended").pt(px(10.)).child(heading(&t, "Done")));
+                }
+                let (lines, any) = (parts.len(), !parts.is_empty());
+                parts.extend(done.iter().map(|g| self.goal(g, space, cx)));
+                let line = |(i, d): (usize, Stateful<Div>)| if i == 0 || i >= lines { d } else { d.border_t_1().border_color(t.line) };
+                (Some(col().px(px(14.)).children(parts.into_iter().enumerate().map(line))).filter(|_| any), &self.goals.scroll)
+            }
         };
-        let mut list = panel(&t);
-        for d in new.map(|f| self.goal_form(f, cx)).into_iter().chain(open.iter().map(|g| one(g))) {
-            list = list.child(part(d));
-        }
-        if !done.is_empty() {
-            list = list.child(part(div().id("goals-ended").px(px(14.)).pt(px(10.)).child(heading(&t, "Done"))));
-            list = list.children(done.iter().map(|g| one(g)));
-        }
+        // The conversation keeps most of the room, and more if a command waits there too.
+        let most = space.height
+            * match (form.is_some(), self.all.asking(cx).is_empty()) {
+                (true, true) => 0.45,
+                (true, false) => 0.3,
+                (false, true) => 0.36,
+                (false, false) => 0.2,
+            };
         Some(
-            row().flex_none().justify_center().px(px(28.)).pt(px(12.)).child(
+            // The ground of the window is around it: the conversation begins below that.
+            row().flex_none().justify_center().px(px(28.)).pt(px(12.)).pb(px(if inside.is_some() { 16. } else { 4. })).child(
                 col()
                     .w_full()
                     .min_w_0()
                     .max_w(px(COMPOSER_MAX))
                     .gap(px(6.))
-                    .when(!open.is_empty(), |d| d.child(heading(&t, count(open.len(), "open goal"))))
+                    .when(!open.is_empty(), |d| d.child(self.goals_line(&open, folded, cx)))
                     .children(problem.map(|p| small(&t, p.clone()).text_color(t.err)))
-                    .child(div().id("goals").w_full().max_h(most).overflow_y_scroll().track_scroll(&self.goals.scroll).child(list)),
+                    .children(inside.map(|list| {
+                        // Nothing that scrolls comes into the round corners.
+                        panel(&t)
+                            .py(px(4.))
+                            .child(
+                                div()
+                                    .relative()
+                                    .w_full()
+                                    .child(div().id(if form.is_some() { "goal-fields" } else { "goals" }).w_full().max_h(most).overflow_y_scroll().track_scroll(scroll).child(list))
+                                    .child(soft_ends(&t, scroll)),
+                            )
+                            .children(form.map(|f| self.goal_foot(f, cx)))
+                    })),
             ),
         )
     }
 
-    fn goal(&self, g: &Goal, cx: &Context<Self>) -> Stateful<Div> {
+    /// As the person left it. Before they said anything it is folded while nothing waits for them.
+    fn goals_folded(&self, open: &[&Goal], cx: &Context<Self>) -> bool {
+        let on = self.swarm.read(cx).place.server.as_deref().unwrap_or("");
+        self.known.goals_folded.get(on).copied().unwrap_or_else(|| open.iter().all(|g| g.waits.is_empty()))
+    }
+
+    /// How many there are and, while they are folded, what matters most. A click folds or unfolds them.
+    fn goals_line(&self, open: &[&Goal], folded: bool, cx: &Context<Self>) -> Stateful<Div> {
+        let t = self.theme;
+        let on = self.swarm.read(cx).place.server.clone().unwrap_or_default();
+        let waiting: Vec<_> = open.iter().filter(|g| !g.waits.is_empty()).collect();
+        let waits = waiting.first().filter(|_| folded).map(|g| match waiting.len() {
+            1 => format!("· waits for you: {}", g.waits),
+            n => format!("· {n} wait for you: {}", g.waits),
+        });
+        row()
+            .id("goals-fold")
+            .w_full()
+            .gap(px(5.))
+            .cursor_pointer()
+            .child(heading(&t, count(open.len(), "open goal")).flex_none())
+            .child(cut(13., waits.unwrap_or_default()).text_color(t.accent))
+            .child(small(&t, if folded { "Show" } else { "Hide" }).flex_none())
+            .hover(move |s| s.text_color(t.accent))
+            .on_click(cx.listener(move |a, _, _, cx| {
+                a.known.change(|k| {
+                    k.goals_folded.insert(on.clone(), !folded);
+                });
+                cx.notify();
+            }))
+    }
+
+    fn goal(&self, g: &Goal, space: Size<Pixels>, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let s = self.swarm.read(cx);
         let of = key(&self.swarm, &g.id);
@@ -141,28 +187,33 @@ impl App {
             a.goals.open = if a.goals.open.as_ref() == Some(&to) { None } else { Some(to.clone()) };
             cx.notify();
         });
+        // All of it is one click away. Beside it are the edges of the card, and what else is in its line.
+        let wide = (space.width - px(56.)).min(px(COMPOSER_MAX)) - px(30.);
+        let text = |size: f32, text: &str, bold: bool, beside: f32| match more {
+            true => whole(size, text),
+            false => two_lines(size, text, if bold { font(t.font()).bold() } else { font(t.font()) }, wide - px(beside), cx),
+        };
         let head = row()
             .id("head")
             .items_start()
             .gap(px(10.))
             .cursor_pointer()
-            .child(div().flex_1().min_w_0().child(whole(14.5, &g.want).font_weight(FontWeight::BOLD).when(!g.is_open(), |d| d.text_color(t.muted))))
-            .child(small(&t, if more { "Less" } else { "More" }).flex_none())
+            .child(div().flex_1().min_w_0().child(text(14.5, &g.want, true, 46.).font_weight(FontWeight::BOLD).when(!g.is_open(), |d| d.text_color(t.muted))))
+            .child(small(&t, if more { "Less" } else { "More" }).flex_none().w(px(36.)).text_right())
             .hover(move |s| s.text_color(t.accent))
             .on_click(toggle);
         div()
             .id(gpui::ElementId::Name(format!("goal-{of}").into()))
             .relative()
-            .px(px(14.))
             .py(px(10.))
             .flex()
             .flex_col()
             .gap(px(4.))
             .child(self.shown.keep(format!("goal-{of}"), more, &self.goals.scroll))
             .child(head)
-            .when(!g.stands.is_empty(), |d| d.child(whole(13.5, &g.stands).text_color(t.muted)))
+            .when(!g.stands.is_empty(), |d| d.child(text(13.5, &g.stands, false, 0.).text_color(t.muted)))
             .when(!g.waits.is_empty(), |d| {
-                d.child(row().items_start().gap(px(8.)).child(sign(&t, State::Asks).mt(px(3.))).child(div().flex_1().min_w_0().child(whole(13.5, &format!("Waits for you: {}", g.waits)).text_color(t.accent))))
+                d.child(row().items_start().gap(px(8.)).child(sign(&t, State::Asks).mt(px(3.))).child(div().flex_1().min_w_0().child(text(13.5, &format!("Waits for you: {}", g.waits), false, 22.).text_color(t.accent))))
             })
             .when(!threads.is_empty(), |d| d.child(col().mx(px(-10.)).children(threads.into_iter().enumerate().map(|(i, x)| self.goal_thread(i, x, cx)))))
             .when(more, |d| d.child(self.goal_more(g, cx)))
@@ -203,22 +254,28 @@ impl App {
 
     fn goal_form(&self, form: &GoalForm, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
-        let refused = self.swarm.read(cx).goal_problem.clone();
-        let of = form.id.clone().unwrap_or_default();
         div()
             .id("goal-form")
-            .relative()
             .px(px(14.))
-            .py(px(12.))
+            .py(px(8.))
             .flex()
             .flex_col()
             .gap(px(8.))
             .key_context("Composer")
             .on_action(cx.listener(|a, _: &crate::app::Send, window, cx| a.save_goal(window, cx)))
-            .child(self.shown.keep(format!("goal-form-{of}"), true, &self.goals.scroll))
             .children(form.fields.iter().map(|(_, about, field, _)| {
                 col().gap(px(3.)).child(small(&t, *about)).child(div().px(px(10.)).py(px(5.)).rounded(t.round(8.)).bg(t.bg).border_1().border_color(t.frame).text_size(px(14.)).child(field.clone()))
             }))
+    }
+
+    /// Below the fields. It does not scroll with them.
+    fn goal_foot(&self, form: &GoalForm, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let refused = self.swarm.read(cx).goal_problem.clone();
+        col()
+            .px(px(14.))
+            .py(px(4.))
+            .gap(px(4.))
             .when(!refused.is_empty(), |d| d.child(small(&t, refused).text_color(t.err)))
             .child(
                 row()
@@ -241,7 +298,7 @@ impl App {
             })
             .collect();
         window.focus(&fields[0].2.focus_handle(cx));
-        self.goals.form = Some(GoalForm { on: self.swarm.clone(), id: goal.map(|g| g.id.clone()), fields, sent: None, waits: false });
+        self.goals.form = Some(GoalForm { on: self.swarm.clone(), id: goal.map(|g| g.id.clone()), fields, sent: None, waits: false, scroll: ScrollHandle::new() });
         self.swarm.update(cx, |s, _| s.goal_problem.clear());
         cx.notify();
     }
