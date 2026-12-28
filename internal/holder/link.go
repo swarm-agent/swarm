@@ -143,3 +143,13 @@ func Link(socket string) error {
 	<-end
 	return nil
 }
+
+// To gives the way to a computer in the list, or nil while there is none.
+func (h *Holder) To(id string) http.RoundTripper {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s := h.find(func(s *server) bool { return s.ID == id && !s.gone }); s != nil && s.way != nil {
+		return s.way.to
+	}
+	return nil
+}

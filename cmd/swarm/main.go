@@ -21,6 +21,7 @@ import (
 	"swarm/client"
 	"swarm/internal/afar"
 	"swarm/internal/api"
+	"swarm/internal/chrome"
 	"swarm/internal/core"
 	"swarm/internal/deliver"
 	"swarm/internal/desktop"
@@ -66,6 +67,8 @@ const usage = `swarm runs AI agents in parallel.
                  swarm deliver on --project shop --check "make test"
                  --remote git@github.com:me/shop.git --branch main --key ~/.ssh/shop
                  Later "on" alone is enough, also after it stopped; off ends it
+  swarm chrome   let threads ask to use your Chrome: it writes the plugin and says how to load
+                 it. off takes it away
   swarm status   what runs now, for how long and at what cost
   swarm stop     stop everything that works, and pause the automations. With --session ID
                  it is one agent, or a chat with all of its agents. Their work so far stays
@@ -96,6 +99,7 @@ func main() {
 	session := f.String("session", "", "")
 	by := f.String("by", "day", "")
 	days := f.Int("days", 30, "")
+	asJSON := f.Bool("json", false, "")
 	if os.Args[1] != "deliver" && os.Args[1] != "hold" { // they have options of their own
 		f.Parse(os.Args[2:])
 	}
@@ -123,6 +127,10 @@ func main() {
 		err = hold(os.Args[2:])
 	case "link":
 		err = link(*dir, f.Arg(0))
+	case "chrome":
+		err = chromePlugin(*dir, f.Arg(0), *asJSON)
+	case "chrome-helper": // only Chrome starts this
+		err = chrome.Help(*dir, f.Arg(0), os.Stdin, os.Stdout)
 	case "dev":
 		err = devMode(*dir, f.Arg(0))
 	case "dev-watch":

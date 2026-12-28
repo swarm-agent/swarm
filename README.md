@@ -20,6 +20,7 @@ for your OK, unless you choose Bypass.
     swarm do "fix the failing test"   # or one agent, in this folder
     swarm allow         # risky commands that wait for you; swarm allow ID lets one run
     swarm usage         # tokens and cost by day; --session ID shows one agent turn by turn
+    swarm chrome        # let threads ask to use your own Chrome; see docs/chrome-plugin.md
     swarm status
     swarm deliver       # checked work goes to a branch of a remote, if you turn it on; see docs/delivering.md
     swarm dev on        # stay at the newest commit of the branch dev; see docs/dev.md
@@ -56,6 +57,8 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `internal/deliver` | checks the newest work of a project and pushes it if it is good; off unless the person turns it on |
 | `internal/dev` | dev mode: builds the newest commit of dev, goes over to it, and back if it does not work |
 | `internal/desktop` | notifications, and starting Swarm with the computer |
+| `internal/chrome` | installs the plugin for the person's Chrome, and the helper that connects it with their Swarms |
+| `chrome` | the plugin itself, as Chrome loads it |
 | `internal/api` | the HTTP API |
 | `app` | the desktop app: a client like any other |
 | `wire` | the JSON clients see |
@@ -83,6 +86,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `docs/delivering.md` | how checked work gets to a remote, and what an agent could still do |
 | `docs/orchestrator.md` | projects, environments, tasks, automations |
 | `docs/dev.md` | dev mode: how Swarm keeps itself at the newest commit |
+| `docs/chrome-plugin.md` | your own Chrome for a thread: installing, allowing, ending and removing the plugin, and what it cannot do |
 | `docs/providers.md` | how to add a provider |
 | `docs/agents.md` | where agents work, Auto and Bypass, how to add a tool |
 
