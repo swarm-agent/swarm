@@ -4,6 +4,9 @@
 //
 //	go run ./bench/chat [part]
 //
+// The parts late, many and silent measure time or wait for long. They are run by hand and are not
+// in cmd/check.
+//
 // How well a model does with them is what bench/orchestrator measures.
 package main
 
@@ -45,14 +48,15 @@ func main() {
 		Part{Name: "names", Run: names},
 		Part{Name: "environment", Run: environment},
 		Part{Name: "automations", Run: automations},
-		Part{Name: "late", Run: late},
+		Part{Name: "late", Run: late, ByHand: true},
 		Part{Name: "after", Run: after},
 		Part{Name: "held", Run: held},
 		Part{Name: "paid", Run: paid},
 		Part{Name: "loops", Run: loops},
 		Part{Name: "lost", Run: lost},
 		Part{Name: "crash", Run: crash},
-		Part{Name: "many", Run: many})
+		Part{Name: "many", Run: many, ByHand: true},
+		Part{Name: "silent", Run: silent, ByHand: true})
 }
 
 const model = "script/calls=1&tokens=2&rate=1000"
@@ -562,7 +566,6 @@ func late() {
 	w := newWorld()
 	defer w.end()
 	c := w.chat("late")
-	defer Quiet()()
 	at := time.Now().UnixMilli() + 400
 	Must(w.C.CreateAutomation(bg, wire.Automation{Name: "look", Note: "look at it", Chat: c, Same: true, At: at}))
 	w.hears(c, 1)
@@ -810,7 +813,6 @@ func many() {
 	w.project("One", "one")
 	c := w.chat("many")
 	Must(0, w.C.Set(bg, "tasks", wire.Agent{Model: "script/tokens=100&rate=20"}))
-	defer Quiet()()
 	began := time.Now()
 	Each(300, func(i int) {
 		Must(w.C.StartTask(bg, wire.NewTask{Chat: c, Project: "One", Title: fmt.Sprint("task ", i), Brief: "go"}))

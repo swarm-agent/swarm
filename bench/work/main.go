@@ -5,6 +5,9 @@
 // The agents follow a script, not an AI: each message says which tools to use, so
 // every answer is known beforehand. It costs nothing.
 //
+// Everything that measures time is run by hand and is not in cmd/check: the parts many, builds, and time,
+// which is auto, limits, beside and crash once more, with their limits.
+//
 // The limit on the time for 100 agents goes by the processors that commands get, which
 // are all but a quarter: 30 s with 9 of 12, 45 s with 6 of 8. Every other limit is the same
 // on every computer. An agent's command sees only the processors that commands get, so
@@ -24,6 +27,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -46,6 +50,8 @@ func main() {
 		Part{Name: "person", Run: person},
 		Part{Name: "service", Run: service},
 		Part{Name: "limits", Run: limits},
+		Part{Name: "allowed", Run: allowed},
+		Part{Name: "cut", Run: cut},
 		Part{Name: "slow", Run: slow},
 		Part{Name: "waiting", Run: waiting},
 		Part{Name: "beside", Run: beside},
@@ -54,7 +60,9 @@ func main() {
 		Part{Name: "killed", Run: killed},
 		Part{Name: "torn", Run: torn},
 		Part{Name: "odd", Run: odd},
-		Part{Name: "many", Run: many})
+		Part{Name: "many", Run: many, ByHand: true},
+		Part{Name: "builds", Run: builds, ByHand: true},
+		Part{Name: "time", Run: func() { auto(); limits(); beside(); crash() }, ByHand: true})
 }
 
 // use is one call of a tool.
@@ -417,7 +425,6 @@ func auto() {
 	})
 	calls := make([]string, many)
 	Each(many, func(i int) { calls[i] = w.asks(ids[i]).Call })
-	done := Quiet()
 	start := time.Now()
 	w.do(w.agent("Works"), bash("cat README.md"), bash("./run.sh"))
 	Number("auto: another agent while 40 wait, ms", MS(start), 2000)
@@ -438,7 +445,6 @@ func auto() {
 		Wrong("stopped while it waited: %+v", s)
 	}
 	Number("auto: stop one that waits, ms", MS(start), 1000)
-	done()
 	Must(w.C.Answer(bg, ids[1], w.asks(ids[1]).Call, true))
 	if s, got := w.done(ids[1], 0); s.Status != wire.Idle || len(got) != 3 || got[1].Calls[0].Failed || got[2].Text != "last" || !there(mark("many1")) {
 		Wrong("allowed after two restarts: %s %+v", s.Status, got)
@@ -472,17 +478,27 @@ func auto() {
 	// A command that is still being checked when Swarm is killed has not begun. So the
 	// next Swarm checks it again, and then it runs once.
 	Must(0, w.C.Set(bg, wire.Permissions, wire.Auto))
-	Must(0, w.C.Set(bg, "checks", map[string]string{"model": "script/judge=RISKY&wait=2000"}))
+	Must(0, w.C.Set(bg, "checks", map[string]string{"model": "script/judge=RISKY&wait=8000"}))
 	ids = ids[:10]
 	Each(len(ids), func(i int) {
 		ids[i] = w.agent(fmt.Sprint("Checked ", i))
 		w.send(ids[i], bash("echo once >> "+mark(fmt.Sprint("checked", i))))
 	})
-	for range 3 {
-		time.Sleep(time.Second)
+	for k := range 3 {
+		// Each has asked for its command, and every check takes far longer than this.
+		until("every command is checked", time.Minute, func() bool {
+			return !slices.ContainsFunc(ids, func(id string) bool { return len(Must(w.C.Messages(bg, id, 0, 10))) < 2 })
+		})
+		time.Sleep(300 * time.Millisecond)
+		for i := range ids {
+			if there(mark(fmt.Sprint("checked", i))) {
+				Wrong("agent %d ran its command before kill %d, so no check was cut off", i, k+1)
+			}
+		}
 		w.End(syscall.SIGKILL)
 		w.Start()
 	}
+	Must(0, w.C.Set(bg, "checks", map[string]string{"model": "script/judge=RISKY&wait=100"}))
 	for i, id := range ids {
 		s, got := w.done(id, 0)
 		text, _ := os.ReadFile(mark(fmt.Sprint("checked", i)))
@@ -612,7 +628,6 @@ func limits() {
 	mark := fmt.Sprint(9000 + os.Getpid()%900)
 	id := w.agent("Too much")
 	loud := w.tmp(id) + "/output-2.txt"
-	defer Quiet()()
 	start := time.Now()
 	_, a := w.do(id,
 		use("bash", in{"command": "echo begun; sleep " + mark, "seconds": 1}),
@@ -712,20 +727,29 @@ func waiting() {
 	fmt.Printf("waiting: %d commands that take no work, and a short one\n", n)
 	w := newWorld(2, 2, 100)
 	defer w.end()
-	defer Quiet()()
 	ids := make([]string, n)
 	Each(n, func(i int) {
 		ids[i] = w.agent(fmt.Sprint("Waits ", i))
-		w.send(ids[i], heavy("sleep 25", 60)) // sleep alone needs no turn
+		w.send(ids[i], heavy("sleep 100", 200)) // sleep alone needs no turn
 	})
 	time.Sleep(time.Second)
-	began := time.Now()
-	w.do(w.agent("Short"), heavy("echo done", 60))
-	Number("waiting: until a short command has run, s", time.Since(began).Seconds(), 15)
-	for _, id := range ids {
+	_, a := w.do(w.agent("Short"), heavy("echo done", 60))
+	says("a short command beside those that wait", a[0], false, "done")
+	for i, id := range ids {
+		if s := Must(w.C.Session(bg, id)); s.Status != wire.Running {
+			Wrong("agent %d is %s: the short command had to wait for the others", i, s.Status)
+		}
 		Must(w.C.Stop(bg, id))
 	}
-	fmt.Printf("waiting: %d commands that keep every processor busy, and a short one\n", n)
+}
+
+// builds is the same beside commands that keep every processor busy.
+func builds() {
+	n := runtime.NumCPU()
+	w := newWorld(2, 2, 100)
+	defer w.end()
+	ids := make([]string, n)
+	fmt.Printf("builds: %d commands that keep every processor busy, and a short one\n", n)
 	Each(n, func(i int) {
 		ids[i] = w.agent(fmt.Sprint("Busy ", i))
 		w.send(ids[i], bash("timeout 60 sh -c 'while :; do :; done'"))
@@ -741,14 +765,14 @@ func waiting() {
 		if k == n {
 			break
 		} else if time.Now().After(end) {
-			Wrong("waiting: only %d of %d long commands have begun", k, n)
+			Wrong("builds: only %d of %d long commands have begun", k, n)
 			break
 		}
 	}
 	time.Sleep(time.Second)
-	began = time.Now()
-	w.do(w.agent("Short too"), heavy("echo done", 60))
-	Number("waiting: beside long builds, s", time.Since(began).Seconds(), 15)
+	began := time.Now()
+	w.do(w.agent("Short"), heavy("echo done", 60))
+	Number("builds: until a short command has run, s", time.Since(began).Seconds(), 15)
 	for _, id := range ids {
 		Must(w.C.Stop(bg, id))
 	}
@@ -840,7 +864,6 @@ func crash() {
 		Wrong("copies are left after all agents ended: %v", c)
 	}
 	w.Start()
-	done := Quiet()
 	id := w.agent("Long one")
 	w.send(id, use("write", in{"path": "kept.txt", "text": "kept\n"}), bash("sleep "+mark))
 	for len(Must(w.C.Messages(bg, id, 0, 10))) < 4 {
@@ -850,7 +873,6 @@ func crash() {
 	start := time.Now()
 	w.End(syscall.SIGTERM) // an ordinary restart, with a command running
 	Number("crash: stop Swarm in a command, ms", MS(start), 2000)
-	done()
 	time.Sleep(50 * time.Millisecond)
 	if out, _ := exec.Command("pgrep", "-f", "^sleep "+mark).Output(); len(out) > 0 {
 		Wrong("a command outlives Swarm: %s", out)
@@ -968,7 +990,6 @@ func many() {
 	defer w.end()
 	fmt.Printf("many: %d agents in a repository of 40 MB\n", n)
 	ids := make([]string, n)
-	done := Quiet()
 	var most int64
 	stop := make(chan struct{})
 	watched := make(chan struct{})
@@ -1017,7 +1038,6 @@ func many() {
 	w.WaitIdle(10 * time.Second)
 	close(stop)
 	<-watched
-	done()
 	limit := math.Round(27000/float64(forCommands())) / 100
 	Number("many: limit for 100 agents, s", limit, 0) // kept in the result, as it is not the same everywhere
 	Number("many: 100 agents, 6 calls each, s", took, limit)

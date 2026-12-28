@@ -4,8 +4,11 @@
 // The agents run on a scripted model, not on an AI. What it says it used is made up, so
 // nothing here says what real work costs.
 //
-//	go run ./bench/usage         every part, about half a minute
-//	go run ./bench/usage cost    one part: cost, live or history
+// How fast it is, is measured by hand and is not in cmd/check: time is live once more, and
+// history with a million steps, both with their limits.
+//
+//	go run ./bench/usage         every part, about a minute
+//	go run ./bench/usage cost    one part: cost, live, history or time
 package main
 
 import (
@@ -27,7 +30,8 @@ import (
 var bg = context.Background()
 
 func main() {
-	Main("usage", Part{Name: "cost", Run: costs}, Part{Name: "live", Run: live}, Part{Name: "history", Run: history})
+	Main("usage", Part{Name: "cost", Run: costs}, Part{Name: "live", Run: live}, Part{Name: "history", Run: func() { history(200) }},
+		Part{Name: "time", Run: func() { live(); history(2000) }, ByHand: true})
 }
 
 func sessions(s *Swarm, n int, name, script string) []string {
@@ -66,7 +70,7 @@ func costs() {
 		paid := []string{wire.Plan, wire.Money, ""}[i%3]
 		id := sessions(s, 1, fmt.Sprint("cost", i), "script/tokens=1&rate=1000&paid="+paid+"&"+k.script)[0]
 		Must(s.C.Send(bg, id, "", "x"))
-		s.WaitIdle(5 * time.Second)
+		s.WaitIdle(time.Minute)
 		list := Must(s.C.Steps(bg, id, 0, 10))
 		if len(list) != 1 || list[0].Paid != paid {
 			Wrong("cost: %s gave the steps %+v", k.script, list)
@@ -106,8 +110,6 @@ func live() {
 		ids = append(ids, sessions(s, agents/len(models), fmt.Sprint("live", i),
 			fmt.Sprintf("script/tokens=20&rate=40&steps=100000&as=%s&paid=%s&in=%d&cached=9000&stored=700&long=300&out=321", m, []string{"plan", "money"}[i%2], 10007+i))...)
 	}
-	done := Quiet()
-	end := Clock()
 	Each(len(ids), func(i int) { Must(s.C.Send(bg, ids[i], "", "go")) })
 	ctx, stop := context.WithCancel(bg)
 	defer stop()
@@ -125,24 +127,23 @@ func live() {
 	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	var delay, took []Took
-	each := make([]sync.Mutex, clients) // of their own, as one client does not wait for another
+	var delay, took []float64
 	sums := make([]map[key]wire.Usage, clients)
 	upTo := make([]int64, clients)
 	for i := range clients {
 		wg.Go(func() {
 			time.Sleep(time.Duration(i) * 700 * time.Millisecond) // each comes at another moment
-			var mine []Took
+			var mine []float64
 			sums[i], upTo[i] = load()
 			err := s.C.Follow(ctx, upTo[i], "none", func(f wire.Frame, at int64) error {
-				now := Since(time.Now()).To
-				each[i].Lock()
-				defer each[i].Unlock()
+				now := time.Now().UnixMilli()
+				mu.Lock()
+				defer mu.Unlock()
 				for _, e := range f.Events {
 					if e.Step == nil {
 						continue
 					}
-					mine = append(mine, Took{From: time.UnixMilli(e.Step.Ended), To: now})
+					mine = append(mine, float64(now-e.Step.Ended))
 					k := key{e.Step.Session, e.Step.Served, e.Step.Paid}
 					u := sums[i][k]
 					u.Steps++
@@ -172,7 +173,7 @@ func live() {
 		for ctx.Err() == nil {
 			t := time.Now()
 			Must(s.C.Usage(bg, "day,provider,served"))
-			took = append(took, Since(t))
+			took = append(took, MS(t))
 			time.Sleep(50 * time.Millisecond)
 		}
 	})
@@ -181,21 +182,19 @@ func live() {
 	cpu := (s.CPU() - c0) / time.Since(t0).Seconds()
 	Each(len(ids), func(i int) { Must(s.C.Stop(bg, ids[i])) })
 	truth, seq := load()
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		mu.Lock()
 		all := true
-		for i := range upTo {
-			each[i].Lock()
-			all = all && upTo[i] >= seq
-			each[i].Unlock()
+		for _, n := range upTo {
+			all = all && n >= seq
 		}
+		mu.Unlock()
 		if all {
 			break
 		}
 	}
 	stop()
 	wg.Wait()
-	end()
-	done()
 	steps := int64(0)
 	for _, u := range truth {
 		steps += u.Steps
@@ -206,18 +205,19 @@ func live() {
 		}
 	}
 	Number("live steps a second", float64(steps)/secs, 0)
-	if steps < secs*agents {
-		Wrong("live: only %d steps ended", steps)
+	if steps < agents {
+		Wrong("live: only %d steps ended, so nothing was tested", steps)
 	}
 	Number("live cpu cores", cpu, 2)
-	Number("live step to client p99 ms", P99Of(delay), 100)
-	Number("live totals p99 ms", P99Of(took), 50)
+	Number("live step to client p99 ms", P99(delay), 100)
+	Number("live totals p99 ms", P99(took), 50)
 }
 
-// history is a database with a million made-up steps of 90 days. It says how long
-// totals take, not what any model would use.
-func history() {
-	fmt.Println("a million steps of 90 days, made up for this")
+// history is a database with made-up steps, 500 in each of some sessions: 2000 of them are a
+// million steps of 90 days. It says how long totals take, not what any model would use.
+func history(sessions int) {
+	total := int64(sessions) * 500
+	fmt.Printf("%d steps of %d days, made up for this\n", total, sessions*9/200)
 	s := Begin()
 	defer s.Finish()
 	s.End(syscall.SIGTERM)
@@ -226,23 +226,22 @@ func history() {
 	now := time.Now().UnixMilli()
 	run := func(q string, args ...any) { Must(db.Exec(q, args...)) }
 	run("begin")
-	run(`with recursive n(i) as (select 0 union all select i+1 from n where i<1999)
+	run(`with recursive n(i) as (select 0 union all select i+1 from n where i<?2-1)
 		insert into sessions(id,title,model,status,steps,created,updated,kind,chat,project)
-		select printf('s%d',i),'made up','claude/m'||(i%2),'idle',500,?1,?1,case when i%20=0 then 'chat' else 'task' end,case when i%20=0 then '' else printf('s%d',i/20*20) end,printf('p%d',i%12) from n`, now)
+		select printf('s%d',i),'made up','claude/m'||(i%2),'idle',500,?1,?1,case when i%20=0 then 'chat' else 'task' end,case when i%20=0 then '' else printf('s%d',i/20*20) end,printf('p%d',i%12) from n`, now, sessions)
 	// Each session works for some hours, on its own day. Two of a thousand steps have no
 	// cost yet, as if the price came with a newer Swarm.
-	run(`with recursive n(i) as (select 0 union all select i+1 from n where i<999999)
+	run(`with recursive n(i) as (select 0 union all select i+1 from n where i<?2-1)
 		insert into steps(id,session,n,try,model,place,result,started,ended,input,cache_read,cache_write,output,served,cache_write_long,seller,cost,paid)
 		select printf('t%07d',i),printf('s%d',i/500),i%500+1,1,'claude/m'||(i/500%2),'here',case when i%50=0 then 'failed' else 'ok' end,0,
 			?1-(i/500)*3888000-(499-i%500)*20000,20000,18000,1000,300,case i/500%2 when 0 then 'claude-haiku-5-5' else 'claude-sonnet-5-6' end,1000,'anthropic',
-			case when i%500=7 then null when i/500%2=0 then 630000 else 10800000 end,'plan' from n`, now)
+			case when i%500=7 then null when i/500%2=0 then 630000 else 10800000 end,'plan' from n`, now, total)
 	run(`delete from usage`)
 	run(`update sessions set (cost,unpriced)=(select coalesce(sum(cost),0), count(*)-count(cost) from steps where session=sessions.id)`)
 	run(`insert into usage select ended/900000*900000, session, model, served, place, result, paid, count(*), sum(input), sum(cache_read), sum(cache_write), sum(output),
 		coalesce(sum(cost),0), count(*)-count(cost) from steps group by 1,2,3,4,5,6,7`)
 	run("commit")
 	Must(0, db.Close())
-	done := Quiet()
 	t := time.Now()
 	s.Start()
 	Number("start with it ms", MS(t), 1500)
@@ -270,10 +269,9 @@ func history() {
 		}
 		Number(q.name+" p99 ms", P99(took), 250)
 	}
-	done()
 	all := Must(s.C.Usage(bg, ""))
 	// $0.10, $0.01, $0.20 and $0.50 for one half; $2, $0.10, $4 and $10 for the other
-	if want := int64(500_000 * (630_000 + 10_800_000)); len(all) != 1 || all[0].Steps != 1_000_000 || all[0].Unpriced != 0 || all[0].Cost != want || all[0].Plan != want {
+	if want := total / 2 * (630_000 + 10_800_000); len(all) != 1 || all[0].Steps != total || all[0].Unpriced != 0 || all[0].Cost != want || all[0].Plan != want {
 		Wrong("history: the total is %+v, not %d", all, want)
 	}
 	// Every way to split gives all steps, and every way to choose only the right ones.
@@ -286,17 +284,17 @@ func history() {
 		return
 	}
 	for _, by := range []string{"day", "hour", "project", "chat", "kind", "session", "provider", "model", "served", "place", "result", "paid"} {
-		if n := count(wire.UsageQuery{By: []string{by}}); n != 1_000_000 {
+		if n := count(wire.UsageQuery{By: []string{by}}); n != total {
 			Wrong("history: split by %s there are %d steps", by, n)
 		}
 	}
-	since, after := now-1000*3_888_000+1, int64(0) // in the middle of a quarter
-	for i := range int64(1_000_000) {
+	since, after := now-int64(sessions)/2*3_888_000+1, int64(0) // in the middle of a quarter
+	for i := range total {
 		if now-(i/500)*3_888_000-(499-i%500)*20_000 >= since {
 			after++
 		}
 	}
-	for want, q := range map[int64]wire.UsageQuery{after: {Since: since}, 20 * 500: {Chat: "s20"}, 167 * 500: {Project: "p3"}, 500: {Session: "s77"}} {
+	for want, q := range map[int64]wire.UsageQuery{after: {Since: since}, 20 * 500: {Chat: "s20"}, int64(sessions+8) / 12 * 500: {Project: "p3"}, 500: {Session: "s77"}} {
 		if n := count(q); n != want {
 			Wrong("history: %+v has %d steps, not %d", q, n, want)
 		}

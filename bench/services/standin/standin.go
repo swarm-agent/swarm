@@ -104,7 +104,7 @@ type Server struct {
 	ended            map[string]time.Time
 	texts            []string
 	finalAt, askedAt time.Time
-	sounds           map[string][][]byte
+	sounds           map[string][]*[]byte
 	warm             map[string]bool // the connections that were opened before they were needed
 	ready            int             // requests that came over one of them
 }

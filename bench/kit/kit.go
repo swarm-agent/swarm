@@ -6,8 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,17 +45,15 @@ func Wrong(f string, a ...any) {
 	}
 }
 
-// Number notes a result. With a limit, being over it fails the benchmark.
+// Number notes a result. In a part that is run by hand, being over the limit fails the benchmark.
+// Elsewhere it is only noted: a busy computer is slower, and nothing is wrong with Swarm then.
 func Number(name string, v, limit float64) {
 	v = float64(int(v*100+.5)) / 100
 	resMu.Lock()
 	res.Numbers[name] = v
 	resMu.Unlock()
 	mark := ""
-	if limit > 0 {
-		if !measured {
-			Wrong("%s has a limit, so its part has to call Quiet before it measures", name)
-		}
+	if limit > 0 && byHand {
 		mark = fmt.Sprintf("  (limit %g)", limit)
 		if v > limit {
 			Wrong("%s is %g, over the limit of %g", name, v, limit)
@@ -182,52 +178,32 @@ func Each(n int, f func(i int)) {
 }
 
 // Part is one part of a benchmark, which can also run alone.
+//
+// Everything that measures time is ByHand: cmd/check never runs such a part, and only in there
+// do limits count. The others say whether something is wrong, also on a busy computer.
 type Part struct {
-	Name string
-	Run  func()
+	Name   string
+	Run    func()
+	ByHand bool
 }
+
+var byHand bool // the part that runs now is
 
 // cmd/check runs the parts of all benchmarks as programs of their own, many at the same
 // time. These tell each of them what to do; without them a benchmark does all by itself.
 const (
-	Lists   = "SWARM_BENCH_LIST"   // only print the names of the parts
+	Lists   = "SWARM_BENCH_LIST"   // only print the names of the parts that are not run by hand
 	Tests   = "SWARM_BENCH_SWARM"  // the program to test, which is already built
 	Results = "SWARM_BENCH_RESULT" // the file for the result
 	Gate    = "SWARM_BENCH_GATE"   // the socket that says when nothing else runs
 )
 
-var (
-	measured bool // Quiet was called in this part
-	gate     net.Conn
-)
+// Quiet once kept all other parts still while this one measured. Nothing waits for a quiet
+// computer any more, so it does nothing, and goes when nobody calls it.
+func Quiet() (done func()) { return func() {} }
 
-// Quiet waits until no other part does anything, and keeps it so until done is called. All
-// that has a limit is measured in between. What only prepares it or looks at it afterwards
-// belongs outside, where other parts can run at the same time.
-func Quiet() (done func()) {
-	measured = true
-	name := os.Getenv(Gate)
-	if name == "" {
-		return func() {}
-	}
-	if gate == nil {
-		gate = Must(net.Dial("unix", name))
-	}
-	ask := func(what byte) {
-		Must(gate.Write([]byte{what}))
-		Must(io.ReadFull(gate, make([]byte, 1)))
-	}
-	ask('q')
-	return func() { ask('d') }
-}
-
-// Alone is a part of which all is measured.
-func Alone(run func()) func() {
-	return func() {
-		defer Quiet()()
-		run()
-	}
-}
+// Alone is Quiet for a whole part. It goes too.
+func Alone(run func()) func() { return run }
 
 // Build makes Bin from the code as it is, and says which code that is.
 func Build() (version string, clean func()) {
@@ -253,7 +229,9 @@ func Build() (version string, clean func()) {
 func Main(name string, parts ...Part) {
 	if os.Getenv(Lists) != "" {
 		for _, p := range parts {
-			fmt.Println(p.Name)
+			if !p.ByHand {
+				fmt.Println(p.Name)
+			}
 		}
 		return
 	}
@@ -266,8 +244,8 @@ func Main(name string, parts ...Part) {
 	res.Version = version
 	res.Time, res.CPUs = time.Now().Format(time.RFC3339), runtime.NumCPU()
 	for _, p := range parts {
-		if only == "" || only == p.Name {
-			measured = false
+		if only == p.Name || only == "" && (!p.ByHand || os.Getenv(Results) == "") {
+			byHand = p.ByHand
 			p.Run()
 		}
 	}

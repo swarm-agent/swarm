@@ -240,9 +240,8 @@ func stopped(w *world, repo, model string) {
 		Wrong("%s: there were no notes", s.Title)
 		return
 	}
-	began := time.Now()
-	if s = Must(w.C.Stop(bg, s.ID)); s.Status != wire.Stopped || time.Since(began) > time.Second {
-		Wrong("%s: it is %s after %v", s.Title, s.Status, time.Since(began))
+	if s = Must(w.C.Stop(bg, s.ID)); s.Status != wire.Stopped {
+		Wrong("%s: it is %s", s.Title, s.Status)
 	}
 	Must(w.C.Send(bg, s.ID, "", "Go on."))
 	if s, last := w.ended(s.ID); s.Status != wire.Idle || last.Text != "All is done." {

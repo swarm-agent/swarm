@@ -210,12 +210,15 @@ func (c *chat) Step(ctx context.Context, news []provider.Message, out provider.O
 	if err := write(0, total); err != nil {
 		return provider.Reply{}, err
 	}
-	if len(p.Say) > 0 && step > len(c.calls) {
+	says := len(p.Say) > 0 && step > len(c.calls)
+	if says || p.Judge != "" {
 		select {
 		case <-time.After(time.Until(start)):
 		case <-ctx.Done():
 			return provider.Reply{}, context.Cause(ctx)
 		}
+	}
+	if says {
 		for i, part := range strings.Split(p.Say[min(max(c.asked, 1), len(p.Say))-1], "\f") {
 			if i > 0 {
 				select {

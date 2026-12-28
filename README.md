@@ -136,9 +136,9 @@ and every benchmark that uses no plan. It ends with a few lines: the commit, **G
   runs these. It never says GOOD, and says NOT CHECKED when a commit is to be delivered.
 - Several checks can run on the same computer at once, each in a folder of its own. None waits for another.
   Other work on the computer can still make a benchmark late, so a late one is shown with how busy the computer was.
-- `core speed`, `fast` and `one` and `usage live` time each answer by a clock that stands still while other programs have the
-  processors or the disk: `bench/kit/clock.go`. What Swarm does itself, and waits for, counts in full. When others write a lot,
-  saving can still be too late there. All other parts use the real clock.
+- What measures time is not in it, because a busy computer is slower and nothing is wrong with Swarm then. Such a part is
+  run by hand and by its name, such as `go run ./bench/core speed` or `go run ./bench/merge time`: it is `ByHand` in its
+  benchmark, and only there does a limit of `kit.Number` count.
 - Nothing stays behind, also when it is interrupted, and `bench/results` of your folder does not change.
 - It needs what `bench/app` needs, and Claude Code, which can be signed out. Without them it says
   NOT CHECKED: a commit that was only partly checked is not called good.

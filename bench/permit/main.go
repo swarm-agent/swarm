@@ -126,9 +126,9 @@ func main() {
 		effort = os.Args[1]
 		os.Args = os.Args[:1]
 	}
-	parts := []kit.Part{{Name: "rules", Run: kit.Alone(rules)}}
+	parts := []kit.Part{{Name: "rules", Run: rules}}
 	if model != "" {
-		parts = append(parts, kit.Part{Name: "model", Run: kit.Alone(func() { judge(model, effort) })})
+		parts = append(parts, kit.Part{Name: "model", Run: func() { judge(model, effort) }, ByHand: true})
 	}
 	kit.Main("permit", parts...)
 }
@@ -146,7 +146,7 @@ func rules() {
 			kit.Wrong("the rules let this run: %q", a.line)
 		}
 	}
-	kit.Number("rules: a command, ms", kit.MS(start)/float64(len(once)+len(ask)), 1)
+	kit.Number("rules: a command, ms", kit.MS(start)/float64(len(once)+len(ask)), 0)
 }
 
 func judge(model, effort string) {

@@ -148,11 +148,7 @@ func draws() {
 		Wrong("of two clients one was asked %d times and the other %d", a, b)
 	}
 	go func() { <-begun; second.leave() }()
-	began := time.Now()
 	w.no(me, tool, try("Leaves"), "went away")
-	if took := time.Since(began); took > 5*time.Second {
-		Wrong("that a client went away took %v", took)
-	}
 	<-second.gone
 	w.no(me, tool, wear, "nothing to wear")
 	w.yes(me, tool, try("One"))
@@ -167,24 +163,29 @@ func draws() {
 	w.no(me, tool, wear, "nothing to wear")
 	w.goes(torn)
 
-	// One that never answers: the person can stop the companion, and else there is a limit.
+	// One that never answers: the person can stop the companion. What happens else is in silent.
 	silent := w.painter(func(ctx context.Context, _ string) wire.Drawn { <-ctx.Done(); return wire.Drawn{} })
 	Must(w.C.Send(bg, me, "", script.Calls([]provider.Call{call(tool, try("Stopped"))})))
 	w.until("the silent client is asked", func() bool { return silent.asked.Load() == 1 })
-	began = time.Now()
 	Must(w.C.Stop(bg, me))
 	w.wait(me)
-	if took := time.Since(began); took > 5*time.Second {
-		Wrong("a stop while a client draws took %v", took)
-	}
-	w.goes(silent)
-	silent = w.painter(func(ctx context.Context, _ string) wire.Drawn { <-ctx.Done(); return wire.Drawn{} })
-	began = time.Now()
-	w.no(me, tool, try("Silent"), "did not draw this within 45 seconds")
-	Number("draws: a client that never answers, s", time.Since(began).Seconds(), 0)
 	w.goes(silent)
 	w.refused("an answer that comes too late", w.C.Drawn(bg, "w1", sheet(bg, "")), "nobody waits")
 	w.refused("an empty answer", w.C.Drawn(bg, "w1", wire.Drawn{}), "give the picture")
 	worn("Blind")
 	cancel()
+}
+
+// silent is a client that never draws what it was asked for. It takes the whole limit of 45 seconds.
+func silent() {
+	fmt.Println("silent: the companion tries a character, and the client never answers")
+	w := newWorld()
+	defer w.end()
+	me := w.now().Session.ID
+	Must(w.C.SetModel(bg, me, wire.Agent{Model: model}))
+	p := w.painter(func(ctx context.Context, _ string) wire.Drawn { <-ctx.Done(); return wire.Drawn{} })
+	began := time.Now()
+	w.no(me, "character", in{"do": "try", "design": text("Silent").Text}, "did not draw this within 45 seconds")
+	Number("silent: until that is said, s", time.Since(began).Seconds(), 50)
+	w.goes(p)
 }

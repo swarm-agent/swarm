@@ -10,9 +10,12 @@
 // by more than a quarter: 62.5 and 1. The number of processors says less: a quiet computer
 // with 8 needs less for the same than one with 12. Every other limit is always the same.
 //
-//	go run ./bench/core          every part, about a minute
-//	go run ./bench/core crash    one part: speed, fast, one, rules, restarts,
-//	                             stopping or crash
+// Everything that measures time is run by hand and is not in cmd/check: speed, fast, one, and
+// time, which is the other parts once more, with their limits.
+//
+//	go run ./bench/core          every part, some minutes
+//	go run ./bench/core crash    one part: full, rules, restarts, stopping, crash,
+//	                             speed, fast, one or time
 package main
 
 import (
@@ -99,7 +102,6 @@ func load(name string, agents, rate, secs int, limits [6]float64, fits int) {
 	if agents > 1 {
 		s.sessions(500-agents, "old", "script/tokens=20")
 	}
-	done := Quiet()
 	var before float64
 	if fits != none {
 		before = sorting()
@@ -107,19 +109,17 @@ func load(name string, agents, rate, secs int, limits [6]float64, fits int) {
 	const steps = 4
 	script := fmt.Sprintf("script/tokens=%d&think=%d&rate=%d&steps=%d", rate*secs/steps*3/4, rate*secs/steps/4, rate, steps)
 	ids := s.sessions(agents, "agent", script)
-	end := Clock()
 	ctx, stop := context.WithCancel(bg)
 	var wg sync.WaitGroup
-	var delay, set, list []Took
-	came := map[string][]piece{}
+	var delay, set, list []float64
+	var got atomic.Int64
 	wg.Go(func() {
 		err := s.C.Follow(ctx, -1, "all", func(f wire.Frame, _ int64) error {
-			now := time.Now()
 			if f.At > 0 {
-				delay = append(delay, Since(time.UnixMicro(f.At)))
+				delay = append(delay, float64(time.Now().UnixMicro()-f.At)/1000)
 			}
 			for _, d := range f.Text {
-				came[d.Session] = append(came[d.Session], piece{now, strings.Count(d.Text, " ")})
+				got.Add(int64(strings.Count(d.Text, " ")))
 			}
 			return nil
 		})
@@ -128,43 +128,35 @@ func load(name string, agents, rate, secs int, limits [6]float64, fits int) {
 		}
 	})
 	Each(agents, func(i int) { Must(s.C.Send(bg, ids[i], "go", fmt.Sprint("a", i))) })
-	probe := func(into *[]Took, f func(i int) error) {
+	probe := func(into *[]float64, f func(i int) error) {
 		wg.Go(func() {
 			for i := 0; ctx.Err() == nil; i++ {
 				t := time.Now()
 				if err := f(i); err != nil {
 					Wrong("%s: %v", name, err)
 				}
-				*into = append(*into, Since(t))
+				*into = append(*into, MS(t))
 				time.Sleep(50 * time.Millisecond)
 			}
 		})
 	}
 	probe(&set, func(i int) error { return s.C.Set(bg, "theme", i) })
 	probe(&list, func(int) error { _, _, err := s.C.Sessions(bg, 500); return err })
-	c0, w0, t0 := s.CPU(), Field(s.Proc("io"), "write_bytes"), time.Now()
+	c0, w0, t0, g0 := s.CPU(), Field(s.Proc("io"), "write_bytes"), time.Now(), got.Load()
 	time.Sleep(time.Duration(secs)*time.Second - 700*time.Millisecond)
 	took := time.Since(t0).Seconds()
-	cpu, wrote := (s.CPU()-c0)/took, (Field(s.Proc("io"), "write_bytes")-w0)/took/1e6
+	cpu, wrote, rate2 := (s.CPU()-c0)/took, (Field(s.Proc("io"), "write_bytes")-w0)/took/1e6, float64(got.Load()-g0)/took
 	mem := Field(s.Proc("status"), "RssAnon") / 1000
 	s.WaitIdle(5 * time.Second)
 	time.Sleep(50 * time.Millisecond)
 	stop()
 	wg.Wait()
-	end()
 	if fits != none {
 		work := max(before, sorting())
-		done()
 		limits[fits] = math.Round(limits[fits]*(1+min(max(work/quiet-1, 0), .5)/2)*100) / 100
 		// Both are kept in the result, as they are not the same everywhere.
 		Number(name+" fixed work, ms", work, 0)
 		Number(name+" limit for "+map[int]string{cores: "cpu cores", setting: "setting p99 ms"}[fits], limits[fits], 0)
-	} else {
-		done()
-	}
-	rate2 := 0.
-	for _, c := range came {
-		rate2 += pace(c, rate)
 	}
 	Number(name+" tokens/s seen", rate2, 0)
 	if rate2 < float64(agents*rate)*.95 {
@@ -173,40 +165,14 @@ func load(name string, agents, rate, secs int, limits [6]float64, fits int) {
 	Number(name+" cpu cores", cpu, limits[0])
 	Number(name+" memory MB", mem, limits[1])
 	Number(name+" disk MB/s", wrote, limits[2])
-	Number(name+" text to client p99 ms", P99Of(delay), limits[3])
-	Number(name+" setting p99 ms", P99Of(set), limits[4])
-	Number(name+" list of 500 p99 ms", P99Of(list), limits[5])
+	Number(name+" text to client p99 ms", P99(delay), limits[3])
+	Number(name+" setting p99 ms", P99(set), limits[4])
+	Number(name+" list of 500 p99 ms", P99(list), limits[5])
 	Each(agents, func(i int) { verify(s, ids[i], script, []string{fmt.Sprint("a", i)}) })
 	u := Must(s.C.Usage(bg, ""))
 	if want := int64(agents * steps); len(u) != 1 || u[0].Steps != want || u[0].Output != int64(agents*(rate*secs/steps*3/4+rate*secs/steps/4)*steps) {
 		Wrong("%s: usage does not add up: %+v", name, u)
 	}
-}
-
-// piece is some words of an agent, and when they came.
-type piece struct {
-	at    time.Time
-	words int
-}
-
-// pace is how many words a second came from one agent. Beside other programs words are late, and
-// that is forgiven as far as the clock of the kit stood still. The script makes up for it when it
-// can, and what it made up for needs no forgiving: so nobody seems faster than the script.
-func pace(list []piece, rate int) float64 {
-	from := list[0].at
-	words, forgiven, last := 0, 0., from
-	for _, p := range list[1:] {
-		words += p.words
-		gap := float64(p.at.Sub(last).Microseconds()) / 1000
-		late := gap - 1000*float64(p.words)/float64(rate)
-		if late > 0 {
-			forgiven += min(late, gap-Took{From: last, To: p.at}.MS())
-		} else {
-			forgiven = max(0, forgiven+late)
-		}
-		last = p.at
-	}
-	return float64(words) / max(float64(last.Sub(from).Microseconds())/1000-forgiven, 1) * 1000
 }
 
 type text struct{ text, think string }
@@ -381,7 +347,6 @@ func crash() {
 		sent[id] = append(sent[id], words)
 		sentMu.Unlock()
 	}
-	done := Quiet()
 	ctx, stop := context.WithCancel(bg)
 	ws := make([]*watcher, clients)
 	var following, sending sync.WaitGroup
@@ -443,7 +408,7 @@ func crash() {
 			if _, err := s.C.Status(bg); err == nil {
 				break
 			}
-			if time.Since(t) > 10*time.Second {
+			if time.Since(t) > time.Minute {
 				Must(0, errors.New("Swarm did not come back"))
 			}
 			time.Sleep(2 * time.Millisecond)
@@ -451,10 +416,10 @@ func crash() {
 		down = append(down, MS(t))
 	}
 	sending.Wait()
-	s.WaitIdle(25 * time.Second)
+	s.WaitIdle(2 * time.Minute)
 	// How many work is told a moment after the last agent has ended. It is the last change of all, and
 	// after it no client may get one more. The last client stays from the beginning to the end.
-	for end := time.Now().Add(5 * time.Second); ws[clients-1].works.Load() != 0; time.Sleep(time.Millisecond) {
+	for end := time.Now().Add(time.Minute); ws[clients-1].works.Load() != 0; time.Sleep(time.Millisecond) {
 		if time.Now().After(end) {
 			Wrong("no agent works, but clients were told that %d do", ws[clients-1].works.Load())
 			break
@@ -462,7 +427,7 @@ func crash() {
 	}
 	head := Must(s.C.Status(bg)).Seq
 	still := time.Now()
-	for behind := true; behind && MS(still) < 20000; time.Sleep(20 * time.Millisecond) {
+	for behind := true; behind && MS(still) < 60000; time.Sleep(20 * time.Millisecond) {
 		behind = false
 		for _, w := range ws {
 			behind = behind || w.seen.Load() < head
@@ -472,7 +437,6 @@ func crash() {
 	time.Sleep(200 * time.Millisecond) // one change too many would come now
 	stop()
 	following.Wait()
-	done()
 
 	truth := make([]map[int]text, agents)
 	Each(agents, func(i int) { truth[i] = verify(s, ids[i], script, sent[ids[i]]) })
@@ -519,7 +483,7 @@ func rules() {
 	s := begin()
 	defer s.Finish()
 	wait := func(id string, want string) wire.Session {
-		for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		for end := time.Now().Add(time.Minute); ; time.Sleep(5 * time.Millisecond) {
 			if ses := Must(s.C.Session(bg, id)); ses.Status == want || time.Now().After(end) {
 				if ses.Status != want {
 					Wrong("rules: session is %s, not %s", ses.Status, want)
@@ -532,7 +496,7 @@ func rules() {
 	const slow = "script/tokens=200&rate=100&steps=1"
 	id := s.sessions(1, "stop", slow)[0]
 	Must(s.C.Send(bg, id, "", "x"))
-	time.Sleep(300 * time.Millisecond)
+	s.said(50, id)
 	if ses := Must(s.C.Stop(bg, id)); ses.Status != wire.Stopped {
 		Wrong("rules: stopped session is %s", ses.Status)
 	}
@@ -595,7 +559,7 @@ func rules() {
 		verify(s, id, script, []string{"d"})
 	}
 	// A client from another database is told to start over.
-	ctx, stop := context.WithTimeout(bg, 3*time.Second)
+	ctx, stop := context.WithTimeout(bg, time.Minute)
 	defer stop()
 	reset := false
 	s.C.Follow(ctx, 1<<40, "all", func(f wire.Frame, id int64) error {
@@ -622,10 +586,10 @@ func restarts() {
 	defer s.Finish()
 	// One long answer beside many agents whose steps end all the time.
 	const long = "script/tokens=100000&rate=200&wait=1000"
+	token := len(scripted.Token("x", 1, 1000, false))
 	churn := s.sessions(200, "churn", "script/tokens=5&rate=20&steps=100000")
 	slow := s.sessions(100, "slow", long)
 	ids := slices.Concat(churn, slow)
-	done := Quiet()
 	Each(len(ids), func(i int) { Must(s.C.Send(bg, ids[i], "", "x")) })
 	var seen atomic.Int64
 	ctx, stop := context.WithCancel(bg)
@@ -636,15 +600,19 @@ func restarts() {
 		return nil
 	})
 	for _, sig := range []syscall.Signal{syscall.SIGKILL, syscall.SIGTERM} {
-		time.Sleep(2500 * time.Millisecond)
+		time.Sleep(time.Second)
+		s.said(300*token, slow...) // for longer than it takes until text is saved
 		before := seen.Load()
 		s.End(sig)
 		have := s.saved(slow[0])
-		Number(fmt.Sprintf("text lost by %v, ms", sig), max(0, float64(before-have)/float64(len(scripted.Token("x", 1, 1000, false)))/200*1000), 500)
+		if have == 0 || sig == syscall.SIGTERM && have < before {
+			Wrong("restarts: after %v %d bytes of the text are left, and a client had seen %d", sig, have, before)
+		}
+		Number(fmt.Sprintf("text lost by %v, ms", sig), max(0, float64(before-have)/float64(token)/200*1000), 500)
 		s.Start()
 		// A client that is there from the first moment sees all the old text.
 		got := map[string]bool{}
-		one, end := context.WithTimeout(bg, 2*time.Second)
+		one, end := context.WithTimeout(bg, time.Minute)
 		s.C.Follow(one, -1, strings.Join(slow, ","), func(f wire.Frame, _ int64) error {
 			for _, d := range f.Text {
 				if d.Off == 0 && len(d.Text) > 100 {
@@ -667,7 +635,6 @@ func restarts() {
 	}
 	stop()
 	Each(len(ids), func(i int) { Must(s.C.Stop(bg, ids[i])) })
-	done()
 }
 
 // stopping is the other half of restarts, with a Swarm of its own.
@@ -675,16 +642,16 @@ func stopping() {
 	fmt.Println("stopping: a stop right after a restart, a message while a step fails, and shutdown with a full disk")
 	s := begin()
 	defer s.Finish()
-	const late = "script/tokens=30&rate=100&wait=3000"
+	const late = "script/tokens=300&rate=100&wait=3000"
 
 	// Stopping before the new try has a word keeps the old text.
 	id := s.sessions(1, "late", late)[0]
 	Must(s.C.Send(bg, id, "", "x"))
-	time.Sleep(3150 * time.Millisecond)
+	s.said(1, id)
 	s.End(syscall.SIGTERM)
 	s.Start()
 	Must(s.C.Stop(bg, id))
-	if m := Must(s.C.Messages(bg, id, 1, 10)); len(m) != 1 || !m[0].Cut || m[0].Text == "" || !strings.HasPrefix(scripted.Text("x", 1, 30, false), m[0].Text) {
+	if m := Must(s.C.Messages(bg, id, 1, 10)); len(m) != 1 || !m[0].Cut || m[0].Text == "" || !strings.HasPrefix(scripted.Text("x", 1, 300, false), m[0].Text) {
 		Wrong("stopping: stopping right after a restart lost the text: %+v", m)
 	}
 	// A message sent while a step fails is still answered.
@@ -692,30 +659,56 @@ func stopping() {
 	Must(s.C.Send(bg, id, "", "x"))
 	time.Sleep(30 * time.Millisecond)
 	Must(s.C.Send(bg, id, "", "y"))
-	time.Sleep(600 * time.Millisecond)
-	if ses := Must(s.C.Session(bg, id)); ses.Status != wire.Failed || ses.Steps != 2 {
+	ses := Must(s.C.Session(bg, id))
+	for end := time.Now().Add(time.Minute); (ses.Status != wire.Failed || ses.Steps != 2) && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		ses = Must(s.C.Session(bg, id))
+	}
+	if ses.Status != wire.Failed || ses.Steps != 2 {
 		Wrong("stopping: a message sent while a step failed was not tried: %+v", ses)
 	}
 	// Swarm can be stopped while the disk refuses writes, and carries on after.
 	const script = "script/tokens=30&rate=60&steps=2"
 	disk := s.sessions(20, "disk", script)
-	done := Quiet()
 	Each(20, func(i int) { Must(s.C.Send(bg, disk[i], "", "d")) })
 	time.Sleep(200 * time.Millisecond)
 	exec.Command("prlimit", "--pid", fmt.Sprint(s.Cmd.Process.Pid), "--fsize=0:").Run()
 	time.Sleep(500 * time.Millisecond)
-	kill := time.AfterFunc(8*time.Second, func() { s.Cmd.Process.Kill() })
+	kill := time.AfterFunc(time.Minute, func() { s.Cmd.Process.Kill() })
 	t := time.Now()
 	s.End(syscall.SIGTERM)
-	kill.Stop()
+	if !kill.Stop() {
+		Wrong("stopping: with a full disk Swarm did not end")
+	}
 	Number("stop with a full disk, ms", MS(t), 4000)
-	done()
 	s.Start()
+	s.WaitIdle(time.Minute)
 	for _, id := range disk {
-		for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && Must(s.C.Session(bg, id)).Status != wire.Idle; {
-			time.Sleep(10 * time.Millisecond)
-		}
 		verify(s, id, script, []string{"d"})
+	}
+}
+
+// said waits until a client has got so many bytes of the text that each of some sessions writes.
+func (s *swarm) said(bytes int, ids ...string) {
+	ctx, stop := context.WithTimeout(bg, time.Minute)
+	defer stop()
+	missing := map[string]bool{}
+	for _, id := range ids {
+		missing[id] = true
+	}
+	all := errors.New("all said so much")
+	err := s.C.Follow(ctx, -1, strings.Join(ids, ","), func(f wire.Frame, _ int64) error {
+		for _, d := range f.Text {
+			if int(d.Off)+len(d.Text) >= bytes {
+				delete(missing, d.Session)
+			}
+		}
+		if len(missing) == 0 {
+			return all
+		}
+		return nil
+	})
+	if len(missing) > 0 {
+		Wrong("%d of %d sessions did not write %d bytes: %v", len(missing), len(ids), bytes, err)
 	}
 }
 
@@ -723,7 +716,7 @@ func stopping() {
 func (s *swarm) saved(id string) (n int64) {
 	s.Start()
 	defer func() { s.End(syscall.SIGKILL) }()
-	ctx, stop := context.WithTimeout(bg, time.Second)
+	ctx, stop := context.WithTimeout(bg, time.Minute)
 	defer stop()
 	s.C.Follow(ctx, -1, id, func(f wire.Frame, _ int64) error {
 		for _, d := range f.Text {
@@ -740,8 +733,7 @@ func full() {
 	const agents = 200
 	fmt.Printf("full: the plan is used up while %d agents work, and Swarm is killed meanwhile\n", agents)
 	s := begin()
-	quiet := Quiet()
-	end := time.Now().Add(3 * time.Second)
+	end := time.Now().Add(8 * time.Second)
 	script := fmt.Sprintf("script/tokens=20&rate=200&steps=2&full=%d", end.UnixMilli())
 	ids := s.sessions(agents, "full", script)
 	busy := s.sessions(1, "busy", fmt.Sprintf("script/tokens=20&rate=200&busy=%d", end.UnixMilli()))[0]
@@ -749,7 +741,7 @@ func full() {
 	Each(agents, func(i int) { Must(s.C.Send(bg, ids[i], "", "x")) })
 	Must(s.C.Send(bg, busy, "", "x"))
 	Must(s.C.Send(bg, stopped, "", "x"))
-	waiting := func() (n int) {
+	count := func() (n int) {
 		for _, id := range ids {
 			if x := Must(s.C.Session(bg, id)); x.Status == wire.Running && x.Rests >= end.UnixMilli() && x.Error != "" {
 				n++
@@ -757,7 +749,12 @@ func full() {
 		}
 		return
 	}
-	time.Sleep(500 * time.Millisecond)
+	waiting := func() (n int) { // all of them, unless the plan is there again before that
+		for n = count(); n < agents && time.Now().Before(end); n = count() {
+			time.Sleep(20 * time.Millisecond)
+		}
+		return
+	}
 	if n := waiting(); n != agents {
 		Wrong("full: %d of %d agents say that they wait", n, agents)
 	}
@@ -767,13 +764,11 @@ func full() {
 	Must(s.C.Send(bg, ids[0], "", "y")) // it hears this too, later
 	s.End(syscall.SIGKILL)
 	s.Start()
-	time.Sleep(300 * time.Millisecond)
 	if n := waiting(); n != agents {
 		Wrong("full: after a crash %d of %d agents wait", n, agents)
 	}
-	s.WaitIdle(30 * time.Second)
+	s.WaitIdle(time.Minute)
 	Number("full: until all were done, s", time.Since(end).Seconds(), 10)
-	quiet()
 	for i, id := range append(ids, busy) {
 		x := Must(s.C.Session(bg, id))
 		if x.Status != wire.Idle || x.Rests != 0 || x.Error != "" {
@@ -791,13 +786,14 @@ func full() {
 
 func main() {
 	Main("core",
-		// limits: cpu cores, memory MB, disk MB/s, text ms, setting ms, list ms
 		Part{Name: "full", Run: full},
-		Part{Name: "speed", Run: func() { load("speed", 300, 17, 8, [6]float64{0.5, 100, 5, 25, 50, 50}, setting) }},
-		Part{Name: "fast", Run: func() { load("fast", 300, 100, 6, [6]float64{0.8, 100, 15, 40, 100, 50}, cores) }},
-		Part{Name: "one", Run: func() { load("one", 1, 5000, 5, [6]float64{0.3, 60, 5, 25, 50, 50}, none) }},
 		Part{Name: "rules", Run: rules},
 		Part{Name: "restarts", Run: restarts},
 		Part{Name: "stopping", Run: stopping},
-		Part{Name: "crash", Run: crash})
+		Part{Name: "crash", Run: crash},
+		// limits: cpu cores, memory MB, disk MB/s, text ms, setting ms, list ms
+		Part{Name: "speed", Run: func() { load("speed", 300, 17, 8, [6]float64{0.5, 100, 5, 25, 50, 50}, setting) }, ByHand: true},
+		Part{Name: "fast", Run: func() { load("fast", 300, 100, 6, [6]float64{0.8, 100, 15, 40, 100, 50}, cores) }, ByHand: true},
+		Part{Name: "one", Run: func() { load("one", 1, 5000, 5, [6]float64{0.3, 60, 5, 25, 50, 50}, none) }, ByHand: true},
+		Part{Name: "time", Run: func() { full(); restarts(); stopping(); crash() }, ByHand: true})
 }

@@ -3,6 +3,9 @@
 // The agents play a script, so it is quick, free and the same every time:
 //
 //	go run ./bench/merge [part]
+//
+// The part time is many with 160 tasks and stop with 200, with limits on how long they take. It is
+// run by hand and is not in cmd/check.
 package main
 
 import (
@@ -30,9 +33,10 @@ func main() {
 		Part{Name: "person", Run: person},
 		Part{Name: "choices", Run: choices},
 		Part{Name: "clash", Run: clash},
-		Part{Name: "many", Run: many},
-		Part{Name: "stop", Run: stop},
-		Part{Name: "crash", Run: crash})
+		Part{Name: "many", Run: func() { many(12, 6) }},
+		Part{Name: "stop", Run: func() { stop(40) }},
+		Part{Name: "crash", Run: crash},
+		Part{Name: "time", Run: func() { many(120, 40); stop(100) }, ByHand: true})
 }
 
 type world struct {
@@ -400,12 +404,10 @@ func clash() {
 	w.same("the list", w.has("list.txt"), "FIRST\nquick\nslow\ngood\nbad\n")
 }
 
-func many() {
-	const apart, together = 120, 40
+func many(apart, together int) {
 	fmt.Printf("many: %d tasks in files of their own, and %d that all change the same line\n", apart, together)
 	w := newWorld()
 	defer w.end()
-	done := Quiet()
 	began := time.Now()
 	Each(apart+together, func(i int) {
 		if i < apart {
@@ -416,7 +418,6 @@ func many() {
 	})
 	w.WaitIdle(3 * time.Minute)
 	Number("many: until all is merged, s", time.Since(began).Seconds(), 90)
-	done()
 	back := 0
 	var first, last int64
 	for _, t := range Must(w.C.Tasks(bg, w.chat)) {
@@ -434,7 +435,7 @@ func many() {
 		}
 	}
 	fmt.Printf("  (the first was in %.1f s before the last)\n", float64(last-first)/1000)
-	Number("many: work given back", float64(back), together)
+	Number("many: work given back", float64(back), float64(together))
 	w.same("open changes", w.git("status", "--porcelain"), "")
 	w.same("commits", w.git("rev-list", "--count", "main"), fmt.Sprint(apart+together+1))
 	list := w.has("list.txt")
@@ -447,8 +448,7 @@ func many() {
 
 // stop stops one of two chats while its agents work, finish and wake it, and then
 // everything. Nothing may go on, and nothing may be lost.
-func stop() {
-	const n = 100
+func stop(n int) {
 	fmt.Printf("stop: two chats with %d tasks each, of which some end at that moment\n", n)
 	w := newWorld()
 	defer w.end()
@@ -457,11 +457,10 @@ func stop() {
 	task := func(chat string, i int) {
 		steps := []calls{write(fmt.Sprintf("%s/%d.txt", chat, i), "x\n"), bash("sleep 60")}
 		if i%4 == 0 { // it ends by itself around the time of the stop
-			steps[1] = bash(fmt.Sprintf("sleep %.2f", 1.5+float64(i)/50))
+			steps[1] = bash(fmt.Sprintf("sleep %.2f", 1.5+2*float64(i)/float64(n)))
 		}
 		Must(w.C.StartTask(bg, wire.NewTask{Chat: chat, Project: "App", Title: fmt.Sprint("t", i), Brief: "go", Model: script(steps, []calls{write(fmt.Sprintf("%s/%d.txt", chat, i), "again\n")}) + "&as=anthropic/claude-haiku-5-5&in=1000&out=100"}))
 	}
-	done := Quiet()
 	Each(2*n, func(i int) { task([]string{mine, other}[i%2], i/2) })
 	works := func(chat string) (k int) {
 		list, _, err := w.C.Sessions(bg, 1000)
@@ -473,9 +472,15 @@ func stop() {
 		return
 	}
 	time.Sleep(2500 * time.Millisecond)
+	for end := time.Now().Add(time.Minute); !slices.ContainsFunc(Must(w.C.Tasks(bg, mine)), func(s wire.Session) bool { return s.Steps >= 2 && s.Status == wire.Running }); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			Wrong("no task has done anything within a minute")
+			return
+		}
+	}
 	before, began := works(other), time.Now()
 	stopped := Must(w.C.StopAll(bg, mine))
-	Number("stop: a chat with 100 tasks, s", time.Since(began).Seconds(), 5)
+	Number(fmt.Sprintf("stop: a chat with %d tasks, s", n), time.Since(began).Seconds(), 5)
 	if stopped < n/2 {
 		Wrong("only %d were stopped", stopped)
 	}
@@ -496,7 +501,6 @@ func stop() {
 	began = time.Now()
 	Must(w.C.StopAll(bg, ""))
 	Number("stop: everything, s", time.Since(began).Seconds(), 5)
-	done()
 	if s := Must(w.C.Status(bg)); s.Running > 0 {
 		Wrong("%d still work after everything was stopped", s.Running)
 	}

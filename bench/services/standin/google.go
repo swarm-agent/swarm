@@ -150,7 +150,7 @@ func transcribe(s *Server, service string, w http.ResponseWriter, r *http.Reques
 		defer over.Stop()
 	}
 	ear, heard, counted := v.Ear(), 0, 0
-	n := s.newSound(service)
+	sound := s.newSound(service)
 	for {
 		_, b, err := line.Read(r.Context())
 		if err != nil {
@@ -178,7 +178,7 @@ func transcribe(s *Server, service string, w http.ResponseWriter, r *http.Reques
 				s.Wrong("%s: %d bytes of %q came as sound", service, len(a.Data), a.Mime)
 			}
 			heard += len(a.Data) / 2
-			said = s.listen(service, n, ear, a.Data)
+			said = s.listen(service, sound, ear, a.Data)
 		} else {
 			time.Sleep(v.Ends) // more sound can follow
 			said = ear.End()
@@ -213,20 +213,22 @@ func transcribe(s *Server, service string, w http.ResponseWriter, r *http.Reques
 }
 
 // newSound begins the sound of a connection. If connections have an end, all of them hear one row of words.
-func (s *Server) newSound(service string) int {
+func (s *Server) newSound(service string) *[]byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.sounds == nil {
-		s.sounds = map[string][][]byte{}
+		s.sounds = map[string][]*[]byte{}
 	}
-	s.sounds[service] = append(s.sounds[service], nil)
-	return len(s.sounds[service]) - 1
+	sound := new([]byte)
+	s.sounds[service] = append(s.sounds[service], sound)
+	return sound
 }
 
-func (s *Server) listen(service string, n int, ear *script.Ear, pcm []byte) []provider.Heard {
+// listen takes some sound of a connection. That can be from before the last Play: then nobody asks for it any more.
+func (s *Server) listen(service string, sound *[]byte, ear *script.Ear, pcm []byte) []provider.Heard {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.sounds[service][n] = append(s.sounds[service][n], pcm...)
+	*sound = append(*sound, pcm...)
 	v := s.voice[service]
 	if v.Lasts == 0 {
 		return ear.Hear(pcm)
@@ -242,7 +244,11 @@ func (s *Server) listen(service string, n int, ear *script.Ear, pcm []byte) []pr
 func (s *Server) Sounds(service string) [][]byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.Clone(s.sounds[service])
+	var list [][]byte
+	for _, b := range s.sounds[service] {
+		list = append(list, slices.Clone(*b))
+	}
+	return list
 }
 
 func tts(s *Server, service string, w http.ResponseWriter, r *http.Request, v Voice, fail func(int, string, string), key string) {
