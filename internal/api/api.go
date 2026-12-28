@@ -179,6 +179,10 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		list, err := c.Steps(r.Context(), r.PathValue("id"), int(after), int(limit))
 		return map[string]any{"steps": list}, err
 	})
+	on("GET /v1/sessions/{id}/shortened", func(r *http.Request) (any, error) {
+		list, err := c.Shortened(r.Context(), r.PathValue("id"))
+		return map[string]any{"shortened": list}, err
+	})
 	on("GET /v1/prices", func(r *http.Request) (any, error) {
 		return map[string]any{"sellers": prices.List()}, nil
 	})

@@ -20,6 +20,8 @@ pub enum Part {
     Message(i64),
     /// Why the turn failed that ended with it.
     Failed(i64),
+    /// The conversation was compacted before the answer of this step.
+    Shortened(i64),
     /// The agents that were started in it.
     Agents(i64),
     Cards,

@@ -85,6 +85,15 @@ type Setup struct {
 	// the conversation shorter. Such a provider calls it right then, from any goroutine, and the model has to
 	// get it before it goes on. It is nil if there is nothing.
 	Again func(most int) string
+	// Shortens hears when the provider itself makes the conversation shorter. It is called within Step, and can be nil.
+	Shortens func(Shortening)
+}
+
+// Shortening is news of that. After one with Goes always comes one without, also if it failed.
+type Shortening struct {
+	Goes   bool
+	Done   bool  // the model has the shorter one from now on
+	Tokens int64 // with Done: what the conversation had before; 0 if not known
 }
 
 // StateEnds is the last line of what the companion is told of how things are. A message that ends
@@ -156,6 +165,10 @@ type Reply struct {
 	// Used is how many tokens of what the model holds the conversation takes after this step,
 	// see Model.Context. Usage can be more: it also has what was asked again. 0 if not known.
 	Used int64
+	// Holds and Shortens are for a provider that makes room by itself, so that a person can see them: how many tokens the
+	// model holds, and from how many on the provider makes the conversation shorter. 0 if not known, and then what an
+	// earlier step said still counts. Swarm does nothing because of them: that is Model.Context.
+	Holds, Shortens int64
 	// Model is the one that answered, by the name its maker gives it. A short name
 	// like "opus" can mean another one tomorrow. Empty if it is not known.
 	Model string

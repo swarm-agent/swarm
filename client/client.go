@@ -243,6 +243,13 @@ func (c *Client) Steps(ctx context.Context, session string, after, limit int) ([
 	return out.Steps, err
 }
 
+// Shortened lists where the conversation of a session was made shorter for the model.
+func (c *Client) Shortened(ctx context.Context, session string) ([]wire.Shortened, error) {
+	var out struct{ Shortened []wire.Shortened }
+	err := c.call(ctx, "GET", "/sessions/"+url.PathEscape(session)+"/shortened", nil, &out)
+	return out.Shortened, err
+}
+
 // Prices is the price list, by seller.
 func (c *Client) Prices(ctx context.Context) (map[string]wire.Seller, error) {
 	var out struct{ Sellers map[string]wire.Seller }

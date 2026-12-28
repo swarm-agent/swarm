@@ -210,6 +210,7 @@ func (c *Core) shorten(ctx context.Context, s wire.Session, set provider.Setup, 
 		return h, nil, err
 	}
 	if ok {
+		c.shortening(s.ID, true)
 		next, failed = p.digest, nil
 		if next.before > h.before {
 			var old []told
@@ -231,11 +232,20 @@ func (c *Core) shorten(ctx context.Context, s wire.Session, set provider.Setup, 
 		failed.(*provider.Error).Text += ". Swarm cannot make it shorter: what has to stay is too long for this model. Start a new one with less at once, or with a model that holds more."
 	}
 	if failed != nil && len(t.owes) == 0 {
+		if ok {
+			c.shortening(s.ID, false)
+		}
 		return h, failed, nil
 	}
 	err = c.insist(nil, s.ID, func(x *Tx) error {
-		_, err := x.change(s.ID, func(*sessionRow) error {
+		_, err := x.change(s.ID, func(now *sessionRow) error {
+			if failed != nil {
+				now.setShortening(false)
+			}
 			if err := t.owes.save(x); err != nil || failed != nil {
+				return err
+			}
+			if err := x.shortened(now, t.step, wire.BySwarm, 0); err != nil {
 				return err
 			}
 			_, err := x.exec("insert into shorter(session,n,made,before,trim,text,notes,at) values(?,?,?,?,?,?,?,?)", s.ID, next.n, next.made, next.before, next.trim, next.text, next.notes, x.now)

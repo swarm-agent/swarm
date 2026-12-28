@@ -6,6 +6,7 @@ mod character;
 pub use character::Fields;
 mod computers;
 mod deliver;
+mod fill;
 mod goals;
 mod list;
 mod models;
@@ -244,7 +245,7 @@ impl App {
                 (n, on) => format!("{on} of {} working", count(n, "agent")),
             };
             // The right side says it too, when it is there.
-            return head.child(name).children(self.led(0, &on_it, x, cx).map(|d| d.max_w(relative(0.4)))).children(computer).when(self.look().no_right, |d| d.child(small(&t, about).flex_none())).children(self.goal_links(cx));
+            return head.child(name).children(self.led(0, &on_it, x, cx).map(|d| d.max_w(relative(0.4)))).children(computer).when(self.look().no_right, |d| d.child(small(&t, about).flex_none())).children(self.fill(x, cx)).children(self.goal_links(cx));
         }
         let back = w.session(&x.chat).map(|c| (c.id.clone(), c.name()));
         head.when_some(back, |d, (id, title)| {
@@ -254,6 +255,7 @@ impl App {
         .child(name)
         .children(w.project(&x.project).map(|p| small(&t, p.name.clone()).flex_none()))
         .children(computer)
+        .children(self.fill(x, cx))
     }
 }
 

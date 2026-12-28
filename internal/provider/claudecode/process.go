@@ -84,6 +84,7 @@ type line struct {
 	}
 	Response struct { // control_response: it answers Swarm
 		Subtype  string
+		ID       string `json:"request_id"`
 		Error    string
 		Response json.RawMessage
 	}
@@ -111,11 +112,33 @@ type line struct {
 	} `json:"rate_limit_info"`
 	KeySource string `json:"apiKeySource"` // system init: "none" is a sign-in with a plan
 
+	// system status and compact_boundary: it makes the conversation shorter, and has done it
+	Status        string
+	CompactResult string `json:"compact_result"`
+	Compact       struct {
+		Before int64 `json:"pre_tokens"`
+	} `json:"compact_metadata"`
+	Room *room `json:"-"` // set by Swarm: the answer to askRoom
+
 	// result: the turn is over
+	Models map[string]struct {
+		Window int64 `json:"contextWindow"`
+	} `json:"modelUsage"`
 	IsError bool `json:"is_error"`
 	Result  string
 	Errors  []string
 	Queued  int `json:"queued_turn_count"`
+}
+
+// room is how Claude Code sees the window of the model. It can go by a smaller one than the model has: that is Smaller, or
+// Ahead if it only comes with the next message.
+type room struct {
+	Window   int64  `json:"maxTokens"`
+	Smaller  int64  `json:"autoWindow"`
+	Ahead    int64  `json:"autoWindowAhead"`
+	Shortens int64  `json:"autoCompactThreshold"`
+	On       bool   `json:"isAutoCompactEnabled"`
+	asked    string // which of the questions this answers
 }
 
 type usage struct {
@@ -200,7 +223,23 @@ func (p *Provider) start(s provider.Setup, from state) (*process, error) {
 		}
 		hi["hooks"] = object{"SessionStart": []object{{"matcher": "compact", "hookCallbackIds": ids}}}
 	}
-	return q, q.send(object{"type": "control_request", "request_id": "hello", "request": hi})
+	return q, q.send(object{"type": "control_request", "request_id": helloID, "request": hi})
+}
+
+// What Swarm asks.
+const helloID = "hello"
+
+// When it asks for the room: before the first message, while the model writes, and after a turn.
+const (
+	roomBefore = "room before"
+	roomWithin = "room within"
+	roomAfter  = "room after"
+)
+
+// askRoom asks how full the model may get. The answer comes as a line, without a request to the service. An older Claude
+// Code says that it does not know this.
+func (q *process) askRoom(when string) error {
+	return q.send(object{"type": "control_request", "request_id": when, "request": object{"subtype": "get_context_usage", "detail": "summary"}})
 }
 
 // hook answers one of the hooks that Claude Code asks after it made the conversation shorter. It asks all of them
@@ -367,7 +406,15 @@ func (q *process) read(out io.Reader) {
 				q.send(object{"type": "control_response", "response": object{"subtype": "error", "request_id": l.RequestID, "error": "Swarm does not do this"}})
 			}
 		case "control_response":
-			var h hello // Swarm asks nothing else
+			if l.Response.ID != helloID {
+				r := &room{asked: l.Response.ID}
+				if l.Response.Subtype == "success" {
+					json.Unmarshal(l.Response.Response, r)
+				}
+				q.pass(line{Room: r})
+				continue
+			}
+			var h hello
 			if h.err = json.Unmarshal(l.Response.Response, &h); l.Response.Subtype != "success" {
 				h.err = errors.New("Claude Code refused to start: " + l.Response.Error)
 			}
@@ -378,7 +425,7 @@ func (q *process) read(out io.Reader) {
 		case "stream_event", "assistant", "result", "rate_limit_event":
 			q.pass(l)
 		case "system":
-			if l.Subtype == "init" {
+			if l.Subtype == "init" || l.Subtype == "compact_boundary" || l.Subtype == "status" && (l.Status == "compacting" || l.CompactResult != "") {
 				q.pass(l)
 			}
 		}

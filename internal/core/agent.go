@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -68,6 +69,9 @@ func (c *Core) resume() error {
 			if _, err := t.exec("update sessions set try=? where id=?", l.next, id); err != nil {
 				return err
 			}
+		}
+		if _, err := t.exec("update sessions set context=json_remove(context,'$.shortening') where context<>'' and context->>'shortening'"); err != nil {
+			return err
 		}
 		return nil
 	})
@@ -228,6 +232,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		return err
 	}
 	var used, holds int64       // tokens; 0 while that is not known
+	looked := false             // for what the model holds
 	guess := false              // another model answered last, and this one has counted nothing
 	var state knowledge         // what the companion was told last of how things are
 	stuck := false              // it cannot get shorter before the service says that it has to
@@ -237,7 +242,29 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 	if s.Kind == wire.Companion {
 		set.Again = func(most int) string { return c.tellAgain(ctx, &anew, learned, most) }
 	}
+	hold := func() {
+		if !looked {
+			var m provider.Model
+			m, looked = c.providers.Model(ctx, s.Model)
+			holds = m.Context
+		}
+	}
+	var at int // the step that goes on
+	set.Shortens = func(x provider.Shortening) {
+		if !x.Done {
+			c.shortening(id, x.Goes)
+			return
+		}
+		by, _, _ := strings.Cut(set.Model, "/")
+		if err := c.insist(nil, id, func(t *Tx) error {
+			_, err := t.change(id, func(s *sessionRow) error { return t.shortened(s, at, by, x.Tokens) })
+			return err
+		}); err != nil && err != ErrClosed {
+			log.Printf("session %s: %v", id, err)
+		}
+	}
 	for step := s.Steps + 1; ; {
+		at = step
 		if err := c.gate(ctx, id); errors.Is(err, errClosing) {
 			return err
 		}
@@ -258,7 +285,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			hangUp()
 			set.Model, set.Effort = s.Model, s.Effort
 			h.sight = &sight{model: s.Model}
-			holds, stuck, rests = 0, false, 0
+			holds, looked, stuck, rests = 0, false, false, 0
 			var names []string // before the first step nobody has counted or answered
 			if step > 1 {
 				names = c.providers.Names(ctx, s.Model)
@@ -301,17 +328,14 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			continue
 		}
 		if failed == nil && (used > 0 || guess) && !stuck {
-			if holds == 0 {
-				m, _ := c.providers.Model(ctx, s.Model)
-				holds = m.Context
-			}
+			hold()
 			takes := used
 			if guess && holds > 0 {
 				if takes, err = c.guess(ctx, s.Session, set, h, step); err != nil {
 					return err
 				}
 			}
-			if holds > 0 && takes+tokens(news) >= holds*8/10 {
+			if holds > 0 && takes+tokens(news) >= shortensAt(holds) {
 				if gone := older(seen, news); gone > 0 {
 					if err := goes(gone, nil); err != nil {
 						return err
@@ -445,7 +469,10 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		for _, k := range reply.Calls {
 			m.Calls = append(m.Calls, wire.Call{ID: k.ID, Name: k.Name, Input: k.Input})
 		}
-		more, err := c.endStep(l, m, reply, failed, work, open, auto, started)
+		if reply.Used > 0 {
+			hold()
+		}
+		more, err := c.endStep(l, m, reply, filled(reply, holds), failed, work, open, auto, started)
 		if err != nil {
 			return err
 		}
@@ -491,7 +518,7 @@ func (o out) Restart() {
 // endStep saves the message, the session's state and the usage together, and
 // says whether the agent has more to do. If the disk refuses, it keeps the step
 // in memory and tries again. With open the agent does not end yet, but hears that first.
-func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed error, work saved, open string, auto bool, started time.Time) (more bool, err error) {
+func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, full wire.Context, failed error, work saved, open string, auto bool, started time.Time) (more bool, err error) {
 	err = c.insist(l, m.Session, func(t *Tx) error {
 		_, err := t.change(m.Session, func(s *sessionRow) error {
 			var waiting bool // a message came in while the agent was busy
@@ -513,6 +540,10 @@ func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed err
 			case !reply.More && len(reply.Calls) == 0 && !waiting:
 				s.Status = wire.Idle
 			}
+			if failed == nil && s.Model == m.Model { // or the person has chosen another one since
+				s.fills(full)
+			}
+			s.setShortening(false)
 			work.note(s)
 			more = s.Status == wire.Running
 			// What the agent had to settle was already on its way in.

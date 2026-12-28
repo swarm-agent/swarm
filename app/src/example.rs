@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use crate::state::now;
-use crate::swarm::{Ask, Automation, Call, Counts, Lead, Machine, Message, Project, Session, Usage};
+use crate::swarm::{Ask, Automation, Call, Counts, Fill, Lead, Machine, Message, Project, Session, Usage};
 use crate::world::{HOUR, Hour, World, clock};
 
 const PROJECTS: [(&str, &str, &[&str]); 5] = [
@@ -58,7 +58,7 @@ fn world(server: bool) -> World {
     for (t, (_, title, project, agents, working, min)) in THREADS.into_iter().filter(|x| x.0 == server).enumerate() {
         let chat = format!("t{t}");
         let status = |on| if on { "running" } else { "idle" }.to_string();
-        w.sessions.push(Session { id: chat.clone(), kind: "chat".into(), title: title.into(), status: status(server && t == 0), since: at - min * 60_000, updated: at - min * 60_000, lead: (t == 1).then_some(Lead { started: true, ..Default::default() }), ..Default::default() });
+        w.sessions.push(Session { id: chat.clone(), kind: "chat".into(), title: title.into(), context: fill(61_000 + 83_000 * t as i64), status: status(server && t == 0), since: at - min * 60_000, updated: at - min * 60_000, lead: (t == 1).then_some(Lead { started: true, ..Default::default() }), ..Default::default() });
         w.spent.insert(chat.clone(), agents as i64 * 730_000_000 + 410_000_000);
         for a in 0..agents {
             let id = format!("{chat}a{a}");
@@ -74,6 +74,7 @@ fn world(server: bool) -> World {
                 title: format!("{}: {}", WHAT[a % WHAT.len()], DO[(a / WHAT.len() + t) % DO.len()]),
                 status: if failed { "failed".into() } else { status(a < working) },
                 error: if failed { "The tests of this project do not start.".into() } else { String::new() },
+                context: fill(24_000 + a as i64 * 9_700 % 610_000),
                 into: "main".into(),
                 merged: if a < working || failed { String::new() } else { format!("example-{t}-{a}") },
                 asks: ASKS.iter().find(|x| (x.0, x.1, x.2) == (server, t, a)).map(|x| Ask { call: "example".into(), command: x.3.into(), why: x.4.into(), at: at - 60_000 }),
@@ -87,7 +88,7 @@ fn world(server: bool) -> World {
     let busy: Vec<_> = w.busy().into_iter().map(|(_, x)| x.asks > 0).collect();
     let waits = busy.iter().filter(|asks| **asks).count();
     w.counts = Counts { working: busy.len() - waits, waits };
-    w.sessions.push(Session { id: if server { "companion-garage" } else { "companion" }.into(), kind: "companion".into(), title: "Companion".into(), status: "idle".into(), messages: 2, since: at - 60_000, updated: at - 60_000, ..Default::default() });
+    w.sessions.push(Session { id: if server { "companion-garage" } else { "companion" }.into(), kind: "companion".into(), title: "Companion".into(), status: "idle".into(), context: fill(148_000), messages: 2, since: at - 60_000, updated: at - 60_000, ..Default::default() });
     let auto = |i: usize, name: &str, project: usize, hours: i64, every: i64, state: &str, said: &str| Automation {
         id: format!("a{i}"),
         name: name.into(),
@@ -126,6 +127,10 @@ fn world(server: bool) -> World {
     let voice = [("kind".to_string(), "voice".to_string())].into();
     w.month.push(Usage { group: voice, steps: 41, input: 96_000, output: 210_000, cost_nanos: 3_400_000_000, ..Default::default() });
     w
+}
+
+fn fill(used: i64) -> Option<Fill> {
+    Some(Fill { used, holds: 1_000_000, shortens: 800_000, shortening: false })
 }
 
 fn used(n: i64) -> Usage {

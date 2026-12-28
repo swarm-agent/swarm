@@ -213,7 +213,7 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 	if err != nil {
 		return wire.Session{}, err
 	}
-	was, waits, merged, held := s.Status, s.Waits, s.Merged, s.holds()
+	was, waits, merged, held, model := s.Status, s.Waits, s.Merged, s.holds(), s.Model
 	chat, asked := s.Chat, s.asking.waits() != nil
 	stopped := false
 	s.spend(t.now)
@@ -248,11 +248,18 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 	}
 	if s.Status != wire.Running {
 		s.Rests, s.asking, s.queued = 0, nil, false
+		s.setShortening(false)
+	}
+	if s.Model != model { // what the old one counted says nothing of the new one
+		s.Context = nil
 	}
 	s.Asks = s.asking.waits()
 	t.moved = t.moved || s.Status != was || s.Chat != chat || (s.Asks != nil) != asked
 	t.freed = t.freed || held && !s.holds()
-	settles, asks, lead := "", "", ""
+	settles, asks, lead, context := "", "", "", ""
+	if s.Context != nil {
+		context = asJSON(s.Context)
+	}
 	if s.Lead != nil {
 		b, err := json.Marshal(s.Lead)
 		if err != nil {
@@ -275,8 +282,8 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		settles = string(b)
 	}
 	// The cost is what the steps say, also those that f has just counted.
-	if err := t.row("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,tries=?,asks=?,since=?,thinking=?,commands=?,waiting=?,counted=?,queued=?,late=?,follows=?,lead=?,news=?,halted=? where id=? returning cost,unpriced",
-		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, s.Tries && s.Rests > 0, asks, s.Since, s.Spent.Thinking, s.Spent.Commands, s.Spent.Waiting, s.counted, s.queued, s.Late, s.follows, lead, s.News, s.halted, id).Scan(&s.Cost, &s.Unpriced); err != nil {
+	if err := t.row("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,tries=?,asks=?,since=?,thinking=?,commands=?,waiting=?,counted=?,queued=?,late=?,follows=?,lead=?,news=?,halted=?,context=? where id=? returning cost,unpriced",
+		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, s.Tries && s.Rests > 0, asks, s.Since, s.Spent.Thinking, s.Spent.Commands, s.Spent.Waiting, s.counted, s.queued, s.Late, s.follows, lead, s.News, s.halted, context, id).Scan(&s.Cost, &s.Unpriced); err != nil {
 		return wire.Session{}, err
 	}
 	if err := t.event(wire.Event{Session: &s.Session}); err != nil {

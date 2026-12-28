@@ -60,9 +60,31 @@ type Session struct {
 	Minutes     int    `json:"minutes,omitempty"`  // of a task, or a chat that the companion began: who began it is told when it works for longer
 	Late        bool   `json:"late,omitempty"`     // that was done
 	News        int    `json:"news,omitempty"`     // of the companion: the number of its last message that is for the person
-	Created     int64  `json:"created"`            // milliseconds since 1970, like every time here
-	Updated     int64  `json:"updated"`
+	// Context is how full its model is. It is missing while nothing of that is known, also right after a change of the model.
+	Context *Context `json:"context,omitempty"`
+	Created int64    `json:"created"` // milliseconds since 1970, like every time here
+	Updated int64    `json:"updated"`
 }
+
+// Context is how full the model of a session is, in tokens. What is not known is missing.
+type Context struct {
+	Used       int64 `json:"used,omitempty"`       // what the conversation took after the last answer
+	Holds      int64 `json:"holds,omitempty"`      // what the model holds
+	Shortens   int64 `json:"shortens,omitempty"`   // from how many on the conversation is made shorter
+	Shortening bool  `json:"shortening,omitempty"` // that happens now
+}
+
+// Shortened says that the model got the beginning of a conversation in short from a step on. There is one for each such step.
+type Shortened struct {
+	Session string `json:"session"`
+	Step    int    `json:"step"` // the first answer after it
+	At      int64  `json:"at"`
+	By      string `json:"by"`               // BySwarm, or the provider that did it by itself, such as "claude"
+	Tokens  int64  `json:"tokens,omitempty"` // that the conversation had before; missing if that is not known
+}
+
+// BySwarm is who made a conversation shorter if no provider did.
+const BySwarm = "swarm"
 
 // Lead says what the companion has to do with a chat.
 type Lead struct {
@@ -334,6 +356,7 @@ type Event struct {
 	Session     *Session     `json:"session,omitempty"`
 	Message     *Message     `json:"message,omitempty"`
 	Step        *Step        `json:"step,omitempty"`
+	Shortened   *Shortened   `json:"shortened,omitempty"`
 	Setting     *Setting     `json:"setting,omitempty"`
 	Project     *Project     `json:"project,omitempty"`
 	Environment *Environment `json:"environment,omitempty"`

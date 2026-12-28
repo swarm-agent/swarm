@@ -43,9 +43,10 @@ enum Line {
 }
 
 /// 200000 as people say it.
-fn tokens(n: i64) -> String {
+pub fn tokens(n: i64) -> String {
     match n {
         0 => String::new(),
+        1..1000 => n.to_string(),
         1..1_000_000 => format!("{}k", n / 1000),
         _ if n % 1_000_000 < 100_000 => format!("{}M", n / 1_000_000),
         _ => format!("{:.1}M", n as f64 / 1e6),

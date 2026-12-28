@@ -330,6 +330,22 @@ create table joins(
 ) without rowid;
 `, `
 alter table joined add column name text not null default ''; -- what the person calls that companion
+`, `
+-- How full the model is, as JSON: see wire.Context. Of what was there before, only what the last answer counted is known.
+alter table sessions add column context text not null default '';
+update sessions set context=json_object('used',(select used from steps where session=sessions.id and n=sessions.steps)) where exists(
+	select 1 from steps t where t.session=sessions.id and t.n=sessions.steps and t.used>0 and t.result='ok' and t.model=sessions.model)
+	and not exists(select 1 from shorter h where h.session=sessions.id and h.made>sessions.steps);
+-- Where the model got the beginning of a conversation in short, for the person to see: by Swarm (as in shorter), or by the provider.
+create table shortened(
+	session text not null,
+	step integer not null, -- the first one after it
+	at integer not null,
+	by text not null,
+	tokens integer not null, -- before it; 0: not known
+	primary key(session, step)
+) without rowid;
+insert into shortened select session, made, max(at), 'swarm', 0 from shorter group by session, made;
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

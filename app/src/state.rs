@@ -213,6 +213,8 @@ pub struct Swarm {
     pub running: bool,
     /// Without a gap up to the newest one that is known. The older ones come when the person scrolls up to them.
     pub messages: Vec<Message>,
+    /// Where the open one was compacted, the first one first.
+    pub shortened: Vec<Shortened>,
     /// Older ones are on their way.
     older: bool,
     /// The last ones of the companion while something else is open: they are there also if its computer does not answer.
@@ -320,6 +322,7 @@ impl Swarm {
             open: String::new(),
             before: String::new(),
             running: false,
+            shortened: vec![],
             messages: vec![],
             older: false,
             kept: vec![],
@@ -585,7 +588,7 @@ impl Swarm {
         self.goal_problem.clear();
         self.running = self.world().session(id).is_some_and(|s| s.runs());
         self.problem = self.world().session(id).map(|s| s.problem()).unwrap_or_default();
-        (self.messages, self.written, self.sending) = (vec![], vec![], None);
+        (self.messages, self.shortened, self.written, self.sending) = (vec![], vec![], vec![], None);
         self.older = false;
         if self.is_companion(id) {
             self.messages = self.kept.clone();
@@ -596,6 +599,7 @@ impl Swarm {
             self.messages = self.world().session(id).map(|s| crate::example::messages(self.world(), s)).unwrap_or_default();
         }
         self.read_messages(cx);
+        self.read_shortened(cx);
         cx.emit(Told::End);
         cx.notify();
     }
@@ -727,6 +731,7 @@ impl Swarm {
         }
         self.look_for_threads(cx);
         self.read_messages(cx);
+        self.read_shortened(cx);
         self.read_voiced(cx);
     }
 
@@ -848,6 +853,9 @@ impl Swarm {
                 if ended {
                     self.read_messages(cx);
                 }
+            }
+            if let Some(m) = e.shortened {
+                self.mark_shortened(m);
             }
             if let Some(m) = e.message {
                 if self.is_companion(&m.session) {
@@ -1121,6 +1129,27 @@ impl Swarm {
             }
             s.find_cards();
         });
+    }
+
+    /// Swarm tells of new ones with the stream. An older one knows of none.
+    fn read_shortened(&mut self, cx: &mut Context<Self>) {
+        if self.open.is_empty() || self.example.is_some() {
+            return;
+        }
+        let open = self.open.clone();
+        self.ask(cx, move |api| api.shortened(&open), |s, got, _| {
+            for m in got.unwrap_or_default() {
+                s.mark_shortened(m);
+            }
+        });
+    }
+
+    fn mark_shortened(&mut self, m: Shortened) {
+        if m.session == self.open && self.example.is_none() {
+            self.shortened.retain(|o| o.step != m.step);
+            self.shortened.push(m);
+            self.shortened.sort_by_key(|m| m.step);
+        }
     }
 
     /// The number of the first message that is there, if older ones are not.

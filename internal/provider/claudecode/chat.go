@@ -27,7 +27,16 @@ type chat struct {
 	until   time.Time // when the limit that was hit ends
 	paid    string    // see provider.Reply
 	beyond  bool      // the plan is used up, and it goes on for money
+	// How many tokens the model holds, and from how many on Claude Code makes the conversation shorter; 0 while that is not known.
+	holds, shortens int64
+	asks            int // so many times more it is asked for the second with a message of the model
+	shortening      bool
 }
+
+const (
+	mostAsks = 5                      // in a turn, as it costs Claude Code a few milliseconds
+	roomTime = 500 * time.Millisecond // an answer takes about 5 ms; one that takes longer comes with the next step or never
+)
 
 // state finds a finished step in Claude Code's own copy.
 type state struct {
@@ -48,8 +57,10 @@ func (p *Provider) Open(_ context.Context, s provider.Setup) (provider.Chat, err
 }
 
 func (c *chat) start(from state, unsaid []provider.Message) (err error) {
-	c.unsaid, c.fresh, c.resumed = unsaid, true, from.At != ""
-	c.proc, err = c.p.start(c.setup, from)
+	c.unsaid, c.fresh, c.resumed, c.asks = unsaid, true, from.At != "", mostAsks
+	if c.proc, err = c.p.start(c.setup, from); err == nil {
+		c.proc.askRoom(roomBefore) // it still goes by the whole window then. This fails only when the program is gone
+	}
 	return err
 }
 
@@ -113,16 +124,25 @@ func (c *chat) step(ctx context.Context, news []provider.Message, out provider.O
 		r.Usage.CacheWrite += u.CacheWrite
 		r.Usage.CacheWriteLong += u.CacheWriteLong
 		r.Usage.Output += u.Output
+		r.Used = u.Input + u.Output // the last message had all of the conversation
 		used = usage{}
 	}
 	defer func() {
+		c.shorter(provider.Shortening{})
 		count() // a reply that is cut off costs too
+		if r.Holds, r.Shortens = c.holds, c.shortens; err != nil {
+			r.Used = 0 // the service did not say all that it wrote
+		}
 		r.Seller, r.Paid = seller, c.paid
 		if c.beyond {
 			r.Paid = wire.Money
 		}
 	}()
 	for l := range c.proc.lines {
+		if l.Room != nil {
+			c.sees(*l.Room)
+			continue
+		}
 		switch l.Type {
 		case "stream_event":
 			switch e := l.Event; e.Type {
@@ -134,6 +154,10 @@ func (c *chat) step(ctx context.Context, news []provider.Message, out provider.O
 				count()
 				// Calls of a message before this one were answered by Claude Code itself.
 				writing, used, r.Calls, r.Model = true, l.Event.Message.Usage, nil, l.Event.Message.Model
+				if c.asks > 0 || c.shortens > 0 && used.Input+used.CacheRead+used.CacheWrite >= c.shortens {
+					c.asks--
+					c.proc.askRoom(roomWithin)
+				}
 			case "content_block_start":
 				if e.ContentBlock.Type == "text" && wrote[0] {
 					out.Text("\n\n")
@@ -172,17 +196,25 @@ func (c *chat) step(ctx context.Context, news []provider.Message, out provider.O
 				}
 			}
 		case "system":
-			if l.Subtype == "init" {
+			switch l.Subtype {
+			case "init":
 				if c.paid = wire.Money; l.KeySource == "none" {
 					c.paid = wire.Plan
 				}
+			case "status":
+				c.shorter(provider.Shortening{Goes: l.Status == "compacting"})
+			case "compact_boundary":
+				c.asks = mostAsks // it can go by another window from now on
+				c.shorter(provider.Shortening{Done: true, Tokens: l.Compact.Before})
 			}
 		case "rate_limit_event":
-			c.beyond = l.Limits.IsUsingOverage
-			if l.Limits.Status == "rejected" {
-				c.until = time.Unix(l.Limits.ResetsAt, 0)
-			}
+			c.limit(l)
 		case "result":
+			for name, m := range l.Models {
+				if plain(name) == plain(r.Model) && m.Window > 0 {
+					c.holds = m.Window
+				}
+			}
 			if l.IsError {
 				if resumed && at.At == "" && failure == "" && l.Subtype == "error_during_execution" {
 					return r, errLost
@@ -190,7 +222,9 @@ func (c *chat) step(ctx context.Context, news []provider.Message, out provider.O
 				return r, c.failed(failure, l)
 			}
 			r.Calls = nil // Claude Code has answered them itself
-			r.More = l.Queued > 0
+			if r.More = l.Queued > 0; !r.More && c.shortens == 0 {
+				c.askAfter()
+			}
 			if at.At != "" {
 				r.State, _ = json.Marshal(at)
 			}
@@ -208,6 +242,61 @@ func (c *chat) step(ctx context.Context, news []provider.Message, out provider.O
 		}
 	}
 	return r, c.proc.why()
+}
+
+// sees takes what Claude Code says of the window. In the first turn of a process it can still go by the whole window in what it
+// says, and by a smaller one when it makes the conversation shorter a moment later (seen with 2.1.358). So from how many tokens
+// on it does that counts only if it names the smaller one, or after the turn.
+func (c *chat) sees(r room) {
+	if c.holds == 0 && r.Smaller == 0 {
+		c.holds = r.Window
+	}
+	if r.On && r.Ahead == 0 && (r.Smaller > 0 || r.asked == roomAfter) {
+		c.shortens, c.asks = r.Shortens, 0
+	}
+}
+
+// askAfter asks for it once a turn is over, when nothing else is to come.
+func (c *chat) askAfter() {
+	if c.proc.askRoom(roomAfter) != nil {
+		return
+	}
+	late := time.After(roomTime)
+	for {
+		select {
+		case l, ok := <-c.proc.lines:
+			if !ok {
+				return
+			}
+			if l.Type == "rate_limit_event" {
+				c.limit(l)
+			}
+			if l.Room != nil {
+				if c.sees(*l.Room); l.Room.asked == roomAfter {
+					return
+				}
+			}
+		case <-late:
+			return
+		}
+	}
+}
+
+func (c *chat) limit(l line) {
+	c.beyond = l.Limits.IsUsingOverage
+	if l.Limits.Status == "rejected" {
+		c.until = time.Unix(l.Limits.ResetsAt, 0)
+	}
+}
+
+// shorter tells Swarm that the conversation gets shorter, or no longer does.
+func (c *chat) shorter(s provider.Shortening) {
+	if s.Goes == c.shortening && !s.Done {
+		return
+	}
+	if c.shortening = s.Goes; c.setup.Shortens != nil {
+		c.setup.Shortens(s)
+	}
 }
 
 func (c *chat) has(tool string) bool {

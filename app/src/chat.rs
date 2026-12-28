@@ -9,7 +9,7 @@ use crate::kit::*;
 use crate::reading::{Older, Part};
 use crate::select::{BUBBLE, Kind, words};
 use crate::state::{Live, Swarm};
-use crate::swarm::{Call, Message};
+use crate::swarm::{Call, Message, Shortened};
 use crate::talk::To;
 use crate::text_input::{Copy, Paste, SelectAll};
 
@@ -157,6 +157,9 @@ impl Swarm {
         if self.world().session(&self.open).is_some_and(|x| x.asks.is_some()) {
             return Some("Waits for your OK, below".into());
         }
+        if self.world().session(&self.open).and_then(|x| x.context).is_some_and(|c| c.shortening) {
+            return Some("Compacting the conversation".into());
+        }
         if self.turn.woken && self.world().session(&self.open).is_some_and(|x| x.is_companion()) {
             return Some("Working".into());
         }
@@ -209,10 +212,21 @@ impl App {
                 parts.push((Part::Passing, self.whose_line(x, cx).into_any_element()));
             }
         }
+        // Those before the first message that is there come with the older ones.
+        let first = s.messages.first().filter(|_| begins.is_some()).map_or(0, |m| m.step);
+        let mut marks = s.shortened.iter().filter(|m| m.step > first).peekable();
+        let mark = |m: &Shortened| (Part::Shortened(m.step), self.shortened(m, cx).into_any_element());
         for (i, m) in s.messages.iter().enumerate().filter(|(_, m)| !hidden.contains(&m.n)) {
             // What was said while this is being written comes after it.
             while let Some(l) = lives.next_if(|l| l.step < m.step) {
+                while let Some(x) = marks.next_if(|x| x.step <= l.step) {
+                    parts.push(mark(x));
+                }
                 parts.push(written(l));
+            }
+            // It was done after what the person had said for this step, and before the answer.
+            while let Some(x) = marks.next_if(|x| x.step < m.step || x.step == m.step && m.role == "assistant") {
+                parts.push(mark(x));
             }
             match m.role.as_str() {
                 "user" => {
@@ -273,7 +287,13 @@ impl App {
                 _ => {}
             }
         }
-        parts.extend(lives.map(written));
+        for l in lives {
+            while let Some(x) = marks.next_if(|x| x.step <= l.step) {
+                parts.push(mark(x));
+            }
+            parts.push(written(l));
+        }
+        parts.extend(marks.map(mark));
         // A stop comes after all that was said.
         if let Some(x) = s.world().session(&s.open).filter(|x| x.is_held()) {
             parts.push((Part::Whose, self.whose_line(x, cx).into_any_element()));

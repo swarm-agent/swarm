@@ -40,6 +40,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/automations`, `POST /v1/automations` `{name, note, chat, same, project, folder, environment, after, wait, at, every, days, until, most}`, `PATCH /v1/automations/{id}`, `DELETE /v1/automations/{id}` | work that starts by itself; `every` is in milliseconds, 0 means once, and `days` are such as `mon`. With `after` it starts after work went into a project; see [Automations](#automations) and `wire.Automation` |
 | `POST /v1/automations/{id}/run`, `GET /v1/automations/{id}/runs` | start a run now; the newest 50 runs, as sessions |
 | `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value. `orchestrator` and `tasks` are `{model, effort}` for new chats and new tasks, `{}` leaves the choice to Swarm; `provider` is the name of the [provider in use](providers.md#the-provider-in-use): a `PUT` empties `orchestrator`, `tasks` and `checks`, and says no if that one is not ready or a command of an agent asks; `remembered` is the list of what every chat knows; `permissions` is `"auto"` or `"bypass"`, and `checks` is the model that looks at commands, see [agents.md](agents.md); `dev` is [dev mode](#dev-mode); `hear` and `speak` are for [voice](#hearing-and-speaking); `companion_name` is [what the companion is called](#the-companion); `pinned:` with the ID of a chat behind it is `true` while the person has that chat pinned, and `false` or missing if not. Swarm only keeps that one, so an older one does too. A client may keep its own under its name |
+| `GET /v1/sessions/{id}/shortened` | where the model got the conversation in short, as `shortened`, oldest first; see [How full the model is](#how-full-the-model-is) |
 | `GET /v1/sessions/{id}/steps?after=0&limit=200` | the finished steps of a session with a number above `after`: model, time, tokens, cost |
 | `GET /v1/usage?since=0&by=day,served` | totals of finished steps, and `seq`, the number to follow from; see [Usage and cost](#usage-and-cost). With `session`, `project` or `chat` only those; a chat comes with its tasks |
 | `GET /v1/prices` | the price list: for each seller its models with their prices in dollars for a million tokens, the page they are from and the day they were read |
@@ -250,10 +251,12 @@ Each `data` line is one update. Apply `text` first, then `events`.
     model), `commands` (and other tools) and `waiting` (for the person, the plan, a command that has not begun, its work to go
     in, or Swarm to be there again). Together they are its whole time. An event counts up to that event, an answer to a request up
     to now. What was before Swarm counted this is missing.
+    `context` is [how full its model is](#how-full-the-model-is).
   - `message`: a finished message without its text. If your live copy has the
     same `step` and `try` and as many bytes as `text_bytes` and `think_bytes`,
     it is the message. If not, get it with `after=n-1&limit=1`.
   - `step`: a finished step with its tokens and cost, once, when it ends.
+  - `shortened`: the model got the conversation in short, right now; see [How full the model is](#how-full-the-model-is).
   - `project`, `environment` or `automation`: the card or automation as it is now.
   - `gone`: the `kind` and `id` of a project, environment or automation that was removed.
   - `setting`: the new value.
@@ -264,6 +267,25 @@ Each `data` line is one update. Apply `text` first, then `events`.
   everything again and go on from this update's `id`.
 
 Show messages by `step`, then `n`.
+
+## How full the model is
+
+`context` of a session has these, in tokens. What is not known is missing: show that as not known, and not as zero.
+
+- `used`: what the conversation took after the last answer. It is missing before the first answer of a model, so also after another one was
+  chosen, right after the conversation was made shorter, and if the model does not count.
+- `holds`: what the model holds. Before its first answer, the `context` of the model in `GET /v1/providers` can say it.
+- `shortens`: from about how many on the conversation is made shorter (compacted), by Swarm or by the provider itself. This can be far below `holds`.
+- `shortening`: that happens now.
+
+A session comes with each change of it, so also with each finished step. Without any of these there is no `context`.
+
+    GET /v1/sessions/{id}/shortened
+    {"shortened": [{"session": "s…", "step": 41, "at": 1798451885179, "by": "claude", "tokens": 390019}]}
+
+From the answer of that `step` on, the model has what was before in short. There is at most one for each step. `by` is `swarm`, or the provider that did it by itself.
+`tokens` is what the conversation had before, if that is known. What Claude Code did before Swarm noted this is missing. The messages always stay whole:
+[providers.md](providers.md#a-conversation-that-gets-too-long) says what the model gets.
 
 ## Usage and cost
 

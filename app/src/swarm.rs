@@ -187,8 +187,35 @@ pub struct Session {
     pub updated: i64,
     /// Of the companion: the number of its last message that is for the person.
     pub news: i64,
+    /// How full its model is. None while nothing of that is known, and from an older Swarm.
+    pub context: Option<Fill>,
     /// Of a thread: what the companion has to do with it.
     pub lead: Option<Lead>,
+}
+
+/// How full a model is, in tokens. 0 is not known.
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(default)]
+pub struct Fill {
+    /// What the conversation took after the last answer.
+    pub used: i64,
+    pub holds: i64,
+    /// From how many on the conversation is compacted.
+    pub shortens: i64,
+    /// That happens now.
+    pub shortening: bool,
+}
+
+/// The model got all that was before the answer of this step in short.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Shortened {
+    pub session: String,
+    pub step: i64,
+    /// "swarm", or the provider that did it by itself.
+    pub by: String,
+    /// What the conversation had before, or 0.
+    pub tokens: i64,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -453,6 +480,7 @@ pub struct Event {
     pub session: Option<Session>,
     pub message: Option<Message>,
     pub step: Option<Value>,
+    pub shortened: Option<Shortened>,
     pub project: Option<Project>,
     pub automation: Option<Automation>,
     pub goal: Option<Goal>,
@@ -817,6 +845,11 @@ impl Api {
 
     fn some_messages(&self, session: &str, after: i64, limit: i64) -> Result<Vec<Message>, String> {
         self.field(&format!("/sessions/{session}/messages?after={after}&limit={limit}"), "messages")
+    }
+
+    /// Where the conversation was compacted.
+    pub fn shortened(&self, session: &str) -> Result<Vec<Shortened>, String> {
+        self.field(&format!("/sessions/{session}/shortened"), "shortened")
     }
 
     /// The last ones up to this number, and with `on` all after it too. They begin where nothing is torn apart, so there

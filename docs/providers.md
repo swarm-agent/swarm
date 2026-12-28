@@ -102,6 +102,19 @@ conversation, waits until `Until`, or a little longer each time, and makes the s
 takes after a step. Both are 0 if that is not known, and `Context` also if the provider makes room by itself, as Claude Code
 does. `Set.Model` gives the first, and `used` in the table `steps` has the second.
 
+**What the person sees of it** is [`context`](api.md#how-full-the-model-is) of the session, from `internal/core/full.go`. A provider that makes room by itself
+says it with `Reply.Holds` and `Reply.Shortens`, from which Swarm does nothing else, and calls `Setup.Shortens` when it begins to make the conversation shorter, and when it has.
+The table `shortened` keeps where that was, also for Swarm's own way. Leave out what the provider does not know for certain.
+
+Of Claude Code this is known (looked at with 2.1.358):
+
+- Taken: what the service counted for the last message. It comes with each step.
+- What the model holds: `contextWindow` in the `result` of a turn, and before that the answer to the request `get_context_usage`, if it does not go by a smaller window.
+- From where on it compacts: also from `get_context_usage`. It can go by a smaller window than the model has, such as 400,000 of 1,000,000, and decides that while the first
+  turn runs: until then it names a number that is wrong later. So Swarm takes one only if the smaller window is named with it, or after the turn. During the first turn it can be unknown.
+- That it compacts, and has: the `system` lines `status` with `compacting`, and `compact_boundary` with the tokens before. How far it has come nobody says.
+- An older Claude Code may not know `get_context_usage`. Then where it compacts stays unknown, and what the model holds is known after the first turn.
+
 ## A conversation that gets too long
 
 `internal/core/shorter.go` makes it shorter for the model. It is the same for tasks and chats and for every provider that gives `Used` with a
