@@ -56,6 +56,7 @@ impl App {
             Some(x) if x.is_agent() => "Say something to this agent",
             Some(x) if x.is_companion() => &format!("Say something to {}", s.world().companion_called()),
             Some(_) => "Reply, or ask for more",
+            None if self.companion.awaited => "Say something to your companion",
             None => "Say what you want done, in any project",
         };
         let hint = hint.to_string();
@@ -80,6 +81,7 @@ impl App {
             Page::Character => self.character_page(space, cx),
             Page::Automations => self.automations(cx),
             Page::Now => self.now_page(cx),
+            Page::Thread if self.companion.awaited => self.companion_start(space, cx),
             Page::Thread if new => self.start(space, cx),
             Page::Thread if s.is_unused() && s.problem.is_empty() => self.companion_start(space, cx),
             Page::Thread => self.thread(space, cx),

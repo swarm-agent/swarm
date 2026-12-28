@@ -94,7 +94,7 @@ impl App {
             .hover(move |s| s.bg(t.hover))
             .child(div().w(px(14.)).text_center().text_color(t.accent).font_weight(FontWeight::BOLD).child("+"))
             .child(div().flex_1().child("New thread"))
-            .when(self.page == Page::Thread && self.swarm.read(cx).open.is_empty(), |d| d.bg(t.pick))
+            .when(self.page == Page::Thread && !self.companion.awaited && self.swarm.read(cx).open.is_empty(), |d| d.bg(t.pick))
             .child(small(&t, if cfg!(target_os = "macos") { "⌘N" } else { "Ctrl N" }))
             .on_click(cx.listener(|a, _, window, cx| a.new_thread(window, cx)))
     }

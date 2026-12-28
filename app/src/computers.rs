@@ -152,6 +152,11 @@ impl Computers {
         self.live(cx).fold(Counts::default(), |all, (_, w)| Counts { working: all.working + w.counts.working, waits: all.waits + w.counts.waits })
     }
 
+    /// In how many threads of a companion something works.
+    pub fn led(&self, cx: &App) -> usize {
+        self.live(cx).map(|(_, w)| w.led()).sum()
+    }
+
     pub fn goals_waiting(&self, cx: &App) -> usize {
         self.live(cx).map(|(_, w)| w.goals_waiting()).sum()
     }

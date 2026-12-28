@@ -6,7 +6,7 @@ use gpui::{AnyElement, Context, Div, EntityInputHandler, Focusable, KeyDownEvent
 use crate::app::App;
 use crate::home::NARROW;
 use crate::kit::*;
-use crate::reading::Part;
+use crate::reading::{Older, Part};
 use crate::select::{BUBBLE, Kind, words};
 use crate::state::{Live, Swarm};
 use crate::swarm::{Call, Message};
@@ -201,6 +201,14 @@ impl App {
         let mut stopped = 0; // many can be stopped at once, and that is one line
         let hidden = s.hidden();
         let called = s.world().companion_called();
+        let begins = s.begins();
+        if let Some(first) = begins {
+            parts.push((Part::Passing, small(&t, "Older messages come when you scroll up").into_any_element()));
+            // It belongs to one of those, and is there with it later.
+            if let Some(x) = s.world().session(&s.open).filter(|x| x.taken().is_some_and(|n| n < first) && !x.is_held()) {
+                parts.push((Part::Passing, self.whose_line(x, cx).into_any_element()));
+            }
+        }
         for (i, m) in s.messages.iter().enumerate().filter(|(_, m)| !hidden.contains(&m.n)) {
             // What was said while this is being written comes after it.
             while let Some(l) = lives.next_if(|l| l.step < m.step) {
@@ -287,6 +295,8 @@ impl App {
             let shown = self.cards(cx).into_any_element();
             parts.insert(at, (Part::Cards, shown));
         }
+        let on = self.swarm.clone();
+        let older = begins.map(|_| Box::new(move |cx: &mut gpui::App| on.update(cx, |s, cx| s.read_older(cx))) as Older);
         // After a click there it has the keys, to copy. Writing goes on in the box.
         div()
             .key_context(if self.has_space(cx) { "Composer Conversation Voiced" } else { "Composer Conversation" })
@@ -313,7 +323,7 @@ impl App {
                     a.input.update(cx, |i, cx| i.replace_text_in_range(None, c, window, cx));
                 }
             }))
-            .child(self.reading.show(parts, self.focus.clone()))
+            .child(self.reading.show(parts, self.focus.clone(), older))
     }
 
     /// The box to write in, with the model and where the words go.

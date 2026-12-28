@@ -211,7 +211,12 @@ pub struct Swarm {
     /// What was open before an example was shown.
     before: String,
     pub running: bool,
+    /// Without a gap up to the newest one that is known. The older ones come when the person scrolls up to them.
     pub messages: Vec<Message>,
+    /// Older ones are on their way.
+    older: bool,
+    /// The last ones of the companion while something else is open: they are there also if its computer does not answer.
+    kept: Vec<Message>,
     /// What was sent and is not among the messages yet.
     pub sending: Option<String>,
     /// The thread in voice mode, also while another one is open, and the newest message that is read there.
@@ -314,6 +319,8 @@ impl Swarm {
             before: String::new(),
             running: false,
             messages: vec![],
+            older: false,
+            kept: vec![],
             sending: None, voiced: None,
             turn: Turn::NONE,
             voiced_turn: Turn::NONE,
@@ -563,12 +570,28 @@ impl Swarm {
     }
 
     fn go_to(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.example.is_none() && !self.messages.is_empty() && self.is_companion(&self.open) {
+            self.kept = std::mem::take(&mut self.messages);
+            self.kept.sort_by_key(|m| m.n);
+            let mut last = self.kept.split_off(self.kept.len().saturating_sub(PAGE as usize));
+            // Without a good place to begin all of them stay.
+            if self.kept.is_empty() || begin_whole(&mut last, true) {
+                self.kept = last;
+            } else {
+                self.kept.append(&mut last);
+            }
+        }
         self.open = id.to_string();
         self.model_problem.clear();
         self.goal_problem.clear();
         self.running = self.world().session(id).is_some_and(|s| s.runs());
         self.problem = self.world().session(id).map(|s| s.problem()).unwrap_or_default();
         (self.messages, self.written, self.sending) = (vec![], vec![], None);
+        self.older = false;
+        if self.is_companion(id) {
+            self.messages = self.kept.clone();
+            self.messages.sort_by_key(|m| (m.step, m.n));
+        }
         (self.cards, self.cards_from) = (vec![], String::new());
         if self.example.is_some() {
             self.messages = self.world().session(id).map(|s| crate::example::messages(self.world(), s)).unwrap_or_default();
@@ -1014,9 +1037,17 @@ impl Swarm {
         if self.open.is_empty() || self.example.is_some() {
             return;
         }
-        let (open, after) = (self.open.clone(), self.messages.iter().map(|m| m.n).max().unwrap_or(0));
-        let asked = open.clone();
-        self.ask(cx, move |api| api.messages(&asked, after), move |s, got, cx| {
+        let (open, after) = (self.open.clone(), self.messages.iter().map(|m| m.n).max());
+        let (asked, of_companion) = (open.clone(), self.is_companion(&open));
+        // Setting up looks at all that was said.
+        let (whole, end) = (self.first, self.world.session(&open).map(|x| x.messages));
+        let read = move |api: Api| match (after, end) {
+            (Some(n), _) => api.messages(&asked, n),
+            (None, _) if whole => api.messages(&asked, 0),
+            (None, Some(end)) => api.last_messages(&asked, end, true, of_companion),
+            (None, None) => api.last_messages(&asked, api.session(&asked)?.messages, true, of_companion),
+        };
+        self.ask(cx, read, move |s, got, cx| {
             // Something else was opened in the meantime.
             if s.open != open || s.example.is_some() {
                 return;
@@ -1048,6 +1079,41 @@ impl Swarm {
                 s.written.clear();
             }
             s.find_cards();
+        });
+    }
+
+    /// The number of the first message that is there, if older ones are not.
+    pub fn begins(&self) -> Option<i64> {
+        self.messages.iter().map(|m| m.n).min().filter(|n| *n > 1 && self.example.is_none())
+    }
+
+    /// Reads those before the first one. If that fails it is tried again soon, while somebody is still there.
+    pub fn read_older(&mut self, cx: &mut Context<Self>) {
+        let Some(first) = self.begins().filter(|_| !self.older && self.is_up()) else { return };
+        self.older = true;
+        let (open, of_companion) = (self.open.clone(), self.is_companion(&self.open));
+        let asked = open.clone();
+        self.ask(cx, move |api| api.last_messages(&asked, first - 1, false, of_companion), move |s, got, cx| {
+            if s.open != open || s.begins() != Some(first) {
+                return;
+            }
+            if let Ok(more) = got {
+                s.older = false;
+                s.messages.extend(more);
+                s.messages.sort_by_key(|m| (m.step, m.n));
+                s.find_cards();
+                return;
+            }
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_secs(3)).await;
+                let _ = this.update(cx, |s, cx| {
+                    if s.open == open && s.begins() == Some(first) {
+                        s.older = false;
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
         });
     }
 
@@ -1434,7 +1500,9 @@ impl Swarm {
             Some(u) if u.text == text => u.key,
             _ => format!("app-{}-{}", std::process::id(), now()),
         };
-        let after = if here { self.messages.iter().map(|m| m.n).max().unwrap_or(0) } else { self.world.session(&open).map_or(0, |x| x.messages) };
+        // If it was only just opened, its messages can still be on their way.
+        let read = self.messages.iter().map(|m| m.n).max().filter(|_| here).unwrap_or(0);
+        let after = read.max(self.world.session(&open).map_or(0, |x| x.messages));
         let (to, words, same) = (open.clone(), text.clone(), key.clone());
         self.ask(
             cx,

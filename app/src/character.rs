@@ -114,7 +114,7 @@ impl Character {
 impl App {
     /// Whose character it is.
     pub fn character_on(&self, cx: &gpui::App) -> Entity<Swarm> {
-        self.companion(cx).map_or_else(|| self.all.best(self.known.threads.as_deref(), cx).clone(), |(on, _)| on)
+        self.companion_on(cx).clone()
     }
 
     /// What Swarm keeps, if that is known.

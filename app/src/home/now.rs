@@ -76,6 +76,12 @@ impl World {
         list
     }
 
+    /// Threads that the companion began and the person did not take over, in which the Orchestrator or an agent works.
+    pub fn led(&self) -> usize {
+        let own = self.sessions.iter().filter(|s| s.is_led() && s.taken().is_none());
+        own.filter(|s| s.state() == State::Working || self.working(|a| a.chat == s.id) > 0).count()
+    }
+
     pub fn failed_today(&self) -> usize {
         self.sessions.iter().filter(|s| s.is_agent() && s.state() == State::Failed && s.since >= crate::world::clock(now()).1).count()
     }

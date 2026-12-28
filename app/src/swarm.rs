@@ -766,8 +766,34 @@ impl Api {
         self.field(&format!("/usage?since={since}&by={by}"), "usage")
     }
 
+    /// All after this number, however many there are.
     pub fn messages(&self, session: &str, after: i64) -> Result<Vec<Message>, String> {
-        self.field(&format!("/sessions/{session}/messages?after={after}&limit=1000"), "messages")
+        let mut all = self.some_messages(session, after, MOST)?;
+        let mut got = all.len() as i64;
+        while got == MOST {
+            let more = self.some_messages(session, all.last().map_or(0, |m| m.n), MOST)?;
+            got = more.len() as i64;
+            all.extend(more);
+        }
+        Ok(all)
+    }
+
+    fn some_messages(&self, session: &str, after: i64, limit: i64) -> Result<Vec<Message>, String> {
+        self.field(&format!("/sessions/{session}/messages?after={after}&limit={limit}"), "messages")
+    }
+
+    /// The last ones up to this number, and with `on` all after it too. They begin where nothing is torn apart, so there
+    /// can be some more or less of them than `PAGE`. Swarm numbers the messages of a session from 1 on without a gap.
+    pub fn last_messages(&self, session: &str, end: i64, on: bool, of_companion: bool) -> Result<Vec<Message>, String> {
+        let mut from = (end - PAGE).max(0);
+        let mut all = if on { self.messages(session, from)? } else { self.some_messages(session, from, end - from)? };
+        while from > 0 && !begin_whole(&mut all, of_companion) && end - from < MOST {
+            let next = (from - PAGE).max(0);
+            let mut more = self.some_messages(session, next, from - next)?;
+            more.append(&mut all);
+            (all, from) = (more, next);
+        }
+        Ok(all)
     }
 
     /// A chat on the model that is chosen or recommended for the Orchestrator. Without a
@@ -851,6 +877,23 @@ impl Api {
             std::thread::sleep(Duration::from_millis(300 * missed.min(7)));
         }
     }
+}
+
+/// Swarm gives at most so many messages at once.
+const MOST: i64 = 1000;
+/// So many are read when something is opened, and each time the person comes near the first of them: more than a window
+/// shows, and few enough to be there at once.
+pub const PAGE: i64 = 200;
+
+/// Leaves out the first ones up to where a call and its answer stay together, and of the companion a whole turn: only
+/// then it is known who began that. False if there is no such place.
+pub fn begin_whole(all: &mut Vec<Message>, of_companion: bool) -> bool {
+    let at = match of_companion {
+        true => all.iter().position(|m| m.role == "assistant" && m.calls.is_empty()).map(|i| i + 1).filter(|i| *i < all.len()),
+        false => all.iter().position(|m| !["tools", "update"].contains(&m.role.as_str())),
+    };
+    all.drain(..at.unwrap_or(0));
+    at.is_some()
 }
 
 fn base64(bytes: &[u8]) -> String {

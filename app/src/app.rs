@@ -146,6 +146,9 @@ impl App {
                 return;
             }
             a.voice_told(&on, told, cx);
+            if let Told::Sent { to, n: Some(_), .. } = told {
+                a.wrote_to(&on, to, cx);
+            }
             if on != a.swarm {
                 return;
             }
@@ -197,6 +200,7 @@ impl App {
         if !self.inside && self.is_set_up(cx) {
             self.enter(cx);
         }
+        self.meet_companion(cx);
         self.aim(cx);
         self.voice_changed(on, cx);
         self.character_changed(cx);
@@ -219,7 +223,7 @@ impl App {
     /// where it is: nobody should send a message to another one than the box said.
     fn aim(&mut self, cx: &mut Context<Self>) {
         let s = self.swarm.read(cx);
-        if self.inside && self.mode.is_none() && s.open.is_empty() && s.sending.is_none() && self.input.read(cx).is_empty() {
+        if self.inside && self.mode.is_none() && !self.companion.awaited && s.open.is_empty() && s.sending.is_none() && self.input.read(cx).is_empty() {
             self.swarm = self.all.best(self.known.threads.as_deref(), cx).clone();
         }
     }
@@ -249,7 +253,7 @@ impl App {
 
     pub fn send(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let s = self.swarm.read(cx);
-        if !s.can_send() || s.example.is_some() || s.sending.is_some() || self.voice_waits(cx) || self.input.read(cx).text().trim().is_empty() {
+        if !s.can_send() || self.companion.awaited || s.example.is_some() || s.sending.is_some() || self.voice_waits(cx) || self.input.read(cx).text().trim().is_empty() {
             return;
         }
         // Later words would be in the box for the next message.
@@ -268,6 +272,7 @@ impl App {
 
     pub fn go_to(&mut self, on: &Entity<Swarm>, id: &str, cx: &mut Context<Self>) {
         self.left_talk(Page::Thread, cx);
+        self.companion.awaited = false;
         if self.swarm != *on {
             self.swarm.update(cx, |s, cx| s.leave(cx));
             self.swarm = on.clone();

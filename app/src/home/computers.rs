@@ -188,7 +188,7 @@ impl App {
     pub fn goes_to(&self, width: gpui::Pixels, cx: &Context<Self>) -> Option<Div> {
         let t = self.theme;
         let s = self.swarm.read(cx);
-        if self.all.servers().is_empty() || !s.open.is_empty() || s.sending.is_some() {
+        if self.all.servers().is_empty() || self.companion.awaited || !s.open.is_empty() || s.sending.is_some() {
             return None;
         }
         let open = self.menu == Menu::Where;

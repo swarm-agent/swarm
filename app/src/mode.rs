@@ -272,6 +272,12 @@ fn last_words(text: &str) -> String {
     last[from..].to_string()
 }
 
+/// What Swarm said last in the open thread, as it would be read aloud.
+fn said_last(s: &Swarm) -> String {
+    let all = s.messages.iter().rev().filter(|m| m.role == "assistant");
+    all.map(|m| aloud(&m.text).collect::<Vec<_>>().join(" ")).find(|text| !text.is_empty()).unwrap_or_default()
+}
+
 /// In one line, with one space where there are more.
 fn flat(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -311,9 +317,7 @@ impl App {
             let id = s.open.clone();
             let n = s.world().session(&id).map_or(0, |x| x.messages);
             s.voice_in(&id, n);
-            let last = s.messages.iter().rev().find(|m| m.role == "assistant" && aloud(&m.text).next().is_some());
-            let before = last.map(|m| aloud(&m.text).collect::<Vec<_>>().join(" ")).unwrap_or_default();
-            (id, (s.messages.iter().filter(|m| m.role == "assistant").map(|m| m.step).max().unwrap_or(0), before))
+            (id, (s.messages.iter().filter(|m| m.role == "assistant").map(|m| m.step).max().unwrap_or(0), said_last(s)))
         });
         let (past, before) = past;
         let forgotten = std::env::var(SOONER).ok().and_then(|s| s.parse().ok()).map_or(FORGOTTEN, Duration::from_secs);
@@ -916,10 +920,19 @@ impl App {
         self.voice_moved(cx);
         let Some(m) = self.mode.as_mut().filter(|m| m.on == *on) else { return };
         let s = on.read(cx);
+        // Who opens a thread in voice mode is there before its messages are.
+        let late = m.before.is_empty() && m.asked.is_empty() && m.saying.is_empty() && s.open == m.id;
+        if late {
+            m.before = said_last(s);
+        }
+        let late = late && !m.before.is_empty();
         let busy = m.sending || !s.voiced_rests(m.sent);
         let failed = s.world().session(&m.id).map(|x| x.problem()).filter(|p| !p.is_empty() && !busy && m.turns.is_busy());
         let waits: Vec<(String, String)> = s.world().asking().into_iter().filter(|x| x.chat == m.id && !m.id.is_empty()).filter_map(|x| Some((x.asks.as_ref()?.call.clone(), x.name()))).filter(|(call, _)| m.asks.insert(call.clone())).collect();
         self.turn(cx, |t, now| t.busy(busy, now));
+        if late {
+            self.show_voice(cx);
+        }
         for (_, name) in waits {
             self.turn(cx, |t, now| t.say(&format!("A command waits for your OK, in the task {name}."), now));
         }

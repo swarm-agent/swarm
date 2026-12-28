@@ -96,8 +96,8 @@ impl Reading {
     }
 
     /// The parts of the conversation, one below the other, inside of what `scroll` moves.
-    /// `focus` gets the keys after a click there.
-    pub fn show(&self, parts: Vec<(Part, AnyElement)>, focus: FocusHandle) -> Conversation {
+    /// `focus` gets the keys after a click there. `older` reads what was said before the first of them.
+    pub fn show(&self, parts: Vec<(Part, AnyElement)>, focus: FocusHandle, older: Option<Older>) -> Conversation {
         let mut s = self.seen.borrow_mut();
         let (now, most) = (self.scroll.offset().y, self.scroll.max_offset().height);
         let end = (most - s.blank).max(px(0.));
@@ -114,9 +114,12 @@ impl Reading {
         // at the end, or what is read would move down. New text fills it, and it is gone when
         // the person turns the wheel. The view can reach below all there is, see `prepaint`.
         let least = if s.follow { px(0.) } else { s.height - (most + now) };
-        Conversation { reading: self.clone(), now, least: least.max(px(0.)), parts, focus, copy: None }
+        Conversation { reading: self.clone(), now, least: least.max(px(0.)), parts, focus, older, copy: None }
     }
 }
+
+/// Reads older messages. It is called in each frame in which they are wanted.
+pub type Older = Box<dyn FnOnce(&mut App)>;
 
 pub struct Conversation {
     reading: Reading,
@@ -125,6 +128,7 @@ pub struct Conversation {
     least: Pixels,
     parts: Vec<(Part, AnyElement)>,
     focus: FocusHandle,
+    older: Option<Older>,
     /// The small button to copy what is under the mouse.
     copy: Option<AnyElement>,
 }
@@ -182,7 +186,9 @@ impl Element for Conversation {
             s.wanted = None;
         }
         let there = s.wanted.and_then(|w| Some(px(w.top) - parts.iter().find(|p| p.0 == w.part)?.1 - offset.y));
-        if s.wanted.is_some() && there.is_none() && !parts.is_empty() {
+        // Where somebody read before can be further up than what is there.
+        let older = self.older.take();
+        if s.wanted.is_some() && there.is_none() && !parts.is_empty() && older.is_none() {
             s.missed.get_or_insert_with(Instant::now);
         }
         if let Some(to) = there {
@@ -214,7 +220,12 @@ impl Element for Conversation {
             window.on_next_frame(|window, _| window.refresh());
         }
         (s.offset, s.blank, s.height, s.window, s.parts) = (offset.y, bounds.bottom() - end, bounds.size.height, height, parts);
+        let seeks = s.wanted.is_some();
         drop(s);
+        // They come before the person is there, so nobody waits for them.
+        if let Some(older) = older.filter(|_| seeks || -offset.y < view.size.height * 2.) {
+            cx.defer(older);
+        }
         let area = window.insert_hitbox(view, HitboxBehavior::Normal);
         let select = &self.reading.select;
         let moved = point(px(0.), offset.y - laid);

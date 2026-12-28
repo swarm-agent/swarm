@@ -55,6 +55,8 @@ pub struct Known {
     pub servers: Vec<String>,
     /// Where the person wants new threads: a server, or "" for this PC. None if they never said.
     pub threads: Option<String>,
+    /// Whose companion the person last wrote to, by the same names. None if they never did.
+    pub companion: Option<String>,
     /// None until something was chosen, here or in Swarm, which kept it before.
     pub look: Option<Look>,
     /// The sign-ins whose first message was read: the server, or nothing for this PC, and the provider.

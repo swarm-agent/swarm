@@ -2,14 +2,14 @@
 // a screen that nobody sees, with a Swarm, a home folder and a repository of its own, and
 // does with mouse and keyboard what a person does:
 //
-//	go run ./bench/app [works|pictures|far|voice|over|first|itself|key|companion|designs]
+//	go run ./bench/app [works|pictures|far|voice|over|first|itself|key|companion|chats|designs]
 //
-// Without a word it does all of that in seven windows at once, and ends after 5 minutes at the latest: see both.
+// Without a word it does all of that in eight windows at once, and ends after 5 minutes at the latest: see both.
 // After each step it asks Swarm whether the right thing happened, and looks at the screen.
 // With "pictures" it keeps one of every step, and says where. With "far" it only talks with a Swarm on another
 // computer, with "voice" it does only voice mode, with pictures, and with "over" somebody talks
 // over Swarm, which takes 12 minutes, with "first" only over the first answer, with "itself" Swarm hears its own voice, with "key" it only presses the key that works from any program,
-// with "companion" it does only what has to do with the companion, with pictures, and with "designs" the person chooses what the companion looks like, and it gets bad designs. A script plays the model, and
+// with "companion" it does only what has to do with the companion, with pictures, with "chats" only that it stays one chat and chats that are long, and with "designs" the person chooses what the companion looks like, and it gets bad designs. A script plays the model, and
 // a Claude Code that is signed out stands before the real one, so no plan is used.
 package main
 
@@ -42,9 +42,10 @@ func main() {
 	onlyKey := len(os.Args) == 2 && os.Args[1] == "key"
 	onlyCompanion := len(os.Args) == 2 && os.Args[1] == "companion"
 	onlyWorks := len(os.Args) == 2 && os.Args[1] == "works"
+	onlyChats := len(os.Args) == 2 && os.Args[1] == "chats"
 	onlyDesigns := len(os.Args) == 2 && os.Args[1] == "designs"
-	if len(os.Args) > 1 && !onlyWorks && !onlyDesigns && !onlyCompanion && !onlyFirst && !onlyKey && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {
-		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [works|pictures|far|voice|over|first|itself|key|companion|designs]")
+	if len(os.Args) > 1 && !onlyWorks && !onlyDesigns && !onlyChats && !onlyCompanion && !onlyFirst && !onlyKey && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {
+		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [works|pictures|far|voice|over|first|itself|key|companion|chats|designs]")
 		os.Exit(2)
 	}
 	os.Args = os.Args[:1]
@@ -72,6 +73,12 @@ func main() {
 			fmt.Println("  pictures are in", all)
 			newRun(r.tmp).all("character: ", withCharacter, all)
 			newRun(r.tmp).designs("")
+			return
+		}
+		if onlyChats {
+			all := Must(os.MkdirTemp(r.tmp, "swarm-app-pictures"))
+			fmt.Println("  pictures are in", all)
+			newRun(r.tmp).oneChat(all)
 			return
 		}
 		if onlyItself {
@@ -122,7 +129,7 @@ var bg = context.Background()
 
 // both goes through the steps in many windows at the same time, each with a Swarm, a home and a screen of its own, so
 // that the longest takes about 210 seconds: the app without voice mode and the companion, the companion, voice mode, what
-// that looks like, somebody who talks over Swarm, Swarm that hears itself, and answers from far away that take long. Four
+// that looks like, somebody who talks over Swarm, Swarm that hears itself, chats that are long and stay one, and answers from far away that take long. Four
 // short ones come where another one has ended.
 // Most of them wait for somebody to speak for most of their time. A new step belongs where there is room: each window says how long it took.
 func (r *run) both(pictures bool) {
@@ -150,6 +157,7 @@ func (r *run) both(pictures bool) {
 		newRun(r.tmp).all("itself: ", echoes, all)
 		newRun(r.tmp).distant("times", (*person).farTimes, false, all)
 	})
+	beside.Go(func() { newRun(r.tmp).oneChat(all) })
 	beside.Go(func() { newRun(r.tmp).distant("waits", (*person).farWaits, false, all) })
 	r.goes("", steps, all) // its folder has the Swarm that the others use too, so it ends last
 	newRun(r.tmp).all("silence: ", forgets, all)

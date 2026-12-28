@@ -19,13 +19,19 @@ head to put it on the other side. The settings have five themes to choose from. 
 begins a thread, Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd instead of
 Ctrl. How the window looks is the same for all computers.
 
-**The companion** stands above the threads, always, with one line that says how much works and how much waits for you, over all computers. A click
-opens its conversation, which never ends and is not in the list of threads. It is that of the computer where a new thread goes. A thread that it
+**The companion** stands above the threads, always, with one line that says how many of its threads work and how much waits for you, over all computers. A click
+opens its conversation, which never ends and is not in the list of threads. A thread that it
 began has a tag with its small face and its name, in the list and at the top of the thread, and what it wrote there has its name too. Its model is chosen in its own box and changes nothing for threads.
 
 **A double click on its name**, at the left or above its conversation, makes that a field. Enter keeps the new name, which can have 20 letters, and Escape or a click elsewhere leaves the old one. Nothing is no name: the field stays.
 One click opens the conversation at once, as before. Swarm keeps the name, so every client has it, and the companion knows it: "you are Max now" does the same. Each Swarm has its own companion, and a tag has the name of the one on the computer
 of the thread. Until it has a name it is called Companion, and so it stays on a Swarm that is too old for this.
+
+**It is one conversation.** The app keeps whose companion you last wrote to, and until you did it is the one of this PC. The line, the key and voice mode all go to that one. No connection that comes or goes changes it, and neither does
+where new threads go. If its computer does not answer, its line and its conversation say so, and what was said is there as far as this window had it open; no other companion takes its place. If nothing is known of it yet, it opens as soon as its computer answers.
+If you remove that server from the list, it is the one of this PC again. Without a Swarm on this PC, **Start** above the box starts one. The first choice is `first_companion` in `src/companion.rs` alone.
+
+In **3 threads working** a thread counts if its Orchestrator or one of its agents works. Only those count that a companion began and that you did not take over. While it thinks itself, **Thinking** stands before that.
 
 Pip beside the line shows how it is: he listens, thinks and speaks with it, works while something works, waves when something waits for you, is
 glad for a moment when all has ended well, and has trouble if it failed or its Swarm does not answer. After 5 minutes in which nothing happens, or after a stop, he sleeps.
@@ -78,7 +84,7 @@ bottom right are the computers, with what keeps one from being reached.
 - If a provider needs a program there to sign in, the app shows the command for it. Starting with the computer is only for this PC.
 - `--server NAME`, also more than once, shows these servers in place of those that the app knows, for
   this time only. With `--dir` alone there is only this PC.
-- `~/.config/swarm-app.json` has the servers, where new threads go, how the window looks, and which first messages were read.
+- `~/.config/swarm-app.json` has the servers, where new threads go, whose companion you last wrote to, how the window looks, and which first messages were read.
 
 ## Providers and models
 
@@ -123,6 +129,15 @@ name of one belongs into its code.
 - **No line begins with a mark** that belongs to the word before it, such as ? or a closing bracket or quote, also if that word is bold, code or a link, and none ends with an opening one. That is so for every text that wraps in the app,
   because it is in `patches`: `Marks` in `line_wrapper.rs` of GPUI, which took such a mark for a word of its own. Only where not even one word fits, or for a long row of nothing but marks, a line can still begin with one.
 - **Copy** at an answer gives it as it was written, with all its signs. What is selected with the mouse is copied as it is shown, a table with its lines.
+
+## Long threads
+
+A thread, an agent or the companion opens with its newest messages, about 200. The ones before them come, about 200 at a time, when you scroll to within two windows of the first one that is there, and what you read stays where it is.
+As long as there are older ones, the top says so. In a thread that you took over in one of those, the line with **Give it back** is there too. An older Swarm can do all this as well: its messages have numbers without a gap.
+
+- The first ones that are there never begin between a command and its answer, and with the companion never inside a turn, or something that was not for you would be shown.
+- On the first start all is read at once, because the suggested projects can be anywhere in it.
+- The last ones of the companion stay in memory while something else is open.
 
 ## Speaking and hearing
 
@@ -256,6 +271,7 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app over        # only talking over Swarm, with five minutes in which nobody does; it takes 12 minutes
     go run ./bench/app itself      # only Swarm that hears its own voice; it takes two minutes
     go run ./bench/app key         # only the key that works from any program
+    go run ./bench/app chats       # only that the companion stays one chat, and chats with 2,500 messages, with pictures
     go run ./bench/app designs     # only choosing a character, with pictures, and bad designs; it takes two minutes
     go run ./bench/app companion   # only the companion, with pictures, also in a light theme
 
@@ -282,7 +298,7 @@ time of each step says what took long.
   aloud word for word. It also takes the microphone away.
 - What voice mode looks like is measured in each theme: where the words, the sound and the hints are, how large, and in which color. The voice there has loud and soft words and pauses: the bars have to show them in Swarm's color, and no word may be half lit. It compares the words that are lit with what came out of the loudspeaker, and says how far they are
   apart, and how much of a core the app takes while it listens to silence, thinks and speaks. Without a graphics card Mesa draws the whole window for each picture, so moving costs far more there than on a PC.
-- The steps are shared among seven windows at the same time, each with a Swarm, a home and a screen of its own. One has only voice mode. It talks in rounds, is cut off in each way, goes on speaking while Swarm thinks and at 12 moments around the pause and the first sound, has a service that breaks, a command that waits and another page in sight. It also says how long after the last sound something is sent that is finished and that is not, and how long it takes from the
+- The steps are shared among eight windows at the same time, each with a Swarm, a home and a screen of its own. One has only voice mode. It talks in rounds, is cut off in each way, goes on speaking while Swarm thinks and at 12 moments around the pause and the first sound, has a service that breaks, a command that waits and another page in sight. It also says how long after the last sound something is sent that is finished and that is not, and how long it takes from the
   first finished sentence to the request to speak.
 - In one more window somebody talks over Swarm, first with headphones and then with a microphone that hears the loudspeaker: "wait, stop", a whole sentence, which has to arrive as the next message with every word, "uh-huh", nothing, short noises like a voice, after which it goes on, and a long one without words, after which it stays quiet until Space.
   Before that somebody talks over the first answer one second after it began, with words that come 3 seconds later, and says a single "yes": Swarm says nothing in between and answers that. `go run ./bench/app first` does only this window. The microphone has the person and the echo 0.78 seconds late in all windows, as a real one over the network; times are from when the app could hear it. The person's words sound like a voice there. Who hears them takes each louder sound for the next word of the person, so the loudspeaker is softer than that: louder ones are only in `examples/over`.
@@ -302,6 +318,9 @@ time of each step says what took long.
 - In a small window, once that of what voice mode looks like is closed, the person chooses a character: a ready one, another finish and colors, a slider that Swarm hears of only when it is let go, the name of the companion, which must not change the character, copying, pasting a good and a bad one,
   another body for one with a shape of its own, and back to the last one. Another client puts one on, and one that cannot be drawn. It is there in voice mode, after a restart of the app, and without Swarm, where nothing can be chosen.
   "Describe one" has to arrive at the companion. The colors on the screen say whether it is the right one.
+- In another window the person has a second computer. Its `ssh` is a script that comes in when the benchmark wants it, and its way takes 0.2 seconds each way. They write to the companion before that server is connected, after it, while it goes and comes with the companion open and closed,
+  after new threads went to each computer, while this PC does not answer, and after a new start: all has to arrive at the same companion. Then a thread and a companion with 2,500 messages each open with the last answer, the companion also in voice mode, and the wheel leads to the first.
+  From the server the older ones come late, and nothing that is read may move.
 - A small window has Pip alone, once that of voice mode is closed, from `examples/designs.rs`, and gives him 22 bad designs one after the other. Each has to be refused with its reason. While each is tried and after it the screen
   has to show Pip, and he has to move. All bad ones are red, and at the end so is a good one that he does put on: that shows that the screen would tell.
 - After a FAIL the screen before the step and at its end are kept, with the logs, and it says where.
@@ -313,7 +332,7 @@ time of each step says what took long.
   gives it or Sand other colors, they change in `bench/app` too. The other places it clicks are at the top of
   `bench/app/steps.go`: when something moves in the window, they move too, in a commit of their own.
 - It does not read what the window says: a wrong word, or a color that is hard to see, passes.
-- Not tried: Ctrl Alt Space with another window manager than i3, with Wayland, and when its end gets lost while it is held, the other three themes, except with voice mode, the buttons for the place of the panels in the settings, the edge of the agents, removing a key, signing out, a real microphone, another Swarm that hears in place of the first, a computer without `libasound.so.2`, and servers.
+- Not tried: Ctrl Alt Space with another window manager than i3, with Wayland, and when its end gets lost while it is held, the other three themes, except with voice mode, the buttons for the place of the panels in the settings, the edge of the agents, removing a key, signing out, a real microphone, another Swarm that hears in place of the first, a computer without `libasound.so.2`, and a real server with a real `ssh`.
 - A window that stays black at the start until the mouse moves is a FAIL too, also with many at once. GPUI
   did that on X11 until it was changed in `patches`.
 - This needs Linux with Xvfb, i3, xdotool and Mesa's software driver for Vulkan, and ALSA's `libasound.so.2`. If that is not the

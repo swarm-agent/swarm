@@ -105,9 +105,24 @@ func (p *person) companion() {
 	}
 	p.set("orchestrator", thinks(2500*time.Millisecond))
 	me := client.AsCompanion{C: p.C}
+	// What the person began by themselves is none of its threads.
+	own := need(p.C.Create(bg, wire.NewSession{Kind: wire.Chat, Title: "Tea of the year"})).ID
+	need(p.C.Send(bg, own, "tea-of-the-year", "Find a tea for this year."))
+	p.until("the thread of the person does not work", func() bool { return need(p.C.Status(bg)).Running == 1 })
+	time.Sleep(time.Second)
+	if n := p.look().changed(s, companionLine); need(p.C.Session(bg, own)).Status == wire.Running && n > 40 {
+		fail("the line of the companion says something else while a thread of the person works: %d dots", n)
+	}
+	p.until("the thread of the person did not end", func() bool { return need(p.C.Status(bg)).Running == 0 })
+	time.Sleep(5 * time.Second) // for a moment it says that all is done
+	s = p.look()
 	t := need(me.Start(bg, wire.NewThread{Title: "Tea of the month", Text: "Find a tea for this month."}))
 	p.until("the line of the companion does not say that something works", func() bool { return p.look().changed(s, companionLine) > 40 })
 	p.modelPicture("companion, something works")
+	was = p.look()
+	need(p.C.Send(bg, id, "how-is-it-going", "How is it going?"))
+	p.until("the line of the companion does not say that it thinks while a thread works", func() bool { return p.look().changed(was, companionLine) > 40 })
+	p.modelPicture("companion, it thinks and something works")
 	p.until("the thread of the companion has no mark", func() bool { return p.look().face() > 0 })
 	time.Sleep(500 * time.Millisecond)
 	Number("Pip works, % of a core", p.uses(1500*time.Millisecond), 0)
