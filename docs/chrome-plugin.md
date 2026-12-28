@@ -44,7 +44,13 @@ The thread hears that it did not load, and why, such as "the name was not found"
 
 While a tab is in use it has a blue edge and a bar with "End". The icon shows `on`; click it and then "End" for the thread. Either ends it at once, also in the middle of a step. What the page had already begun is not taken back.
 
-It also ends when the thread is done, when Chrome closes, after 30 minutes without use, or from the app. The tabs stay, and are yours. Their group is then named "Swarm (ended)". If you allow the same thread again before Chrome closes, it opens its new tabs in that group, if it is still there. The tabs that are in it by then stay yours, and the thread cannot reach them.
+It also ends when the thread is done, when Chrome closes, after 30 minutes without use, or from the app. The tabs stay, and are yours. Their group goes, also for a tab that you put into it: they are normal tabs again.
+
+Chrome saves each tab group by itself and shows it as a button in the bookmarks bar. That button goes with the group:
+
+- **When the use ends**, or the last tab of the thread is closed. If you close that one yourself, Chrome can ask whether to delete the group: say yes.
+- **If Chrome was closed or the plugin loaded anew during use**, as soon as the plugin runs again and the tabs are open again.
+- **If the tabs did not come back**, or you closed their whole window during use, the button "Swarm: …" stays, as no plugin can reach a group that is not open. Click it: its tabs open, and the button goes. Or right-click it and delete the group. The same right-click removes buttons named "Swarm (ended)" from earlier versions.
 
 ## Removing
 

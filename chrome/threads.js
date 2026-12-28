@@ -3,8 +3,8 @@
 import { guard, listen } from './addresses.js';
 import { say } from './helper.js';
 
-// leads: public names that turned out to lead to this computer or its network, groups: the tab group that each thread had last
-export const state = { threads: {}, leads: [], groups: {} };
+// leads: public names that turned out to lead to this computer or its network
+export const state = { threads: {}, leads: [] };
 export const web = { origins: ['http://*/*', 'https://*/*'] };
 const idle = 30 * 60 * 1000;
 
@@ -20,13 +20,14 @@ export async function load() {
   for (const t of threads()) for (const id of Object.keys(t.tabs)) if (!await chrome.tabs.get(+id).catch(() => null)) delete t.tabs[id];
   listen(threads().length > 0);
   await guard();
+  await sweep().catch(() => {});
 }
 
 export async function allow(ask) {
   if (!await chrome.permissions.contains(web)) return false;
   listen(true);
   // lan: addresses here that the person allowed, no: refused ones, lost: why tabs are gone
-  state.threads[ask.key] = { key: ask.key, computer: ask.computer, pc: ask.pc, on: ask.on, thread: ask.thread, title: ask.title, ask: ask.id, group: state.groups[ask.key] ?? null, since: Date.now(), used: Date.now(), tabs: {}, lan: [], no: [], lost: {} };
+  state.threads[ask.key] = { key: ask.key, computer: ask.computer, pc: ask.pc, on: ask.on, thread: ask.thread, title: ask.title, ask: ask.id, group: null, since: Date.now(), used: Date.now(), tabs: {}, lan: [], no: [], lost: {} };
   save();
   changed();
   return true;
@@ -37,12 +38,11 @@ export async function end(key, why) {
   const t = state.threads[key];
   if (!t) return;
   delete state.threads[key];
-  if (t.group !== null) state.groups[key] = t.group; // for when it is allowed again
   over(t, why);
   save();
   changed();
   if (why) say(t.computer, { ended: { thread: t.thread, why } });
-  if (t.group !== null) await chrome.tabGroups.update(t.group, { title: 'Swarm (ended)', color: 'grey' }).catch(() => {});
+  if (t.group !== null) await dissolve(t.group).catch(() => {});
   // A tab that still loads answers late, and holds up nothing.
   await Promise.race([Promise.all(Object.keys(t.tabs).map(id => unmark(+id))), new Promise(f => setTimeout(f, 2000))]);
   await guard();
@@ -68,7 +68,25 @@ async function put(t, id) {
   const group = await chrome.tabs.group(now ? { groupId: t.group, tabIds: id } : { tabIds: id, createProperties: { windowId: (await chrome.tabs.get(id)).windowId } });
   t.group = group;
   save();
-  await chrome.tabGroups.update(group, { title: `Swarm: ${t.title.slice(0, 30)}`, color: 'blue' });
+  const { title } = await chrome.tabGroups.update(group, { title: `Swarm: ${t.title.slice(0, 30)}`, color: 'blue' });
+  const { groups = [] } = await chrome.storage.local.get('groups');
+  await chrome.storage.local.set({ groups: [...groups.filter(g => g !== title).slice(-49), title] });
+}
+
+// dissolve takes all tabs out of a group. Chrome saves each group by itself, with a button in the bookmarks bar, and
+// forgets it this way. One whose tabs went with their window, or with Chrome, stays there.
+async function dissolve(group) {
+  const tabs = await chrome.tabs.query({ groupId: group });
+  await Promise.all(tabs.map(tab => chrome.tabs.ungroup(tab.id).catch(() => {}))); // one that just closes holds up no other
+}
+
+// sweep dissolves groups of threads that ended while nothing could be done: Chrome was closed, the plugin was new, or
+// the person was just dragging a tab. Their numbers change when Chrome starts, so it knows them by their names.
+export async function sweep() {
+  const { groups = [] } = await chrome.storage.local.get('groups');
+  for (const g of await chrome.tabGroups.query({ color: 'blue' })) {
+    if (groups.includes(g.title) && !threads().some(t => t.group === g.id)) await dissolve(g.id);
+  }
 }
 
 // drop forgets a tab: it is closed, or the person's from now on.
@@ -76,6 +94,10 @@ export function drop(t, id, why) {
   if (!t.tabs[id]) return;
   delete t.tabs[id];
   t.lost[id] = why;
+  if (t.group !== null && !Object.keys(t.tabs).length) { // what is left in it is the person's
+    dissolve(t.group).catch(() => {});
+    t.group = null;
+  }
   save();
   guard();
 }

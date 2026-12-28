@@ -124,8 +124,11 @@ chrome.tabs.onReplaced.addListener((now, before) => ready.then(() => {
   if (t) threads.drop(t, before, 'This tab is closed.');
 }));
 
+// A group from an earlier use comes back when Chrome opens its tabs again, or the person clicks its button.
+for (const event of [chrome.tabGroups.onCreated, chrome.tabGroups.onUpdated]) event.addListener(() => ready.then(threads.sweep).catch(() => {}));
+
 chrome.alarms.create('minute', { periodInMinutes: 1 });
-chrome.alarms.onAlarm.addListener(() => connect().then(threads.endIdle));
+chrome.alarms.onAlarm.addListener(() => connect().then(threads.endIdle).then(threads.sweep).catch(() => {}));
 chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(connect);
 connect();
