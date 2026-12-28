@@ -13,8 +13,7 @@ import (
 )
 
 const (
-	mostFailed = 3                // commits in a row that are not good, before it stops
-	askAgain   = 15 * time.Minute // a remote that has something else, or cannot be reached for long
+	askAgain = 15 * time.Minute // a remote that has something else, or cannot be reached for long
 )
 
 // waits are the times until a remote that cannot be reached is asked again.
@@ -33,9 +32,6 @@ type job struct {
 // step does the next thing, and says how long nothing has to be done after it.
 func (d *Deliverer) step(ctx context.Context, p core.Delivery) (time.Duration, error) {
 	j := &job{Deliverer: d, p: p, name: d.project(ctx, p.Project), to: repo.Remote{Address: p.Remote, Branch: p.Branch, Key: p.Key}}
-	if p.State == wire.DeliverStopped {
-		return lookEvery, nil
-	}
 	var err error
 	if j.repo, err = repo.Find(ctx, p.Folder); err == nil {
 		j.tip, err = j.repo.Tip(ctx, p.From)
@@ -57,6 +53,15 @@ func (d *Deliverer) step(ctx context.Context, p core.Delivery) (time.Duration, e
 		}); err != nil {
 			return 0, err
 		}
+	}
+	if p.Undo != nil || j.tip == p.Settled && (p.State == wire.DeliverBad || p.State == stopped) {
+		if err := d.core.May(ctx); err != nil {
+			return 0, err
+		}
+		if p.Undo != nil {
+			return j.takeOut(ctx)
+		}
+		return j.mend(ctx)
 	}
 	if j.tip == p.Settled {
 		return lookEvery, nil
@@ -141,7 +146,8 @@ func (j *job) done(ctx context.Context, commit string) error {
 			p.Settled = commit
 		}
 		p.Tries, p.Tried, p.Again, p.Told, p.Seen = 0, "", 0, "", ""
-		p.Failed, p.BadChat = 0, ""
+		p.Failed = 0
+		p.Calm()
 	})
 }
 

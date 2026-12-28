@@ -11,40 +11,43 @@ import (
 
 const mostListed = 10
 
-// sayBad is about a commit that was not good, for the chat whose work went in last.
-func (j *job) sayBad(a answer, stops bool, list []repo.Arrival, arrived map[string]wire.Session) *core.News {
-	n := &core.News{Task: newest(list, arrived), Title: "Work of " + j.name + " is not good", Both: stops}
-	n.Short = fmt.Sprintf("Commit %.9s was not pushed: %s.", j.tip, a.why)
-	if a.kind == late {
-		n.Title, n.Both = "Work of "+j.name+" is not delivered", true
-	}
+// sayRepair is the brief of a repair. before is what the one before it reported, if there was one.
+func (j *job) sayRepair(list []repo.Arrival, arrived map[string]wire.Session, second bool, before string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Commit %.12s of %s was not pushed to %s of the remote: %s.\n\n", j.tip, j.name, j.p.Branch, a.why)
-	if a.kind == late {
-		b.WriteString("That does not say that the commit is bad: something in it can hang, the computer was busy, or the check needs more time than the person gave it.\n\n")
-	}
-	if j.p.Failed > 0 {
-		b.WriteString("The commit that was checked before it was not good either")
-		if j.p.BadChat != "" {
-			fmt.Fprintf(&b, ", and chat %s was told. Look with list_tasks whether somebody already fixes the same", j.p.BadChat)
-		}
-		b.WriteString(".\n\n")
-	}
-	b.WriteString("What it would have delivered, the newest first. The cause can be in any of it:\n")
+	fmt.Fprintf(&b, "The check of %s is not good, so nothing is pushed until it is. Repair it. Your copy starts from the newest %s, commit %.12s, which was checked: %s.\n\n", j.name, j.p.From, j.tip, j.p.Cause)
+	b.WriteString("These commits are new since the last one that was good or pushed, the newest first. The cause can be in any of them:\n")
 	b.WriteString(works(list, arrived))
 	fmt.Fprintf(&b, "\nThe check command, which runs in a fresh copy of the commit:\n%s\n", core.Quote(j.p.Check))
-	if a.said != "" {
-		fmt.Fprintf(&b, "\nThe end of its output:\n%s\n", core.Quote(a.said))
+	if j.p.Said != "" {
+		fmt.Fprintf(&b, "\nThe end of its output:\n%s\n", core.Quote(j.p.Said))
 	}
-	if stops {
-		n.Title = "Swarm no longer delivers the work of " + j.name
-		n.Short = fmt.Sprintf("%d commits in a row were not good. The last one is %.9s: %s. It goes on when you turn it on again.", j.p.Failed+1, j.tip, a.why)
-		fmt.Fprintf(&b, "\nThis was number %d in a row, so Swarm has stopped delivering, and the person knows. Have it fixed. Then the person has to let it go on, in the settings or with \"swarm deliver on\": tell them when it is time.\n", j.p.Failed+1)
-	} else {
-		b.WriteString("\nHave it fixed by one task. When its work is in, Swarm checks again by itself.\n")
+	if second {
+		b.WriteString("\nAnother agent repaired this before you, and it is still not good.")
+		if before != "" {
+			fmt.Fprintf(&b, " Its report:\n%s", core.Quote(before))
+		}
+		b.WriteString("\n")
 	}
-	n.Text = b.String()
-	return n
+	b.WriteString(`
+Find the cause and fix that, with as little as it takes. Keep what the new work was made for: do not take it out. Never make the check or its tests easier. If what failed is one quick part, try that part once; do not run the whole check. If the fault is not in the project, change nothing and say what it is.
+`)
+	return b.String()
+}
+
+// sayBack is for the agent whose work was taken out.
+func (j *job) sayBack() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Your work is not in %s any more. With its commit %.12s the check was not good, and two repairs did not help, so Swarm took it out again with commit %.12s.\n\n", j.p.From, j.p.Broke, j.p.Undo.Commit)
+	fmt.Fprintf(&b, "The check command, which runs in a fresh copy of the commit:\n%s\n\nLast it was not good because %s.\n", core.Quote(j.p.Check), j.p.Cause)
+	if j.p.Said != "" {
+		fmt.Fprintf(&b, "The end of its output:\n%s\n", core.Quote(j.p.Said))
+	}
+	fmt.Fprintf(&b, "\nYour copy starts from the newest %s now, without your work. This puts it into your files again:\n%s\n", j.p.From, core.Quote("git cherry-pick --no-commit "+j.p.Broke))
+	for _, r := range j.p.Repaired {
+		fmt.Fprintf(&b, "A repair that did not help was taken out with it. Look at it with: git show %.12s\n", r)
+	}
+	b.WriteString("\nFind the cause and fix it, never by making the check or its tests easier. Then end with a short report: your work goes in again and is checked. If the fault is not in your work, change nothing and say what it is.\n")
+	return b.String()
 }
 
 // sayBehind is about a remote that has something else.

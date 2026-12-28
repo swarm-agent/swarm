@@ -22,7 +22,7 @@ app's settings under **Projects** or with
 What you leave out stays as it was. Each Swarm has its own setting, so turn it on in one computer only for
 the same branch. While it is off everywhere, there is no process, no folder and no request to the network.
 
-`internal/deliver` does it: `step.go` decides what comes next, `check.go` finds out whether a commit is good.
+`internal/deliver` does it: `step.go` decides what comes next, `check.go` finds out whether a commit is good, `mend.go` has a bad one repaired.
 `internal/repo/remote.go` is all that talks to a remote.
 
 ## What happens
@@ -41,7 +41,7 @@ with it. Submodules and files of Git LFS are not there; a check that needs them 
 ## Good, bad, and no answer
 
 **Only the code 0 is good.** Nothing is ever pushed after another one. But a commit is only called bad
-if its check came to its own end. These say nothing about the commit, and no agent is sent to fix it:
+if its check came to its own end. These say nothing about the commit, and no repair begins:
 
 - the command, or something it calls, is not there or cannot be run (126, 127)
 - it was killed, for example for its memory (137, 143, or a last line that says so)
@@ -52,14 +52,36 @@ if its check came to its own end. These say nothing about the commit, and no age
 What can pass by itself is tried three times, over about six minutes. Then, or at once if trying again changes
 nothing, you get a notification, and Swarm waits for a newer commit or for you.
 
-**A bad commit** goes to the Orchestrator chat whose work went in last, with the end of the output and a list of what is
-new. It has it fixed. Without such a chat you get a notification. The same commit is not checked again.
+**A bad commit** is repaired by itself, see below. The same commit is not checked again.
 
-**A check that takes too long** is ended. That is not called bad, because it can have other reasons; the chat and you
-are told. It counts among the three.
+**A check that takes too long** is ended. That is not called bad, because it can have other reasons, so nothing repairs it: you get a
+notification, and Swarm goes on with the next commit.
 
-**After three commits in a row** that were not good or took too long, Swarm stops, and you get a notification with the reason. It goes on
-when you say so: **Try again** in the app, or `swarm deliver on`.
+## A bad commit repairs itself
+
+Swarm starts a task on top of the newest commit, with the end of the output, the commits that are new and the check command. It belongs
+to no chat, and neither you nor a chat has anything to do. `internal/deliver/mend.go` decides this, `internal/core/repair.go` saves it.
+
+- **One repair at a time** for each project. Nobody else stops: newer commits go on being checked, and one that is good is
+  pushed, also while the repair still works.
+- **If its work is in and the check is still bad**, or it failed, changed nothing or did not finish, a second task gets the newest output and the
+  report of the first.
+- **If that does not help either**, the work that broke it is taken out: one new commit undoes it, together with the repairs that did not help.
+  History stays as it is, and what came after stays too. The agent that made the work gets it back, with the output and the command that puts it into its
+  copy again. Its chat finds a line but does not start to work, and you get one notification. After the third time for the same
+  task its agent does not go on by itself.
+
+**Which work broke it** is known only if it was the only new commit since the last one that the check found good, and a task made it. Nothing is guessed. If several
+pieces were new at once, or the commit is yours, nothing is taken out. The same goes if it cannot be undone cleanly, because newer work changed
+the same lines, or if it is a merge of what the remote has. Then you get one notification, nothing is pushed, and Swarm goes on with the next
+commit: if that is bad too, two repairs begin again. **Try again** in the app, or `swarm deliver on`, does the same at once.
+
+If files that you have not committed are in the way of taking it out, you get a notification, and Swarm tries again every 30 seconds.
+
+**A repair is a task like any other.** Risky commands wait for your OK, and in a project that keeps finished work on its
+branch it waits there for you. As nobody asked for it, it begins only when an [automation](orchestrator.md) could: not while all are paused, and not
+when it would cost money although you have a plan. You get a notification then. If you stop it, no other begins before a newer commit is bad. **Stop all** also pauses
+automations if there are any, and with them new repairs.
 
 ## While agents work
 
@@ -91,6 +113,9 @@ Swarm looks again after 15 minutes, or when something new went in.
 What was found out is saved before anything is done with it. The next Swarm asks the remote what it has: a commit that
 arrived is noted, one that was good and did not arrive is pushed without another check, and a check that was cut off
 is made again. An update by [dev mode](dev.md) does not wait for either. **Stop all** stops agents, not this.
+
+A repair is saved together with the note that it began, so there is never a second one for the same, and it goes on like every task.
+The commit that takes work out is noted before the branch moves; the next Swarm looks whether it is there, and only then gives the work back, once.
 
 ## Who can change it
 

@@ -52,7 +52,6 @@ pub fn line(d: Option<&Delivery>) -> String {
         "done" => return format!("On {} up to {}", d.branch, short(&d.done)),
         "bad" => because(format!("{commit} is not good")),
         "stuck" => because(format!("{commit} was not delivered")),
-        "stopped" => because(format!("Stopped after {} that were not good. The last, {commit}", count(d.failed as usize, "commit"))),
         _ => because("Waits".into()),
     };
     let text: String = if text.chars().count() > 260 { text.chars().take(259).chain(['…']).collect() } else { text };
@@ -66,7 +65,7 @@ impl App {
         let d = on.read(cx).status.deliveries.iter().find(|d| d.project == p.id);
         let of = key(on, &p.id);
         let form = self.delivering.as_ref().filter(|f| f.of == of);
-        let trouble = d.is_some_and(|d| d.on && matches!(d.state.as_str(), "bad" | "stuck" | "stopped"));
+        let trouble = d.is_some_and(|d| d.on && matches!(d.state.as_str(), "bad" | "stuck"));
         let (to, project, now) = (on.clone(), p.clone(), d.cloned());
         let change = link(&t, ("deliver", i), "Change").py(px(0.)).on_click(cx.listener(move |a, _, window, cx| a.ask_delivery(&to, &project, now.as_ref(), window, cx)));
         let (to, id) = (on.clone(), p.id.clone());

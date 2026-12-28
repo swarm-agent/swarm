@@ -467,13 +467,13 @@ Swarm [puts checked work on a branch of a remote](delivering.md) if the person t
 /v1/projects/{ref}/delivery` and each entry of `deliveries` in the status have the setting: `on`, `check`,
 `remote`, `branch`, `key` (a path), `folder`, `from` and `minutes`. And how it is:
 
-- `state`: `off`, `waits`, `checks`, `pushes`, `done`, `bad`, `behind` (the remote has something that is not here), `stuck` (no answer about the
-  commit, or it was refused), or `stopped` (after three that were not good).
-- `commit` is the one that this is about, `since` when it began, and `why` says more. `said` is the end of the output of a check
+- `state`: `off`, `waits`, `checks`, `pushes`, `done`, `bad`, `behind` (the remote has something that is not here), or `stuck` (no answer about the
+  commit, or it was refused).
+- `commit` is the one that this is about, `since` when it began, and `why` says more, for `bad` also what is done about it, such as which task repairs it. `said` is the end of the output of a check
   that was not good, and `failed` how many in a row.
 - `done` is the last commit that is on the branch of the remote, seen there at `done_at`.
 
-`PATCH` changes only what it has. Without anything, `{}`, Swarm goes on after it stopped or gave up. It is refused for
+`PATCH` changes only what it has. Without anything, `{}`, Swarm goes on after it gave up. It is refused for
 commands of agents. There is no event for a change: ask again.
 
 ## Tools

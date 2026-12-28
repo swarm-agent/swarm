@@ -523,7 +523,7 @@ func (c *Core) fire(ctx context.Context, id string, due int64, woke map[string]b
 		return t.leads(append(in.led, id), run)
 	}
 	if a.Project != "" {
-		_, err = c.startTask(ctx, wire.NewTask{Project: a.Project, Folder: a.Folder, Environment: a.Environment, Title: a.Name, Brief: brief(a, in)}, a.ID, began)
+		_, err = c.startTask(ctx, wire.NewTask{Project: a.Project, Folder: a.Folder, Environment: a.Environment, Title: a.Name, Brief: brief(a, in)}, "", a.ID, began)
 	} else {
 		_, err = c.create(ctx, wire.NewSession{Kind: wire.Chat, Title: a.Name}, a.ID, func(t *Tx, run string) error {
 			if err := began(t, run); err != nil {

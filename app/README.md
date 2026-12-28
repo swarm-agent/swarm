@@ -259,7 +259,7 @@ this app is not touched. The line is not there with `--try`.
 ## Checked work goes to a remote
 
 In the settings, each project has a line that says whether Swarm [delivers](../docs/delivering.md) its work: off, waits,
-checks a commit and since when, up to which commit it is on the branch of the remote, or what is not good and why.
+checks a commit and since when, up to which commit it is on the branch of the remote, or what is not good, why, and which task repairs it.
 **Change** opens a small form with the check command, the remote and the path of the key. **Try again** lets it go on after
 something went wrong. Each computer has its own. While Swarm says no to something in the form, that stays open and says why.
 

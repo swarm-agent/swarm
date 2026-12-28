@@ -136,8 +136,6 @@ func deliverState(d wire.Delivery) string {
 		text = "waits: " + why
 	case wire.DeliverStuck:
 		text = fmt.Sprintf("%s was not delivered: %s", commitName(d.Commit), why)
-	case wire.DeliverStopped:
-		text = fmt.Sprintf("stopped after %d commits that were not good, the last one %s: %s. \"swarm deliver on\" lets it go on", d.Failed, commitName(d.Commit), why)
 	default:
 		text = d.State
 	}

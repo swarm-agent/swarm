@@ -18,17 +18,44 @@ import (
 // Delivery is what is known of one project.
 type Delivery struct {
 	wire.Delivery
-	Good    string `json:"good,omitempty"`     // checked and good, and not pushed yet
-	Settled string `json:"settled,omitempty"`  // the newest commit here for which there is nothing more to do
-	Seen    string `json:"seen,omitempty"`     // what the remote had that is not here, when a chat heard of it
-	Tried   string `json:"tried,omitempty"`    // the commit whose check came to no answer
-	Tries   int    `json:"tries,omitempty"`    // how often, or how often in a row the remote was not reached
-	Again   int64  `json:"again,omitempty"`    // not before then
-	Told    string `json:"told,omitempty"`     // the trouble that the person heard of last
-	BadChat string `json:"bad_chat,omitempty"` // who heard of the last commit that was not good
+	Good    string `json:"good,omitempty"`    // checked and good, and not pushed yet
+	Settled string `json:"settled,omitempty"` // the newest commit here for which there is nothing more to do
+	Seen    string `json:"seen,omitempty"`    // what the remote had that is not here, when a chat heard of it
+	Tried   string `json:"tried,omitempty"`   // the commit whose check came to no answer
+	Tries   int    `json:"tries,omitempty"`   // how often, or how often in a row the remote was not reached
+	Again   int64  `json:"again,omitempty"`   // not before then
+	Told    string `json:"told,omitempty"`    // the trouble that the person heard of last
+	Mending
 
 	// Before is how it was when the folder here could no longer be read.
 	Before *wire.Delivery `json:"before,omitempty"`
+}
+
+// Mending is what is known of commits that are not good, since the last one that was; see
+// mend.go in package deliver.
+type Mending struct {
+	Checked  string         `json:"checked,omitempty"`  // the last commit that was good
+	Cause    string         `json:"cause,omitempty"`    // how the last check ended that was not good
+	Broke    string         `json:"broke,omitempty"`    // the work that broke it, if it was the only new one then
+	BrokeBy  string         `json:"broke_by,omitempty"` // its task
+	Repair   string         `json:"repair,omitempty"`   // the task that repairs now, or did last
+	Repairs  int            `json:"repairs,omitempty"`  // how many began, up to the one in Repair
+	Repaired []string       `json:"repaired,omitempty"` // what repairs that did not help put in, the oldest first
+	Halted   bool           `json:"halted,omitempty"`   // the person stopped Repair
+	GaveUp   string         `json:"gave_up,omitempty"`  // the commit for which nothing more begins
+	Undo     *Undo          `json:"undo,omitempty"`     // is being taken out, or was just before Swarm ended
+	Back     map[string]int `json:"back,omitempty"`     // how often a task got its work back
+}
+
+// Calm is for when a commit is good, or is on the remote. A repair that still works stays the only one.
+func (m *Mending) Calm() {
+	*m = Mending{Checked: m.Checked, Repair: m.Repair, Back: m.Back}
+}
+
+// Undo is a commit that takes out work.
+type Undo struct {
+	Commit string `json:"commit"` // it stands on Top
+	Top    string `json:"top"`
 }
 
 // News is what somebody has to hear. Without a chat that is there it is for the person.
@@ -109,7 +136,13 @@ func (c *Core) SetDelivery(ctx context.Context, project string, set func(*Delive
 			}
 		}
 		// Who sets it again without a change only wants it to go on.
-		d.Settled, d.Seen, d.Tried, d.Told, d.BadChat, d.Before = "", "", "", "", "", nil
+		d.Settled, d.Seen, d.Tried, d.Told, d.GaveUp, d.Before = "", "", "", "", "", nil
+		if d.Check != was.Check || d.Folder != was.Folder || d.From != was.From { // what was good says nothing now
+			d.Mending = Mending{Repair: d.Repair, Undo: d.Undo, Back: d.Back}
+		}
+		if err := t.anew(&d); err != nil {
+			return err
+		}
 		d.Failed, d.Tries, d.Again = 0, 0, 0
 		if !d.On {
 			d.State = wire.DeliverOff
@@ -144,9 +177,6 @@ func (c *Core) NoteDelivery(ctx context.Context, project string, set wire.Delive
 			chat, err := t.hears(*news)
 			if err != nil {
 				return err
-			}
-			if d.State == wire.DeliverBad || d.State == wire.DeliverStopped {
-				d.BadChat = chat
 			}
 			if news.Title != "" && (chat == "" || news.Both) {
 				t.tellings = append(t.tellings, telling{news.Title, withoutSecrets(news.Short)})

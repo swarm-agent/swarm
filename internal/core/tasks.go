@@ -23,11 +23,11 @@ type Desk interface {
 // StartTask makes a task and starts its agent. Both are saved in one go, so a
 // crash leaves no task without its brief.
 func (c *Core) StartTask(ctx context.Context, in wire.NewTask) (wire.Session, error) {
-	return c.startTask(ctx, in, "", nil)
+	return c.startTask(ctx, in, "", "", nil)
 }
 
-// startTask is like create.
-func (c *Core) startTask(ctx context.Context, in wire.NewTask, automation string, also func(*Tx, string) error) (s wire.Session, err error) {
+// startTask is like create. With goal, the work goes into that branch and not into the one of the project.
+func (c *Core) startTask(ctx context.Context, in wire.NewTask, goal, automation string, also func(*Tx, string) error) (s wire.Session, err error) {
 	if strings.TrimSpace(in.Brief) == "" {
 		return s, refuse("the task has no brief")
 	}
@@ -52,7 +52,7 @@ func (c *Core) startTask(ctx context.Context, in wire.NewTask, automation string
 		}
 		folder = p.Folders[0]
 	}
-	top, base, into, err := c.workshop.Check(ctx, folder, p.Into)
+	top, base, into, err := c.workshop.Check(ctx, folder, cmp.Or(goal, p.Into))
 	if err != nil {
 		return s, Refused{err}
 	}

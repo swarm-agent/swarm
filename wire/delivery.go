@@ -14,7 +14,7 @@ type DeliverySetting struct {
 }
 
 // DeliveryChange changes only what it holds. One without a change lets it go on after it
-// stopped or gave up.
+// gave up.
 type DeliveryChange struct {
 	On      *bool   `json:"on,omitempty"`
 	Check   *string `json:"check,omitempty"`
@@ -28,15 +28,14 @@ type DeliveryChange struct {
 
 // What the delivering of a project does.
 const (
-	DeliverOff     = "off"
-	DeliverWaits   = "waits"   // for what Why says, and then goes on by itself
-	DeliverChecks  = "checks"  // Commit, since Since
-	DeliverPushes  = "pushes"  // Commit, which is good
-	DeliverDone    = "done"    // all that is here is on the branch of the remote, up to Done
-	DeliverBad     = "bad"     // Commit is not good, and Why says how the check ended
-	DeliverBehind  = "behind"  // the remote has something that is not here, so nothing is pushed
-	DeliverStuck   = "stuck"   // Commit got no answer or was refused. It goes on with a newer one, or when the person says so
-	DeliverStopped = "stopped" // too many in a row were not good. It goes on when the person says so
+	DeliverOff    = "off"
+	DeliverWaits  = "waits"  // for what Why says, and then goes on by itself
+	DeliverChecks = "checks" // Commit, since Since
+	DeliverPushes = "pushes" // Commit, which is good
+	DeliverDone   = "done"   // all that is here is on the branch of the remote, up to Done
+	DeliverBad    = "bad"    // Commit is not good, and Why says how the check ended and what is done about it
+	DeliverBehind = "behind" // the remote has something that is not here, so nothing is pushed
+	DeliverStuck  = "stuck"  // Commit got no answer or was refused. It goes on with a newer one, or when the person says so
 )
 
 // Delivery is how it is with one project.

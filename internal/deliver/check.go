@@ -68,19 +68,21 @@ func (j *job) check(ctx context.Context, there string) (time.Duration, error) {
 	if err != nil {
 		return 0, err
 	}
-	return j.judge(ctx, there, a)
+	return j.judge(ctx, a)
 }
 
 // judge saves what came out.
-func (j *job) judge(ctx context.Context, there string, a answer) (time.Duration, error) {
+func (j *job) judge(ctx context.Context, a answer) (time.Duration, error) {
 	switch a.kind {
 	case good:
 		return 0, j.note(ctx, nil, func(p *core.Delivery) {
 			p.Good, p.State, p.Why, p.Said = j.tip, wire.DeliverPushes, "", ""
-			p.Failed, p.BadChat, p.Tries, p.Tried, p.Again, p.Told = 0, "", 0, "", 0, ""
+			p.Failed, p.Tries, p.Tried, p.Again, p.Told = 0, 0, "", 0, ""
+			p.Checked = j.tip
+			p.Calm()
 		})
-	case bad, late:
-		return 0, j.failed(ctx, there, a)
+	case bad:
+		return 0, j.failed(ctx, a)
 	}
 	tries := 1
 	if j.p.Tried == j.tip {
@@ -98,22 +100,28 @@ func (j *job) judge(ctx context.Context, there string, a answer) (time.Duration,
 	})
 }
 
-// failed is for a commit whose check did not say that it is good.
-func (j *job) failed(ctx context.Context, there string, a answer) error {
-	list, arrived, err := j.arrivals(ctx, there)
-	if err != nil {
-		return err
+// failed notes a commit that is not good. What is done about it is in mend.go.
+func (j *job) failed(ctx context.Context, a answer) error {
+	work, by := "", ""
+	if from := j.p.Checked; j.p.Failed == 0 && from != "" && j.repo.Holds(ctx, j.tip, from) {
+		list, err := j.repo.Arrivals(ctx, from, j.tip)
+		if err != nil {
+			return err
+		}
+		if len(list) == 1 { // the last one was good without it, so this work broke it
+			if by, err = j.core.Made(ctx, list[0].Commit, list[0].Title); err != nil {
+				return err
+			}
+			if by != "" {
+				work = list[0].Commit
+			}
+		}
 	}
-	stops := j.p.Failed+1 >= mostFailed
-	return j.note(ctx, j.sayBad(a, stops, list, arrived), func(p *core.Delivery) {
-		p.Failed++
-		p.State, p.Why, p.Said, p.Settled = wire.DeliverBad, a.why, a.said, j.tip
-		if a.kind == late {
-			p.State = wire.DeliverStuck
+	return j.note(ctx, nil, func(p *core.Delivery) {
+		if p.Failed++; p.Failed == 1 {
+			p.Broke, p.BrokeBy = work, by
 		}
-		if stops {
-			p.State = wire.DeliverStopped
-		}
+		p.State, p.Why, p.Said, p.Settled, p.Cause = wire.DeliverBad, a.why, a.said, j.tip, a.why
 		p.Tries, p.Tried, p.Again = 0, "", 0
 	})
 }
