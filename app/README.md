@@ -229,7 +229,7 @@ you leave it, with Escape while nothing is read aloud. It can only be on in one 
   until 4 seconds after your last voice, and judges each new pause anew. If nobody can judge it, 2 seconds. Noise that is no voice does not count. With a voice that never pauses it is 4 seconds after the
   last new word. If the final words do not come within 2.5 seconds, the guess is sent. If you change the words in the box, they wait for Enter. Nothing is sent when nothing was said.
 - **The answer is read** while it is written, from its first finished sentence on, with the same things left out as with **Read aloud**. So is what the Orchestrator writes
-  by itself when agents end. If a command in the thread waits for your OK, the voice says that and in which task. Only a click allows it.
+  by itself when agents end. If a command in the thread waits for your OK, the voice says that and in which task, and if the companion or the thread itself waits with a tool of an MCP server, that something waits. Only a click allows it.
 - **A [question](../docs/api.md#questions) that is with you** is asked aloud, in whatever thread voice mode is on, and of all connected computers: "Shop asks: Which bank? The one you have, or A new one?" It waits until nobody has spoken for a moment and nothing is read or
   about to be, or until something has been thought about for 10 seconds. Each is asked once, and again only if a noise cut it off or it could not be said. The next one waits 30 seconds for your answer, or 10 after an offer. One that is answered elsewhere is not asked any more.
   - **Say a choice** or its number, such as "a new one" or "the second". It is said back, and goes to the one who asked if you do not object: "no, the first".

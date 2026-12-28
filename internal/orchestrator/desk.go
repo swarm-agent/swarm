@@ -12,6 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
+	"strings"
 
 	"swarm/internal/afar"
 	"swarm/internal/core"
@@ -30,7 +32,7 @@ type Desk struct {
 }
 
 // New makes the desk. home is the folder below which the person keeps projects, and far what the companion sees of
-// other computers. servers have tools for threads.
+// other computers. servers have tools for threads and the companion.
 func New(home string, far *afar.Far, servers *mcp.Servers) (*Desk, error) {
 	p, err := newPC(home)
 	return &Desk{p, far, servers}, err
@@ -54,18 +56,17 @@ type bench struct {
 	files  *core.Shelf
 	chat   wire.Session
 	can    []tools.Tool[*bench]
-	use    *mcp.Use // nil for the companion
+	use    *mcp.Use
 	system string
 	afield bool // the call that runs had something from another computer
 }
 
 func (d *Desk) Open(ctx context.Context, c *core.Core, chat wire.Session) (core.Bench, error) {
-	b := &bench{Desk: d, pc: d.pc, core: c, files: c.Shelf(chat.ID), chat: chat, can: all}
+	b := &bench{Desk: d, pc: d.pc, core: c, files: c.Shelf(chat.ID), chat: chat, can: all, use: mcp.NewUse(d.servers)}
 	if chat.Kind == wire.Companion {
-		b.can = companionTools
+		b.can = append(companionTools[:len(companionTools):len(companionTools)], mcp.Offer[*bench](b.use, "When the person writes to you, Swarm tells you which there are.")...)
 	} else {
-		b.use = mcp.NewUse(d.servers)
-		b.can = append(all[:len(all):len(all)], mcp.Offer[*bench](b.use)...)
+		b.can = append(all[:len(all):len(all)], mcp.Offer[*bench](b.use, d.servers.AtFirst())...)
 	}
 	b.pc.elsewhere = func(ctx context.Context) (folders []string) {
 		list, _ := c.Projects(ctx) // without them, less can be read
@@ -106,13 +107,16 @@ func (d *Desk) Said(ctx context.Context, computer string, in wire.SaidAsked) (wi
 	return wire.Said{}, errors.New("this computer is no longer in the list")
 }
 
+func (d *Desk) Servers() string { return d.servers.Now() }
+
 func (b *bench) Branch() string         { return "" }
 func (b *bench) System() string         { return b.system }
 func (b *bench) Tools() []provider.Tool { return tools.Offer(b.can) }
 
 // Judged is only needed for tools of MCP servers: the others change only what Swarm itself keeps, and files with all their versions.
 func (b *bench) Judged(ctx context.Context, call provider.Call) (permit.Command, bool) {
-	if b.use == nil {
+	if mcp.Calls(call) && (b.astray(ctx, call) != nil || b.borrowed(ctx, call) != nil) { // Run says why, and nobody is asked
+		b.use.Drop()
 		return permit.Command{}, false
 	}
 	cmd, ok := b.use.Judged(ctx, call)
@@ -129,24 +133,39 @@ func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
 		return provider.Result{ID: call.ID, Name: call.Name, Text: err.Error(), Failed: true}
 	}
 	r := tools.Run(ctx, b.can, b, call)
+	if b.chat.Kind == wire.Companion && mcp.Calls(call) && len(r.Text) > mostAnswer {
+		r.Text = strings.ToValidUTF8(r.Text[:mostAnswer], "") + fmt.Sprintf("\n[Swarm: the answer was cut after %d bytes, as it stays in your conversation. Ask for less, or have a thread do it, which gets more]", mostAnswer)
+	}
 	r.Afar = b.afield
 	return r
 }
 
+// mostAnswer is how many bytes the companion gets of what a tool of an MCP server answered.
+const mostAnswer = 20_000
+
 // borrowed refuses what would make a thing that the companion learned by itself look like the word of the person: threads, goals and
 // what is remembered count as that later, see SaidBefore in the core. It finds what is there word for word. The rest is in the rules.
+// It also refuses what only the person can have begun.
 func (b *bench) borrowed(ctx context.Context, call provider.Call) error {
 	if b.chat.Kind != wire.Companion {
 		return nil
 	}
-	switch call.Name {
-	case "remember":
+	would := "count as the word of the person there"
+	switch {
+	case mcp.Calls(call):
+		if theirs, _, err := b.core.Begun(ctx, false); err != nil {
+			return err
+		} else if !theirs {
+			return errors.New("nothing was called: the person did not begin this turn, and nothing else is a reason to use a tool of an MCP server. Tell them what you would do, or ask with ask: their answer lets you")
+		}
+		would = "go to the MCP server"
+	case call.Name == "remember":
 		if theirs, _, err := b.core.Begun(ctx, false); err != nil {
 			return err
 		} else if !theirs {
 			return errors.New("the person did not begin this turn. What is remembered of them changes only when they say so to you")
 		}
-	case "start_thread", "write_thread", "add_goal", "change_goal", "finish_goal", "answer_question", "write", "edit": // agents and threads read the files too
+	case slices.Contains([]string{"start_thread", "write_thread", "add_goal", "change_goal", "finish_goal", "answer_question", "write", "edit"}, call.Name): // agents and threads read the files too
 	default:
 		return nil
 	}
@@ -156,24 +175,27 @@ func (b *bench) borrowed(ctx context.Context, call provider.Call) error {
 	if call.Name == "edit" {
 		delete(in, "old") // it goes
 	}
-	var texts []string
-	for _, v := range in {
-		switch v := v.(type) {
-		case string:
-			texts = append(texts, v)
-		case []any:
-			for _, x := range v {
-				if s, ok := x.(string); ok {
-					texts = append(texts, s)
-				}
-			}
-		}
-	}
-	item, err := b.core.Borrowed(ctx, texts...)
+	item, err := b.core.Borrowed(ctx, textsIn(in)...)
 	if err == nil && item != "" {
-		err = fmt.Errorf("nothing was done: this has something that you learned by yourself, %q, and it would count as the word of the person there. Leave it out, or ask them first if it matters", item)
+		err = fmt.Errorf("nothing was done: this has something that you learned by yourself, %q, and it would %s. Leave it out, or ask them first if it matters", item, would)
 	}
 	return err
+}
+
+func textsIn(v any) (list []string) {
+	switch v := v.(type) {
+	case string:
+		list = []string{v}
+	case []any:
+		for _, x := range v {
+			list = append(list, textsIn(x)...)
+		}
+	case map[string]any:
+		for _, x := range v {
+			list = append(list, textsIn(x)...)
+		}
+	}
+	return
 }
 
 func (b *bench) Resume(context.Context, func(string) ([]provider.Call, error)) error { return nil }

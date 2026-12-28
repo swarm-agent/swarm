@@ -86,14 +86,16 @@ whenever it looks at files that an agent can change.
 
 ## Tools of MCP servers
 
-Threads and agents on tasks can use the tools of the [MCP servers](api.md#mcp-servers) that the person connected, with a model of any provider. The
-companion cannot: a thread does it. `internal/mcp/use.go` has this.
+Threads, agents on tasks and the companion can use the tools of the [MCP servers](api.md#mcp-servers) that the person connected, with a model of any provider. What is
+different for the companion is in [companion.md](companion.md#tools-of-mcp-servers). `internal/mcp/use.go` has this.
 
 - **Two tools for all of them.** `find_tools` lists what there is in short, by server or by words, and gives the full description and input of one tool. `use_tool`
   calls one by the names of its server and itself, so two servers can have the same name for a tool, and names can be long or have dots. What a model gets in each step
   stays the same however many tools there are: for a server with 50 it is 1.1 KB instead of 44 KB. The list of those 50 is 5 KB, and at most about 8 KB for any number; it and
   a description that was looked up stay in the conversation, as every answer does.
-- **Without a server that is on**, a model gets neither. What is connected or turned on while an agent works, when it had none, it gets in its next turn.
+- **A change counts at the next step**, for threads and agents too. Each call goes by the servers as they are then: one that was connected, changed, signed in to, turned off or removed, or that has other tools now.
+  So a model has both tools also while no server is on, which is 1.2 KB. They name the servers that were on when its turn began, and stay as they are until it ends: another word there would have the provider read the whole
+  conversation anew. A thread or an agent is not told of a change in the middle of its turn, and finds it with `find_tools`.
 - **With Auto, each call is judged before it runs**, in threads too, by the same model as commands but with rules of its own: `internal/permit/call.go`. What only looks or computes
   runs. What sends, changes, deletes, buys or runs something waits for the person, who sees the server, the tool and the input. Signs that nobody would see are written out there. The rules for harmless
   lines of shell do not count for a call, and no call is remembered as harmless. `find_tools` only looks and is not judged. With Bypass every call runs.

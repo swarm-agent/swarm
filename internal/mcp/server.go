@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -68,7 +69,8 @@ type server struct {
 	before   <-chan struct{}
 	err      *trouble // why there is no link
 	failed   time.Time
-	tools    []Tool // since it last worked
+	tools    []Tool    // since it last worked
+	since    time.Time // when these were other ones
 	worked   bool
 	leftOut  int
 }
@@ -178,7 +180,8 @@ func (sv *server) start() {
 		stopped := sv.life.Err() != nil
 		sv.err, sv.starting = t, nil
 		if t == nil && !stopped {
-			sv.link, sv.tools, sv.leftOut, sv.worked = l, list, out, true
+			sv.link, sv.worked = l, true
+			sv.has(list, out)
 			sv.all.Go(func() { sv.watch(l) })
 		} else {
 			sv.failed = time.Now()
@@ -268,7 +271,7 @@ func (sv *server) watch(l link) {
 		if err == nil {
 			sv.mu.Lock()
 			if sv.link == l {
-				sv.tools, sv.leftOut = list, out
+				sv.has(list, out)
 			}
 			sv.mu.Unlock()
 			sv.s.changed()
@@ -278,6 +281,21 @@ func (sv *server) watch(l link) {
 		case <-l.ended():
 		}
 	}
+}
+
+// has takes the tools that it has now. mu is held.
+func (sv *server) has(list []Tool, out int) {
+	same := func(a, b Tool) bool { return a.Name == b.Name && a.About == b.About && bytes.Equal(a.Schema, b.Schema) }
+	if sv.since.IsZero() || !slices.EqualFunc(list, sv.tools, same) {
+		sv.since = time.Now()
+	}
+	sv.tools, sv.leftOut = list, out
+}
+
+func (sv *server) sameSince() time.Time {
+	sv.mu.Lock()
+	defer sv.mu.Unlock()
+	return sv.since
 }
 
 // drop notes that a link is of no use any more. The next use makes a new one.

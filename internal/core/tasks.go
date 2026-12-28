@@ -21,6 +21,8 @@ type Desk interface {
 	// Elsewhere tells the companion how things are on other computers, or on only one of them. It is empty if there are none,
 	// and never waits.
 	Elsewhere(only string) string
+	// Servers says how each MCP server on this computer is. It changes when the companion has to know, and never waits.
+	Servers() string
 	// Seen says for each of them how far it is known, as the person speaks now: see Word. It is empty if there are none.
 	Seen() string
 	// Others gives the ID and the name of those that answer now, and Said asks one what the person wrote there: see learn.go.

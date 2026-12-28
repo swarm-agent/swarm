@@ -1108,13 +1108,15 @@ impl App {
         let late = late && !m.before.is_empty();
         let busy = m.sending || !s.voiced_rests(m.sent);
         let failed = s.world().session(&m.id).map(|x| x.problem()).filter(|p| !p.is_empty() && !busy && m.turns.is_busy());
-        let waits: Vec<(String, String)> = s.world().asking().into_iter().filter(|x| x.chat == m.id && !m.id.is_empty()).filter_map(|x| Some((x.asks.as_ref()?.call.clone(), x.name()))).filter(|(call, _)| m.asks.insert(call.clone())).collect();
+        let waits: Vec<(String, Option<String>)> = s.world().asking().into_iter().filter(|x| [&x.chat, &x.id].contains(&&m.id) && !m.id.is_empty()).filter_map(|x| Some((x.asks.as_ref()?.call.clone(), (x.id != m.id).then(|| x.name())))).filter(|(call, _)| m.asks.insert(call.clone())).collect();
         self.turn(cx, |t, now| t.busy(busy, now));
         if late {
             self.show_voice(cx);
         }
         for (_, name) in waits {
-            self.turn(cx, |t, now| t.say(&format!("A command waits for your OK, in the task {name}."), now));
+            // Without a name it is who the person talks with, and a tool of an MCP server.
+            let line = name.map_or("Something here waits for your OK, on the screen.".into(), |name| format!("A command waits for your OK, in the task {name}."));
+            self.turn(cx, |t, now| t.say(&line, now));
         }
         if let Some(why) = failed {
             self.fail_voice(why.into(), cx);

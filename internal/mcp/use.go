@@ -53,22 +53,60 @@ type useInput struct {
 	Input        json.RawMessage
 }
 
-// Looks says that a call only looks for tools.
-func Looks(call provider.Call) bool { return call.Name == finds }
+// Drop forgets what was judged, for a call that is refused before that.
+func (u *Use) Drop() { *u = Use{s: u.s} }
 
-// Offer gives the tools for the servers, and none if no server is on.
-func Offer[P any](u *Use) []tools.Tool[P] {
+// Looks says that a call only looks for tools, and Calls that it uses one.
+func Looks(call provider.Call) bool { return call.Name == finds }
+func Calls(call provider.Call) bool { return call.Name == uses }
+
+// AtFirst says which servers are on as a turn begins, for the text of Offer.
+func (s *Servers) AtFirst() string {
 	var names []string
-	for _, sv := range u.s.List() {
+	for _, sv := range s.List() {
 		if sv.On {
 			names = append(names, sv.Name)
 		}
 	}
-	if len(names) == 0 {
-		return nil
+	return "When your turn began, these were on: " + cmp.Or(strings.Join(names, ", "), "none") + ". That can change while you work."
+}
+
+// Now says how each server is, in a line that stays the same until something changes that whoever uses them has to know. It has
+// nothing in it that a server said.
+func (s *Servers) Now() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var b strings.Builder
+	for _, sv := range s.list {
+		v := sv.view()
+		how := "works"
+		switch {
+		case v.State == wire.MCPOff:
+			how = "turned off by the person"
+		case v.State == wire.MCPStarting:
+			how = "starting"
+		case v.State == wire.MCPWrong && (v.WantsKey || v.SignIn):
+			how = "the person has to sign in or give another key in the settings"
+		case v.State == wire.MCPWrong && len(v.Tools) > 0:
+			how = "has ended, and the next call starts it again"
+		case v.State == wire.MCPWrong:
+			how = "does not work"
+		}
+		fmt.Fprintf(&b, "- %s: %s", v.Name, how)
+		if v.State != wire.MCPOff && len(v.Tools) > 0 {
+			fmt.Fprintf(&b, ", %d tools, since %s", len(v.Tools), sv.sameSince().Format("Monday 15:04:05"))
+		}
+		b.WriteByte('\n')
 	}
+	return cmp.Or(b.String(), "(none)\n")
+}
+
+// Offer gives the tools for the servers. They are there also while no server is on, and nothing in them changes while an agent
+// works: a provider has them in front of the whole conversation, so another word there would have it read all of that anew.
+// which says how the agent knows the servers.
+func Offer[P any](u *Use, which string) []tools.Tool[P] {
 	return []tools.Tool[P]{
-		tools.New(finds, "Find tools of the MCP servers that the person connected: "+strings.Join(names, ", ")+". Without a tool it lists them in short. With server and tool it gives the full description and the input of that one: read that before you use it.",
+		tools.New(finds, "Find tools of the MCP servers that the person connected. "+which+" Without a tool it lists them in short. With server and tool it gives the full description and the input of that one: read that before you use it.",
 			`{"type":"object","properties":{
 				"server":{"type":"string","description":"only this server"},
 				"words":{"type":"string","description":"only tools with all of these words in their name or description"},
@@ -276,6 +314,9 @@ func (u *Use) find(ctx context.Context, in findInput) (string, error) {
 		if len(list) == n+1 && len(words) > 0 && sv.State == wire.MCPWorks {
 			list = list[:n]
 		}
+	}
+	if !there && in.Server == "" {
+		return "", errors.New("no MCP server is on now")
 	}
 	if !there {
 		return "", errors.New("there is no such MCP server, or it is turned off")
