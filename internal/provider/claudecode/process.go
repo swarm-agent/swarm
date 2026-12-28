@@ -10,9 +10,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"swarm/internal/provider"
 )
@@ -20,6 +23,14 @@ import (
 // maxResult is the most text of one tool result that Claude Code can be made to
 // pass on. What is longer it puts in a file that no tool of Swarm can read.
 const maxResult = 500_000
+
+// What the model is told anew after Claude Code made the conversation shorter goes there as the answers of hooks:
+// https://code.claude.com/docs/en/hooks. Of an answer with more than 10,000 characters the model gets only the
+// beginning, so there are several, each with a piece.
+const (
+	hooks    = 20
+	mostHook = 9_000 // bytes
+)
 
 // toolPrefix is what Claude Code puts before the names of Swarm's tools.
 const toolPrefix = "mcp__swarm__"
@@ -30,6 +41,8 @@ type process struct {
 	cmd   *exec.Cmd
 	in    io.WriteCloser
 	tools []provider.Tool
+	again func(most int) string // see provider.Setup
+	left  map[string]string     // by hook, the pieces that it did not ask for yet; only read uses it
 
 	hello  chan hello    // its first answer
 	lines  chan line     // what the model does
@@ -67,6 +80,7 @@ type line struct {
 	Request struct { // control_request: it wants something from Swarm
 		Subtype string
 		Message rpc
+		Hook    string `json:"callback_id"`
 	}
 	Response struct { // control_response: it answers Swarm
 		Subtype  string
@@ -161,7 +175,7 @@ func (p *Provider) start(s provider.Setup, from state) (*process, error) {
 		return nil, err
 	}
 	defer system.Close()
-	q := &process{tools: s.Tools, hello: make(chan hello, 1), lines: make(chan line, 256), closed: make(chan struct{}),
+	q := &process{tools: s.Tools, again: s.Again, hello: make(chan hello, 1), lines: make(chan line, 256), closed: make(chan struct{}),
 		ended: make(chan struct{}), answers: map[string]provider.Result{}, asked: map[string]rpc{}}
 	q.cmd = exec.Command(path, args...)
 	q.cmd.ExtraFiles = []*os.File{system}
@@ -178,8 +192,56 @@ func (p *Provider) start(s provider.Setup, from state) (*process, error) {
 		return nil, fmt.Errorf("start Claude Code: %w", err)
 	}
 	go q.read(out)
-	return q, q.send(object{"type": "control_request", "request_id": "hello",
-		"request": object{"subtype": "initialize", "sdkMcpServers": []string{"swarm"}}})
+	hi := object{"subtype": "initialize", "sdkMcpServers": []string{"swarm"}}
+	if q.again != nil {
+		var ids []string
+		for i := range hooks {
+			ids = append(ids, strconv.Itoa(i))
+		}
+		hi["hooks"] = object{"SessionStart": []object{{"matcher": "compact", "hookCallbackIds": ids}}}
+	}
+	return q, q.send(object{"type": "control_request", "request_id": "hello", "request": hi})
+}
+
+// hook answers one of the hooks that Claude Code asks after it made the conversation shorter. It asks all of them
+// each time, and waits for the answers before it goes on.
+func (q *process) hook(l line) error {
+	id := l.Request.Hook
+	if _, ok := q.left[id]; !ok && q.again != nil { // the first one of this time
+		q.left = map[string]string{}
+		list := pieces(q.again(hooks*mostHook/2), mostHook)
+		for i := range hooks {
+			q.left[strconv.Itoa(i)] = ""
+			if i < len(list) {
+				q.left[strconv.Itoa(i)] = list[i]
+			}
+		}
+	}
+	answer := object{}
+	if q.left[id] != "" {
+		answer["hookSpecificOutput"] = object{"hookEventName": "SessionStart", "additionalContext": q.left[id]}
+	}
+	delete(q.left, id)
+	return q.send(object{"type": "control_response", "response": object{"subtype": "success", "request_id": l.RequestID, "response": answer}})
+}
+
+// pieces cuts a text at the ends of lines. Each piece but the last has at least half of the most.
+func pieces(text string, most int) (list []string) {
+	most -= 40 // for the number
+	for len(text) > most {
+		n := strings.LastIndexByte(text[:most], '\n') + 1
+		if n < most/2+40 {
+			for n = most; !utf8.RuneStart(text[n]); n-- {
+			}
+		}
+		list, text = append(list, text[:n]), text[n:]
+	}
+	if list = append(list, text); len(list) > 1 {
+		for i := range list {
+			list[i] = fmt.Sprintf("(piece %d of %d)\n%s", i+1, len(list), list[i])
+		}
+	}
+	return list
 }
 
 // unnamed makes a file that has no name any more, so only this program and the
@@ -299,6 +361,8 @@ func (q *process) read(out io.Reader) {
 				if m := l.Request.Message; m.Method == "tools/call" {
 					q.pass(line{Call: m.Params.Meta.Call})
 				}
+			} else if l.Request.Subtype == "hook_callback" {
+				q.hook(l)
 			} else {
 				q.send(object{"type": "control_response", "response": object{"subtype": "error", "request_id": l.RequestID, "error": "Swarm does not do this"}})
 			}

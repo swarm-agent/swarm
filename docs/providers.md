@@ -56,6 +56,7 @@ results as the news of the next step.
   to the same provider. Keep signed thinking and conversation IDs there. Claude Code
   goes on with its own copy of the conversation, also as another of its models, and is told what
   others did since. If Swarm made the history shorter (`Setup.Shorter`), it is told that one anew.
+- A provider that makes the conversation shorter by itself calls `Setup.Again` right then, if it is there, and gives the model that text before it goes on.
 - Errors are a `provider.Error` whose kind says what can be done. Trying again
   inside a step is the provider's job, because only it knows the service.
 - `Reply.Seller` says whose prices count, and `Reply.Paid` whether a plan covers the step.
@@ -122,6 +123,25 @@ does. `Set.Model` gives the first, and `used` in the table `steps` has the secon
 - The service has to read the shorter conversation anew, because its cache is of the old one.
 
 `go run ./bench/services long` shows it with the stand-in, whose notes are perfect. How good those of a real model are, it does not say.
+
+### What the companion keeps
+
+Its conversation never ends, so it gets shorter again and again: by Swarm, or by Claude Code itself. That can be between two turns or in the middle of one.
+
+**Kept for certain**, because Swarm has it in its database and tells the model again, before it goes on:
+
+- all open goals: what the person wants, what counts as done, where it stands, what waits on them, and their threads;
+- the facts about the person, also one that it was told to remember in the same turn;
+- its newest threads and all that work, how each is and whose it is, and its rules and the projects.
+
+**Only in the notes** that the model writes: everything else that was said, such as a wish that it did not make a goal, a fact that it did not remember, and why something was decided. Swarm's own way also keeps what the
+person wrote, word for word, within the limits above. Claude Code keeps only its last messages as they were: in the middle of a long turn even the message that began the turn can be only in its notes. The person still sees all of it.
+
+**How it gets there.** Swarm tells it with the first step after it made the conversation shorter itself. Claude Code goes on by itself, so Swarm asks for its [hook](https://code.claude.com/docs/en/hooks) `SessionStart` with `compact`,
+and Claude Code puts the answers into the very next request. Of an answer with more than 10,000 characters it gives the model only the beginning, so there are 20, with at least 90,000 bytes together. What is beyond that comes with the next step.
+
+`go run ./bench/claudecode` shows both ways, with the lines `keeps`. There the installed Claude Code runs unchanged: when it makes the conversation shorter, what it keeps and the hook are real. Played are
+the model, its notes, which say nothing, and the number of tokens, which says that the model is nearly full. So it shows what Swarm tells the model, and not what a real one makes of it or how good its notes are.
 
 ## A service with a plain API
 

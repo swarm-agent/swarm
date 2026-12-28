@@ -81,6 +81,10 @@ type Setup struct {
 	// that a stop or a crash left open.
 	History []Message
 	Shorter int // how often the history was made shorter; 0 if it is whole
+	// Again gives, in at most so many bytes, what the model has to know anew after the provider itself made
+	// the conversation shorter. Such a provider calls it right then, from any goroutine, and the model has to
+	// get it before it goes on. It is nil if there is nothing.
+	Again func(most int) string
 }
 
 // StateEnds is the last line of what the companion is told of how things are. A message that ends

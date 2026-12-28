@@ -9,6 +9,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"swarm/internal/provider"
@@ -432,9 +433,13 @@ func (t *Tx) saidBy(s *sessionRow, m *wire.Message, failed error) error {
 type knowledge struct{ text, still string }
 
 // knows puts how things are in front of what is new at a step, where it has changed. It is saved nowhere: the next
-// one replaces it.
-func (c *Core) knows(ctx context.Context, was *knowledge, news []provider.Message) ([]provider.Message, error) {
-	now, err := c.state(context.WithoutCancel(ctx))
+// one replaces it. learned is what its rules say about the person.
+func (c *Core) knows(ctx context.Context, was *knowledge, news []provider.Message, learned []string) ([]provider.Message, error) {
+	state := c.state
+	if *was == (knowledge{}) {
+		state = func(ctx context.Context) (knowledge, error) { return c.all(ctx, learned) }
+	}
+	now, err := state(context.WithoutCancel(ctx))
 	if err != nil {
 		return news, err
 	}
@@ -449,6 +454,35 @@ func (c *Core) knows(ctx context.Context, was *knowledge, news []provider.Messag
 	}
 	news[i].Text = now.text + "\n\n" + news[i].Text
 	return news, nil
+}
+
+// all is the state for a model that has nothing but its rules, or had the conversation made shorter. What it learned about the
+// person since these rules were written can be lost to it then.
+func (c *Core) all(ctx context.Context, learned []string) (knowledge, error) {
+	k, err := c.state(ctx)
+	if err != nil {
+		return k, err
+	}
+	now, err := c.Remembered(ctx)
+	if err == nil && !slices.Equal(now, learned) {
+		k.text = strings.TrimSuffix(k.text, provider.StateEnds) + "About the person, in place of what your rules say:\n- " + cmp.Or(strings.Join(now, "\n- "), "(nothing)") + "\n" + provider.StateEnds
+	}
+	return k, err
+}
+
+// tellAgain is what the companion is told right after its provider made the conversation shorter by itself. If that is not
+// possible or not all fits, it is told with the next step.
+func (c *Core) tellAgain(ctx context.Context, told *atomic.Pointer[knowledge], learned []string, most int) string {
+	k, err := c.all(context.WithoutCancel(ctx), learned)
+	if err != nil {
+		log.Printf("tell the companion again how things are: %v", err)
+	}
+	if err != nil || len(k.text) > most {
+		told.Store(&knowledge{})
+		return middle(k.text, most-100)
+	}
+	told.Store(&k)
+	return k.text
 }
 
 func (c *Core) state(ctx context.Context) (k knowledge, err error) {

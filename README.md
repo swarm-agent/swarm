@@ -69,7 +69,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `bench/services` | keys, the provider in use, tools, faults, pictures and long conversations of the services with a plain API, which a stand-in plays by their documentation |
 | `bench/voice` | hearing and speaking: who does it, both streams, every fault, what it costs, that nothing is kept, and how long a word takes, with a script, a made-up service and the stand-ins of real ones |
 | `bench/finished` | how often the app is wrong about whether somebody has finished speaking and whether a sound is a voice, and how long that takes, with made speech |
-| `bench/claudecode` | breaks the connection of Claude Code on purpose; free |
+| `bench/claudecode` | breaks the connection of Claude Code on purpose, and looks at what the companion still knows after its conversation got too long; free |
 | `docs/api.md` | the API for client authors |
 | `docs/avatar.md` | how to write a character for the companion, and what is checked |
 | `docs/merging.md` | how finished work gets into your branch, and when it does not |

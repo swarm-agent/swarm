@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"sync/atomic"
 	"time"
 
 	"swarm/internal/provider"
@@ -158,6 +159,13 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			chat = nil
 		}
 	}
+	var learned []string // about the person, when its rules were written
+	if s.Kind == wire.Companion {
+		var err error
+		if learned, err = c.Remembered(context.WithoutCancel(ctx)); err != nil {
+			return err
+		}
+	}
 	// Its place to work, if it works in a repository.
 	var bench Bench
 	var noBench error
@@ -216,6 +224,11 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 	var state knowledge         // what the companion was told last of how things are
 	stuck := false              // it cannot get shorter before the service says that it has to
 	var seen []provider.Picture // that the chat has
+	// The same as state, if the provider had it told in the middle of a step.
+	var anew atomic.Pointer[knowledge]
+	if s.Kind == wire.Companion {
+		set.Again = func(most int) string { return c.tellAgain(ctx, &anew, learned, most) }
+	}
 	for step := s.Steps + 1; ; {
 		failed := noBench
 		if failed == nil {
@@ -316,10 +329,14 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			set.History, set.Shorter = history, h.n
 			chat, failed = c.providers.Open(ctx, set)
 			state = knowledge{} // it is in no message, so a new connection does not know it
+			anew.Store(nil)
 		}
 		if failed == nil {
 			if s.Kind == wire.Companion {
-				if news, err = c.knows(ctx, &state, news); err != nil {
+				if k := anew.Swap(nil); k != nil {
+					state = *k
+				}
+				if news, err = c.knows(ctx, &state, news, learned); err != nil {
 					return err
 				}
 			}

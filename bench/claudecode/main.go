@@ -5,6 +5,7 @@
 //
 // The installed Claude Code runs unchanged, but talks to a server in this
 // program that breaks on purpose. No AI answers here, and nothing is spent.
+// companion.go has what the companion still knows after its conversation got too long.
 package main
 
 import (
@@ -17,8 +18,8 @@ import (
 	"image/color"
 	"image/png"
 	"io"
-	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -254,6 +255,15 @@ func inResult(body string) bool {
 	return false
 }
 
+// inFront puts a small script in front of Claude Code, because Swarm passes no address or key on: with it Claude Code
+// asks the server s. The home is an empty one, so the person's sign-in is out of reach.
+func inFront(real, dir string, s http.Handler) *httptest.Server {
+	at := httptest.NewServer(s)
+	front := fmt.Sprintf("#!/bin/sh\nexport HOME=%s ANTHROPIC_API_KEY=fake ANTHROPIC_BASE_URL=%s\nunset CLAUDE_CONFIG_DIR\nexec %s \"$@\"\n", dir, at.URL, real)
+	kit.Must(0, os.WriteFile(filepath.Join(dir, "claude"), []byte(front), 0o700))
+	return at
+}
+
 func main() {
 	real, err := exec.LookPath("claude")
 	if err != nil {
@@ -265,19 +275,10 @@ func main() {
 		panic(err)
 	}
 	defer os.RemoveAll(dir)
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		panic(err)
-	}
 	s := &server{seen: map[string][]string{}}
-	go http.Serve(l, s)
-	// Swarm passes no address or key on, so a small script in front does. The
-	// home is an empty one: the person's sign-in is out of reach.
-	front := fmt.Sprintf("#!/bin/sh\nexport HOME=%s ANTHROPIC_API_KEY=fake ANTHROPIC_BASE_URL=http://%s\nunset CLAUDE_CONFIG_DIR\nexec %s \"$@\"\n", dir, l.Addr(), real)
-	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(front), 0o700); err != nil {
-		panic(err)
-	}
-	os.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	defer inFront(real, dir, s).Close()
+	before := os.Getenv("PATH")
+	os.Setenv("PATH", dir+":"+before)
 	claude = claudecode.New(filepath.Join(dir, "work"))
 
 	var wg, others sync.WaitGroup
@@ -421,6 +422,8 @@ func main() {
 		})
 	}
 	wg.Wait()
+	os.Setenv("PATH", before)
+	compacts(real)
 	if failed {
 		os.RemoveAll(dir)
 		os.Exit(1)
