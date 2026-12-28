@@ -97,6 +97,8 @@ whenever it looks at files that an agent can change.
   `wait` waits for it or stops it.
 - **`wait` comes back by itself after 2 minutes**, also if the command still runs. It says how long the command has run, when it last wrote something and
   what its last lines are, or only that there is nothing new. The agent then waits on, looks, or stops it. Nothing ends a command because of this.
+- **`wait` comes back at once for a message** of the person or the Orchestrator, or for the answer to a question of the agent, also if it came just before, and also
+  while it waits for the setup. It says so, the commands go on, and the agent reads the message in its next step. What Swarm only notes for an agent does not end a `wait`.
 - **Other commands of one agent run one after another**, in the order it asked. One that waits works with the files as they are when it begins, so with what the
   agent changed meanwhile.
 - **What the person has to allow runs with the files as they were at the question.** The agent stands still until the answer. If the command then waits or runs for long, the agent

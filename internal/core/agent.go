@@ -191,6 +191,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			return err
 		}
 		job.Waits = func(waits bool) { c.queue(id, waits) }
+		job.Message = func() (<-chan struct{}, func()) { return c.unread(id) }
 		job.Ask = func(ctx context.Context, q wire.NewQuestion) (wire.Question, error) {
 			q.From = id
 			return c.Ask(ctx, q)

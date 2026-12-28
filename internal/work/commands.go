@@ -136,7 +136,7 @@ func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (
 	c := &command{line: line}
 	b.launch(ctx, c, light, limit)
 	b.cmu.Unlock()
-	ended, instead := b.await(true, c)
+	ended, instead := b.await(true, nil, c)
 	if ended == nil {
 		return instead, nil
 	}
@@ -290,8 +290,8 @@ func (b *bench) fill(ctx context.Context) error {
 
 // await waits until one of these commands has ended, and gives it. For one that takes long and
 // can go on without the agent, it gives what to tell the agent instead. If the agent only waits,
-// it gives nothing after a while.
-func (b *bench) await(goesOn bool, these ...*command) (ended *command, instead string) {
+// it gives nothing after a while, or as soon as came is closed.
+func (b *bench) await(goesOn bool, came <-chan struct{}, these ...*command) (ended *command, instead string) {
 	began, noted := time.Now(), false
 	note := func(waits bool) {
 		if waits != noted && b.waits != nil {
@@ -317,7 +317,7 @@ func (b *bench) await(goesOn bool, these ...*command) (ended *command, instead s
 		b.cmu.Unlock()
 		took := time.Since(began)
 		note(waiting && (noted || took >= noteWait))
-		if !goesOn && took >= waitMost {
+		if !goesOn && (took >= waitMost || isClosed(came)) {
 			return nil, ""
 		}
 		if goesOn {
@@ -334,8 +334,18 @@ func (b *bench) await(goesOn bool, these ...*command) (ended *command, instead s
 		}
 		select {
 		case <-moved:
+		case <-came:
 		case <-look.C:
 		}
+	}
+}
+
+func isClosed(c <-chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -469,7 +479,8 @@ func (p *progress) how() string { // cmu is held
 }
 
 // Wait gives what a command wrote with every answer, like all other tools. If none ends for a while,
-// it says how far they are, so that nobody waits for ever for one that does not end.
+// it says how far they are, so that nobody waits for ever for one that does not end. It does so at once
+// when there is a message for the agent, which reads it in its next step. Nothing ends because of that.
 func (b *bench) Wait(ctx context.Context, n int, stop bool) (string, error) {
 	b.cmu.Lock()
 	var these []*command
@@ -480,6 +491,8 @@ func (b *bench) Wait(ctx context.Context, n int, stop bool) (string, error) {
 	}
 	ready, s := len(b.keep.News) > 0, b.setup
 	b.cmu.Unlock()
+	came, done := b.job.Message()
+	defer done()
 	switch {
 	case len(these) == 0 && !ready && n == 0 && !stop && s != nil:
 		if b.waits != nil {
@@ -489,6 +502,7 @@ func (b *bench) Wait(ctx context.Context, n int, stop bool) (string, error) {
 		select {
 		case <-s.done:
 			return "The setup is over.", context.Cause(ctx)
+		case <-came:
 		case <-time.After(waitMost):
 		}
 		text := b.about(s)
@@ -497,7 +511,7 @@ func (b *bench) Wait(ctx context.Context, n int, stop bool) (string, error) {
 		if s.out != nil {
 			text = "the setup of the environment " + b.env.Name + " still runs" + s.how()
 		}
-		return "Not over yet: " + text, context.Cause(ctx)
+		return cameBack(came) + "Not over yet: " + text, context.Cause(ctx)
 	case len(these) == 0 && !ready:
 		return "", errors.New("no command of yours goes on, or not the one with this number. They end when you are stopped or Swarm is restarted")
 	case len(these) == 0 || n == 0 && ready && !stop:
@@ -509,11 +523,19 @@ func (b *bench) Wait(ctx context.Context, n int, stop bool) (string, error) {
 			<-c.ended
 		}
 	default:
-		if ended, _ := b.await(false, these...); ended == nil {
-			return b.far(these), context.Cause(ctx)
+		if ended, _ := b.await(false, came, these...); ended == nil {
+			return cameBack(came) + b.far(these), context.Cause(ctx)
 		}
 	}
 	return "", context.Cause(ctx)
+}
+
+// cameBack says why wait is over so soon, if it is because of a message.
+func cameBack(came <-chan struct{}) string {
+	if !isClosed(came) {
+		return ""
+	}
+	return "(There is a message for you, so wait came back. Read it first. Nothing was stopped.)\n"
 }
 
 // Judged and Setup share out who begins the setup: a command that needs it and is judged

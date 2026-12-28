@@ -27,7 +27,7 @@ type Place interface {
 	// instead, and the line goes on by itself.
 	Command(ctx context.Context, line string, limit time.Duration) (string, error)
 	// Wait waits for a command that goes on by itself, or for the first of them if n is 0. If that takes
-	// long, it says how far they are instead.
+	// long, or a message for the agent comes, it says how far they are instead.
 	// With stop it ends it, or all of them.
 	Wait(ctx context.Context, n int, stop bool) (string, error)
 	// Ask asks a question for the agent and gives its ID. TakeBack takes one of its own back, or without an ID the only one.

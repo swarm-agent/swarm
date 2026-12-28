@@ -242,6 +242,7 @@ func (c *Core) writer() {
 			if len(tx.evs) > 0 || len(ended) > 0 {
 				c.hub.publish(tx.evs, ended)
 			}
+			c.interrupt(tx.evs)
 			if tx.freed {
 				c.nowFree()
 			}
