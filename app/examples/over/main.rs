@@ -494,7 +494,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
         if let Some((_, again)) = stops.take_if(|s| s.0 <= t) {
             // As `mode.rs` does it.
             if speaks {
-                over.ends(tail(&said, course.heard().unwrap_or(0)), ears.is_theirs(when(t)), ears.late(), when(t));
+                over.ends(tail(&said, course.heard().unwrap_or(0)), over::next(&said, heard::word(&said, course.heard().unwrap_or(0))), ears.is_theirs(when(t)), ears.late(), when(t));
                 ears.ends(when(t));
             }
             (speaks, pause) = (false, f64::MAX);
@@ -532,7 +532,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
             }
             if reel.left() == 0 && !ears.is_quiet() {
                 (speaks, pause) = (false, if more(t) { t + 1.5 } else { f64::MAX });
-                over.ends(tail(&said, said.len()), ears.is_apart(), ears.late(), when(t));
+                over.ends(tail(&said, said.len()), over::next(&said, heard::word(&said, said.len())), ears.is_apart(), ears.late(), when(t));
                 ears.ends(when(t));
             }
         }
@@ -608,7 +608,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                 ears.ends(when(t));
             } else if let Some(News::Turn) = news && speaks {
                 // It lasts, so it is a turn whatever the words are.
-                over.ends(tail(&said, course.heard().unwrap_or(0)), ears.is_theirs(when(t)), ears.late(), when(t));
+                over.ends(tail(&said, course.heard().unwrap_or(0)), over::next(&said, heard::word(&said, course.heard().unwrap_or(0))), ears.is_theirs(when(t)), ears.late(), when(t));
                 ears.stopped(when(t));
                 (speaks, pause) = (false, if more(t) { t + if talk.is_some() { NEXT } else { 5. } } else { f64::MAX });
                 f.did.push((t, Did::Stopped));
@@ -677,7 +677,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                 let own = over.rest(&known, last_words, ears.spoke(when(t)), ears.is_theirs(when(t)), when(t));
                 if !own.trim().is_empty() {
                     if let Some(heard) = course.heard() {
-                        over.ends(tail(&said, heard), ears.is_theirs(when(t)), ears.late(), when(t));
+                        over.ends(tail(&said, heard), over::next(&said, heard::word(&said, heard)), ears.is_theirs(when(t)), ears.late(), when(t));
                         ears.stopped(when(t));
                     }
                     (speaks, pause) = (false, if more(t) { t + NEXT } else { f64::MAX });
@@ -693,7 +693,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                     }
                     message.theirs |= spoke;
                     message.hears(own, last_words);
-                    over.ends(tail(&said, heard), ears.is_theirs(when(t)), ears.late(), when(t));
+                    over.ends(tail(&said, heard), over::next(&said, heard::word(&said, heard)), ears.is_theirs(when(t)), ears.late(), when(t));
                     ears.stopped(when(t));
                     (speaks, pause) = (false, if more(t) { t + if talk.is_some() { NEXT } else { 5. } } else { f64::MAX });
                     f.did.push((t, Did::Stopped));

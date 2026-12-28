@@ -20,7 +20,7 @@ use crate::heard::word;
 use crate::home::Page;
 use crate::ears::Ears;
 use crate::kit::*;
-use crate::over::{Over, about, after, join};
+use crate::over::{Over, about, after, join, next};
 use crate::reel::How;
 use crate::state::{Swarm, Told};
 use crate::swarm::Manner;
@@ -190,7 +190,7 @@ impl Mode {
             let e = self.ears();
             (e.is_theirs(Instant::now()), e.late())
         };
-        self.over.ends(&self.saying[from..end], theirs, later, Instant::now());
+        self.over.ends(&self.saying[from..end], next(&self.saying, end), theirs, later, Instant::now());
         if stopped { self.ears().stopped(Instant::now()) } else { self.ears().ends(Instant::now()) }
     }
 

@@ -452,7 +452,7 @@ after a "hmm", a cough, a noise or nothing. Who hears words here does not mind w
 | their room: an answer that begins with "One." | - | - | - | - | 0 of 16 (0) | - | 0 of 16 |
 | their room: two short words, in the first second | 24 of 24 | 0 | 0 | 19 | - | - | 0 of 24 |
 | their room: two short words, later | 108 of 120 | 0 | 12 | 84 | - | - | 0 of 120 |
-| their room: a soft "okay", -42 to -45 | 108 of 144 | 6 | 30 | 88 | - | - | 0 of 144 |
+| their room: a soft "okay", -42 to -45 | 110 of 144 | 6 | 28 | 90 | - | - | 0 of 144 |
 
 | noticed by the sound alone | all | of | in 0.5 s | the middle one and the longest, s |
 | --- | --- | --- | --- | --- |
@@ -465,7 +465,7 @@ after a "hmm", a cough, a noise or nothing. Who hears words here does not mind w
 | their room: six in one talk | 14 | 48 | 14 | 0.15 (0.35) |
 | their room: two short words, in the first second | 19 | 24 | 17 | 0.21 (0.88) |
 | their room: two short words, later | 84 | 120 | 74 | 0.15 (0.83) |
-| their room: a soft "okay", -42 to -45 | 88 | 144 | 88 | 0.25 (0.35) |
+| their room: a soft "okay", -42 to -45 | 90 | 144 | 90 | 0.25 (0.35) |
 
 | stayed quiet / spoke again / all, seconds from the first echo | 0.3 | 1 | 1.5 | 3 | 5 | 8 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -559,13 +559,13 @@ In the last line the person goes on, and their first word is known 0.01 or 0.03 
 | Escape, and nobody speaks | 12 of 12 | 0 | 0 | 0 |
 | left and opened again | 34 of 36 | 2 | 0 | 0 |
 | left and opened again, and nobody speaks | 12 of 12 | 0 | 0 | 0 |
-| opened as an answer begins | 28 of 36 | 6 | 2 | 0 |
-| one word and the rest as an answer begins | 31 of 36 | 1 | 4 | 0 |
+| opened as an answer begins | 28 of 36 | 8 | 0 | 0 |
+| one word and the rest as an answer begins | 35 of 36 | 1 | 0 | 0 |
 | Escape in a new voice mode | 33 of 36 | 3 | 0 | 0 |
 | both in silence | 72 of 72 | 0 | 0 | 0 |
 | Escape in the first answer, late words | 86 of 90 | 4 | 0 | 0 |
 | the same, and some are heard wrongly | 86 of 90 | 4 | 0 | 0 |
-| their first word is known with the first sound | 24 of 28 | 0 | 4 | 0 |
+| their first word is known with the first sound | 28 of 28 | 0 | 0 | 0 |
 
 - Who hears does not say when a word was said, and can write it otherwise than Swarm said it: "life" for "files". So after Swarm fell silent, only what is louder than its echo goes to them until that has gone by. That is so if the person is louder than the echo, or if nobody knows yet how loud they are.
 - After Escape Swarm's words can only come before the person's: from the first one on that is theirs, all are.
@@ -574,12 +574,13 @@ In the last line the person goes on, and their first word is known 0.01 or 0.03 
 - The beginning of a word alone can seem to be like what is played, so the first time an echo counts only if both halves of a third of a second are like it. Before that the last step of AEC3 is not used: it takes the person's words away as long as it does not know the echo.
 - Until the echo is found, and after the person's words stopped Swarm, what begins after a pause waits for a third of a second. If it is like what was played it is Swarm's, and else all of it goes on.
 - A guess that was given to the person stays theirs when Swarm stops for it. Before, "three" was dropped and only "four" arrived.
+- If the person stops an answer that has said at most five words, each of these that comes in time is Swarm's, once, also alone between the person's words. The word in which it was stopped counts too: the loudspeaker still says its beginning. The price is a word that the person says just then as well: "you" and "the" in 2 of 72.
 - Before this 15 of 36 were as they were said as an answer begins, 18 of 36 with one word first, and 0 of 28 in the last line.
 
 What is still wrong:
 
 - One word at the beginning that Swarm also said lately is taken for Swarm's: "I" think, "is" there.
-- When an answer has just begun, a word of Swarm's that sounds while the person speaks can still be in the message (6 of 72, and 4 of 28 in the last line), and a word of theirs can be missing (7 of 72): some are not heard, and some are taken for Swarm's.
+- When an answer has just begun, a word of theirs can be missing (9 of 72): some are not heard, and some are taken for Swarm's.
 
 ## In a fresh copy
 

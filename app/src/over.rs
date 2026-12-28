@@ -25,6 +25,8 @@ const OTHER: Duration = Duration::from_secs(5);
 const MOST: Duration = Duration::from_millis(1500);
 /// Who spoke this long before Swarm did can still have words on their way.
 const EARLY: Duration = Duration::from_secs(1);
+/// An answer has just begun as long as it has no more words than this.
+const BEGUN: usize = 5;
 /// So often it may become quiet for nothing in one talk.
 const TIMES: usize = 3;
 /// Words that it does not take, and for which it did not become quiet, count as one of these at most so often.
@@ -58,8 +60,8 @@ pub struct Over {
     raw: String,
     /// The person's words stopped it.
     stopped: bool,
-    /// The last guess has words that were given to the person already.
-    given: bool,
+    /// So many words of the last guess were given to the person already.
+    given: usize,
     /// What was heard and does not count is still in the next guess.
     past: String,
     /// The person speaks now, and the first of the words that are not final yet were heard before that.
@@ -89,6 +91,11 @@ struct Tail {
     known: String,
     /// And what was in the guess before their voice.
     before: String,
+    /// It had said only these when the person's words stopped it, and each can still be heard once. Of the guess so many words are
+    /// known already, and these of them were Swarm's.
+    begun: Vec<String>,
+    seen: usize,
+    own: Vec<(usize, String)>,
     /// No voice was noticed until then, so Swarm's words can only come before theirs.
     first: bool,
 }
@@ -129,6 +136,11 @@ pub fn about(said: &str, heard: usize, quiet: bool) -> String {
     let from = said[..from].rfind(char::is_whitespace).unwrap_or(0);
     let to = said[to..].find(char::is_whitespace).map_or(said.len(), |n| to + n);
     said[from..to].to_string()
+}
+
+/// The word after this place: if Swarm is stopped there, what the loudspeaker holds goes on into it.
+pub fn next(said: &str, end: usize) -> &str {
+    said[end..].split_whitespace().next().unwrap_or("")
 }
 
 /// Whether these words want Swarm to stop: one that says so, or two of any kind.
@@ -183,11 +195,41 @@ fn says_stop(raw: &str, said: &str) -> bool {
     raw.iter().any(|w| has(STOPS, w) && raw.iter().filter(|x| *x == w).count() > said.iter().filter(|x| *x == w).count())
 }
 
+impl Tail {
+    /// An answer that has just begun has few words, and a single one among the person's sounds like theirs. So each is decided as it
+    /// comes, and stays Swarm's whatever follows.
+    fn without_begun(&mut self, text: String, last: bool, now: Instant) -> String {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        // Of a guess the last word can be half of another: "the" is not Swarm's if it becomes "then".
+        for (i, word) in std::mem::take(&mut self.own) {
+            if words.get(i).is_some_and(|w| small(w) == [word.as_str()]) {
+                self.own.push((i, word));
+            } else {
+                self.begun.push(word);
+                self.seen = self.seen.min(i);
+            }
+        }
+        if now < self.until {
+            for (i, word) in words.iter().enumerate().skip(self.seen) {
+                if let Some(n) = self.begun.iter().position(|w| small(word) == [w.as_str()]) {
+                    self.own.push((i, self.begun.remove(n)));
+                }
+            }
+        }
+        self.seen = self.seen.max(words.len());
+        let out = if self.own.is_empty() { text } else { words.iter().enumerate().filter(|(i, _)| self.own.iter().all(|o| o.0 != *i)).map(|(_, w)| *w).collect::<Vec<_>>().join(" ") };
+        if last {
+            (self.seen, self.own) = (0, vec![]);
+        }
+        out
+    }
+}
+
 impl Over {
     /// Swarm begins to speak, and the person spoke last at that time. `open`: more of their words can still come.
     pub fn begins(&mut self, voice: Option<Instant>, open: bool, now: Instant) {
         self.early = (open || voice.is_some_and(|v| now.saturating_duration_since(v) < EARLY)).then_some(now);
-        (self.since, self.sure, self.rest, self.late, self.theirs, self.given) = (None, String::new(), None, false, false, false);
+        (self.since, self.sure, self.rest, self.late, self.theirs, self.given) = (None, String::new(), None, false, false, 0);
     }
 
     /// Somebody else makes the words from now on, so none of those before come again.
@@ -276,6 +318,7 @@ impl Over {
             Piece { own: part(&self.sure, said), past: join(&past, lead(&new, &own)), said: said.to_string(), all: self.sure.clone(), before: past.clone() }
         });
         (self.since, self.sure, self.early, self.stopped) = (None, String::new(), None, true);
+        self.given = if last { 0 } else { small(&own).len() };
         Some(own)
     }
 
@@ -300,16 +343,19 @@ impl Over {
     }
 
     /// Swarm said all, or was stopped. What it said last can still be heard, if its voice is in the sound: not if it is `apart`.
-    /// It is heard so much later than it is played.
-    pub fn ends(&mut self, said: &str, apart: bool, later: Duration, now: Instant) {
+    /// It is heard so much later than it is played. The beginning of the `next` word can be heard too.
+    pub fn ends(&mut self, said: &str, next: &str, apart: bool, later: Duration, now: Instant) {
+        let given = std::mem::take(&mut self.given);
+        let stopped = std::mem::take(&mut self.stopped) || given > 0;
+        let begun = Some(small(&join(said, next))).filter(|b| stopped && b.len() <= BEGUN).unwrap_or_default();
         let said = self.lately(said, now);
         let mut before = self.past.clone();
-        let first = self.since.is_none() && !std::mem::take(&mut self.stopped);
+        let first = self.since.is_none() && !stopped;
         if self.since.take().is_none() {
             // It was Swarm, or nothing that counts.
             self.past = std::mem::take(&mut self.raw);
             before = self.past.clone();
-            if std::mem::take(&mut self.given) {
+            if given > 0 && self.rest.is_none() {
                 // Its first sound came with their words, which stopped it, so what is still in the guess stays theirs.
                 self.rest = Some(Piece { own: String::new(), past: before.clone(), said: String::new(), all: String::new(), before: before.clone() });
             }
@@ -319,7 +365,7 @@ impl Over {
         }
         self.sure.clear();
         self.early = None;
-        self.tail = (!apart).then(|| Tail { until: now + later + self.usual() + SPARE, said, known: String::new(), before, first });
+        self.tail = (!apart).then(|| Tail { until: now + later + self.usual() + SPARE, said, known: String::new(), before, begun, seen: given, own: vec![], first });
         self.late = false;
     }
 
@@ -354,13 +400,18 @@ impl Over {
         } else {
             new
         };
+        let given = small(&out).len();
+        let out = match &mut self.tail {
+            Some(t) if !all => t.without_begun(out, last, now),
+            _ => out,
+        };
         if last {
             self.late = false;
             self.tail.iter_mut().for_each(|t| t.before.clear());
-            (self.rest, self.past, self.raw, self.given) = (None, String::new(), String::new(), false);
+            (self.rest, self.past, self.raw, self.given) = (None, String::new(), String::new(), 0);
         } else {
             // Without what is the person's, or that would count as Swarm's when it ends.
-            (self.raw, self.given) = (lead(text, &out).to_string(), !out.trim().is_empty());
+            (self.raw, self.given) = (lead(text, &out).to_string(), given);
         }
         out
     }
