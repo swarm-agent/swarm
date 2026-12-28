@@ -1,7 +1,7 @@
 # Swarm API
 
 HTTP over the socket `~/.swarm/swarm.sock`. Only the same user can open it, so
-there is no key. A command of an agent is only answered with `GET`, and not for goals: see [Who speaks](agents.md#who-speaks). Bodies and answers are JSON. Times are milliseconds since 1970.
+there is no key. A command of an agent is only answered with `GET`, and not for goals and other computers: see [Who speaks](agents.md#who-speaks). Bodies and answers are JSON. Times are milliseconds since 1970.
 
     curl --unix-socket ~/.swarm/swarm.sock http://swarm/v1/status
 
@@ -13,6 +13,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/designs`, `POST /v1/designs` `{text}` or `{id}` | the character of the companion and the last ones before it; see [Its character](#its-character) |
 | `GET /v1/sessions?limit=100` | sessions without the companion, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
 | `GET /v1/computer` | the computer Swarm runs on: `name`, `system`, `cores`, how busy it is (`cpu`, from 0 to 1) and its `memory` and `memory_used` in bytes. What the system does not tell is `null` |
+| `/v1/computers` | the other computers that Swarm is connected to, and everything on them; see [Other computers](#other-computers) |
 | `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and the `fix` (a `label`, and a `command` to run or a `link` to open), how to [connect](#connecting-a-provider) it, what a person reads (`name`, `about`), the `recommended` model and effort for `orchestrator` and `tasks`, and its `models` with the `efforts` they know, their `price`, the seller and name in the price list, `context`, the tokens they hold, which is missing if Swarm does not have to care, and `pictures`, how they count a picture of a tool, which is missing if they get none |
 | `PUT`, `DELETE /v1/providers/{name}/key` `{key}` | keeps a key that the service takes, or removes it; see [Connecting a provider](#connecting-a-provider) |
 | `POST`, `PUT`, `DELETE /v1/providers/{name}/signin` | begins a sign-in on a page `{port}`, takes its answer `{address}`, or signs out |
@@ -56,6 +57,26 @@ earlier steps.
 **Keys.** If a request got no answer, nobody knows whether it was done. Send it
 again with the same `key`: Swarm does it once and answers with the session or message that is already
 there.
+
+## Other computers
+
+Swarm holds one connection to each server in its list, with the person's own `ssh`, and passes on what a client asks there. [companion.md](companion.md) says how and why. All of
+this is refused for commands of agents, also `GET`.
+
+| Request | What it does |
+| --- | --- |
+| `GET /v1/computers` | `{"computers": [{"id", "address", "state", "why", "home", "zone"}]}`. With `?follow=true` the answer goes on: the whole list in one line, now and after each change |
+| `POST /v1/computers` `{address, known}` | adds a server by the name that `ssh` knows it by, and returns it. One that is there already is not added twice. It is kept once it has answered, or at once with `known` |
+| `DELETE /v1/computers/{id}` | takes it out of the list. Nothing changes there |
+| `POST /v1/computers/{id}/again` | connects anew, now |
+| `PUT /v1/computers/signed_in` `{SSH_AUTH_SOCK, KRB5CCNAME}` | how `ssh` finds the person's keys, from an app that the desktop started. It is not kept |
+| any other `/v1/computers/{id}/…` | goes to `/v1/…` of the Swarm there, with its answer as it comes, also live streams and sound |
+
+- `state` is `connecting`, `up` or `lost`, with `why` for the person. `up` says that Swarm there answered once; after that, ask it. `home` is the person's home folder there, and `zone` its time zone, such as `+0530`.
+- `address` and `why` are for the person alone: they are in no event and no log, and no model may read them.
+- If there is no connection the answer is 503, and nothing was asked. If it is lost before the answer, this connection ends without one: then nobody knows whether it was done.
+- `id` belongs to one list. `/v1/computers` of a server cannot be reached through this one.
+- A Swarm from before answers 404. Then the app starts `swarm hold`, which has only these requests, on a socket that answers nobody but the program that started it.
 
 ## Connecting a provider
 

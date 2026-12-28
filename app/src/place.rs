@@ -4,9 +4,11 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::remote::Ways;
 use crate::state::Look;
 
 #[derive(Clone)]
@@ -20,13 +22,13 @@ pub struct Place {
     pub trial: bool,
     /// On this PC: Swarm is started if it does not run.
     pub starts: bool,
-    /// A server that is only for this time, and not kept.
-    pub once: bool,
+    /// Who leads to a server.
+    pub ways: Option<Arc<Ways>>,
 }
 
 impl Place {
-    pub fn server(name: String, once: bool) -> Place {
-        Place { dir: PathBuf::new(), home: None, server: Some(name), trial: false, starts: false, once }
+    pub fn server(name: String, ways: Option<Arc<Ways>>) -> Place {
+        Place { dir: PathBuf::new(), home: None, server: Some(name), trial: false, starts: false, ways }
     }
 
     pub fn name(&self) -> &str {
@@ -51,8 +53,10 @@ impl Place {
 #[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Known {
-    /// The servers that answered once.
+    /// The servers that the app kept itself before Swarm had the list, and an older app still does.
     pub servers: Vec<String>,
+    /// Those of them that Swarm's list was given. An older app forgets this: then they are given again, which adds none twice.
+    pub given: Vec<String>,
     /// Where the person wants new threads: a server, or "" for this PC. None if they never said.
     pub threads: Option<String>,
     /// Whose companion the person last wrote to, by the same names. None if they never did.

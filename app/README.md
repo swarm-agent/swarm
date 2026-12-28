@@ -1,7 +1,7 @@
 # The app
 
 Swarm in a window: Rust and [GPUI](https://gpui.rs). It is one client of the
-[API](../docs/api.md) and keeps nothing itself but which servers there are and how it looks. If you
+[API](../docs/api.md) and keeps nothing itself but how it looks and where you were. If you
 have no server and Swarm is not running on this PC, the app starts it.
 
     cargo build --release
@@ -73,8 +73,11 @@ bottom right are the computers, with what keeps one from being reached.
   where, and lets you choose; the app keeps to that while the computer can be reached. Once
   something is written, only you change where it goes.
 - With a server the app does not start a Swarm on this PC by itself. **Start** beside **This PC** does.
-- Each computer has its own `ssh` and its own requests, so one that is slow or lost holds up no
-  other. The connections end with the app, also when that is killed.
+- **Swarm on this PC holds the connections and the list of servers**, and the app reaches them through it: see [companion.md](../docs/companion.md). So they stay when the app closes, and another client
+  sees the same list. If no Swarm runs here, or an older one, the app starts the program `swarm` beside it only for that, and it ends with the app, also when that is killed. When Swarm here starts, ends or is
+  updated, servers are away for a second or two, or for about 6 if it does not come back. Voice mode with a server is interrupted then.
+- The servers that an older app kept go into that list once. They stay in `swarm-app.json` too, for the case that you go back to the older app.
+- Each server has its own `ssh`, so one that is slow or lost holds up no other.
 - When a connection is lost, the app says so and connects again by itself, after 1 second and then
   up to every 30. A network that is gone without a word is noticed after about 20 seconds. If the
   server refuses you, it only tries again when you say so. Until then what was there can be read, does
@@ -83,8 +86,8 @@ bottom right are the computers, with what keeps one from being reached.
   if it had arrived; sent again it arrives once.
 - If a provider needs a program there to sign in, the app shows the command for it. Starting with the computer is only for this PC.
 - `--server NAME`, also more than once, shows these servers in place of those that the app knows, for
-  this time only. With `--dir` alone there is only this PC.
-- `~/.config/swarm-app.json` has the servers, where new threads go, whose companion you last wrote to, how the window looks, and which first messages were read.
+  this time only. With `--dir` alone they are those in the list of the Swarm in that folder.
+- `~/.config/swarm-app.json` has where new threads go, whose companion you last wrote to, how the window looks, and which first messages were read.
 
 ## Providers and models
 
@@ -608,7 +611,7 @@ environment for agents that work on Swarm has
 | File | What it does |
 | --- | --- |
 | `src/swarm.rs` | the connection: requests, the live stream, starting Swarm |
-| `src/remote.rs` | the connection to a server: `ssh`, its socket, and connecting again |
+| `src/remote.rs` | the way to servers: through Swarm on this PC, or through the program `swarm` that the app starts for it |
 | `src/place.rs` | where a Swarm is, and the small file with what the app keeps |
 | `src/state.rs` | what the app knows of one Swarm and can do there; no screen has knowledge of its own |
 | `src/computers.rs` | all of them together: what is asked over all computers is answered here |

@@ -536,9 +536,11 @@ pub const CUT: &str = "The connection was lost before Swarm answered.";
 
 #[derive(Clone)]
 pub struct Api {
-    socket: PathBuf,
+    /// The socket, and what stands before each path there: a server is reached through Swarm here. None while
+    /// nobody leads there, and it can change.
+    to: Arc<Mutex<Option<(PathBuf, String)>>>,
     /// A connection that nothing was asked on yet, and since when it is there; see `knock`.
-    open: Arc<Mutex<Option<(UnixStream, Instant)>>>,
+    open: Arc<Mutex<Option<((UnixStream, String), Instant)>>>,
 }
 
 /// Swarm hangs up when nothing is asked for ten seconds. Before that another one is opened, and one
@@ -552,13 +554,40 @@ impl Api {
     }
 
     pub fn at(socket: PathBuf) -> Api {
-        Api { socket, open: Default::default() }
+        let api = Api::nowhere();
+        api.lead(Some((socket, String::new())));
+        api
+    }
+
+    pub fn nowhere() -> Api {
+        Api { to: Default::default(), open: Default::default() }
+    }
+
+    /// From now on it leads there, also for who uses it already.
+    pub fn lead(&self, to: Option<(PathBuf, String)>) {
+        *self.to.lock().unwrap_or_else(PoisonError::into_inner) = to;
+        *self.open.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    /// Where something behind this path is, for `lead`.
+    pub fn to(&self, path: &str) -> (PathBuf, String) {
+        let (socket, before) = self.to.lock().unwrap_or_else(PoisonError::into_inner).clone().unwrap_or_default();
+        (socket, before + path)
+    }
+
+    pub fn is(&self, other: &Api) -> bool {
+        Arc::ptr_eq(&self.to, &other.to)
+    }
+
+    fn connect(&self) -> Result<(UnixStream, String), String> {
+        let (socket, before) = self.to.lock().unwrap_or_else(PoisonError::into_inner).clone().ok_or(SILENT)?;
+        Ok((UnixStream::connect(socket).map_err(|_| SILENT)?, before))
     }
 
     /// Asks once. A request that got no answer may have been done, so only the person asks again.
     /// HTTP/1.0, so that the answer is not cut into chunks and ends with the connection.
-    fn ask(&self, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, BufReader<UnixStream>), String> {
-        Api::ask_on(UnixStream::connect(&self.socket).map_err(|_| SILENT)?, method, path, body)
+    pub fn ask(&self, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, BufReader<UnixStream>), String> {
+        Api::ask_on(self.connect()?, method, path, body)
     }
 
     /// Something will be sent soon. To a Swarm on another computer it takes a whole way there and back
@@ -566,22 +595,22 @@ impl Api {
     pub fn knock(&self) {
         let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
         if open.as_ref().is_none_or(|(_, at)| at.elapsed() > FRESH) {
-            *open = UnixStream::connect(&self.socket).ok().map(|s| (s, Instant::now()));
+            *open = self.connect().ok().map(|s| (s, Instant::now()));
         }
     }
 
-    fn ask_on(mut s: UnixStream, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, BufReader<UnixStream>), String> {
+    fn ask_on((mut s, before): (UnixStream, String), method: &str, path: &str, body: Option<&Value>) -> Result<(u16, BufReader<UnixStream>), String> {
         let lost = |_| CUT;
         let body = body.map(Value::to_string).unwrap_or_default();
-        write!(s, "{method} /v1{path} HTTP/1.0\r\nHost: swarm\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).map_err(lost)?;
+        write!(s, "{method} /v1{before}{path} HTTP/1.0\r\nHost: swarm\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).map_err(lost)?;
         Api::answer_of(s)
     }
 
     /// Begins to send something whose end nobody knows yet, in chunks. The answer can come before
     /// that; see voice.rs.
     pub fn pour(&self, path: &str) -> Result<UnixStream, String> {
-        let mut s = UnixStream::connect(&self.socket).map_err(|_| SILENT)?;
-        write!(s, "POST /v1{path} HTTP/1.1\r\nHost: swarm\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n").map_err(|_| CUT)?;
+        let (mut s, before) = self.connect()?;
+        write!(s, "POST /v1{before}{path} HTTP/1.1\r\nHost: swarm\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n").map_err(|_| CUT)?;
         Ok(s)
     }
 
@@ -1078,7 +1107,7 @@ impl Drop for Trial {
 }
 
 /// The `swarm` program: named by SWARM_BIN, next to the app, or in PATH.
-fn program() -> PathBuf {
+pub fn program() -> PathBuf {
     if let Some(p) = std::env::var_os("SWARM_BIN") {
         return p.into();
     }

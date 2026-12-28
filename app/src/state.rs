@@ -359,10 +359,7 @@ impl Swarm {
     /// Leads to a server, and stays with it: the way there comes back by itself.
     fn connect(&mut self, host: String, cx: &mut Context<Self>) {
         let (tell, mut lines) = unbounded();
-        match Remote::open(host, tell) {
-            Ok(r) => self.way = Some(Way::There(r)),
-            Err(e) => self.line = Line::Lost(e),
-        }
+        self.way = self.place.ways.clone().map(|ways| Way::There(Remote::open(host, ways, tell)));
         let stop = self.stop.clone();
         cx.spawn(async move |this, cx| {
             while let Some(line) = lines.next().await {

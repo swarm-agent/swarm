@@ -1,5 +1,9 @@
 //! The window: which screen it shows, the box to write in that they share, and the computers.
 
+use std::sync::Arc;
+
+use futures::StreamExt;
+use futures::channel::mpsc::UnboundedReceiver;
 use gpui::prelude::*;
 use gpui::{Context, Entity, FocusHandle, Focusable, ScrollHandle, Window, actions, div, px};
 
@@ -12,6 +16,7 @@ use crate::kit::*;
 use crate::mode::Mode;
 use crate::over::Over;
 use crate::reading::Reading;
+use crate::remote::{Change, Ways};
 use crate::shown::Shown;
 use crate::spoken::Spoken;
 use crate::place::{Known, Place};
@@ -32,8 +37,10 @@ pub struct App {
     pub swarm: Entity<Swarm>,
     /// What the app keeps itself.
     pub known: Known,
-    /// The servers are only for this time.
+    /// The servers are only for this time, or those of another folder.
     pub once: bool,
+    /// Who leads to the servers.
+    pub ways: Option<Arc<Ways>>,
     /// The computer that the settings are shown of, if it is not that one.
     pub tab: Option<Entity<Swarm>>,
     pub menu: Menu,
@@ -83,8 +90,8 @@ pub struct App {
 }
 
 impl App {
-    /// `servers` are only for this time if there are any, and those that are known if not.
-    pub fn new(mut place: Place, servers: Vec<String>, once: bool, window: &mut Window, cx: &mut Context<Self>) -> App {
+    /// `ways` leads to the servers. There is none while trying things out.
+    pub fn new(mut place: Place, servers: Vec<String>, once: bool, ways: Option<(Arc<Ways>, UnboundedReceiver<Change>)>, window: &mut Window, cx: &mut Context<Self>) -> App {
         let trial = place.trial;
         let known = if trial { Known { trial, ..Known::default() } } else { Known::read() };
         // Who has a server does not need a Swarm here as well.
@@ -106,11 +113,33 @@ impl App {
         let companion = Companion::new(theme, cx);
         // Whatever is different here can be different for it too.
         cx.observe_self(|a, cx| a.show_companion(cx)).detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, goals: Goals::default(), stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, goals: Goals::default(), stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
+        let (ways, changes) = ways.unzip();
+        app.ways = ways.clone();
         for name in servers {
-            app.join(|cx| Swarm::new(Place::server(name, once), false, cx), cx);
+            app.add(name, cx);
+        }
+        if let (Some(ways), Some(mut changes)) = (ways, changes) {
+            ways.begin();
+            // Another window, or another client, changed the list.
+            cx.spawn(async move |this, cx| {
+                while let Some(change) = changes.next().await {
+                    let done = this.update(cx, |a, cx| match change {
+                        Change::New(name) => a.add(name, cx),
+                        Change::Gone(name) => {
+                            if let Some(on) = a.all.find(&name, cx).cloned() {
+                                a.lose(&on, cx);
+                            }
+                        }
+                    });
+                    if done.is_err() {
+                        return;
+                    }
+                }
+            })
+            .detach();
         }
         app
     }
@@ -128,6 +157,14 @@ impl App {
         });
         // Those that the window had given up already, or that were only starting.
         Held::wait();
+    }
+
+    /// One more server, if it is not there yet.
+    pub fn add(&mut self, name: String, cx: &mut Context<Self>) {
+        if self.all.find(&name, cx).is_none() {
+            let ways = self.ways.clone();
+            self.join(|cx| Swarm::new(Place::server(name, ways), false, cx), cx);
+        }
     }
 
     /// One more computer.
@@ -186,14 +223,6 @@ impl App {
             return;
         }
         let s = on.read(cx);
-        // A server is kept once it has answered. One that never did is not worth a place.
-        let new = s.place.server.clone().filter(|n| s.is_up() && !s.place.once && !self.known.servers.contains(n));
-        if let Some(name) = new {
-            self.known.change(|k| {
-                k.servers.retain(|n| *n != name);
-                k.servers.push(name.clone());
-            });
-        }
         if let Some(old) = s.old_look().filter(|_| self.known.look.is_none()) {
             self.set_look(|l| *l = old, cx);
         }
@@ -371,7 +400,7 @@ impl App {
         let here = worlds.next().map(|(_, w)| w);
         self.swarm.update(cx, |s, cx| s.show_example(here, cx));
         for (name, world) in worlds {
-            self.join(|_| Swarm::made_up(Place::server(name.into(), true), world), cx);
+            self.join(|_| Swarm::made_up(Place::server(name.into(), None), world), cx);
         }
     }
 

@@ -37,8 +37,8 @@ type Deliverer interface {
 }
 
 // Handler also gets what this Swarm was built from, for whoever asks. byAgent says whether a
-// request comes from a command of an agent.
-func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, deliver Deliverer, byAgent func(ctx context.Context) bool) http.Handler {
+// request comes from a command of an agent. far leads to other computers, see package holder.
+func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, deliver Deliverer, far http.Handler, byAgent func(ctx context.Context) bool) http.Handler {
 	m := http.NewServeMux()
 	on := func(pattern string, f func(r *http.Request) (any, error)) {
 		m.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -212,6 +212,15 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		events(c, w, r, draws)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// What is on other computers a command cannot even look at from here.
+		if strings.HasPrefix(r.URL.Path+"/", "/v1/computers/") {
+			if byAgent(r.Context()) {
+				reply(w, nil, core.Refuse("%s, not a command of an agent", whose(r)))
+				return
+			}
+			far.ServeHTTP(w, r)
+			return
+		}
 		// Agents have tools for what they do. Their commands can look, and nothing else.
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && byAgent(r.Context()) {
 			reply(w, nil, core.Refuse("%s, not a command of an agent", whose(r)))
@@ -245,6 +254,8 @@ func whose(r *http.Request) string {
 		return "only the person chooses the character of the companion"
 	case "drawings":
 		return ownDrawings
+	case "computers":
+		return "only the person reaches other computers"
 	case "settings":
 		switch rest {
 		case wire.InUse:

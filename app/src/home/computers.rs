@@ -9,7 +9,6 @@ use crate::app::App;
 use crate::chat::working;
 use crate::computers::key;
 use crate::kit::*;
-use crate::place::Place;
 use crate::remote::{Line, host};
 use crate::state::Swarm;
 use crate::text_input::TextInput;
@@ -156,9 +155,7 @@ impl App {
         let Menu::Add(name) = &self.menu else { return };
         let Some(name) = host(&name.read(cx).text()) else { return };
         self.close_menu(window, cx);
-        if self.all.find(&name, cx).is_none() {
-            self.join(|cx| Swarm::new(Place::server(name, false), false, cx), cx);
-        }
+        self.add(name, cx);
     }
 
     pub fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -170,13 +167,24 @@ impl App {
     /// Takes a server out of the list. Swarm there goes on.
     fn forget_server(&mut self, on: &Entity<Swarm>, cx: &mut Context<Self>) {
         self.removing = None;
+        if let (Some(name), Some(ways)) = (on.read(cx).place.server.clone(), &self.ways) {
+            ways.remove(&name);
+            self.known.change(|k| {
+                k.servers.retain(|s| *s != name);
+                k.given.retain(|s| *s != name);
+            });
+        }
+        self.lose(on, cx);
+    }
+
+    /// It is not in the list any more.
+    pub fn lose(&mut self, on: &Entity<Swarm>, cx: &mut Context<Self>) {
         if self.mode.as_ref().is_some_and(|m| m.on == *on) {
             self.leave_voice(cx);
         }
         self.all.remove(on);
-        let (name, way) = on.update(cx, |s, _| (s.place.server.clone(), s.end()));
+        let way = on.update(cx, |s, _| s.end());
         cx.background_executor().spawn(async move { drop(way) }).detach();
-        self.known.change(|k| k.servers.retain(|s| Some(s) != name.as_ref()));
         if self.swarm == *on {
             let next = self.all.best(self.known.threads.as_deref(), cx).clone();
             self.go_to(&next, "", cx);

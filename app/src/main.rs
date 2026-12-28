@@ -58,7 +58,7 @@ use gpui::{AppContext, Application, Bounds, KeyBinding, TitlebarOptions, WindowB
 const USAGE: &str = "swarm-app opens Swarm in a window, and starts it if it is not running.
 
   --dir FOLDER    where Swarm keeps everything on this PC; ~/.swarm if not given. The servers
-                  that the app knows are left out then
+                  are those in that folder's list then
   --home FOLDER   where to look for repositories; your home folder if not given
   --server NAME   show the Swarm on this server, by its SSH name, in place of the servers that
                   the app knows, and only this time; can be given more than once
@@ -71,7 +71,7 @@ const USAGE: &str = "swarm-app opens Swarm in a window, and starts it if it is n
 
 fn main() {
     let home = std::env::home_dir().unwrap_or_default();
-    let mut place = place::Place { dir: home.join(".swarm"), home: None, server: None, trial: false, starts: true, once: false };
+    let mut place = place::Place { dir: home.join(".swarm"), home: None, server: None, trial: false, starts: true, ways: None };
     let (mut servers, mut once) = (vec![], false);
     let mut arrival = None;
     let mut args = std::env::args().skip(1);
@@ -116,13 +116,25 @@ fn main() {
             servers = Some(on).filter(|s| !s.is_empty()).into_iter().collect();
         }
     }
+    // With --server only these. If not, those in the list, and what an older app kept until the list has that too.
+    let only = if once { servers.clone() } else { vec![] };
+    let mut old = vec![];
     if place.trial {
         servers.clear();
-    } else if !once {
-        let known = place::Known::read().servers;
-        servers.retain(|s| !known.contains(s));
-        servers.splice(0..0, known);
+    } else if only.is_empty() {
+        if !once {
+            let known = place::Known::read();
+            old = known.servers.into_iter().filter(|s| !known.given.contains(s)).collect();
+        }
+        let mut all = remote::listed(&place.dir);
+        for name in old.iter().chain(&servers) {
+            if !all.contains(name) {
+                all.push(name.clone());
+            }
+        }
+        servers = all;
     }
+    let ways = (!place.trial).then(|| remote::Ways::new(place.dir.clone(), only, old));
     Application::new().run(move |cx| {
         use text_input::*;
         let field = Some("TextInput");
@@ -164,7 +176,7 @@ fn main() {
             ..Default::default()
         };
         let app = |window: &mut gpui::Window, cx: &mut gpui::Context<app::App>| {
-            let app = app::App::new(place, servers, once, window, cx);
+            let app = app::App::new(place, servers, once, ways, window, cx);
             app.watch_program(cx);
             app.watch_key(window, cx);
             if let Some(from) = arrival {

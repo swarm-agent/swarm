@@ -24,6 +24,7 @@ import (
 	"swarm/internal/deliver"
 	"swarm/internal/desktop"
 	"swarm/internal/dev"
+	"swarm/internal/holder"
 	"swarm/internal/keys"
 	"swarm/internal/orchestrator"
 	"swarm/internal/provider"
@@ -94,7 +95,7 @@ func main() {
 	session := f.String("session", "", "")
 	by := f.String("by", "day", "")
 	days := f.Int("days", 30, "")
-	if os.Args[1] != "deliver" { // it has options of its own
+	if os.Args[1] != "deliver" && os.Args[1] != "hold" { // they have options of their own
 		f.Parse(os.Args[2:])
 	}
 	var err error
@@ -117,6 +118,10 @@ func main() {
 		err = autostart(*dir, f.Arg(0))
 	case "deliver":
 		err = deliverWork(*dir, os.Args[2:])
+	case "hold":
+		err = hold(os.Args[2:])
+	case "link":
+		err = link(*dir, f.Arg(0))
 	case "dev":
 		err = devMode(*dir, f.Arg(0))
 	case "dev-watch":
@@ -236,6 +241,14 @@ func daemon(dir, home string, scripted, notify bool, standIn string, playedVoice
 		c.Close()
 		return err
 	}
+	far, err := holder.Open(holder.Options{File: servers(dir)})
+	if err != nil {
+		c.Close()
+		return err
+	}
+	if err := leave(dir); err != nil {
+		log.Printf("other computers cannot reach this Swarm: %v", err)
+	}
 	updates := dev.New(dir, c, shop.Take, tell)
 	delivers := deliver.New(dir, c, shop)
 	commit, changed := dev.Commit()
@@ -249,7 +262,7 @@ func daemon(dir, home string, scripted, notify bool, standIn string, playedVoice
 		from, ok := ctx.Value(conn{}).(caller)
 		return !ok || from.agent || asks(from.Conn)
 	}
-	srv := &http.Server{Handler: api.Handler(c, desk, commit, changed, updates, delivers, byAgent), ReadHeaderTimeout: 10 * time.Second,
+	srv := &http.Server{Handler: api.Handler(c, desk, commit, changed, updates, delivers, far, byAgent), ReadHeaderTimeout: 10 * time.Second,
 		ConnContext: func(ctx context.Context, from net.Conn) context.Context {
 			return context.WithValue(ctx, conn{}, caller{from, asks(from)})
 		}}
@@ -275,6 +288,7 @@ func daemon(dir, home string, scripted, notify bool, standIn string, playedVoice
 	endDelivering()
 	<-delivered
 	c.Close()
+	far.Close()
 	end, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if srv.Shutdown(end) != nil {

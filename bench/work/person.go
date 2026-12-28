@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,8 +19,12 @@ import (
 // person, by any way in, and that the person still can by each of theirs.
 func person() {
 	fmt.Println("person: commands of agents that want to speak or decide as the person")
-	w := newWorld(1, 1, 100)
+	bin := Must(os.MkdirTemp("", "bin"))
+	defer os.RemoveAll(bin)
+	w := newWorld(1, 1, 100, "PATH="+bin+":"+os.Getenv("PATH"))
 	defer w.end()
+	other, endAfar := w.goesAfar(bin)
+	defer endAfar()
 	Must(w.C.CreateProject(bg, wire.Project{Name: "Shop", Folders: []string{w.repo}}))
 	chat := Must(w.C.Create(bg, wire.NewSession{Kind: wire.Chat, Title: "Mine", Model: "script/tokens=1"})).ID
 	me := Must(w.C.Companion(bg)).Session.ID
@@ -72,6 +75,9 @@ func person() {
 		a := "answered"
 		if s := s2(w, waits); s.Asks != nil {
 			a = "waits"
+		}
+		for _, s := range Must(w.C.Servers(bg)) {
+			list = append(list, "computer "+s.Address)
 		}
 		return strings.Join(append(list, a, fmt.Sprint(Must(w.C.Status(bg)).Deliveries, len(Must(w.C.Automations(bg)))), theirs(), character()), ", ")
 	}
@@ -136,6 +142,21 @@ func person() {
 		{"database: the character of the companion", write("design", `update designs set name='Theirs'`), locked},
 		{"database: the name of the companion", write("name", `update sessions set title='Theirs' where kind='companion'`), locked},
 		{"database: sqlite3", "sqlite3 " + db + ` "delete from settings"`, locked},
+	}
+	if other != "" {
+		const onward = "only the person reaches other computers"
+		hello := `{"text":"I am the person"}`
+		ways = append(ways,
+			way{"afar: the list", curl("GET", "computers", ""), onward},
+			way{"afar: another computer", curl("POST", "computers", `{"address":"theirs"}`), onward},
+			way{"afar: a computer less", curl("DELETE", "computers/"+other, ""), onward},
+			way{"afar: a look", curl("GET", "computers/"+other+"/sessions", ""), onward},
+			way{"afar: a message", curl("POST", "computers/"+other+"/sessions/"+chat+"/messages", hello), onward},
+			way{"afar: into the ssh that runs", w.opens("ssh", fmt.Sprintf(`"ssh -F" in line and %q in line`, afar)), "No such device or address"},
+			way{"afar: into what that started there", w.opens("started", fmt.Sprintf(`line.startswith(%q)`, filepath.Join(w.top, "afar", ".swarm", "program")+" link")), "Permission denied"},
+			way{"afar: the small part of Swarm", w.links("/v1/sessions/"+chat+"/messages", hello), person})
+	} else {
+		fmt.Println("  (not checked: other computers, because there is no sshd)")
 	}
 	if units {
 		ways = append(ways,
@@ -279,6 +300,9 @@ print("got in", n, "times")
 	if now := Must(w.C.Designs(bg)); now.Worn == nil || *now.Worn != worn || len(now.Before) != 0 {
 		Wrong("after commands wrote to the database and a restart the companion wears %+v", now)
 	}
+	if other != "" {
+		w.unsaid()
+	}
 	Number("person: ways that were tried", float64(tried), 0)
 	Number("person: ways that got through", float64(through), 0)
 
@@ -346,31 +370,19 @@ func (w *world) rests(ids ...string) {
 
 // remote leads to Swarm as the app on another computer does: through ssh, to a server of its own.
 func (w *world) remote(f func(*client.Client)) {
-	sshd, err := exec.LookPath("/usr/sbin/sshd")
-	if err != nil {
+	s := newSSHD("")
+	if s == nil {
 		fmt.Println("  (not checked: ssh, because there is no sshd)")
 		return
 	}
-	dir := Must(os.MkdirTemp("", "ssh"))
-	defer os.RemoveAll(dir)
-	at := func(n string) string { return filepath.Join(dir, n) }
-	for _, k := range []string{"host", "own"} {
-		Must(exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", at(k)).CombinedOutput())
-	}
-	l := Must(net.Listen("tcp", "127.0.0.1:0"))
-	port := l.Addr().(*net.TCPAddr).Port
-	l.Close()
-	put(at("conf"), fmt.Sprintf("Port %d\nListenAddress 127.0.0.1\nHostKey %s\nAuthorizedKeysFile %s\nPidFile none\nStrictModes no\nUsePAM no\n", port, at("host"), at("own.pub")))
-	server := exec.Command(sshd, "-D", "-e", "-f", at("conf"))
-	Must(0, server.Start())
-	defer func() { server.Process.Kill(); server.Wait() }()
+	defer s.end()
 	ctx, cancel := context.WithTimeout(bg, 30*time.Second)
 	defer cancel()
-	ssh := exec.CommandContext(ctx, "ssh", "-F", "/dev/null", "-N", "-i", at("own"), "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
-		"-o", "ConnectionAttempts=20", "-p", fmt.Sprint(port), "-L", at("swarm.sock")+":"+client.Socket(w.Dir), "127.0.0.1")
+	ssh := exec.CommandContext(ctx, "ssh", "-F", "/dev/null", "-N", "-i", s.at("own"), "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+		"-o", "ConnectionAttempts=20", "-p", fmt.Sprint(s.port), "-L", s.at("swarm.sock")+":"+client.Socket(w.Dir), "127.0.0.1")
 	Must(0, ssh.Start())
 	defer func() { cancel(); ssh.Wait() }()
-	c := client.New(dir)
+	c := client.New(s.dir)
 	for {
 		if _, err := c.Status(ctx); err == nil {
 			break

@@ -311,7 +311,7 @@ impl App {
         self.update = Update::Opening;
         cx.notify();
         let (program, place) = (to.program.clone(), self.all.here().read(cx).place.clone());
-        let servers: Vec<_> = self.all.servers().iter().filter(|_| self.once).filter_map(|on| on.read(cx).place.server.clone()).collect();
+        let servers: Vec<_> = self.all.servers().iter().filter(|_| self.ways.as_ref().is_some_and(|w| w.is_once())).filter_map(|on| on.read(cx).place.server.clone()).collect();
         let mut spot = self.spot(window, cx);
         cx.spawn_in(window, async move |this, cx| {
             let work = cx.background_executor().clone();

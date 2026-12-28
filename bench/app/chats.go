@@ -73,21 +73,17 @@ func (r *run) oneChat(pictures string) {
 	p := r.sit()
 	p.all = pictures
 	p.swarm = filepath.Join(p.home, ".swarm")
-	program(p.path("bin", "ssh"), `for last; do :; done
-case "$*" in
-*"-O forward"*)
-	for a; do case "$a" in *:*/swarm.sock) exec ln -s "`+p.path("box.sock")+`" "${a%%:*}";; esac; done
-	exit 1;;
-esac
-while [ -e "`+p.path("away")+`" ]; do sleep 0.1; done
+	need(0, os.Mkdir(p.path("way"), 0o700))
+	program(p.path("bin", "ssh"), `while [ -e "`+p.path("away")+`" ]; do sleep 0.1; done
 echo $$ > "`+p.path("ssh")+`"
 echo "swarm-zone +0000"
 echo "swarm-home `+p.home+`"
-exec cat`)
+echo swarm-link
+exec "`+Bin+`" link --dir "`+p.path("way")+`"`)
 	here := p.serves(p.swarm, heyHere)
 	p.C = here.C
 	s := &server{p, p.serves(p.path("box"), heyBox)}
-	defer distance(p.path("box.sock"), filepath.Join(s.Dir, "swarm.sock")).Close()
+	defer distance(p.path("way", "swarm.sock"), filepath.Join(s.Dir, "swarm.sock")).Close()
 	thread := p.old(here, false)
 	p.old(here, true)
 	far := p.old(s.Swarm, false)

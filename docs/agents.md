@@ -130,6 +130,7 @@ command `swarm`, and for what a command leaves running. There is no key or passw
 - **Services.** What `systemd-run --user` starts as a service has no mark, because systemd starts it. Swarm refuses it by what
   systemd says about it, also if the person started it. With `--scope` it works for the person. Desktops start apps in such services too, with
   names that begin with `app-`, and those are let in.
+- **Other computers.** A command cannot even look at them through this Swarm: all of `/v1/computers` is refused. See [companion.md](companion.md).
 - **The database.** While Swarm runs, another program that wants to write hears `database is locked`. One that tries until it gets in between two
   changes is noticed at once: its messages, answers, settings, goals and the character and name of the companion are undone, and the person gets a notification. See `internal/core/own.go`.
 
@@ -144,8 +145,9 @@ A Swarm that an agent starts in a folder of its own, such as for a test, takes t
 - end Swarm and change its files, or the program itself, before it starts again. It can also write to the database past the locks, which may break it. The
   settings of a Swarm that runs do not change by that, but the next start reads them from the file
 - change in the database what is not in the list above, such as the text of an old message or an automation, if it gets in between two changes. The person gets the notification
-- speak to a Swarm on another computer: with the person's SSH key, or through the socket of an app that is connected to it, which is in
-  `$XDG_RUNTIME_DIR/swarm-*`. There it comes from `ssh`, like the person
+- speak to a Swarm on another computer with the person's SSH key. There it comes from `ssh`, like the person. The connection that Swarm holds
+  itself is [closed to commands](companion.md#what-a-command-of-an-agent-could-try). Only to a server with an older Swarm it goes through a socket in
+  `$XDG_RUNTIME_DIR/swarm-*` while the app is open, and any program of the person can use that
 
 With Auto, a model looks at most of these before they run, and can be wrong. With Bypass nothing does. Closing them needs another user for
 the commands of agents, which has to be set up with more rights than Swarm has. Programs from before an update to the first Swarm with the mark do not have it.
