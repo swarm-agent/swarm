@@ -689,6 +689,43 @@ What is still wrong:
 - In 20 seconds it was silent 80 times in 28 with an echo of -34, and did not listen any more in 22 of them.
 - "The" is often missing in front of "second", because Swarm says that word too. Words in the first half second can still be lost without a sign: twice with an echo of -60.
 
+## A web page in the window
+
+`src/page` shows a web page as it really looks, in any part of the window. Nothing in the app uses it yet; `examples/page` shows it:
+
+    cargo run --release --example page                      a page with a form, scripts and a style.css beside it
+    cargo run --release --example page -- walls.html        a page that tries what it must not reach
+    cargo run --release --example page -- plan.html FOLDER  another one, with all that lies beside it
+
+The Chrome of this PC draws the page without a window of its own, and the app paints the picture like anything else. So menus go over it, and it is the same with X11 and Wayland.
+The mouse and the keys go to Chrome. A webview of the system would be a window of its own: it covers menus, does not work in a GPUI window with Wayland, and has to be installed.
+
+- **Use.** Make one `Page` for a place and give it a box. A `Site` has a name, the path of the page, and a function that gives each file by its path. That one runs on threads of its own, so it can ask a server.
+  `show` puts a new state in place of the old one: the same page stays where it was scrolled to. Chrome runs from when the box is first painted until the `Page` is dropped. One that is only hidden keeps its Chrome.
+- **Needs** Chrome, Chromium, Brave or Edge, not as a snap. If there is none, if it breaks, or if a page hangs for 5 seconds, the place says so with **Try again**, and the app goes on.
+- **Costs.** No library is added. Chrome takes 350 to 420 MB, and the first picture about a second. When nothing moves, Chrome used less than 1 % of a processor. A page that moves all the time is a new picture up to 30 times a second:
+  60 % of one for Chrome, and on software graphics two processors for the app.
+
+**The wall**, in `src/page/chrome.rs`:
+
+- The app and Chrome talk through two pipes, so there is no port. Chrome ends when they close, also if the app is killed.
+- Chrome gets an empty profile and home folder in the temporary folder, which only this user can open, and no screen, keyring, clipboard or variables of the app. The folder goes with it; after a kill, with the next page.
+- No name and no number has an address for it, but those in `LIBRARIES`: ten places that give libraries and letters to everybody, such as jsDelivr, unpkg, cdnjs, Tailwind and Google Fonts. So pictures and data from elsewhere on the internet are
+  missing, and what is typed into a page cannot be sent to anybody. Besides, the app sees each request and refuses the others. WebRTC is off, and camera, microphone, place and downloads are refused.
+- Files come only from the function of the site, and never from above its folder.
+- A link opens in the normal browser within a second after a click or Enter, once for each. One that leads to this PC or into a home network by its address or name is not opened, and the app says so.
+  A public name that somebody gave a private address is not noticed, as with any link on the web.
+- Chrome's own sandbox stays on. Whoever breaks out of that is on this PC as you, as with any page in a browser.
+
+What is not there:
+
+- The calendar, the colors and the suggestions of a field open in no window: a day can be typed, a color cannot be chosen. The list of a `<select>` is drawn by the app.
+- A right click, choosing a file, tooltips, printing, sound, and a field for `prompt()`, which gets its usual text.
+- Pasting puts in text as if it were typed, so a page gets no `paste` event.
+- What a page keeps in the browser is gone when Chrome ends.
+
+It was tried with Chrome 159 on software graphics: X11 at 1, 1.5 and 2 dots for a pixel, and Wayland at 2.
+
 ## In a fresh copy
 
 From nothing, Cargo builds the app's libraries for minutes and fills gigabytes, in every copy.
@@ -772,6 +809,8 @@ environment for agents that work on Swarm has
 | `src/character.rs` | the character that is worn: choosing, changing, copying and pasting it, and keeping it in Swarm |
 | `src/companion.rs` | the companion: its line, its conversation, its state, its name and how loud each voice is |
 | `examples/over` | measures `src/ears.rs`, `src/over.rs` and `src/reel.rs`; not part of the app |
+| `src/page` | a web page in a part of the window: the view, the Chrome that draws it with the wall around it, and `beside.js`, which runs beside the page |
+| `examples/page` | shows it, with a page that tries what it must not reach; not part of the app |
 | `src/design.rs`, `src/looks` | reads a character, has it checked and made, and draws pictures of it; the twelve of Swarm |
 | `examples/designs.rs` | tries bad designs, measures the characters and makes pictures of them; not part of the app |
 | `examples/avatar.rs` | shows `src/avatar.rs` in all states, and measures it; not part of the app |

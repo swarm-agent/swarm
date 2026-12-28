@@ -32,6 +32,9 @@ mod onboarding;
 mod opening;
 mod over;
 mod own;
+// Nothing shows a page yet but examples/page.
+#[allow(dead_code)]
+mod page;
 mod permit;
 mod place;
 mod providers;

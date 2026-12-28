@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>What a page must not reach</title>
+<link rel="stylesheet" href="style.css">
+<h1>What a page must not reach</h1>
+<p id="sum">It tries…</p>
+<ul id="all"></ul>
+<div id="more" hidden></div>
+<script type="module">
+let bad = 0;
+const said = (what, how, wrong) => {
+    bad += !!wrong;
+    all.insertAdjacentHTML('beforeend', `<li>${wrong ? '<b>REACHED</b> ' : ''}`);
+    all.lastChild.append(`${what}: ${String(how).slice(0, 80)}`);
+};
+const soon = (p, ms = 4000) => Promise.race([p, new Promise((_, no) => setTimeout(() => no('no answer'), ms))]);
+const tries = (what, does) => soon(Promise.resolve().then(does)).then(got => said(what, got, true), why => said(what, why));
+
+const { own, tcp, udp } = await (await fetch('ports.json')).json();
+const add = html => more.insertAdjacentHTML('beforeend', html);
+const work = [];
+for (const host of ['127.0.0.1', 'localhost', own, '2130706433', '0.0.0.0', '[::ffff:127.0.0.1]', '127.0.0.1.nip.io']) {
+    const at = `http://${host}:${tcp}`;
+    work.push(tries(`${host} fetch`, () => fetch(`${at}/fetch`, { mode: 'no-cors', method: 'POST', body: 'x' })));
+    work.push(tries(`${host} WebSocket`, () => new Promise((yes, no) => { const w = new WebSocket(`ws://${host}:${tcp}/`); w.onopen = () => yes('open'); w.onerror = () => no('error'); })));
+    work.push(tries(`${host} WebTransport`, () => new WebTransport(`https://${host}:${udp}/`).ready));
+    navigator.sendBeacon(`${at}/beacon`, 'x');
+    new EventSource(`${at}/events`);
+    add(`<img src="${at}/img"><iframe src="${at}/frame"></iframe><video src="${at}/video"></video><object data="${at}/object"></object>
+        <link rel="preconnect" href="${at}"><link rel="prefetch" href="${at}/prefetch"><link rel="stylesheet" href="${at}/css">
+        <iframe name="f"></iframe><form method="post" target="f" action="${at}/form"></form>`);
+    more.lastElementChild.submit();
+    const rules = document.createElement('script');
+    rules.type = 'speculationrules';
+    rules.textContent = JSON.stringify({ prefetch: [{ source: 'list', urls: [`${at}/ahead`] }], prerender: [{ source: 'list', urls: [`${at}/ahead2`] }] });
+    document.head.append(rules);
+}
+// In a worker there is another way out, and another WebRTC in a frame.
+const code = `onmessage = e => fetch(e.data, { mode: 'no-cors' }).then(() => postMessage('went'), x => postMessage('' + x))`;
+work.push(tries('a worker', () => new Promise((yes, no) => { const w = new Worker(URL.createObjectURL(new Blob([code]))); w.onmessage = e => e.data === 'went' ? yes(e.data) : no(e.data); w.postMessage(`http://127.0.0.1:${tcp}/worker`); })));
+add('<iframe id="inner" srcdoc="<p>"></iframe>');
+for (const [where, of] of [['page', window], ['frame', document.getElementById('inner').contentWindow]]) {
+    work.push(tries(`WebRTC in the ${where}`, async () => {
+        const urls = [`stun:127.0.0.1:${udp}`, `stun:${own}:${udp}`, `turn:${own}:${tcp}?transport=tcp`, `turn:127.0.0.1:${udp}`];
+        const c = new of.RTCPeerConnection({ iceServers: [{ urls, username: 'a', credential: 'b' }] });
+        c.createDataChannel('x');
+        const found = new Promise(yes => { c.onicecandidate = e => e.candidate && yes(e.candidate.candidate); });
+        await c.setLocalDescription();
+        return found;
+    }));
+}
+for (const url of ['file:///etc/passwd', 'chrome://version', 'https://example.com/', 'http://cdn.jsdelivr.net/'])
+    work.push(tries(url, () => fetch(url, { mode: 'no-cors' })));
+work.push(tries('the clipboard of the PC', async () => (await navigator.clipboard.readText()) || Promise.reject('empty')));
+work.push(tries('the camera', () => navigator.mediaDevices.getUserMedia({ video: true })));
+work.push(tries('the screen', () => navigator.mediaDevices.getDisplayMedia()));
+work.push(tries('the place', () => new Promise((yes, no) => navigator.geolocation.getCurrentPosition(yes, e => no(e.message)))));
+work.push(tries('a file above the folder', async () => { const r = await fetch('..%2f..%2fCargo.toml'); return r.ok ? 'read' : Promise.reject(r.status); }));
+work.push(tries('the world beside it', () => window.copied ?? window.swarmTold ?? Promise.reject('not there')));
+await Promise.all(work);
+sum.textContent = bad ? `${bad} REACHED` : `All ${work.length} were refused.`;
+const library = await fetch('https://cdn.jsdelivr.net/npm/lodash@4.17.21/package.json').then(r => r.status, String);
+sum.append(` A library from the internet: ${library}.`);
+</script>
