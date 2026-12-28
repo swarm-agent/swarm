@@ -1,7 +1,8 @@
 // What a thread does in its tabs, one step at a time.
-import { barred, clean, guard, lan, site, store, wrong } from './addresses.js';
+import { barred, clean, guard, lan, leads, site, store, wrong } from './addresses.js';
 import { ask } from './asking.js';
 import { say } from './helper.js';
+import { forget, missing } from './loads.js';
 import { add, drop, mark, save, state } from './threads.js';
 
 class No extends Error {} // its text is for the thread
@@ -128,7 +129,8 @@ async function settle(job, id) {
 }
 
 // arrive is after a step that can lead elsewhere: to where, and what it wanted from here.
-async function arrive(job, id, again) {
+async function arrive(job, id, before) { // before: what was in the tab, if the step is only there to open a page
+  const again = before !== undefined;
   await settle(job, id);
   let tab = await place(job, id), text = '';
   const mine = job.t.tabs[id], wants = mine.wants.splice(0).filter(at => !job.t.lan.includes(at));
@@ -146,6 +148,12 @@ async function arrive(job, id, again) {
       tab = await place(job, id);
     }
   }
+  const none = await missing(id, before);
+  if (none) {
+    still(job);
+    await place(job, id); // it may just have gone where it may not be
+    throw new No(again ? `${none} That is in tab ${id}.` : `The step was done, and it led to another page. ${none}`);
+  }
   return { ...where(tab), ...(text ? { text: text.trim() } : {}) };
 }
 
@@ -158,11 +166,11 @@ const run = (tabId, documentId, name, ...args) => chrome.scripting.executeScript
 // frames gives the parts of a page where the thread may be, the page itself first.
 async function frames(job, id) {
   const target = { tabId: id, allFrames: true };
-  const found = await chrome.scripting.executeScript({ target, injectImmediately: true, func: () => ({ url: location.href, origin: self.origin, size: innerWidth >= 60 && innerHeight >= 20 }) });
+  const found = await chrome.scripting.executeScript({ target, injectImmediately: true, func: () => ({ url: location.href, origin: self.origin, size: innerWidth >= 60 && innerHeight >= 20 }) }).catch(() => []);
   still(job);
   const list = found.filter(f => f.result && !barred(job.t, f.result.url) && !barred(job.t, f.result.origin) && (f.frameId === 0 || f.result.size));
   list.sort((a, b) => (a.frameId !== 0) - (b.frameId !== 0));
-  if (list[0]?.frameId !== 0) throw new No(gone);
+  if (list[0]?.frameId !== 0) throw new No(await missing(id) || gone);
   await chrome.scripting.executeScript({ target: { tabId: id, documentIds: list.map(f => f.documentId) }, files: ['page.js'], injectImmediately: true });
   still(job);
   return list;
@@ -235,6 +243,12 @@ async function travel(job) {
   if (at) await reach(job, at, needs.length ? item : { text: url, tab: tab?.id }); // one answer for both
   else if (needs.length) await person(job, { kind: 'step', ...item });
   still(job);
+  // Only now, as already the question for a name goes out to others.
+  if (!t.pc && !back) {
+    const here = await leads(url);
+    still(job);
+    if (here) throw new No(away(here));
+  }
   last[t.key] = `opens ${back ? 'the page before' : new URL(url).host}`;
   if (opens) {
     const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
@@ -252,18 +266,21 @@ async function travel(job) {
     }
     job.begun = true;
     await chrome.tabs.update(made.id, { url });
-    return arrive(job, made.id, true);
+    return arrive(job, made.id, '');
   }
   await place(job, tab.id);
   job.begun = true;
+  forget(tab.id);
   if (!back) {
     await chrome.tabs.update(tab.id, { url });
-    return arrive(job, tab.id, true);
+    return arrive(job, tab.id, tab.url || '');
   }
   // Chrome's own way back leaves out pages that no hand has touched.
-  await chrome.scripting.executeScript({ target: { tabId: tab.id }, injectImmediately: true, func: () => history.back() });
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, injectImmediately: true, func: () => history.back() })
+    .catch(() => chrome.tabs.goBack(tab.id)) // where no page came, nothing of the plugin runs
+    .catch(() => { throw new No('Chrome does not lead back from here. Go to the address instead.'); });
   await settle(job, tab.id);
-  if (site((await place(job, tab.id)).url)) return arrive(job, tab.id, true);
+  if (site((await place(job, tab.id)).url)) return arrive(job, tab.id, tab.url || '');
   await chrome.tabs.update(tab.id, { url: tab.url }); // it began with an empty one
   await settle(job, tab.id);
   throw new No('There is no page before this one.');
@@ -335,5 +352,5 @@ async function act(job) {
   const r = await run(tab.id, l.documentId, 'act', s.ref, l.asked, l.mark).catch(() => ({}));
   if (r?.changed) throw new No(changed);
   if (r?.error) throw new No(r.error);
-  return arrive(job, tab.id, false);
+  return arrive(job, tab.id);
 }

@@ -35,6 +35,7 @@ const (
 	most   = 1<<20 - 1<<10   // Chrome takes no more at once
 	take   = 64 << 20        // nor sends more
 	look   = 5 * time.Second // how often the list of computers is read
+	lookup = 3 * time.Second // for the addresses of a name, while a step waits
 )
 
 // computer is what the plugin shows of one.
@@ -82,6 +83,8 @@ func Help(dir, from string, in io.Reader, out io.Writer) error {
 			To      string
 			Said    map[string]json.RawMessage
 			Refresh bool
+			Find    int
+			Name    string
 		}
 		b, err := hear(r)
 		if err != nil {
@@ -99,12 +102,22 @@ func Help(dir, from string, in io.Reader, out io.Writer) error {
 			}
 		case m.Said != nil && h.hello != nil:
 			h.pass(m.To, m.Said)
+		case m.Find > 0:
+			go h.find(ctx, m.Find, m.Name)
 		case m.Refresh:
 			if write(dir) == nil {
 				h.tell(map[string]any{"fresh": true})
 			}
 		}
 	}
+}
+
+// find tells the plugin which addresses a name has here. None also means that it could not be looked up.
+func (h *helper) find(ctx context.Context, id int, name string) {
+	ctx, cancel := context.WithTimeout(ctx, lookup)
+	defer cancel()
+	ips, _ := net.DefaultResolver.LookupHost(ctx, name) // the error has the name in it, and nobody needs either
+	h.tell(map[string]any{"found": id, "ips": ips})
 }
 
 func hear(r io.Reader) ([]byte, error) {

@@ -10,7 +10,8 @@ export function connect(hello, f, g) {
   const mine = port = chrome.runtime.connectNative(host);
   mine.onMessage.addListener(m => {
     tries = 0;
-    if (m.computers) {
+    if (m.found) finds.get(m.found)?.(m.ips || []);
+    else if (m.computers) {
       link.problem = '';
       link.computers = m.computers;
       changed();
@@ -36,5 +37,22 @@ function plain(why) {
 }
 
 export const send = m => port?.postMessage(m);
+
+// lookUp asks the helper for the addresses of a name on this computer. It gives none if that takes too long.
+const finds = new Map();
+let finding = 0;
+export function lookUp(name) {
+  return new Promise(done => {
+    const id = ++finding, end = ips => {
+      clearTimeout(late);
+      finds.delete(id);
+      done(ips);
+    }, late = setTimeout(end, 4000, []);
+    finds.set(id, end);
+    if (port) send({ find: id, name });
+    else end([]);
+  });
+}
+
 export const say = (to, said) => send({ to, said });
 export const computer = id => link.computers.find(c => c.id === id);

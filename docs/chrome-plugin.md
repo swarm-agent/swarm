@@ -32,8 +32,13 @@ A page on your own computer, your router or another device at home may trust who
 - **A thread on another computer never gets to one.** Chrome itself stops the request before it goes out: when the thread opens it, by a link, a form, a script of the page, a redirect or in a frame. If a tab ends up there all the same, it is closed and nothing of it is read.
 - **A thread on this computer asks you first**, once for each address with its port, such as `localhost:3000`. That holds as long as the thread has your Chrome.
 - **What counts:** `localhost`, all addresses of private networks and of this computer however they are written, those of Tailscale, names without a dot, and names that end with `.local`, `.localhost`, `.internal` or `.ts.net`.
-- **A public name can lead there too.** That shows only when the first answer comes, so one request has gone out by then, and scripts of that page can have begun. Nothing of it is read, the tab is closed or waits for you, and from then on the name is stopped like the others.
+- **A public name can lead there too.** Before a thread on another computer opens an address, the helper looks the name up on your computer. If it leads there, the step is refused and nothing goes out. That happens after your OK, if the step needs one, and takes three seconds at most.
+- **What the lookup misses** shows only when the first answer comes: a name that cannot be looked up or changes its address, one behind a link or a redirect, and all names for a thread on this computer. One request has gone out by then, and scripts of that page can have begun. Nothing of it is read, the tab is closed or waits for you, and from then on the name is stopped like the others.
 - **With a proxy** on this computer or in your network, every page seems to come from there. Then a thread on another computer can open nothing, and one on this computer asks you for each site.
+
+## If a page does not load
+
+The thread hears that it did not load, and why, such as "the name was not found" or "Chrome does not trust the certificate of the site". This holds when it opens an address and when a click leads to one. The tab stays, so you can see it too. If a site has not answered after about 12 seconds, the thread hears that, and can look again later.
 
 ## Ending
 
@@ -61,6 +66,7 @@ Remove Swarm in `chrome://extensions`, and run `swarm chrome off`.
       threads.js      who has the permission; ending it
       addresses.js    which addresses are barred, and the rules for Chrome
       steps.js        one step, from the check to the answer
+      loads.js        whether a page came, and why not
       page.js         what runs inside a page
       asking.js       the window that asks, and its queue
       helper.js       the line to the helper
@@ -68,4 +74,4 @@ Remove Swarm in `chrome://extensions`, and run `swarm chrome off`.
 
 - Chrome starts the helper, `swarm chrome-helper`, for this plugin alone, by its ID. It opens no port. It connects to the Swarm here and through it to those on servers, or holds these connections itself while none runs here.
 - Whose thread it is comes from the connection, never from what a Swarm sends.
-- The permission is only in Chrome's memory. The right to pages is `optional_host_permissions`. `declarativeNetRequestWithHostAccess` stops barred requests and `webRequest` shows which address answered; neither can do anything without the right to pages, and neither adds a warning.
+- The permission is only in Chrome's memory. The right to pages is `optional_host_permissions`. `declarativeNetRequestWithHostAccess` stops barred requests and `webRequest` shows which address answered and why a page did not load; neither can do anything without the right to pages, and neither adds a warning.

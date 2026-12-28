@@ -1,5 +1,7 @@
 // Which addresses only this computer can reach, what keeps the tabs of threads away from them, and how an address
 // looks when it leaves the plugin.
+import { lookUp } from './helper.js';
+import * as loads from './loads.js';
 import { state, save, threads, threadOf } from './threads.js';
 
 const bare = name => name.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
@@ -34,6 +36,23 @@ export function lan(url) {
 export function barred(t, url) {
   const at = lan(url);
   return at && !(t.pc && t.lan.includes(at)) ? at : '';
+}
+
+// leads finds out before anything goes there whether a public name leads to this computer or its network. It gives host
+// and port, or nothing, also if the name cannot be looked up: then what answers is looked at.
+export async function leads(url) {
+  const u = parse(url), name = u && bare(u.hostname);
+  if (!web(u) || lanName(name) || /^[\d.]+$|:/.test(name)) return lan(url);
+  if ((await lookUp(name)).some(ip => lanIP(bare(ip)))) await known(name);
+  return lan(url);
+}
+
+// known notes a public name that leads here. From then on Chrome stops it before a request goes out.
+function known(name) {
+  if (state.leads.includes(name)) return;
+  state.leads = [...state.leads.slice(-199), name];
+  save();
+  return guard();
 }
 
 // wrong says why no thread may open an address, or nothing.
@@ -117,20 +136,21 @@ export function guard() {
 let seen = () => {};
 export const watch = f => { seen = f; };
 
+function asked(d) {
+  if (threadOf(d.tabId)) loads.asked(d);
+}
+
 function answered(d) {
   const t = threadOf(d.tabId), u = parse(d.url);
   if (!t || !d.ip || !web(u) || !lanIP(bare(d.ip))) return;
   const name = bare(u.hostname);
   if (lanName(name)) return; // known by its name, and stopped by the rules
-  if (!state.leads.includes(name)) {
-    state.leads = [...state.leads.slice(-199), name];
-    save();
-    guard();
-  }
+  known(name);
   if (barred(t, d.url) && (d.type === 'main_frame' || d.type === 'sub_frame' || bare(parse(d.initiator)?.hostname || '') === name)) seen(t, d.tabId);
 }
 
 function stopped(d) {
+  loads.failed(d);
   const t = threadOf(d.tabId), at = t?.pc && d.error === 'net::ERR_BLOCKED_BY_CLIENT' && d.type !== 'main_frame' ? barred(t, d.url) : '';
   // What a page of the web tries to load from here is just stopped. A frame, or a part of a page that is allowed, can be asked for.
   if (!at || d.type !== 'sub_frame' && !lan(d.initiator || '')) return;
@@ -140,9 +160,10 @@ function stopped(d) {
 
 // listen has to be called while the plugin has the right to pages: Chrome tells nothing to whoever listened before that.
 export function listen(on) {
-  const filter = { urls: ['http://*/*', 'https://*/*'] }, { onResponseStarted, onBeforeRedirect, onCompleted, onErrorOccurred } = chrome.webRequest;
-  for (const [event, f] of [[onResponseStarted, answered], [onBeforeRedirect, answered], [onCompleted, answered], [onErrorOccurred, stopped]]) {
+  const urls = ['http://*/*', 'https://*/*'], { onBeforeRequest, onResponseStarted, onBeforeRedirect, onCompleted, onErrorOccurred } = chrome.webRequest;
+  for (const [event, f, types] of [[onBeforeRequest, asked, ['main_frame']], [onResponseStarted, loads.came], [onResponseStarted, answered], [onBeforeRedirect, answered], [onCompleted, answered], [onErrorOccurred, stopped]]) {
     event.removeListener(f);
-    if (on) event.addListener(f, filter);
+    if (on) event.addListener(f, types ? { urls, types } : { urls });
   }
+  if (!on) loads.clear();
 }
