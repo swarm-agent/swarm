@@ -287,6 +287,13 @@ create table designs(
 	text text not null,
 	at integer not null    -- when it was put on last
 );
+`, `
+-- Pictures of tools that the model of a session no longer gets, because there were too many: see pictures.go.
+create table unseen(
+	session text primary key,
+	gone integer not null, -- the number of the message up to which they have left
+	made integer not null  -- the step before which that was done
+) without rowid;
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
@@ -375,5 +382,9 @@ func Check(dir string) ([]string, error) {
 		}
 		bad = append(bad, s)
 	}
-	return bad, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	more, err := checkPictures(filepath.Join(dir, "pictures"), r)
+	return append(bad, more...), err
 }

@@ -4,8 +4,12 @@
 package standin
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"io"
 	"maps"
 	"net/http"
@@ -16,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"swarm/internal/prices"
 )
 
 // Turn is one answer of a model, in no protocol.
@@ -45,6 +51,8 @@ const (
 	Cut     Fault = "cut"     // the answer reaches the length limit
 	Refused Fault = "refused" // a filter does not let it through
 
+	Blind Fault = "blind" // it takes no pictures, whatever the list of models says
+
 	LateLimit Fault = "late limit" // a plan is used up in the middle of the answer
 )
 
@@ -63,6 +71,7 @@ type Message struct {
 	Calls      []string // their IDs
 	Answers    string   // the call that this is the answer to
 	Thinking   string   // that came back
+	Pictures   []string // of a tool: what Sum gives for each
 }
 
 // Request is one that was made.
@@ -70,6 +79,7 @@ type Request struct {
 	Service, Model, Effort, Talk string
 	Messages                     []Message
 	Size                         int64 // tokens; four bytes are one
+	Bytes                        int   // of the pictures, as text
 	Tools                        []string
 	At                           time.Time
 }
@@ -88,6 +98,7 @@ type Server struct {
 	holds            map[string]int64
 	long             map[string]func(n int) Turn
 	watch            func(r Request)
+	blind            map[string]bool  // services that take no pictures after all
 	voice            map[string]Voice // see voice.go, as the next ones
 	open             map[string]int
 	ended            map[string]time.Time
@@ -194,6 +205,14 @@ func (s *Server) Long(name string, turn func(n int) Turn) {
 	s.long[name] = turn
 }
 
+// Blind makes services refuse every request with a picture. It has to be called before the first one.
+func (s *Server) Blind(services ...string) {
+	s.blind = map[string]bool{}
+	for _, name := range services {
+		s.blind[name] = true
+	}
+}
+
 // Watch is called with each request before it is answered.
 func (s *Server) Watch(f func(r Request)) {
 	s.mu.Lock()
@@ -235,6 +254,51 @@ func notes(text string) string {
 	return fmt.Sprintf("DONE=%d\n%s", done, strings.Join(slices.Compact(facts), " "))
 }
 
+// Sum is a picture in short: its size, and what is in it.
+func Sum(b []byte) string {
+	how, err := png.DecodeConfig(bytes.NewReader(b))
+	if err != nil {
+		return "broken"
+	}
+	return fmt.Sprintf("%dx%d-%x", how.Width, how.Height, sha256.Sum256(b))
+}
+
+// picture notes one that came in the answer of a tool. In a request it counts by its pixels and not by its bytes.
+func (s *Server) picture(ask *Request, to *Message, kind, data string) {
+	b, err := base64.StdEncoding.DecodeString(data)
+	how, bad := png.DecodeConfig(bytes.NewReader(b))
+	if err != nil || bad != nil || kind != "image/png" {
+		s.Wrong("%s: a picture of the kind %q cannot be read", ask.Service, kind)
+		return
+	}
+	if to.Role != "tool" {
+		s.Wrong("%s: a picture is not in the answer of a tool", ask.Service)
+	}
+	if !prices.List()[map[string]string{"chatgpt": "openai"}[ask.Service]+strings.TrimPrefix(ask.Service, "chatgpt")].Models[ask.Model].Pictures {
+		s.Wrong("%s: %s got a picture and takes none", ask.Service, ask.Model)
+	}
+	tokens := (how.Width + 27) / 28 * ((how.Height + 27) / 28)
+	switch ask.Service {
+	case "google":
+		tokens = 1120
+	case "openai", "chatgpt":
+		tokens = (how.Width + 31) / 32 * ((how.Height + 31) / 32) * 12 / 10
+	}
+	to.Pictures = append(to.Pictures, Sum(b))
+	ask.Size += int64(tokens - len(data)/4)
+	ask.Bytes += len(data)
+}
+
+// url is picture for one that is in an address.
+func (s *Server) url(ask *Request, to *Message, url string) {
+	kind, data, ok := strings.Cut(strings.TrimPrefix(url, "data:"), ";base64,")
+	if !ok {
+		s.Wrong("%s: the address of a picture is not right: %.40s", ask.Service, url)
+		return
+	}
+	s.picture(ask, to, kind, data)
+}
+
 // Next says what to answer: the turn of the last plan that is due. It checks what holds
 // in every protocol: each call has its answer, and the thinking came back as it was, but not to another service.
 func (s *Server) Next(r Request) Turn {
@@ -249,6 +313,9 @@ func (s *Server) Next(r Request) Turn {
 	}
 	if holds > 0 && r.Size > holds {
 		return Turn{Fault: Full}
+	}
+	if s.blind[r.Service] && r.Bytes > 0 {
+		return Turn{Fault: Blind}
 	}
 	if r.Notes() {
 		return Turn{Text: notes(r.Messages[len(r.Messages)-1].Text)}

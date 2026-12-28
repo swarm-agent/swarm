@@ -75,7 +75,17 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 	if out == nil {
 		return nil
 	}
+	if raw, ok := out.(*[]byte); ok {
+		*raw = b
+		return nil
+	}
 	return json.Unmarshal(b, out)
+}
+
+// Picture gives the PNG of one that a tool answered with.
+func (c *Client) Picture(ctx context.Context, id string) (png []byte, err error) {
+	err = c.call(ctx, "GET", "/pictures/"+url.PathEscape(id), nil, &png)
+	return
 }
 
 func (c *Client) Status(ctx context.Context) (s wire.Status, err error) {

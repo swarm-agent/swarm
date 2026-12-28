@@ -60,7 +60,7 @@ func completions(s *Server, service string, w http.ResponseWriter, r *http.Reque
 		Reason   struct{ Effort string } `json:"reasoning"`
 		Messages []struct {
 			Role    string
-			Content string
+			Content json.RawMessage
 			Call    string          `json:"tool_call_id"`
 			Text    string          `json:"reasoning_content"`
 			Details json.RawMessage `json:"reasoning_details"`
@@ -99,7 +99,15 @@ func completions(s *Server, service string, w http.ResponseWriter, r *http.Reque
 		if !slices.Contains([]string{"system", "user", "assistant", "tool"}, m.Role) || (m.Role == "tool") != (m.Call != "") {
 			s.Wrong("%s: a message has the role %q", service, m.Role)
 		}
-		to := Message{Role: m.Role, Text: m.Content, Answers: m.Call, Thinking: m.Text}
+		var text string
+		var parts []struct {
+			Type, Text string
+			Image      struct{ URL string } `json:"image_url"`
+		}
+		if json.Unmarshal(m.Content, &text) != nil && json.Unmarshal(m.Content, &parts) != nil {
+			s.Wrong("%s: the content of a message is not right: %.80s", service, m.Content)
+		}
+		to := Message{Role: m.Role, Text: text, Answers: m.Call, Thinking: m.Text}
 		if router && m.Details != nil {
 			var pieces []struct{ Type, Text, Signature string }
 			json.Unmarshal(m.Details, &pieces)
@@ -112,6 +120,16 @@ func completions(s *Server, service string, w http.ResponseWriter, r *http.Reque
 				s.Wrong("%s: the call %q came back wrong", service, k.ID)
 			}
 			to.Calls = append(to.Calls, k.ID)
+		}
+		for _, p := range parts {
+			switch p.Type {
+			case "text":
+				to.Text += p.Text
+			case "image_url":
+				s.url(&ask, &to, p.Image.URL)
+			default:
+				s.Wrong("%s: a part of a message is a %q", service, p.Type)
+			}
 		}
 		ask.Messages = append(ask.Messages, to)
 	}
@@ -126,6 +144,9 @@ func completions(s *Server, service string, w http.ResponseWriter, r *http.Reque
 		return
 	case Busy:
 		fail(503, "provider_overloaded", "Service overloaded", nil)
+		return
+	case Blind:
+		fail(404, "not_found", "No endpoints found that support image input", nil)
 		return
 	case Full:
 		fail(400, "context_length_exceeded", "The prompt is too long: 1048577, model maximum context length: 1048576", nil)

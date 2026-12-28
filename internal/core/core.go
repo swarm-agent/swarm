@@ -41,6 +41,7 @@ type Core struct {
 	w         *sql.Conn
 	wdb, r    *sql.DB
 	reads     reads
+	album     *album
 	providers provider.Set
 	workshop  Workshop
 	desk      Desk
@@ -88,12 +89,16 @@ type run struct {
 // Open starts the core and carries on with every step that was cut off. With held, no agent
 // begins before Release.
 func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell func(title, text string), held bool) (*Core, error) {
+	album, err := openAlbum(filepath.Join(dir, "pictures"))
+	if err != nil {
+		return nil, err
+	}
 	w, wdb, r, err := openDB(dir)
 	if err != nil {
 		return nil, err
 	}
 	place, _ := os.Hostname()
-	c := &Core{w: w, wdb: wdb, r: r, providers: providers, workshop: workshop, desk: desk, tell: tell, place: place, ops: make(chan *op, 1024),
+	c := &Core{w: w, wdb: wdb, r: r, album: album, providers: providers, workshop: workshop, desk: desk, tell: tell, place: place, ops: make(chan *op, 1024),
 		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), bell: make(chan struct{}, 1), happened: make(chan struct{}, 1), runs: map[string]*run{}, lanes: map[string]chan struct{}{}, free: make(chan struct{}), asked: map[string]chan struct{}{},
 		later: map[string]*Live{}, quiet: map[string]bool{}, called: map[string]bool{}, busy: map[string]int{}, Deliver: make(chan struct{}, 1)}
 	if held {

@@ -208,12 +208,10 @@ func (q *process) send(v any) error {
 	return err
 }
 
+func text(t string) object { return object{"type": "text", "text": t} }
+
 // say sends a message from the person.
-func (q *process) say(texts []string) error {
-	var content []object
-	for _, t := range texts {
-		content = append(content, object{"type": "text", "text": t})
-	}
+func (q *process) say(content []object) error {
 	return q.send(object{"type": "user", "uuid": newUUID(), "client_composed": true, // so /words and @names stay text
 		"message": object{"role": "user", "content": content}})
 }
@@ -234,7 +232,11 @@ func (q *process) answer(r provider.Result) error {
 }
 
 func result(r provider.Result) object {
-	return object{"content": []object{{"type": "text", "text": r.Text}}, "isError": r.Failed}
+	content := []object{text(r.Text)}
+	for _, p := range r.Pictures {
+		content = append(content, object{"type": "image", "data": p.Base64(), "mimeType": "image/png"})
+	}
+	return object{"content": content, "isError": r.Failed}
 }
 
 func (q *process) reply(m rpc, result object) error {

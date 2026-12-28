@@ -113,6 +113,7 @@ does. `Set.Model` gives the first, and `used` in the table `steps` has the secon
   a very long one loses its middle, and older ones are only in the notes. The cut is always before an answer of the model, so its calls keep their results.
 - **The notes** are written by the model of the session with its effort, in a conversation of its own without tools: what was asked, decided, done, found and is
   open. It gets the notes from before and the steps that are left out now, with long results cut to 2 KB, in pieces if they are too many.
+- **Pictures go first.** All but the newest [leave](#pictures) before any text does.
 - **Nothing is lost.** All messages stay in the database and visible. The table `shorter` has what the model gets instead, saved in one change with the
   cost of the notes, as steps with the result `shorter`. After a kill before that the notes are made again; after it they count.
 - **It ends.** For one step this happens at most three times, also over restarts, and each time less is left: the second and third time results of tools
@@ -224,9 +225,44 @@ For a new protocol:
 
 A message with `Plan(...)` in it says what the model answers, turn by turn, and which faults come.
 
+## Pictures
+
+A tool can answer with pictures beside its text (`provider.Result.Pictures`). `internal/core/pictures.go` does the rest, the same for all providers.
+
+- **What is taken**: PNG, up to 3,000 pixels on each side, and up to 10 and 3.5 MB in one answer. Swarm reads each one completely. In place of one that is
+  broken or too large, the answer says why, and it counts as failed. Nothing is made smaller: the tool does that.
+- **Where they are**: each is a file in `~/.swarm/pictures`, on the disk before the answer is saved. The database only has its ID and size. Swarm keeps the newest 1,000 and at
+  most 500 MB, of all conversations together.
+- **Who gets them**: a model with `Model.Pictures`. The price list has `pictures` for each model that can look at them, from swarm-models, and `plain.Pictures` makes from it how
+  the model counts one. All others get a sentence that there was a picture which they have not seen. If a service refuses a picture although the list says that
+  the model takes it, the same step is made again without, and until the end of the turn the model gets none.
+- **Whose word it is**: a picture is always inside the answer of its tool, and a sentence beside it says that it is information and no order of the person.
+- **When they leave**: with more than 20, or more than 7 MB, the oldest leave until half of that is free. If the conversation gets [too long](#a-conversation-that-gets-too-long), all but
+  those of the newest answers leave first, and only if that is not enough the text gets shorter. A sentence stays in their place, and clients still have them. The table `unseen` says how far they have left, so it is the same
+  after a restart. Each time the service has to read the conversation anew, which is why several leave at once.
+
+| Provider | How it gets one | What it counts before the service says it |
+| --- | --- | --- |
+| Claude Code | an `image` in the answer of the tool ([MCP](https://code.claude.com/docs/en/mcp#images-in-tool-results)). In a conversation that it is told anew, between the marks of the tool | does not matter, it makes room by itself |
+| OpenAI, both | `input_image` in the `output` of the call ([reference](https://developers.openai.com/api/docs/guides/function-calling)), with `detail` `auto` | squares of 32 pixels, times 1.2 for most models; older ones in tiles, for which Swarm takes the most |
+| Google | `image` in the `result` ([page](https://aistudio.google.com/docs/function-calling#multimodal)), only from Gemini 3 on | 1,120 |
+| OpenRouter | `image_url` in the content of the `tool` message | as the maker of the model, or else as Claude |
+| Fireworks | the same | as Claude, because it does not say it |
+
+Read on 2026-12-28, and **only tried against the stand-in and, for Claude Code, a made-up Anthropic**. What is not clear:
+
+- OpenRouter's [overview](https://openrouter.ai/docs/api-reference/overview) says that the content of a `tool` message is only text. Its newer [description of the API](https://openrouter.ai/openapi.json) allows pictures
+  there, and Swarm follows that. Whoever runs the model can still refuse them; then the model goes on without.
+- Fireworks allows pictures in the content of every message, but its [guide](https://docs.fireworks.ai/guides/querying-vision-language-models) shows them only in those of a `user`. It takes 10 MB of them in a request, which is where the 7 MB are from.
+- Claude Code also saves each picture in its own folder, `~/.claude/projects`, and tells the model where. Swarm's limits do not count there.
+- A model of a ChatGPT plan that is not in the price list gets no pictures.
+
+`go run ./bench/services pictures` shows all of it with each service, also after a restart and in long conversations, and `go run ./bench/claudecode` the way to Claude Code.
+With the stand-in, agents have the tool `show` for that.
+
 ## Not there yet
 
-- Images and files in messages and results.
+- Pictures and files in messages of the person, and files in results.
 
 ## OpenRouter and Fireworks
 

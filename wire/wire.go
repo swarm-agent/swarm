@@ -4,6 +4,7 @@ package wire
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -170,6 +171,36 @@ type Model struct {
 	Context int64    `json:"context,omitempty"` // tokens it holds; missing if that is not known or the provider makes room by itself
 	Also    []string `json:"also,omitempty"`    // other IDs of it, which a session, a setting or a client can have
 	Price   string   `json:"price,omitempty"`   // its seller and name in the price list, such as "anthropic/claude-opus-5-6"
+	// Pictures says how it counts the pictures that tools answer with. Without it, it gets none.
+	Pictures *Pictures `json:"pictures,omitempty"`
+}
+
+// Pictures is how a model counts one: By tokens for each square of Side pixels that is needed to cover it,
+// and at most Most. Without Side it is always Most.
+type Pictures struct {
+	Side int     `json:"side,omitempty"`
+	By   float64 `json:"by,omitempty"` // 0 is 1
+	Most int64   `json:"most"`
+}
+
+// Tokens is what one picture takes.
+func (p Pictures) Tokens(width, height int) int64 {
+	if p.Side == 0 {
+		return p.Most
+	}
+	n := float64((width+p.Side-1)/p.Side) * float64((height+p.Side-1)/p.Side)
+	if p.By > 0 {
+		n *= p.By
+	}
+	return min(int64(math.Ceil(n)), p.Most)
+}
+
+// Picture is one that a tool answered with, always a PNG: see GET /v1/pictures/{id}.
+type Picture struct {
+	ID     string `json:"id"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+	Bytes  int    `json:"bytes"`
 }
 
 // Seller is one maker or shop of models and what it charges. The prices are the
@@ -188,7 +219,9 @@ type Priced struct {
 	Name    string `json:"name"`
 	Context int64  `json:"context,omitempty"` // tokens it can hold, if the page says so
 	Output  int64  `json:"output,omitempty"`  // the most it writes in one answer
-	Rates   []Rate `json:"rates"`             // the normal one first
+	// Pictures says that it can look at them.
+	Pictures bool   `json:"pictures,omitempty"`
+	Rates    []Rate `json:"rates"` // the normal one first
 }
 
 // Rate is in dollars for a million tokens. A price that is left out is the same as
@@ -254,6 +287,8 @@ type Call struct {
 	Name   string          `json:"name"`
 	Input  json.RawMessage `json:"input,omitempty"`
 	Failed bool            `json:"failed,omitempty"` // the answer says what went wrong
+	// Pictures belong to the answer, beside its text.
+	Pictures []Picture `json:"pictures,omitempty"`
 }
 
 // Ask is a command that is risky, so the person decides.

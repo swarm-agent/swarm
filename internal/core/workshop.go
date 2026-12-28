@@ -141,6 +141,7 @@ func (c *Core) answer(ctx context.Context, id string, step int, calls []provider
 			if yes {
 				c.prepare(ctx, id, bench)
 				r = bench.Run(ctx, call)
+				c.take(&r)
 			}
 		}
 		cause := context.Cause(ctx)
@@ -193,8 +194,11 @@ func (c *Core) answer(ctx context.Context, id string, step int, calls []provider
 // addAnswer saves what a tool answered as a message of the step that will read it.
 func (t *Tx) addAnswer(s *sessionRow, step int, r provider.Result) error {
 	s.Messages++
-	return t.addMessage(&wire.Message{Session: s.ID, N: s.Messages, Step: step, Role: string(provider.Tools), Text: r.Text,
-		Calls: []wire.Call{{ID: r.ID, Name: r.Name, Failed: r.Failed}}}, "", nil)
+	k := wire.Call{ID: r.ID, Name: r.Name, Failed: r.Failed}
+	for _, p := range r.Pictures {
+		k.Pictures = append(k.Pictures, p.Picture)
+	}
+	return t.addMessage(&wire.Message{Session: s.ID, N: s.Messages, Step: step, Role: string(provider.Tools), Text: r.Text, Calls: []wire.Call{k}}, "", nil)
 }
 
 // interrupted answers the calls that were running when Swarm ended. They are not

@@ -35,6 +35,7 @@ import (
 	"swarm/internal/provider/openrouter"
 	"swarm/internal/provider/script"
 	"swarm/internal/run"
+	"swarm/internal/tools"
 	"swarm/internal/work"
 	"swarm/wire"
 )
@@ -208,6 +209,9 @@ func daemon(dir, home string, scripted, notify bool, standIn string, playedVoice
 		for name, title := range map[string]string{"played": "Played", "played-too": "Played Too"} {
 			providers[name] = script.NewPlayed(title, safe.Of(name), at(name))
 		}
+	}
+	if standIn != "" {
+		tools.Trial()
 	}
 	shop, err := work.New(filepath.Join(dir, "work"))
 	if err != nil {

@@ -5,6 +5,7 @@ package provider
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -116,7 +117,24 @@ type Result struct {
 	ID, Name string // of the call
 	Text     string
 	Failed   bool
+	// Pictures come after the text, as a part of the answer and never as a word of the person. A provider only gets
+	// some for a model that has Model.Pictures.
+	Pictures []Picture
 }
+
+// Picture is one that a tool answered with. A tool only gives the PNG; the core does the rest.
+type Picture struct {
+	wire.Picture
+	PNG     []byte
+	Message int   // that it is in
+	Tokens  int64 // that the model counts for it
+}
+
+// Base64 is how all services want it.
+func (p Picture) Base64() string { return base64.StdEncoding.EncodeToString(p.PNG) }
+
+// URL has all of it in an address.
+func (p Picture) URL() string { return "data:image/png;base64," + p.Base64() }
 
 type Reply struct {
 	Calls []Call

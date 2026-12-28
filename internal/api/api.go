@@ -177,6 +177,17 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	on("GET /v1/prices", func(r *http.Request) (any, error) {
 		return map[string]any{"sellers": prices.List()}, nil
 	})
+	m.HandleFunc("GET /v1/pictures/{id}", func(w http.ResponseWriter, r *http.Request) {
+		b, err := c.Picture(r.PathValue("id"))
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+		w.Write(b)
+	})
 	cards(c, on)
 	companion(c, on, byAgent)
 	goals(c, on, byAgent)

@@ -221,10 +221,11 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 	if err != nil {
 		return err
 	}
-	var used, holds int64 // tokens; 0 while that is not known
-	guess := false        // another model answered last, and this one has counted nothing
-	var state knowledge   // what the companion was told last of how things are
-	stuck := false        // it cannot get shorter before the service says that it has to
+	var used, holds int64       // tokens; 0 while that is not known
+	guess := false              // another model answered last, and this one has counted nothing
+	var state knowledge         // what the companion was told last of how things are
+	stuck := false              // it cannot get shorter before the service says that it has to
+	var seen []provider.Picture // that the chat has
 	for step := s.Steps + 1; ; {
 		failed := noBench
 		if failed == nil {
@@ -242,6 +243,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		if set.Model != s.Model || set.Effort != s.Effort {
 			hangUp()
 			set.Model, set.Effort = s.Model, s.Effort
+			h.sight = &sight{model: s.Model}
 			holds, stuck, rests = 0, false, 0
 			var names []string // before the first step nobody has counted or answered
 			if step > 1 {
@@ -259,6 +261,31 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		if err != nil {
 			return err
 		}
+		var history []provider.Message
+		if failed == nil && chat == nil {
+			if history, err = c.talk(ctx, s.Session, h, 0, step-1); err != nil {
+				return err
+			}
+			seen = pictures(history)
+		}
+		if failed == nil {
+			seen = append(seen, pictures(news)...)
+		}
+		// goes lets pictures leave, and the same step begins again.
+		goes := func(gone int, owes bill) error {
+			free := without(seen, news, gone)
+			hangUp()
+			if used > 0 {
+				used = max(used-free, 1)
+			}
+			return c.leave(id, &h, step, gone, owes)
+		}
+		if gone := crowded(seen); failed == nil && gone > 0 {
+			if err := goes(gone, nil); err != nil {
+				return err
+			}
+			continue
+		}
 		if failed == nil && (used > 0 || guess) && !stuck {
 			if holds == 0 {
 				m, _ := c.providers.Model(ctx, s.Model)
@@ -271,6 +298,12 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 				}
 			}
 			if holds > 0 && takes+tokens(news) >= holds*8/10 {
+				if gone := older(seen, news); gone > 0 {
+					if err := goes(gone, nil); err != nil {
+						return err
+					}
+					continue
+				}
 				next, why, err := c.shorten(ctx, s.Session, set, h, tight{step: step, used: used, holds: holds})
 				if err != nil {
 					return err
@@ -289,10 +322,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		started := time.Now()
 		var reply provider.Reply
 		if failed == nil && chat == nil {
-			history, err := c.talk(ctx, s.Session, h, 0, step-1)
-			if err != nil {
-				return err
-			}
+			c.fill(history)
 			set.History, set.Shorter = history, h.n
 			chat, failed = c.providers.Open(ctx, set)
 			state = knowledge{} // it is in no message, so a new connection does not know it
@@ -303,10 +333,32 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 					return err
 				}
 			}
+			c.fill(news)
 			reply, failed = chat.Step(ctx, news, out{&c.hub, l})
 			if failed != nil {
 				state = knowledge{}
 			}
+		}
+		if len(seen) > 0 && noPictures(failed) && ctx.Err() == nil {
+			log.Printf("session %s: its model gets no pictures any more: %v", id, failed)
+			var owes bill
+			c.owe(&owes, s.Session, reply, started)
+			if err := c.insist(nil, id, owes.save); err != nil {
+				return err
+			}
+			hangUp()
+			out{&c.hub, l}.Restart()
+			h.sight = &sight{model: s.Model, known: true}
+			continue
+		}
+		if gone := older(seen, news); isFull(failed) && gone > 0 && ctx.Err() == nil {
+			var owes bill
+			c.owe(&owes, s.Session, reply, started)
+			out{&c.hub, l}.Restart()
+			if err := goes(gone, owes); err != nil {
+				return err
+			}
+			continue
 		}
 		if isFull(failed) && ctx.Err() == nil {
 			t := tight{step: step, used: used, holds: holds, full: failed}
@@ -527,7 +579,7 @@ func dated(role provider.Role, text string, at int64, k marks) string {
 
 // told reads the messages of some steps in the order the model should see them.
 func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, error) {
-	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,model,state,calls,at,step,spoken,goes_on,cut_at from messages where session=? and step between ? and ? order by step,role<>'tools',n", s.ID, from, to)
+	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select n,role,text,model,state,calls,at,step,spoken,goes_on,cut_at from messages where session=? and step between ? and ? order by step,role<>'tools',n", s.ID, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -540,7 +592,8 @@ func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, 
 		var asked string
 		var at int64
 		var k marks
-		if err := rows.Scan(&m.Role, &m.Text, &by, &state, &asked, &at, &m.step, &k.spoken, &k.goesOn, &k.cutAt); err != nil {
+		var n int
+		if err := rows.Scan(&n, &m.Role, &m.Text, &by, &state, &asked, &at, &m.step, &k.spoken, &k.goesOn, &k.cutAt); err != nil {
 			return nil, err
 		}
 		m.by = m.Role
@@ -557,7 +610,7 @@ func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, 
 		}
 		if m.Role == provider.Tools { // the answers to one step are one message
 			for _, k := range calls {
-				m.Results = append(m.Results, provider.Result{ID: k.ID, Name: k.Name, Text: m.Text, Failed: k.Failed})
+				m.Results = append(m.Results, provider.Result{ID: k.ID, Name: k.Name, Text: m.Text, Failed: k.Failed, Pictures: picturesOf([]wire.Call{k}, n)})
 			}
 			m.Text = ""
 			if n := len(list) - 1; n >= 0 && list[n].Role == provider.Tools {

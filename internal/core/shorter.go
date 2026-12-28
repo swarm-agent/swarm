@@ -44,6 +44,7 @@ type digest struct {
 	trim   int    // see trims; for the steps up to made
 	text   string // the words and the notes
 	notes  string
+	eyes
 }
 
 // told is a message as the model reads it.
@@ -59,6 +60,9 @@ func (c *Core) short(ctx context.Context, id string) (h digest, err error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
+	if err == nil {
+		h.eyes, err = c.eyes(ctx, id)
+	}
 	return
 }
 
@@ -68,15 +72,26 @@ func (h digest) keeps(m told) bool {
 	return h.before == 0 || m.step > h.before || m.step == h.before && m.Role == provider.Assistant
 }
 
+func messages(all []told) (list []provider.Message) {
+	for _, m := range all {
+		list = append(list, m.Message)
+	}
+	return
+}
+
 func (h digest) of(all []told) (list []provider.Message) {
 	for _, m := range all {
 		if !h.keeps(m) {
 			continue
 		}
-		if h.trim > 0 && m.step <= h.made {
+		short := h.trim > 0 && m.step <= h.made
+		if short || len(pictures([]provider.Message{m.Message})) > 0 {
 			m.Results = slices.Clone(m.Results)
 			for i := range m.Results {
-				m.Results[i].Text = middle(m.Results[i].Text, h.trim)
+				if short {
+					m.Results[i].Text = middle(m.Results[i].Text, h.trim)
+				}
+				m.Results[i] = h.shown(m.Results[i], !short)
 			}
 		}
 		list = append(list, m.Message)
@@ -87,6 +102,9 @@ func (h digest) of(all []told) (list []provider.Message) {
 // talk is what the model gets of some steps. From the first step on, it begins with the text.
 func (c *Core) talk(ctx context.Context, s wire.Session, h digest, from, to int) ([]provider.Message, error) {
 	all, err := c.told(ctx, s, max(from, h.before), to)
+	if len(pictures(messages(all))) > 0 {
+		c.see(ctx, h.sight)
+	}
 	list := h.of(all)
 	if from == 0 && h.n > 0 {
 		list = append([]provider.Message{{Role: provider.User, Text: h.text}}, list...)
@@ -102,6 +120,9 @@ func size(list []provider.Message) (n int) {
 		}
 		for _, r := range m.Results {
 			n += 60 + len(r.ID) + len(r.Text)
+			for _, p := range r.Pictures {
+				n += int(float64(p.Tokens) * usualBytes)
+			}
 		}
 	}
 	return
@@ -132,7 +153,7 @@ func middle(text string, most int) string {
 // those of the model.
 func (c *Core) used(ctx context.Context, s wire.Session, names []string, h digest, step int) (n int64, err error) {
 	var last int
-	err = c.r.QueryRowContext(context.WithoutCancel(ctx), "select n,used from steps where session=? and n>=? and n<? and used>0 and model in (select value from json_each(?)) order by n desc limit 1", s.ID, max(h.made, 1), step, asJSON(names)).Scan(&last, &n)
+	err = c.r.QueryRowContext(context.WithoutCancel(ctx), "select n,used from steps where session=? and n>=? and n<? and used>0 and model in (select value from json_each(?)) order by n desc limit 1", s.ID, max(h.made, h.left, 1), step, asJSON(names)).Scan(&last, &n)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	} else if err != nil {
@@ -183,6 +204,7 @@ func (c *Core) shorten(ctx context.Context, s wire.Session, set provider.Setup, 
 	if err != nil {
 		return h, nil, err
 	}
+	c.see(ctx, h.sight)
 	p, ok, err := c.plan(ctx, s, set, h, t, all)
 	if err != nil {
 		return h, nil, err
@@ -256,7 +278,7 @@ func (c *Core) plan(ctx context.Context, s wire.Session, set provider.Setup, h d
 	}
 	for ; times < mostTimes; times++ {
 		share := room >> (2 * times)
-		p = plan{digest: digest{n: h.n + 1, made: t.step, trim: trims[times], notes: h.notes}, most: min(max(share/10, 1_500), mostNotes), piece: min(max(room/2, leastPiece), mostPiece)}
+		p = plan{digest: digest{n: h.n + 1, made: t.step, trim: trims[times], notes: h.notes, eyes: h.eyes}, most: min(max(share/10, 1_500), mostNotes), piece: min(max(room/2, leastPiece), mostPiece)}
 		tail := 0
 		for i := len(all) - 1; i >= 0; i-- {
 			m := all[i]
@@ -439,6 +461,9 @@ func noteLine(m told) string {
 				b.WriteString("\n")
 			}
 			fmt.Fprintf(&b, "[The tool %s %s]\n%s", r.Name, map[bool]string{true: "failed", false: "answered"}[r.Failed], middle(r.Text, noteAnswer))
+			if len(r.Pictures) > 0 {
+				fmt.Fprintf(&b, "\n[and %d pictures, which are not here]", len(r.Pictures))
+			}
 		}
 	case m.by == update:
 		b.WriteString("[Swarm]\n" + m.Text)

@@ -174,7 +174,7 @@ func read(path string, voice bool) (s wire.Seller, err error) {
 		if _, twice := s.Models[id]; twice {
 			return s, fmt.Errorf("%s is there twice", id)
 		}
-		s.Models[id] = wire.Priced{Name: m.Name, Context: or(m.Context, m.Limits.Context), Output: m.Limits.Output, Rates: rates}
+		s.Models[id] = wire.Priced{Name: m.Name, Context: or(m.Context, m.Limits.Context), Output: m.Limits.Output, Pictures: slices.Contains(m.Modalities.Input, "image"), Rates: rates}
 	}
 	if len(s.Models) == 0 && s.Hear == nil && s.Speak == nil {
 		return s, fmt.Errorf("no model has a price")

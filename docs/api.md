@@ -13,7 +13,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/designs`, `POST /v1/designs` `{text}` or `{id}` | the character of the companion and the last ones before it; see [Its character](#its-character) |
 | `GET /v1/sessions?limit=100` | sessions without the companion, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
 | `GET /v1/computer` | the computer Swarm runs on: `name`, `system`, `cores`, how busy it is (`cpu`, from 0 to 1) and its `memory` and `memory_used` in bytes. What the system does not tell is `null` |
-| `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and the `fix` (a `label`, and a `command` to run or a `link` to open), how to [connect](#connecting-a-provider) it, what a person reads (`name`, `about`), the `recommended` model and effort for `orchestrator` and `tasks`, and its `models` with the `efforts` they know, their `price`, the seller and name in the price list, and `context`, the tokens they hold, which is missing if Swarm does not have to care |
+| `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and the `fix` (a `label`, and a `command` to run or a `link` to open), how to [connect](#connecting-a-provider) it, what a person reads (`name`, `about`), the `recommended` model and effort for `orchestrator` and `tasks`, and its `models` with the `efforts` they know, their `price`, the seller and name in the price list, `context`, the tokens they hold, which is missing if Swarm does not have to care, and `pictures`, how they count a picture of a tool, which is missing if they get none |
 | `PUT`, `DELETE /v1/providers/{name}/key` `{key}` | keeps a key that the service takes, or removes it; see [Connecting a provider](#connecting-a-provider) |
 | `POST`, `PUT`, `DELETE /v1/providers/{name}/signin` | begins a sign-in on a page `{port}`, takes its answer `{address}`, or signs out |
 | `GET /v1/voice`, `POST /v1/hear`, `POST /v1/speak` | who hears and speaks, and the two streams for it; see [Hearing and speaking](#hearing-and-speaking) |
@@ -21,6 +21,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/sessions/{id}` | one session |
 | `PUT /v1/sessions/{id}/model` `{model, effort}` | chooses the model for a chat or task, idle or running, and returns the session. The step that runs now ends with the old model, and the next one uses the new one, also after tool calls or a restart. A session that waits for a limit goes on at once. The conversation stays whole, and clients get a `session` event. Only the person can do it, not a command of an agent |
 | `GET /v1/sessions/{id}/messages?after=0&limit=200` | messages with a number above `after` |
+| `GET /v1/pictures/{id}` | a picture that a tool answered with, as `image/png` and not as JSON; see [Tools](#tools). It never changes, so a client can keep it. 404 if it is not there any more |
 | `POST /v1/sessions/{id}/messages` `{key, text, spoken, goes_on, cut_at}` | sends a message and starts the agent. A busy agent sees it at its next step. If it had ended, it gets its copy back with all its work. The last three are for a chat; see [Messages that are spoken](#messages-that-are-spoken) |
 | `POST /v1/sessions/{id}/stop` | stops the agent and what it runs, and keeps its text and work so far |
 | `POST /v1/sessions/{id}/give_back` | gives a thread that the person took over back to the companion, and returns the session; see "Whose a thread is" in [The companion](#the-companion). Refused for commands of agents |
@@ -457,5 +458,7 @@ A message of the `assistant` can have `calls`: the tools it wants, each with `id
 `name` and `input`. Each answer is a message of its own with the role `tools`: its
 `text` is the answer, and its one entry in `calls` says which call it belongs to and
 whether it `failed`. Events leave out inputs over 1,000 bytes; load the message to
-see them. A call without an answer is running or waits for its turn. The answer of a command that takes long
+see them. If the answer has pictures, that entry has `pictures`, also in events: each with its `id`, `width`, `height` and
+`bytes`. They belong to the answer, after its text. Load one with `GET /v1/pictures/{id}`. Swarm keeps the newest 1,000 and at most 500 MB of them, in all
+sessions together, so show the size in place of one that is gone. Whether the model still sees a picture does not change this. A call without an answer is running or waits for its turn. The answer of a command that takes long
 says only that it goes on; what it wrote is in the answer to a later call, or in an `update` if the agent wanted to end.

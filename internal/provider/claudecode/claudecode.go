@@ -146,8 +146,15 @@ func (h hello) models() (list []provider.Model) {
 		}
 	}
 	alias(list, full)
+	for i := range list {
+		list[i].Pictures = pictures
+	}
 	return
 }
+
+// pictures are taken by every model of Claude Code: https://code.claude.com/docs/en/mcp#images-in-tool-results. The
+// count is that of the newest, by https://platform.claude.com/docs/en/build-with-claude/vision.
+var pictures = &wire.Pictures{Side: 28, Most: 4784}
 
 // alias says which other names Claude Code takes for the models of its list: sessions and
 // settings have them from another version of it, and the price list has the full ones.

@@ -96,7 +96,15 @@ func (c *chat) hear(news []provider.Message) {
 				if r.Failed {
 					text = "This failed: " + text
 				}
-				c.said = append(c.said, item{"type": "function_call_output", "call_id": r.ID, "output": text})
+				var output any = text
+				if len(r.Pictures) > 0 {
+					parts := []item{{"type": "input_text", "text": text}}
+					for _, p := range r.Pictures {
+						parts = append(parts, item{"type": "input_image", "image_url": p.URL(), "detail": "auto"})
+					}
+					output = parts
+				}
+				c.said = append(c.said, item{"type": "function_call_output", "call_id": r.ID, "output": output})
 			}
 		}
 	}

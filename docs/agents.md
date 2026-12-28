@@ -183,3 +183,6 @@ built and checked with `go vet`, never run on a Mac. From the code, this is diff
 Write one file in `internal/tools`, make the tool with `New`, and add it to the list
 `Task` in `tools.go`. A tool does nothing by itself: it asks its `Place`, which knows the agent's folders. If it runs something, `Judged` in
 `internal/work` has to say so. Then add a call of it to `bench/work`.
+
+A tool that can answer with pictures is made with `Shows` and gives each as a PNG, beside its text. It has to make them small enough itself:
+[Pictures](providers.md#pictures) has the limits. `internal/tools/show.go` is the example. Only the benchmarks have that one.

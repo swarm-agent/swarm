@@ -45,7 +45,14 @@ type Reader interface {
 // Tool is one thing a model can ask for. P is what the tool works on.
 type Tool[P any] struct {
 	provider.Tool
-	run func(ctx context.Context, at P, input []byte) (string, error)
+	run func(ctx context.Context, at P, input []byte) (Answer, error)
+}
+
+// Answer is what a tool gives back: text, and pictures if it has some to show. Each is a PNG; the core says
+// no to one that is broken or too large.
+type Answer struct {
+	Text     string
+	Pictures [][]byte
 }
 
 // Task is what an agent on a task has.
@@ -56,7 +63,7 @@ func reader(p Place) Reader { return p }
 // Lend gives a tool to an agent whose place is another one. about replaces what
 // the model is told, unless it is empty.
 func Lend[P, Q any](t Tool[P], about string, place func(Q) P) Tool[Q] {
-	l := Tool[Q]{t.Tool, func(ctx context.Context, at Q, input []byte) (string, error) { return t.run(ctx, place(at), input) }}
+	l := Tool[Q]{t.Tool, func(ctx context.Context, at Q, input []byte) (Answer, error) { return t.run(ctx, place(at), input) }}
 	if about != "" {
 		l.Description = about
 	}
@@ -65,11 +72,19 @@ func Lend[P, Q any](t Tool[P], about string, place func(Q) P) Tool[Q] {
 
 // New makes a Tool from a function that takes its input as a struct.
 func New[In, P any](name, about, schema string, run func(ctx context.Context, at P, in In) (string, error)) Tool[P] {
+	return Shows(name, about, schema, func(ctx context.Context, at P, in In) (Answer, error) {
+		text, err := run(ctx, at, in)
+		return Answer{Text: text}, err
+	})
+}
+
+// Shows is New for a tool that can answer with pictures.
+func Shows[In, P any](name, about, schema string, run func(ctx context.Context, at P, in In) (Answer, error)) Tool[P] {
 	return Tool[P]{provider.Tool{Name: name, Description: about, Schema: json.RawMessage(schema)},
-		func(ctx context.Context, at P, input []byte) (string, error) {
+		func(ctx context.Context, at P, input []byte) (Answer, error) {
 			var in In
 			if err := decode(input, &in); err != nil {
-				return "", fmt.Errorf("this input does not fit the tool: %w", err)
+				return Answer{}, fmt.Errorf("this input does not fit the tool: %w", err)
 			}
 			return run(ctx, at, in)
 		}}
@@ -95,7 +110,12 @@ func Run[P any](ctx context.Context, list []Tool[P], at P, call provider.Call) p
 	var err error = fmt.Errorf("there is no tool called %q", call.Name)
 	for _, t := range list {
 		if t.Name == call.Name {
-			r.Text, err = t.run(ctx, at, call.Input)
+			var a Answer
+			a, err = t.run(ctx, at, call.Input)
+			r.Text = a.Text
+			for _, png := range a.Pictures {
+				r.Pictures = append(r.Pictures, provider.Picture{PNG: png})
+			}
 		}
 	}
 	if err != nil {

@@ -93,7 +93,15 @@ func (c *chat) hear(news []provider.Message) {
 				if r.Failed {
 					text = "This failed: " + text
 				}
-				c.said = append(c.said, map[string]any{"role": "tool", "tool_call_id": r.ID, "content": text})
+				var content any = text
+				if len(r.Pictures) > 0 {
+					parts := []map[string]any{{"type": "text", "text": text}}
+					for _, p := range r.Pictures {
+						parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": p.URL()}})
+					}
+					content = parts
+				}
+				c.said = append(c.said, map[string]any{"role": "tool", "tool_call_id": r.ID, "content": content})
 			}
 		}
 	}

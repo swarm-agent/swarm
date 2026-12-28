@@ -58,7 +58,11 @@ func (c *chat) hear(news []provider.Message) {
 			}
 		case provider.Tools:
 			for _, r := range m.Results {
-				step := object{"type": "function_result", "call_id": c.ids[r.ID], "name": r.Name, "result": text(r.Text)}
+				result := text(r.Text)
+				for _, p := range r.Pictures {
+					result = append(result, object{"type": "image", "mime_type": "image/png", "data": p.Base64()})
+				}
+				step := object{"type": "function_result", "call_id": c.ids[r.ID], "name": r.Name, "result": result}
 				if r.Failed {
 					step["is_error"] = true
 				}

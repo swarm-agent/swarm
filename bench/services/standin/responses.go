@@ -98,11 +98,12 @@ func responses(s *Server, service string, w http.ResponseWriter, r *http.Request
 		Key       string `json:"prompt_cache_key"`
 		Reasoning struct{ Effort, Summary string }
 		Input     []struct {
-			Type, Role, Name, Namespace, Arguments, Output string
-			Content                                        json.RawMessage
-			Call                                           string `json:"call_id"`
-			Secret                                         string `json:"encrypted_content"`
-			ID, Phase                                      string
+			Type, Role, Name, Namespace, Arguments string
+			Output                                 json.RawMessage
+			Content                                json.RawMessage
+			Call                                   string `json:"call_id"`
+			Secret                                 string `json:"encrypted_content"`
+			ID, Phase                              string
 		}
 		Tools []tool
 	}
@@ -174,7 +175,25 @@ func responses(s *Server, service string, w http.ResponseWriter, r *http.Request
 			}
 			ask.Messages[last].Calls = append(ask.Messages[last].Calls, i.Call)
 		case i.Type == "function_call_output":
-			ask.Messages = append(ask.Messages, Message{Role: "tool", Text: i.Output, Answers: i.Call})
+			to := Message{Role: "tool", Answers: i.Call}
+			var parts []struct {
+				Type, Text, Detail string
+				URL                string `json:"image_url"`
+			}
+			if json.Unmarshal(i.Output, &to.Text) != nil && json.Unmarshal(i.Output, &parts) != nil {
+				s.Wrong("%s: the output of a call is not right: %.80s", service, i.Output)
+			}
+			for _, p := range parts {
+				switch p.Type {
+				case "input_text":
+					to.Text += p.Text
+				case "input_image":
+					s.url(&ask, &to, p.URL)
+				default:
+					s.Wrong("%s: a part of an output is a %q", service, p.Type)
+				}
+			}
+			ask.Messages = append(ask.Messages, to)
 		case i.Role == "assistant":
 			if i.Type == "message" && i.Phase == "" {
 				s.Wrong("%s: a message came back without its phase", service)
@@ -208,6 +227,9 @@ func responses(s *Server, service string, w http.ResponseWriter, r *http.Request
 		return
 	case Busy:
 		fail(503, "service_unavailable_error", "server_is_overloaded", "The model is overloaded")
+		return
+	case Blind:
+		fail(400, "invalid_request_error", "invalid_value", "Invalid value: 'input_image'. This model does not support image inputs")
 		return
 	case Full:
 		fail(400, "invalid_request_error", "context_length_exceeded", "Your input exceeds the context window of this model")

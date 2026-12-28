@@ -8,10 +8,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"net"
 	"net/http"
@@ -203,6 +207,53 @@ func result(r provider.Reply, text string) provider.Message {
 	return m
 }
 
+// dot is a small picture as services want it.
+func dot() string { return provider.Picture{PNG: small()}.Base64() }
+
+func small() []byte {
+	var b bytes.Buffer
+	p := image.NewNRGBA(image.Rect(0, 0, 40, 30))
+	p.Set(3, 4, color.NRGBA{200, 10, 90, 255})
+	png.Encode(&b, p)
+	return b.Bytes()
+}
+
+func shows(r provider.Reply) provider.Message {
+	m := result(r, "a dot")
+	for i := range m.Results {
+		m.Results[i].Pictures = []provider.Picture{{PNG: small()}}
+	}
+	return m
+}
+
+// inResult says whether the dot is in the answer of a tool of a request.
+func inResult(body string) bool {
+	var in struct {
+		Messages []struct{ Content json.RawMessage }
+	}
+	json.Unmarshal([]byte(body), &in)
+	for _, m := range in.Messages {
+		var blocks []struct {
+			Type    string
+			Content json.RawMessage
+		}
+		json.Unmarshal(m.Content, &blocks)
+		for _, b := range blocks {
+			var parts []struct {
+				Type   string
+				Source struct{ Data string }
+			}
+			json.Unmarshal(b.Content, &parts)
+			for _, p := range parts {
+				if b.Type == "tool_result" && p.Type == "image" && p.Source.Data == dot() {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func main() {
 	real, err := exec.LookPath("claude")
 	if err != nil {
@@ -230,7 +281,7 @@ func main() {
 	claude = claudecode.New(filepath.Join(dir, "work"))
 
 	var wg, others sync.WaitGroup
-	others.Add(10)
+	others.Add(12)
 	const closed = 5 // the one of these that measures
 	for i, f := range []func(){
 		func() { // the connection breaks right after a call
@@ -321,6 +372,24 @@ func main() {
 			said := back("another model", "sonnet", 0, "another provider began", "<your-tool-call-", q, call, answer)
 			back("another provider and back", "haiku", 0, other.Text, "<your-tool-call-", q, call, answer, person("PERSON SAYS hi"), said, other)
 			back("made shorter", "haiku", 1, "only notes", "ask for stock", person("only notes"), call, answer)
+		},
+		func() { // a tool answers with a picture
+			c := open("picture", "")
+			defer c.Close()
+			r, _ := step("picture", c, person("go"))
+			step("picture", c, shows(r))
+			b := s.bodies("picture")
+			say(len(b) == 2 && inResult(b[1]), "picture", "it reaches the model in the answer of the tool, as it was")
+		},
+		func() { // a picture from before, told to a new program
+			q, call := person("go"), provider.Message{Role: provider.Assistant, Calls: []provider.Call{{ID: "one", Name: "stock", Input: []byte(`{}`)}}}
+			c := open("retold", "", q, call, shows(provider.Reply{Calls: call.Calls}))
+			defer c.Close()
+			step("retold", c, person("PERSON SAYS hi"))
+			b := s.bodies("retold")
+			last := b[len(b)-1]
+			before, after, ok := strings.Cut(last, dot())
+			say(ok && strings.LastIndex(before, "<tool-result-") > strings.LastIndex(before, "</tool-result-") && strings.Contains(after, "</tool-result-") && strings.Contains(before, `"type":"image"`), "retold", "a picture from before is inside the marks of its tool")
 		},
 		func() { // what another provider did is too much for it
 			c := open("toomuch", "")

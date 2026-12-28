@@ -109,7 +109,7 @@ func interactions(s *Server, service string, w http.ResponseWriter, r *http.Requ
 		}
 		ask.Tools = append(ask.Tools, t.Name)
 	}
-	ask.Messages = s.steps(service, in.Input)
+	ask.Messages = s.steps(&ask, in.Input)
 	t := s.Next(ask)
 	switch t.Fault {
 	case Limit: // it does not say when that ends
@@ -117,6 +117,9 @@ func interactions(s *Server, service string, w http.ResponseWriter, r *http.Requ
 		return
 	case Busy:
 		fail(503, map[string]any{"code": "service_unavailable", "message": "The model is overloaded"})
+		return
+	case Blind:
+		fail(400, map[string]any{"code": "invalid_request", "message": "Image input is not enabled for this model"})
 		return
 	case Unpaid:
 		trouble("payment_required", "Your prepay credits are depleted")
@@ -216,7 +219,8 @@ func same(steps any) string {
 
 // steps reads a conversation. An answer with a thought in it has to be one that was given
 // here, with all of its steps. One without is from another provider.
-func (s *Server) steps(service string, input []map[string]any) (list []Message) {
+func (s *Server) steps(ask *Request, input []map[string]any) (list []Message) {
+	service := ask.Service
 	var answer []map[string]any
 	end := func() {
 		if answer == nil {
@@ -258,7 +262,18 @@ func (s *Server) steps(service string, input []map[string]any) (list []Message) 
 		case "function_result":
 			end()
 			id, _ := step["call_id"].(string)
-			list = append(list, Message{Role: "tool", Text: said(step["result"]), Answers: id})
+			to := Message{Role: "tool", Text: said(step["result"]), Answers: id}
+			parts, _ := step["result"].([]any)
+			for _, p := range parts {
+				p, _ := p.(map[string]any)
+				if kind, _ := p["mime_type"].(string); p["type"] == "image" {
+					data, _ := p["data"].(string)
+					s.picture(ask, &to, kind, data)
+				} else if p["type"] != "text" {
+					s.Wrong("%s: a part of a result is a %q", service, p["type"])
+				}
+			}
+			list = append(list, to)
 		default:
 			s.Wrong("%s: there is a step %q", service, step["type"])
 		}

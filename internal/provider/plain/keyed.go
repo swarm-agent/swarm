@@ -143,7 +143,7 @@ func Models(seller string, more func(id string) (efforts []string, ok bool)) (li
 	all := prices.List()[seller]
 	for id, m := range all.Models {
 		if efforts, ok := more(id); ok {
-			list = append(list, provider.Model{ID: id, Name: m.Name, Efforts: efforts, Context: m.Context, Price: seller + "/" + id})
+			list = append(list, provider.Model{ID: id, Name: m.Name, Efforts: efforts, Context: m.Context, Price: seller + "/" + id, Pictures: Pictures(seller, id)})
 		}
 	}
 	rank := func(m provider.Model) string {
