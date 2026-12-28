@@ -294,6 +294,7 @@ impl App {
         if look.theme != self.theme.id {
             self.theme = Theme::of(&look.theme);
             self.input.update(cx, |i, _| i.set_colors(self.theme.input()));
+            self.learned.on(self.theme, cx);
             self.show_voice(cx);
             self.companion.on(self.theme, cx);
             self.character.on(self.theme, cx);
@@ -359,6 +360,7 @@ impl App {
             on.update(cx, |s, cx| {
                 s.show_archive(page == Page::Archive, cx);
                 s.learning.shown = page == Page::Settings;
+                s.learning.diary = None;
                 s.show_files(page == Page::Files, cx);
             });
         }

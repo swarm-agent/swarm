@@ -55,9 +55,10 @@ Neither is ever the OK for a risky command, which stands above them in its own c
 **What it looks like** you choose in the settings, under "Companion": one of twelve, or your own with another body, colors, finish, eyes, headwear and hands. Its name is there too, and is not part of what it looks like: Enter keeps it, as after a double click. "Describe one" asks the companion for one.
 Copy gives its text to share, and Paste puts on one that you got. The last ten are kept, to go back.
 
-**What it learned by itself** is in the settings right under "Companion": what Swarm [concluded about you](../docs/companion.md#what-it-learns-by-itself) from what you wrote, each with when, on which computer and in which thread you wrote it. A click on the thread opens it.
-**Correct** makes one a field, where Enter saves. If Swarm refuses the text, it says why and what you typed stays, also if something is learned meanwhile or you open another page. **Forget** takes one off for good. On and Off are above them, with what it has cost and why nothing is learned now, if so.
-It is about the one companion that works, whatever computer you choose below. What you asked to remember is another part, "What Swarm knows about you", and is of each computer.
+**What it learned by itself** is in the settings right under "Companion": what Swarm [concluded about you](../docs/companion.md#what-it-learns-by-itself) from what you wrote, what matters most first, each with when, on which computer and in which thread you wrote it. A click on the thread opens it.
+**Correct** makes one a field, where Enter saves. If Swarm refuses the text, it says why and what you typed stays, also if something is learned meanwhile or you open another page. **Forget** takes one off for good. On and Off are above them, with what it has cost and why nothing is learned now, if so. While your old messages are still being read, it says up to when they are, and that a correction ends that.
+**What you did** below them opens the diary: the newest first with dates, ten at first and twice as many with each click on **Show older ones**. The field above it finds entries by words, those with most of them first. Correct and Forget are as in the picture. It is closed each time you open the settings.
+It is about the one companion that works, whatever computer you choose below. What you asked to remember is another part, "What Swarm knows about you", and is of each computer: if another one is chosen, the page says which one to choose there.
 
 **Goals** are what you want to get done. The open ones stand above the conversation of the companion: where each stands, what waits for you, and its threads, which a click opens.
 A click on the line above them, such as **1 open goal**, folds them to that line, which then says what waits for you, and another one unfolds them. They stay as you left them, also after a restart. Until you click it, they are folded while nothing waits for you.
@@ -742,7 +743,7 @@ environment for agents that work on Swarm has
 | `src/home/character.rs` | the page where you choose what the companion looks like |
 | `src/home/list.rs` | the list of threads: automations, pinned ones, the others, hiding the old ones, and the archive |
 | `src/home/goals.rs` | the goals of all computers above the conversation of the companion, and the form for one |
-| `src/learned.rs`, `src/home/learned.rs` | what the companion learned by itself: getting and changing it, and its part of the settings |
+| `src/learned.rs`, `src/home/learned.rs` | what the companion learned by itself, the picture and the diary: getting and changing it, and its part of the settings |
 | `src/home/voice.rs` | who hears and who speaks, in the settings |
 | `src/home/sides.rs` | the panels beside the middle: folding, moving, widening |
 | `src/world.rs` | projects, threads, agents and what was used, on one computer |

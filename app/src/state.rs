@@ -575,7 +575,7 @@ impl Swarm {
             s.follow(seq, cx);
             s.files_again(cx);
             s.look_at_agents(cx);
-            s.look_at_learned(cx).detach();
+            s.learned_changed(cx);
             // Setting up was not finished the last time: go on there.
             if s.first
                 && s.world.projects.is_empty()
@@ -750,7 +750,7 @@ impl Swarm {
         self.problem.clear();
         self.refused.clear();
         self.learning.again();
-        self.look_at_learned(cx).detach();
+        self.learned_changed(cx);
         self.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
         (self.world.projects, self.world.automations, self.used) = (projects, automations, true);
         self.world.sort_automations();
@@ -950,7 +950,7 @@ impl Swarm {
                 }
             }
             if e.learned {
-                self.look_at_learned(cx).detach();
+                self.learned_changed(cx);
             }
             if let Some(f) = e.file {
                 self.file_changed(e.seq, f, cx);

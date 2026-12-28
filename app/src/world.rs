@@ -332,9 +332,20 @@ pub fn since(at: i64) -> String {
     if day.1 == clock(crate::state::now()).1 {
         return time;
     }
-    let month = day.0[5..7].parse::<usize>().unwrap_or(1);
+    format!("{} {}", day_of(&day.0), time.rsplit(' ').next().unwrap_or(""))
+}
+
+/// "24 Dec 2025", for what can be years ago.
+pub fn date(at: i64) -> String {
+    let day = clock(at).0;
+    format!("{} {}", day_of(&day), &day[..4])
+}
+
+/// "24 Dec" of what `clock` says.
+fn day_of(day: &str) -> String {
+    let month = day[5..7].parse::<usize>().unwrap_or(1);
     let name = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][month - 1];
-    format!("{} {name} {}", day.0[8..10].trim_start_matches('0'), time.rsplit(' ').next().unwrap_or(""))
+    format!("{} {name}", day[8..10].trim_start_matches('0'))
 }
 
 /// The time of the person's clock: "2026-12-24 14:00", like Swarm names an hour, and the

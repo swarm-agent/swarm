@@ -55,7 +55,7 @@ impl App {
                 .child(self.part("Voice", format!("Who hears you and who reads aloud, for threads on {}. The sound goes there, and to that provider. Swarm keeps none of it. What the provider keeps is up to the provider: what is known about that is said above, under Providers.", s.place.computer()), self.voice(on, cx)))
                 .child(self.part("Commands of agents", format!("They run on {}, as you. A change counts at once, also for what waits now.", s.place.computer()), self.permissions(on, cx)))
                 .child(self.part("Projects", "To add or change one, just tell the Orchestrator.", self.projects(on, cx)))
-                .child(self.part("What Swarm knows about you", "Say \u{201c}remember that…\u{201d} in any thread, and every thread knows it.", self.memory(on, cx)))
+                .child(self.part("What Swarm knows about you", format!("Say \u{201c}remember that…\u{201d} in any thread{0}, and every thread{0} knows it.", self.which(on, cx)), self.memory(on, cx)))
                 .when(!self.trial && on == self.all.here(), |d| d.child(self.part("Start with the computer", "So automations and unfinished work go on without opening this window.", self.starts(cx))))
                 .when(!self.trial, |d| d.child(self.part("Dev mode", format!("Swarm on {} goes over to every new commit of its branch dev by itself. Agents go on afterwards where they were.", s.place.computer()), self.dev_mode(on, cx)))),
         };
@@ -130,11 +130,16 @@ impl App {
         panel(&t).when(list.is_empty(), |d| d.child(small(&t, "None yet.").p(px(16.)))).children(line)
     }
 
+    /// Which computer it is about, if there are more.
+    fn which(&self, on: &Entity<Swarm>, cx: &Context<Self>) -> String {
+        if self.all.servers().is_empty() { String::new() } else { format!(" on {}", self.all.there(on, cx)) }
+    }
+
     fn memory(&self, on: &Entity<Swarm>, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let notes = on.read(cx).remembered();
         let empty = notes.is_empty();
-        panel(&t).when(empty, |d| d.child(small(&t, "Nothing yet.").p(px(16.)))).children(notes.into_iter().enumerate().map(|(i, note)| {
+        panel(&t).when(empty, |d| d.child(small(&t, format!("Nothing yet{}.", self.which(on, cx))).p(px(16.)))).children(notes.into_iter().enumerate().map(|(i, note)| {
             let (on, gone) = (on.clone(), note.clone());
             row()
                 .px(px(16.))

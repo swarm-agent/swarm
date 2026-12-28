@@ -497,8 +497,8 @@ The companion [learns by itself](companion.md#what-it-learns-by-itself) from wha
     {"did": [{"id": "l…", "text": "Sold the tea shop", …}], "more": 3}
 
 - `items` is the picture of the person now, what matters most first, at most 25 lines of at most 300 bytes each.
-- `did` is how much there is of what they did. `GET /v1/learned/did` gives that, the newest first and at most 60, and in `more` how many fit too. `from` and `to` are milliseconds and can be left out: go on with the `at` of the last one as `to`.
-  With `text`, those with any of the words, and those with most of them first.
+- `did` is how much there is of what they did. `GET /v1/learned/did` gives that, the newest first and at most 60, and in `more` how many fit too. `from` and `to` are milliseconds and can be left out: go on with the `at` of the last one plus 1 as `to`, and leave out those that you have, as several can be from the same moment.
+  With `text`, those with any of the words, and those with most of them first; then no `to` leads to the rest.
 - `at`, `thread` and `message` say when and where they last wrote what it was learned from. `computer` is the ID in `/v1/computers` and `name` what that one was called; both are missing for
   this one. Open the thread there, or say only the name if it is no longer in the list.
 - `PATCH` `{"text": "…"}` puts a line or something they did right and returns it, with `corrected`, the time. `DELETE` forgets it. After either, nothing that the person wrote before it is read for learning any more.

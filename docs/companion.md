@@ -45,7 +45,7 @@ Swarm reads what you write and keeps two things about you, without you asking:
 - **A picture of now**, a few short lines, what matters most first. The companion is told it in each turn. A model writes it, and each time it weighs all of it against your new words: it changes, joins and removes lines.
 - **What you did**, a diary with dates, also of long ago. The companion looks things up in it with `look_back`, by words or by time, and finds what was said itself with `search_threads`. An entry stays until you have it forgotten.
 
-You see the picture in the settings of the app, under "What the companion learned by itself", each line with when and where you wrote it. You can put it right, have it forgotten, or turn all of it off. The diary is only in the [API](api.md#what-it-learned) so far, with the same.
+You see the picture in the settings of the app, under "What the companion learned by itself", each line with when and where you wrote it. You can put it right, have it forgotten, or turn all of it off. Below it, **What you did** opens the diary, the newest first: you can look for words in it, and put right or forget each entry in the same way. Programs get both from the [API](api.md#what-it-learned).
 
 - **How soon.** At once: what you wrote in threads and is not in the picture yet, the companion is told word for word with your next message to it, the newest 20 messages and 600 bytes of each. A server has 3 seconds to say what you wrote there; if it does not, the companion is told so.
   The picture follows when you have written nothing for two minutes, or after 20 minutes.

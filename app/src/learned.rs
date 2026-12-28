@@ -1,5 +1,5 @@
-//! What the companion learned about the person by itself: getting it from Swarm, putting an entry right, having one
-//! forgotten, and turning it off. See "What it learned" in docs/api.md. The page of it is home/learned.rs.
+//! What the companion learned about the person by itself, the picture of them now and the diary of what they did: getting it
+//! from Swarm, putting an entry right, having one forgotten, and turning it off. See "What it learned" in docs/api.md. The page of it is home/learned.rs.
 
 use std::collections::HashSet;
 
@@ -14,8 +14,12 @@ use crate::swarm::{Api, SILENT};
 #[serde(default)]
 pub struct Learned {
     pub on: bool,
-    /// The one with the newest words first.
+    /// The picture of the person now, what matters most first.
     pub items: Vec<Item>,
+    /// How much there is of what they did. None from a Swarm that keeps no diary yet.
+    pub did: Option<usize>,
+    /// Up to when their old messages are read, while there are more.
+    pub behind: i64,
     /// Why nothing is learned now.
     pub held: String,
     /// When it last began to learn, and why it learned nothing then.
@@ -31,8 +35,6 @@ pub struct Learned {
 pub struct Item {
     pub id: String,
     pub text: String,
-    /// What the person asked to remember, if their newer words seem to go against it.
-    pub note: String,
     /// When and in which thread they wrote what it is from.
     pub at: i64,
     pub thread: String,
@@ -42,6 +44,29 @@ pub struct Item {
     pub corrected: i64,
 }
 
+/// Some of what they did.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Did {
+    /// The newest first. With words, those with most of them first.
+    pub did: Vec<Item>,
+    /// How many fit too.
+    pub more: usize,
+}
+
+/// So many entries of the diary are shown at first.
+const FEW: usize = 10;
+
+/// The diary while it is open.
+pub struct Diary {
+    /// What is looked for in it. Empty for all.
+    pub words: String,
+    /// So many are shown, if there are.
+    pub most: usize,
+    /// None until Swarm has answered.
+    pub known: Option<Result<Did, String>>,
+}
+
 /// What the app knows of it on one computer.
 #[derive(Default)]
 pub struct Learning {
@@ -49,10 +74,16 @@ pub struct Learning {
     pub known: Option<Result<Option<Learned>, String>>,
     /// How often it was asked, and which time this answer is from.
     asked: (u64, u64),
+    /// None while it is closed.
+    pub diary: Option<Diary>,
+    /// As `asked`, for the diary.
+    leafed: (u64, u64),
     /// Its page is in sight.
     pub shown: bool,
     /// Why an entry could not be forgotten, or it could not be turned on or off.
     pub problem: String,
+    /// That was an entry of the diary.
+    pub problem_did: bool,
     /// Why the last correction was not taken. Empty if it was.
     pub refused: String,
     /// The threads that were looked for, because they are named on the page.
@@ -66,6 +97,20 @@ impl Learning {
 
     fn change(&mut self) -> Option<&mut Learned> {
         self.known.as_mut()?.as_mut().ok()?.as_mut()
+    }
+
+    /// The entry in the picture or in the diary.
+    fn drop_item(&mut self, id: &str) {
+        if let Some(l) = self.change() {
+            l.items.retain(|i| i.id != id);
+        }
+        if let Some(d) = self.did() {
+            d.did.retain(|i| i.id != id);
+        }
+    }
+
+    fn did(&mut self) -> Option<&mut Did> {
+        self.diary.as_mut()?.known.as_mut()?.as_mut().ok()
     }
 
     pub fn is_too_old(&self) -> bool {
@@ -87,6 +132,28 @@ impl Api {
             got => Api::read(got, "/learned").map(Some),
         }
     }
+
+    /// What they did, at least so many if there are. Swarm gives some at a time.
+    fn did(&self, words: &str, most: usize) -> Result<Did, String> {
+        let text: String = words.bytes().map(|b| format!("%{b:02X}")).collect();
+        let (mut all, mut to) = (Did::default(), 0);
+        loop {
+            let got: Did = self.call("GET", &format!("/learned/did?text={text}&to={to}"), None)?;
+            let had = all.did.len();
+            for x in got.did {
+                if all.did.iter().all(|o| o.id != x.id) {
+                    all.did.push(x);
+                }
+            }
+            all.more = got.more;
+            // With words the best come first, so no time leads to the rest.
+            if all.more == 0 || !words.is_empty() || all.did.len() >= most || all.did.len() == had {
+                return Ok(all);
+            }
+            // More than one can be from the same message, so that moment is asked for again.
+            to = all.did.last().map_or(0, |x| x.at + 1);
+        }
+    }
 }
 
 impl Swarm {
@@ -101,6 +168,44 @@ impl Swarm {
         })
     }
 
+    /// Something in it can be different.
+    pub fn learned_changed(&mut self, cx: &mut Context<Self>) {
+        self.look_at_learned(cx).detach();
+        self.look_at_did(cx);
+    }
+
+    pub fn open_diary(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.learning.diary = open.then(|| Diary { words: String::new(), most: FEW, known: None });
+        self.look_at_did(cx);
+        cx.notify();
+    }
+
+    pub fn find_did(&mut self, words: &str, cx: &mut Context<Self>) {
+        let Some(d) = self.learning.diary.as_mut().filter(|d| d.words != words) else { return };
+        (d.words, d.most) = (words.to_string(), FEW);
+        self.look_at_did(cx);
+    }
+
+    pub fn more_did(&mut self, cx: &mut Context<Self>) {
+        self.learning.diary.iter_mut().for_each(|d| d.most *= 2);
+        self.look_at_did(cx);
+        cx.notify();
+    }
+
+    fn look_at_did(&mut self, cx: &mut Context<Self>) {
+        let Some(d) = &self.learning.diary else { return };
+        let (words, most) = (d.words.clone(), d.most);
+        self.learning.leafed.0 += 1;
+        let n = self.learning.leafed.0;
+        self.asked(cx, move |api| api.did(&words, most), move |s, got, _| {
+            if n > s.learning.leafed.1 {
+                s.learning.leafed.1 = n;
+                s.learning.diary.iter_mut().for_each(|d| d.known = Some(got.clone()));
+            }
+        })
+        .detach();
+    }
+
     /// It is done when Swarm has answered. `learning.refused` says if it did not take the text.
     pub fn correct_learned(&mut self, id: &str, text: String, cx: &mut Context<Self>) -> Task<()> {
         self.learning.refused = SILENT.into(); // until there is an answer
@@ -111,23 +216,27 @@ impl Swarm {
                     s.learning.refused.clear();
                     if let Some(old) = s.learning.change().and_then(|l| l.items.iter_mut().find(|i| i.id == now.id)) {
                         *old = now;
+                    } else if let Some(old) = s.learning.did().and_then(|d| d.did.iter_mut().find(|i| i.id == now.id)) {
+                        *old = now;
                     }
                 }
                 Err(why) => s.learning.refused = why,
             }
-            s.look_at_learned(cx).detach();
+            s.learned_changed(cx);
         })
     }
 
-    pub fn forget_learned(&mut self, id: &str, cx: &mut Context<Self>) {
+    /// `did` is an entry of the diary.
+    pub fn forget_learned(&mut self, id: &str, did: bool, cx: &mut Context<Self>) {
         self.learning.problem.clear();
+        self.learning.problem_did = did;
         let (id, path) = (id.to_string(), format!("/learned/{id}"));
         self.asked(cx, move |api| api.call::<Value>("DELETE", &path, None), move |s, got, cx| {
             match got {
-                Ok(_) => s.learning.change().into_iter().for_each(|l| l.items.retain(|i| i.id != id)),
+                Ok(_) => s.learning.drop_item(&id),
                 Err(why) => s.learning.problem = why,
             }
-            s.look_at_learned(cx).detach();
+            s.learned_changed(cx);
         })
         .detach();
     }
@@ -135,6 +244,7 @@ impl Swarm {
     /// Shown at once.
     pub fn set_learning(&mut self, on: bool, cx: &mut Context<Self>) {
         self.learning.problem.clear();
+        self.learning.problem_did = false;
         if let Some(l) = self.learning.change() {
             l.on = on;
             l.held.clear(); // why it is held back then comes with the answer
