@@ -1,0 +1,479 @@
+package orchestrator
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"swarm/internal/afar"
+	"swarm/internal/core"
+	"swarm/internal/tools"
+	"swarm/wire"
+)
+
+// What the companion sees of the Swarms on other computers. It only looks: nothing here can do more, and what changes
+// something says no to what is there, see here.
+
+// At each message all of this is paid for, so it is short: what needs the person or goes on, and what was there lately.
+// The numbers are for all computers together, but each gets a few.
+const (
+	tellThreads = 12
+	tellGoals   = 9
+	tellNames   = 12 // projects of one computer
+	tellTitle   = 60 // bytes
+	tellWords   = 120
+	thisOne     = "this computer"
+)
+
+const whenForm = "Mon 2 Jan 15:04"
+
+func when(at int64) string { return time.UnixMilli(at).Format(whenForm) }
+
+// brief is a text of somebody else in one line.
+func brief(s string, most int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > most {
+		s = strings.ToValidUTF8(s[:most], "") + "…"
+	}
+	return fmt.Sprintf("%q", s)
+}
+
+// Elsewhere is told to the companion with each message of the person.
+func (d *Desk) Elsewhere() string {
+	all := d.far.Computers()
+	if len(all) == 0 {
+		return ""
+	}
+	var s strings.Builder
+	s.WriteString("Other computers, where you can only look:\n")
+	for _, c := range all {
+		tell(&s, c, max(2, tellThreads/len(all)), max(2, tellGoals/len(all)))
+	}
+	return s.String()
+}
+
+func tell(s *strings.Builder, c afar.Computer, mostThreads, mostGoals int) {
+	s.WriteString(how(c))
+	if len(c.Projects) > 0 {
+		var names []string
+		for _, p := range c.Projects[:min(len(c.Projects), tellNames)] {
+			names = append(names, brief(p.Name, tellTitle))
+		}
+		if n := len(c.Projects) - len(names); n > 0 {
+			names = append(names, fmt.Sprintf("%d more", n))
+		}
+		s.WriteString(" Projects: " + strings.Join(names, ", ") + ".")
+	}
+	s.WriteString("\n")
+	goals := open(c)
+	for _, g := range goals[:min(len(goals), mostGoals)] {
+		s.WriteString("- goal " + brief(g.Want, tellWords) + ", stands: " + brief(g.Stands, tellWords))
+		if g.Waits != "" {
+			s.WriteString(", waits on the person: " + brief(g.Waits, tellWords))
+		}
+		s.WriteString("\n")
+	}
+	list := now(c)
+	told := 0
+	for _, t := range list {
+		if told < mostThreads && (t.rank < ended || time.Since(time.UnixMilli(t.Since)) < 24*time.Hour) {
+			s.WriteString("- thread " + t.line() + "\n")
+			told++
+		}
+	}
+	var more []string
+	if n := len(goals) - mostGoals; n > 0 {
+		more = append(more, fmt.Sprintf("%d open goals", n))
+	}
+	if n := len(list) - told; n > 0 {
+		works := 0
+		for _, t := range list[told:] {
+			if t.rank < ended && t.rank != failed {
+				works++
+			}
+		}
+		more = append(more, fmt.Sprintf("%d threads, of which %d work", n, works))
+	}
+	if len(more) > 0 {
+		s.WriteString("- not listed: " + strings.Join(more, " and ") + "\n")
+	}
+}
+
+// how says whether a computer can be seen, in the words that begin what is told of it.
+func how(c afar.Computer) string {
+	switch {
+	case c.Old:
+		return c.Name + " needs a newer Swarm before you can see what is there: the person has to update it."
+	case c.Answers:
+		return c.Name + ":"
+	case c.Since.IsZero():
+		return c.Name + " has not answered since Swarm started on this computer, so nothing is known of it."
+	}
+	return c.Name + " does not answer since " + c.Since.Format(whenForm) + ". What follows is old, from then:"
+}
+
+// at says of something where it is.
+func at(c afar.Computer) string {
+	if c.Answers {
+		return " on " + c.Name
+	}
+	return " on " + c.Name + ", which does not answer: as it was " + c.Since.Format(whenForm)
+}
+
+func open(c afar.Computer) (list []wire.Goal) {
+	for _, g := range c.Goals {
+		if g.Status == wire.GoalOpen {
+			list = append(list, g)
+		}
+	}
+	return
+}
+
+// How much a thread matters to somebody who asks what goes on.
+const (
+	asks = iota
+	works
+	failed
+	ended
+)
+
+// thread is one with its agents.
+type thread struct {
+	wire.Session
+	busy []wire.Session // what works of it
+	rank int
+	cost wire.Session // the cost of all of it
+}
+
+// now gives all threads of a computer, what matters most first.
+func now(c afar.Computer) []thread {
+	of := map[string][]wire.Session{}
+	for _, t := range c.Tasks {
+		of[t.Chat] = append(of[t.Chat], t)
+	}
+	var list []thread
+	for _, s := range c.Threads {
+		t := thread{Session: s, rank: ended}
+		if s.Status == wire.Failed {
+			t.rank = failed
+		}
+		for _, x := range append([]wire.Session{s}, of[s.ID]...) {
+			t.cost.Cost += x.Cost
+			t.cost.Unpriced += x.Unpriced
+			if x.Status == wire.Running {
+				t.busy = append(t.busy, x)
+				t.rank = min(t.rank, works)
+			}
+			if x.Asks != nil {
+				t.rank = asks
+			}
+		}
+		list = append(list, t)
+	}
+	slices.SortStableFunc(list, func(a, b thread) int { return cmp.Compare(a.rank, b.rank) })
+	return list
+}
+
+func (t thread) line() string {
+	s := t.ID + " " + brief(t.Title, tellTitle) + ": "
+	since, agents := t.Since, 0
+	for _, x := range t.busy {
+		since = min(since, x.Since)
+		if x.Kind == wire.Task {
+			agents++
+		}
+	}
+	switch {
+	case len(t.busy) > 0:
+		s += "working"
+		if agents > 0 {
+			s += fmt.Sprintf(", %d agents", agents)
+		}
+	case t.Status == wire.Failed:
+		s += "failed (" + brief(t.Error, tellWords) + ")"
+	default:
+		s += said(t.Session)
+	}
+	s += ", since " + when(since)
+	for _, x := range t.busy {
+		if x.Asks != nil {
+			s += "; waits until the person allows a risky command there: " + brief(x.Asks.Why, tellWords)
+		} else if x.Rests > 0 {
+			s += "; rests until " + when(x.Rests) + ": " + brief(x.Error, tellWords)
+		}
+	}
+	return s + "; " + cost(t.cost)
+}
+
+var errAsk = errors.New("you see other computers only in a turn in which the person has written to you")
+
+// afar gives the other computers. In a turn that the person did not begin there are none.
+func (b *bench) afar(ctx context.Context) ([]afar.Computer, error) {
+	if b.chat.Kind != wire.Companion {
+		return nil, errAsk
+	}
+	if yes, err := b.core.PersonSpoke(ctx); err != nil || !yes {
+		return nil, cmp.Or(err, errAsk)
+	}
+	return b.far.Computers(), nil
+}
+
+func (b *bench) computer(ctx context.Context, name string) (afar.Computer, error) {
+	all, err := b.afar(ctx)
+	var names []string
+	for _, c := range all {
+		if strings.EqualFold(c.Name, strings.TrimSpace(name)) {
+			return c, nil
+		}
+		names = append(names, c.Name)
+	}
+	return afar.Computer{}, cmp.Or(err, fmt.Errorf("there is no other computer %q. There are: %s", name, cmp.Or(strings.Join(names, ", "), "none")))
+}
+
+// here refuses what would change something on another computer.
+func (b *bench) here(ids ...string) error {
+	for _, c := range b.far.Computers() {
+		has := func(id string) bool {
+			is := func(s wire.Session) bool { return s.ID == id }
+			return slices.ContainsFunc(c.Threads, is) || slices.ContainsFunc(c.Tasks, is) || slices.ContainsFunc(c.Goals, func(g wire.Goal) bool { return g.ID == id })
+		}
+		if i := slices.IndexFunc(ids, has); i >= 0 {
+			if b.own(ids[i]) {
+				continue
+			}
+			return fmt.Errorf("%s is on %s. You can only look there: the person has to do this in the app", ids[i], c.Name)
+		}
+	}
+	return nil
+}
+
+// own says that something is on this computer: the list can have this one again, under another name.
+func (b *bench) own(id string) bool {
+	if _, err := b.core.Session(context.Background(), id); err == nil {
+		return true
+	}
+	goals, _, err := b.core.Goals(context.Background(), 1000)
+	return err == nil && slices.ContainsFunc(goals, func(g wire.Goal) bool { return g.ID == id })
+}
+
+var afarTools = []tools.Tool[*bench]{
+	tools.New("read_computer", "All goals and projects of another computer, and the threads there that work, failed or are on a goal.",
+		`{"type":"object","properties":{"computer":{"type":"string","description":"its name"}},"required":["computer"],"additionalProperties":false}`,
+		func(ctx context.Context, b *bench, in struct{ Computer string }) (string, error) {
+			c, err := b.computer(ctx, in.Computer)
+			if err != nil {
+				return "", err
+			}
+			return b.all(c), nil
+		}),
+}
+
+func (b *bench) all(c afar.Computer) string {
+	s := how(c)
+	if c.Old || !c.Answers && c.Since.IsZero() {
+		return s
+	}
+	s += "\nProjects:"
+	for _, p := range c.Projects {
+		s += "\n- " + b.card(p)
+	}
+	threads := now(c)
+	on := map[string]bool{}
+	s += "\nOpen goals:"
+	for _, g := range open(c) {
+		s += fmt.Sprintf("\n- %q\n  It counts as done when: %q\n  Where it stands: %q", g.Want, g.DoneWhen, g.Stands)
+		if g.Waits != "" {
+			s += fmt.Sprintf("\n  Waits on the person: %q", g.Waits)
+		}
+		for _, h := range g.Threads {
+			if i := slices.IndexFunc(threads, func(t thread) bool { return t.ID == h.ID }); i >= 0 {
+				on[h.ID] = true
+				s += "\n  - thread " + threads[i].line()
+			}
+		}
+	}
+	s += "\nThreads on no open goal that work or failed:"
+	left, told := 0, 0
+	for _, t := range threads {
+		switch {
+		case on[t.ID]:
+		case t.rank < ended && told < mostThreads:
+			told++
+			s += "\n- " + t.line()
+		default:
+			left++
+		}
+	}
+	return s + fmt.Sprintf("\n(%d other threads: see list_threads)", left)
+}
+
+// placed is a thread of another computer.
+type placed struct {
+	wire.Session
+	on string
+}
+
+// threadsThere gives the threads of all other computers or of one, and what there is to say of those that cannot be seen.
+func (b *bench) threadsThere(ctx context.Context, only string) (list []placed, notes []string, err error) {
+	if strings.EqualFold(only, thisOne) {
+		return nil, nil, nil
+	}
+	all, err := b.afar(ctx)
+	if err == errAsk && only == "" {
+		return nil, nil, nil
+	}
+	if err == nil && only != "" {
+		var c afar.Computer
+		c, err = b.computer(ctx, only)
+		all = []afar.Computer{c}
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, c := range all {
+		if c.Old || !c.Answers && c.Since.IsZero() {
+			notes = append(notes, how(c))
+		}
+		for _, s := range c.Threads {
+			list = append(list, placed{s, at(c)})
+		}
+	}
+	return list, notes, nil
+}
+
+func find(all []afar.Computer, id string, in func(afar.Computer) []wire.Session) (afar.Computer, wire.Session, bool) {
+	for _, c := range all {
+		list := in(c)
+		if i := slices.IndexFunc(list, func(s wire.Session) bool { return s.ID == id }); i >= 0 {
+			return c, list[i], true
+		}
+	}
+	return afar.Computer{}, wire.Session{}, false
+}
+
+func (b *bench) threadThere(ctx context.Context, id string) (afar.Computer, wire.Session, bool) {
+	all, _ := b.afar(ctx)
+	return find(all, id, func(c afar.Computer) []wire.Session { return c.Threads })
+}
+
+func (b *bench) taskThere(ctx context.Context, id string) (afar.Computer, wire.Session, bool) {
+	all, _ := b.afar(ctx)
+	return find(all, id, func(c afar.Computer) []wire.Session { return c.Tasks })
+}
+
+// threadThen is a thread as it was seen last.
+func threadThen(c afar.Computer, s wire.Session) string {
+	list := now(c)
+	i := slices.IndexFunc(list, func(t thread) bool { return t.ID == s.ID })
+	return list[i].line() + at(c) + tasksOf(c, s.ID)
+}
+
+func lineThere(c afar.Computer, t wire.Session) string {
+	where := "a project that is gone"
+	if i := slices.IndexFunc(c.Projects, func(p wire.Project) bool { return p.ID == t.Project }); i >= 0 {
+		where = c.Projects[i].Name
+	}
+	chat := ", no chat"
+	if i := slices.IndexFunc(c.Threads, func(s wire.Session) bool { return s.ID == t.Chat }); i >= 0 {
+		chat = fmt.Sprintf(", chat %q", c.Threads[i].Title)
+	}
+	return taskLine(t, where+at(c), chat)
+}
+
+func tasksOf(c afar.Computer, chat string) string {
+	var lines []string
+	for _, t := range c.Tasks {
+		if t.Chat == chat && len(lines) < 20 {
+			lines = append(lines, lineThere(c, t))
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "\n\nIts tasks, the newest first:\n" + strings.Join(lines, "\n")
+}
+
+// tasksThere is what list_tasks adds for the companion.
+func (b *bench) tasksThere(ctx context.Context, project, status string) string {
+	all, _ := b.afar(ctx)
+	var lines []string
+	for _, c := range all {
+		id := ""
+		if project != "" {
+			p, err := core.FindProject(c.Projects, project)
+			if err != nil {
+				continue
+			}
+			id = p.ID
+		}
+		n := 0
+		for _, t := range c.Tasks {
+			if (id == "" || t.Project == id) && (status == "" || said(t) == status) {
+				if n++; n <= 60/len(all) {
+					lines = append(lines, lineThere(c, t))
+				}
+			}
+		}
+		if n > 60/len(all) {
+			lines = append(lines, fmt.Sprintf("(and %d older on %s)", n-60/len(all), c.Name))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// readThere is read_task for an agent on another computer.
+func (b *bench) readThere(ctx context.Context, c afar.Computer, t wire.Session, diff bool) (string, error) {
+	if diff {
+		return "", fmt.Errorf("the changed lines are on %s, and cannot be seen from here", c.Name)
+	}
+	s := lineThere(c, t)
+	if t.Error != "" && t.Rests == 0 {
+		s += "\nError: " + t.Error
+	}
+	first, err := c.Messages(ctx, t.ID, 0, 1)
+	if err != nil {
+		return s + "\n" + err.Error(), nil
+	}
+	if len(first) > 0 {
+		s += "\nBrief: " + first[0].Text
+	}
+	last, err := c.Messages(ctx, t.ID, max(t.Messages-readLast, 0), readLast)
+	if err != nil {
+		return s + "\n" + err.Error(), nil
+	}
+	for _, m := range slices.Backward(last) {
+		if m.Role == "assistant" && strings.TrimSpace(m.Text) != "" {
+			s += "\nIts last words:\n" + m.Text
+			break
+		}
+	}
+	return s + "\n" + core.Where(t), nil
+}
+
+// projectThere is what read_project adds for the companion: each project of that name on another computer.
+func (b *bench) projectThere(ctx context.Context, ref string) string {
+	all, _ := b.afar(ctx)
+	var parts []string
+	for _, c := range all {
+		p, err := core.FindProject(c.Projects, ref)
+		if err != nil {
+			continue
+		}
+		s := "The project" + at(c) + ": " + b.card(p) + bullets("Notes", p.Notes)
+		var lines []string
+		for _, t := range c.Tasks {
+			if t.Project == p.ID && len(lines) < 5 {
+				lines = append(lines, lineThere(c, t))
+			}
+		}
+		if len(lines) > 0 {
+			s += "\nLast tasks:\n" + strings.Join(lines, "\n")
+		}
+		parts = append(parts, s)
+	}
+	return strings.Join(parts, "\n\n")
+}

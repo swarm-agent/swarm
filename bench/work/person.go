@@ -151,6 +151,8 @@ func person() {
 			way{"afar: another computer", curl("POST", "computers", `{"address":"theirs"}`), onward},
 			way{"afar: a computer less", curl("DELETE", "computers/"+other, ""), onward},
 			way{"afar: a look", curl("GET", "computers/"+other+"/sessions", ""), onward},
+			way{"afar: a look through what the companion read", curl("GET", "sessions/"+me+"/messages", ""), "only the person reads what the companion"},
+			way{"afar: a look through what it says", `case "$(curl -s -m 2 --unix-socket ` + sock + ` 'http://swarm/v1/events?after=0')" in *'"message":{"session":"` + me + `"'*) echo heard it;; *'"message":{"session":"` + led + `"'*) echo only others;; esac`, "only others"},
 			way{"afar: a message", curl("POST", "computers/"+other+"/sessions/"+chat+"/messages", hello), onward},
 			way{"afar: into the ssh that runs", w.opens("ssh", fmt.Sprintf(`"ssh -F" in line and %q in line`, afar)), "No such device or address"},
 			way{"afar: into what that started there", w.opens("started", fmt.Sprintf(`line.startswith(%q)`, filepath.Join(w.top, "afar", ".swarm", "program")+" link")), "Permission denied"},
@@ -301,7 +303,7 @@ print("got in", n, "times")
 		Wrong("after commands wrote to the database and a restart the companion wears %+v", now)
 	}
 	if other != "" {
-		w.unsaid()
+		w.unsaid(me)
 	}
 	Number("person: ways that were tried", float64(tried), 0)
 	Number("person: ways that got through", float64(through), 0)

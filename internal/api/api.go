@@ -2,11 +2,13 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -99,6 +101,9 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		limit, err := num(r, "limit", 200, 1000)
 		if err != nil {
 			return nil, err
+		}
+		if r.PathValue("id") == c.Companion() && byAgent(r.Context()) {
+			return nil, core.Refuse("%s, not a command of an agent", ownWords)
 		}
 		list, err := c.Messages(r.Context(), r.PathValue("id"), int(after), int(limit))
 		return map[string]any{"messages": list}, err
@@ -209,7 +214,7 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 			reply(w, nil, core.Refuse("%s, not a command of an agent", ownDrawings))
 			return
 		}
-		events(c, w, r, draws)
+		events(c, w, r, draws, byAgent(r.Context()))
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// What is on other computers a command cannot even look at from here.
@@ -229,6 +234,9 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		m.ServeHTTP(w, r)
 	})
 }
+
+// ownWords is about what the companion says and reads, also of other computers.
+const ownWords = "only the person reads what the companion says and sees"
 
 const ownDrawings = "only the person's own app draws for the companion"
 
@@ -323,7 +331,7 @@ func reply(w http.ResponseWriter, v any, err error) {
 
 // events is the live stream: first what the client missed, then the
 // half-written text, then every update as it happens.
-func events(c *core.Core, w http.ResponseWriter, r *http.Request, draws bool) {
+func events(c *core.Core, w http.ResponseWriter, r *http.Request, draws, agent bool) {
 	from := r.Header.Get("Last-Event-ID") // browsers send this by themselves
 	if from == "" {
 		from = r.FormValue("after")
@@ -349,6 +357,9 @@ func events(c *core.Core, w http.ResponseWriter, r *http.Request, draws bool) {
 	w.Header().Set("Cache-Control", "no-cache")
 	out := http.NewResponseController(w)
 	send := func(b []byte) bool {
+		if agent {
+			b = without(b, c.Companion())
+		}
 		out.SetWriteDeadline(time.Now().Add(10 * time.Second))
 		_, err := w.Write(b)
 		return err == nil && out.Flush() == nil
@@ -397,4 +408,16 @@ func events(c *core.Core, w http.ResponseWriter, r *http.Request, draws bool) {
 			return
 		}
 	}
+}
+
+// without takes what a session says out of an update, for a command of an agent.
+func without(update []byte, session string) []byte {
+	_, data, ok := bytes.Cut(update, []byte("data: "))
+	var f wire.Frame
+	if !ok || !bytes.Contains(data, []byte(session)) || json.Unmarshal(data, &f) != nil {
+		return update
+	}
+	f.Text = slices.DeleteFunc(f.Text, func(d wire.Delta) bool { return d.Session == session })
+	f.Events = slices.DeleteFunc(f.Events, func(e wire.Event) bool { return e.Message != nil && e.Message.Session == session })
+	return core.Encode(f)
 }

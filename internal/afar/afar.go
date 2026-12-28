@@ -1,0 +1,271 @@
+// Package afar is what the companion knows of the Swarms on other computers. It follows each of them like an app
+// does and keeps how things are there, so that nobody who asks for that waits for another computer. When one
+// is gone, what was last known stays.
+//
+// It can only look: see Look in internal/holder. Nothing here has an address, and no error of a connection is passed on.
+package afar
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"sync"
+	"time"
+
+	"swarm/client"
+	"swarm/internal/holder"
+	"swarm/wire"
+)
+
+const (
+	again   = 2 * time.Second  // between two tries, while there is a connection but Swarm does not answer
+	loads   = time.Minute      // for all that there is at the start
+	answers = 10 * time.Second // for one question
+	looks   = 20 * time.Second // whether Swarm there still answers: a stream says nothing if it stands still
+	most    = 1000             // threads and agents of one computer, those that changed last
+)
+
+// Far is all other computers.
+type Far struct {
+	h     *holder.Holder
+	end   context.CancelFunc
+	lines sync.WaitGroup
+
+	mu  sync.Mutex
+	all []*place
+}
+
+// place is one of them. What is in it is guarded by Far.
+type place struct {
+	look holder.Look
+	stop context.CancelFunc // of who follows it
+	seen *seen              // nil until it has answered
+}
+
+// seen is how things are there, or were.
+type seen struct {
+	live     bool
+	until    time.Time // when it is not live: it was until then
+	sessions map[string]wire.Session
+	goals    []wire.Goal
+	projects []wire.Project
+}
+
+// Computer is one of them at one moment.
+type Computer struct {
+	Name     string
+	Old      bool      // it needs a newer Swarm before anything can be seen
+	Answers  bool      // else all of this is as it was at Since
+	Since    time.Time // zero: it has not answered since Swarm started here
+	Threads  []wire.Session
+	Tasks    []wire.Session // both with those first that changed last
+	Goals    []wire.Goal
+	Projects []wire.Project
+	there    *client.Client
+}
+
+// Watch follows all computers of a holder.
+func Watch(h *holder.Holder) *Far {
+	ctx, end := context.WithCancel(context.Background())
+	f := &Far{h: h, end: end}
+	f.lines.Go(func() {
+		for {
+			list, change := h.Looks()
+			f.sync(ctx, list)
+			select {
+			case <-change:
+			case <-ctx.Done():
+				return
+			}
+		}
+	})
+	return f
+}
+
+func (f *Far) Close() {
+	f.end()
+	f.lines.Wait()
+}
+
+func (f *Far) sync(ctx context.Context, list []holder.Look) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var all []*place
+	for _, l := range list {
+		p := &place{stop: func() {}}
+		if i := slices.IndexFunc(f.all, func(p *place) bool { return p.look.ID == l.ID }); i >= 0 {
+			p = f.all[i]
+		}
+		if p.look.To != l.To {
+			p.stop()
+			p.stop = func() {}
+			if l.To != nil {
+				on, stop := context.WithCancel(ctx)
+				p.stop = stop
+				f.lines.Go(func() { f.follow(on, p, client.Over(l.To)) })
+			}
+		}
+		p.look = l
+		all = append(all, p)
+	}
+	for _, p := range f.all {
+		if !slices.Contains(all, p) {
+			p.stop()
+		}
+	}
+	f.all = all
+}
+
+func (f *Far) follow(ctx context.Context, p *place, there *client.Client) {
+	for ctx.Err() == nil {
+		f.once(ctx, p, there)
+		select {
+		case <-time.After(again):
+		case <-ctx.Done():
+		}
+	}
+}
+
+// once loads all and follows what changes, until the connection ends or something was missed.
+func (f *Far) once(ctx context.Context, p *place, there *client.Client) error {
+	s, seq, err := load(ctx, there)
+	if err != nil {
+		return err
+	}
+	f.mu.Lock()
+	if ctx.Err() == nil { // else another one follows it already
+		p.seen = s
+	}
+	f.mu.Unlock()
+	defer func() {
+		f.mu.Lock()
+		s.live, s.until = false, time.Now()
+		f.mu.Unlock()
+	}()
+	ctx, end := context.WithCancel(ctx)
+	defer end()
+	go func() {
+		for {
+			select {
+			case <-time.After(looks):
+			case <-ctx.Done():
+				return
+			}
+			in, over := context.WithTimeout(ctx, answers)
+			_, err := there.Status(in)
+			over()
+			if err != nil {
+				end()
+			}
+		}
+	}()
+	return there.Follow(ctx, seq, "none", func(fr wire.Frame, _ int64) error {
+		if fr.Reset {
+			return errors.New("something was missed")
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, e := range fr.Events {
+			s.take(e)
+		}
+		return nil
+	})
+}
+
+func load(ctx context.Context, there *client.Client) (*seen, int64, error) {
+	ctx, end := context.WithTimeout(ctx, loads)
+	defer end()
+	s := &seen{live: true, sessions: map[string]wire.Session{}}
+	list, seq, err := there.Sessions(ctx, most) // first: what comes twice does no harm
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, x := range list {
+		s.sessions[x.ID] = x
+	}
+	if s.goals, _, err = there.Goals(ctx); err != nil {
+		return nil, 0, err
+	}
+	s.projects, err = there.Projects(ctx)
+	return s, seq, err
+}
+
+func (s *seen) take(e wire.Event) {
+	switch {
+	case e.Session != nil && e.Session.Kind != wire.Companion:
+		s.sessions[e.Session.ID] = *e.Session
+	case e.Goal != nil:
+		s.goals = put(s.goals, *e.Goal, func(g wire.Goal) string { return g.ID })
+	case e.Project != nil:
+		s.projects = put(s.projects, *e.Project, func(p wire.Project) string { return p.ID })
+	case e.Gone != nil:
+		s.projects = slices.DeleteFunc(slices.Clone(s.projects), func(p wire.Project) bool { return e.Gone.Kind == "project" && p.ID == e.Gone.ID })
+	}
+}
+
+// put gives a new list, as others can still read the one from before.
+func put[T any](list []T, x T, id func(T) string) []T {
+	list = slices.Clone(list)
+	if i := slices.IndexFunc(list, func(o T) bool { return id(o) == id(x) }); i >= 0 {
+		list[i] = x
+		return list
+	}
+	return append(list, x)
+}
+
+// Computers says how things are everywhere. It asks nobody, so it never waits.
+func (f *Far) Computers() (list []Computer) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, p := range f.all {
+		c := Computer{Name: p.look.Name, Old: p.look.Old}
+		if s := p.seen; s != nil && !c.Old {
+			c.Answers, c.Since, c.Goals, c.Projects = s.live && p.look.To != nil, s.until, s.goals, s.projects
+			if !c.Answers && s.live { // it is just being noticed
+				c.Since = time.Now()
+			}
+			for x := range maps.Values(s.sessions) {
+				switch x.Kind {
+				case wire.Chat:
+					c.Threads = append(c.Threads, x)
+				case wire.Task:
+					c.Tasks = append(c.Tasks, x)
+				}
+			}
+			for _, l := range [][]wire.Session{c.Threads, c.Tasks} {
+				slices.SortFunc(l, func(a, b wire.Session) int {
+					return cmp.Or(cmp.Compare(b.Updated, a.Updated), cmp.Compare(a.ID, b.ID))
+				})
+			}
+			if c.Answers {
+				c.there = client.Over(p.look.To)
+			}
+		}
+		list = append(list, c)
+	}
+	return
+}
+
+// Messages asks there for messages of a thread or an agent. If no answer comes in time, that is an error.
+func (c Computer) Messages(ctx context.Context, id string, after, limit int) ([]wire.Message, error) {
+	silent := fmt.Errorf("%s does not answer now, so this cannot be read", c.Name)
+	if c.there == nil {
+		return nil, silent
+	}
+	in, end := context.WithTimeout(ctx, answers)
+	defer end()
+	list, err := c.there.Messages(in, id, after, limit)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if no := (*client.Refused)(nil); errors.As(err, &no) {
+			return nil, fmt.Errorf("Swarm on %s says: %s", c.Name, no.Reason)
+		}
+		return nil, silent // the error itself could say more than the name
+	}
+	return list, nil
+}

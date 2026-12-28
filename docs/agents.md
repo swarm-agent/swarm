@@ -120,7 +120,7 @@ This is about Swarm being killed. If the power fails, what a command did in the 
 
 ## Who speaks
 
-A command of an agent can ask Swarm how things are, except for the [goals](api.md#goals) of the person. It can change nothing there, with Auto and with Bypass: write to a
+A command of an agent can ask Swarm how things are, except for the [goals](api.md#goals) of the person and what the companion says. It can change nothing there, with Auto and with Bypass: write to a
 chat, a task or the companion, start or stop an agent, answer a command that waits, or change a setting. This also holds for the
 command `swarm`, and for what a command leaves running. There is no key or password that it could copy:
 

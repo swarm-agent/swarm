@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"swarm/client"
+	"swarm/internal/afar"
 	"swarm/internal/api"
 	"swarm/internal/core"
 	"swarm/internal/deliver"
@@ -222,7 +223,14 @@ func daemon(dir, home string, scripted, notify bool, standIn string, playedVoice
 	if err != nil {
 		return err
 	}
-	desk, err := orchestrator.New(home)
+	far, err := holder.Open(holder.Options{File: servers(dir)})
+	if err != nil {
+		return err
+	}
+	defer far.Close()
+	seen := afar.Watch(far)
+	defer seen.Close()
+	desk, err := orchestrator.New(home, seen)
 	if err != nil {
 		return err
 	}
@@ -237,11 +245,6 @@ func daemon(dir, home string, scripted, notify bool, standIn string, playedVoice
 	sock := client.Socket(dir)
 	os.Remove(sock) // left over from a crash; the lock says nobody uses it
 	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		c.Close()
-		return err
-	}
-	far, err := holder.Open(holder.Options{File: servers(dir)})
 	if err != nil {
 		c.Close()
 		return err
@@ -288,6 +291,7 @@ func daemon(dir, home string, scripted, notify bool, standIn string, playedVoice
 	endDelivering()
 	<-delivered
 	c.Close()
+	seen.Close()
 	far.Close()
 	end, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()

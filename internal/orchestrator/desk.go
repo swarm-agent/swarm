@@ -9,6 +9,7 @@ package orchestrator
 import (
 	"context"
 
+	"swarm/internal/afar"
 	"swarm/internal/core"
 	"swarm/internal/permit"
 	"swarm/internal/provider"
@@ -17,12 +18,16 @@ import (
 )
 
 // Desk is where all chats work.
-type Desk struct{ pc pc }
+type Desk struct {
+	pc  pc
+	far *afar.Far
+}
 
-// New makes the desk. home is the folder below which the person keeps projects.
-func New(home string) (*Desk, error) {
+// New makes the desk. home is the folder below which the person keeps projects, and far what the companion sees of
+// other computers.
+func New(home string, far *afar.Far) (*Desk, error) {
 	p, err := newPC(home)
-	return &Desk{p}, err
+	return &Desk{p, far}, err
 }
 
 // all is everything the Orchestrator can do.

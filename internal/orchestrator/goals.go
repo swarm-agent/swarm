@@ -24,6 +24,9 @@ var goalTools = []tools.Tool[*bench]{
 			Waits    string
 			Threads  []string
 		}) (string, error) {
+			if err := b.here(in.Threads...); err != nil {
+				return "", err
+			}
 			g, err := b.core.AddGoal(ctx, wire.NewGoal{Want: in.Want, DoneWhen: in.DoneWhen, Stands: in.Stands, Waits: in.Waits, Threads: in.Threads}, false)
 			if err != nil {
 				return "", err
@@ -50,6 +53,9 @@ var goalTools = []tools.Tool[*bench]{
 			Remove        []string `json:"remove_threads"`
 			Reopen        bool
 		}) (string, error) {
+			if err := b.here(append(in.Add, in.Goal)...); err != nil {
+				return "", err
+			}
 			ch := wire.GoalChange{Want: in.Want, DoneWhen: in.DoneWhen, Stands: in.Stands, Waits: in.Waits, AddThreads: in.Add, RemoveThreads: in.Remove}
 			if in.Reopen {
 				open := wire.GoalOpen
@@ -66,6 +72,9 @@ var goalTools = []tools.Tool[*bench]{
 			"stands":{"type":"string","description":"what came of it, in one sentence"}},
 		"required":["goal","stands"],"additionalProperties":false}`,
 		func(ctx context.Context, b *bench, in struct{ Goal, Stands string }) (string, error) {
+			if err := b.here(in.Goal); err != nil {
+				return "", err
+			}
 			done := wire.GoalDone
 			if _, err := b.core.ChangeGoal(ctx, in.Goal, wire.GoalChange{Stands: &in.Stands, Status: &done}, false); err != nil {
 				return "", err

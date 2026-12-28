@@ -47,6 +47,7 @@ type way struct {
 type no struct {
 	why      string
 	hopeless bool
+	old      bool // Swarm there is from before it could lead on
 }
 
 func (n no) Error() string { return n.why }
@@ -180,7 +181,7 @@ func connect(ctx context.Context, address string, env []string, app bool) (*way,
 	if last == "swarm-old" {
 		end()
 		if !app {
-			return nil, no{fmt.Sprintf("Swarm on %s is older. Until it is updated, it is only reached while the app is open.", address), true}
+			return nil, no{why: fmt.Sprintf("Swarm on %s is older. Until it is updated, it is only reached while the app is open.", address), hopeless: true, old: true}
 		}
 		return throughFile(ctx, address, env, w)
 	}
@@ -257,7 +258,7 @@ func refusal(address, said string) no {
 	line := lastLine(said)
 	for _, w := range []string{"Permission denied", "Host key verification failed", "Too many authentication failures"} {
 		if strings.Contains(line, w) {
-			return no{fmt.Sprintf("Cannot reach %s. ssh says: %s Try “ssh %[1]s” in a terminal once.", address, line), true}
+			return no{why: fmt.Sprintf("Cannot reach %s. ssh says: %s Try “ssh %[1]s” in a terminal once.", address, line), hopeless: true}
 		}
 	}
 	if line == "" {

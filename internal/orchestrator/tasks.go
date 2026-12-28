@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -77,10 +78,13 @@ var taskTools = []tools.Tool[*bench]{
 			if in.Every || b.chat.Kind == wire.Companion { // which has none of its own
 				chat = ""
 			}
+			there := b.tasksThere(ctx, in.Project, in.Status)
 			id := ""
 			if in.Project != "" {
 				p, err := b.project(ctx, in.Project)
-				if err != nil {
+				if err != nil && there != "" {
+					return there, nil
+				} else if err != nil {
 					return "", err
 				}
 				id = p.ID
@@ -96,13 +100,16 @@ var taskTools = []tools.Tool[*bench]{
 				}
 			}
 			if len(some) == 0 {
-				return "no such task", nil
+				return cmp.Or(there, "no such task"), nil
 			}
 			more := ""
 			if n := len(some) - 60; n > 0 {
 				some, more = some[:60], fmt.Sprintf("\n(and %d older)", n)
 			}
 			lines, err := b.lines(ctx, some)
+			if there != "" {
+				more += "\n" + there
+			}
 			return lines + more, err
 		}),
 	tools.New("read_task", "One task of any chat: its state, brief, last words and which files it changed.",
@@ -115,6 +122,9 @@ var taskTools = []tools.Tool[*bench]{
 			Diff bool
 		}) (string, error) {
 			t, err := b.core.Session(ctx, in.Task)
+			if c, far, ok := b.taskThere(ctx, in.Task); ok && err != nil {
+				return b.readThere(ctx, c, far, in.Diff)
+			}
 			if err != nil || t.Kind != wire.Task {
 				return "", fmt.Errorf("there is no task %s", in.Task)
 			}
@@ -213,19 +223,23 @@ func (b *bench) lines(ctx context.Context, tasks []wire.Session) (string, error)
 			}
 			chats[t.Chat] = chat
 		}
-		rests := ""
-		if t.Rests > 0 {
-			rests = ", waits until " + time.UnixMilli(t.Rests).Format(clockForm) + " and then goes on by itself, because: " + t.Error
-			if t.Tries {
-				rests = ", tries again at " + time.UnixMilli(t.Rests).Format(clockForm) + " by itself, because: " + t.Error
-			}
-		}
-		if t.Asks != nil {
-			rests = ", waits until the person allows a risky command in the app (" + t.Asks.Why + ")"
-		}
-		s = append(s, fmt.Sprintf("%s %s: %q in %s, %s (%s), cost %s%s%s", t.ID, said(t), t.Title, where, since(t), t.Spent, cost(t), chat, rests))
+		s = append(s, taskLine(t, where, chat))
 	}
 	return strings.Join(s, "\n"), nil
+}
+
+func taskLine(t wire.Session, where, chat string) string {
+	rests := ""
+	if t.Rests > 0 {
+		rests = ", waits until " + time.UnixMilli(t.Rests).Format(clockForm) + " and then goes on by itself, because: " + t.Error
+		if t.Tries {
+			rests = ", tries again at " + time.UnixMilli(t.Rests).Format(clockForm) + " by itself, because: " + t.Error
+		}
+	}
+	if t.Asks != nil {
+		rests = ", waits until the person allows a risky command in the app (" + t.Asks.Why + ")"
+	}
+	return fmt.Sprintf("%s %s: %q in %s, %s (%s), cost %s%s%s", t.ID, said(t), t.Title, where, since(t), t.Spent, cost(t), chat, rests)
 }
 
 // since says how long a task works already, or when it ended.

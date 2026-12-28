@@ -44,7 +44,8 @@ func newSSHD(more string) *sshd {
 func (s *sshd) end() { s.run.Process.Kill(); s.run.Wait(); os.RemoveAll(s.dir) }
 
 // afar is the name of another computer that this Swarm is connected to. It is this one again: what gets through shows here.
-const afar = "a-computer-afar"
+// Models get to see the first part of it, and nobody the rest.
+const afar = "a-computer-afar.example"
 
 // goesAfar connects a Swarm to itself. bin is the first folder in its PATH. It gives the ID of that computer, or "".
 func (w *world) goesAfar(bin string) (id string, end func()) {
@@ -101,8 +102,25 @@ print(p.stdout.read().decode("ascii", "ignore"))
 	return "python3 " + file
 }
 
-// unsaid checks that the name by which ssh knows a computer is in nothing that is logged, sent to clients or shown to a model.
-func (w *world) unsaid() {
+// unsaid checks that the name by which ssh knows a computer is in nothing that is logged, sent to clients or shown to a
+// model, and that the companion is told of that computer by its short name. The script repeats what it is told.
+func (w *world) unsaid(companion string) {
+	Must(w.C.SetModel(bg, companion, wire.Agent{Model: "script/tokens=1"}))
+	name, _, _ := strings.Cut(afar, ".")
+	for end := time.Now().Add(30 * time.Second); ; {
+		n := Must(w.C.Send(bg, companion, "", "what goes on there")).N
+		w.rests(companion)
+		told := ""
+		for _, m := range Must(w.C.Messages(bg, companion, n, 100)) {
+			told += m.Text
+		}
+		if strings.Contains(told, "\n"+name+":") {
+			break
+		} else if time.Now().After(end) {
+			Wrong("the companion is told of another computer: %q", told)
+			break
+		}
+	}
 	for _, name := range []string{"log", "swarm.db", "swarm.db-wal"} {
 		if b, _ := os.ReadFile(filepath.Join(w.Dir, name)); strings.Contains(string(b), afar) {
 			Wrong("the address of another computer is in %s", name)

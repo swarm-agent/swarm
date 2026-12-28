@@ -18,6 +18,8 @@ import (
 // know. The core knows nothing about either.
 type Desk interface {
 	Open(ctx context.Context, c *Core, chat wire.Session) (Bench, error)
+	// Elsewhere tells the companion how things are on other computers. It is empty if there are none, and never waits.
+	Elsewhere() string
 }
 
 // StartTask makes a task and starts its agent. Both are saved in one go, so a

@@ -1,7 +1,7 @@
 # Swarm API
 
 HTTP over the socket `~/.swarm/swarm.sock`. Only the same user can open it, so
-there is no key. A command of an agent is only answered with `GET`, and not for goals and other computers: see [Who speaks](agents.md#who-speaks). Bodies and answers are JSON. Times are milliseconds since 1970.
+there is no key. A command of an agent is only answered with `GET`, and not for goals, other computers and what the companion says: see [Who speaks](agents.md#who-speaks). Bodies and answers are JSON. Times are milliseconds since 1970.
 
     curl --unix-socket ~/.swarm/swarm.sock http://swarm/v1/status
 
@@ -21,7 +21,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `POST /v1/sessions` `{key, title, model, effort, repo}` | makes a session. With `repo`, a folder in a Git repository on this computer, the agent has tools and works in its own copy of it; see [agents.md](agents.md). `model` is an `id` from the list above, such as `claude/opus`; without `effort` the provider decides. A `chat` without a `title` is called after its first message |
 | `GET /v1/sessions/{id}` | one session |
 | `PUT /v1/sessions/{id}/model` `{model, effort}` | chooses the model for a chat or task, idle or running, and returns the session. The step that runs now ends with the old model, and the next one uses the new one, also after tool calls or a restart. A session that waits for a limit goes on at once. The conversation stays whole, and clients get a `session` event. Only the person can do it, not a command of an agent |
-| `GET /v1/sessions/{id}/messages?after=0&limit=200` | messages with a number above `after` |
+| `GET /v1/sessions/{id}/messages?after=0&limit=200` | messages with a number above `after`. Those of the companion are refused for commands of agents, and the live stream leaves them out for these |
 | `GET /v1/pictures/{id}` | a picture that a tool answered with, as `image/png` and not as JSON; see [Tools](#tools). It never changes, so a client can keep it. 404 if it is not there any more |
 | `POST /v1/sessions/{id}/messages` `{key, text, spoken, goes_on, cut_at}` | sends a message and starts the agent. A busy agent sees it at its next step. If it had ended, it gets its copy back with all its work. The last three are for a chat; see [Messages that are spoken](#messages-that-are-spoken) |
 | `POST /v1/sessions/{id}/stop` | stops the agent and what it runs, and keeps its text and work so far |
@@ -76,6 +76,7 @@ this is refused for commands of agents, also `GET`.
 - `address` and `why` are for the person alone: they are in no event and no log, and no model may read them.
 - If there is no connection the answer is 503, and nothing was asked. If it is lost before the answer, this connection ends without one: then nobody knows whether it was done.
 - `id` belongs to one list. `/v1/computers` of a server cannot be reached through this one.
+- The companion looks at these computers too, only with `GET`, and only in a turn in which the person wrote to it. It is told their names and never an `address`: see [What the companion sees](companion.md#what-the-companion-sees-built). What happens there wakes nobody here.
 - A Swarm from before answers 404. Then the app starts `swarm hold`, which has only these requests, on a socket that answers nobody but the program that started it.
 
 ## Connecting a provider

@@ -63,6 +63,7 @@ type server struct {
 	wire.Server
 	kept   bool // it answered once
 	way    *way // nil while there is none
+	old    bool // Swarm there was from before when it answered last
 	again  chan struct{}
 	cancel context.CancelFunc
 	over   chan struct{}
@@ -343,7 +344,7 @@ func (h *Holder) is(s *server, state, why string, w *way) {
 	defer h.mu.Unlock()
 	s.State, s.Why, s.way = state, why, w
 	if w != nil {
-		s.Home, s.Zone = w.home, w.zone
+		s.Home, s.Zone, s.old = w.home, w.zone, w.old
 	}
 	h.changed()
 }
@@ -415,6 +416,11 @@ func (h *Holder) keep(ctx context.Context, s *server) {
 		}
 		var n no
 		errors.As(err, &n)
+		if n.old {
+			h.mu.Lock()
+			s.old = true
+			h.mu.Unlock()
+		}
 		h.is(s, wire.Lost, cmp.Or(n.why, err.Error()), nil)
 		h.mu.Lock()
 		if !slices.Equal(env, h.env) || apps == 0 && h.apps > 0 { // that came while it was tried

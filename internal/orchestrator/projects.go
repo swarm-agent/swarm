@@ -19,11 +19,18 @@ var projectTools = []tools.Tool[*bench]{
 	tools.New("read_project", "Everything about one project: its card, notes, environments, the state of its repositories and its last tasks. Read the notes before you brief a task.",
 		`{"type":"object","properties":{"project":{"type":"string","description":"name or nickname"}},"required":["project"],"additionalProperties":false}`,
 		func(ctx context.Context, b *bench, in struct{ Project string }) (string, error) {
+			there := b.projectThere(ctx, in.Project)
 			p, err := b.project(ctx, in.Project)
-			if err != nil {
+			if err != nil && there != "" {
+				return there, nil
+			} else if err != nil {
 				return "", err
 			}
-			return b.whole(ctx, p)
+			s, err := b.whole(ctx, p)
+			if there != "" {
+				s = "On this computer: " + s + "\n\n" + there
+			}
+			return s, err
 		}),
 	tools.New("add_project", "Add a project. Look into its folder first, so that the sentence about it is true. One project can have several repositories.",
 		`{"type":"object","properties":{

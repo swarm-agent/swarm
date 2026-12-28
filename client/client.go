@@ -34,6 +34,9 @@ func New(dir string) *Client {
 	}}}
 }
 
+// Over is a client for the Swarm at the end of another way, such as one on another computer.
+func Over(to http.RoundTripper) *Client { return &Client{http.Client{Transport: to}} }
+
 // Refused means Swarm answered and said no. Any other error means it is not
 // known whether the request was done: send it again with the same key.
 type Refused struct {
