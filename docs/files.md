@@ -79,4 +79,5 @@ of commands too, which are kept beside a version. Swarm deletes only what `write
 
 Do not change or delete anything in `versions`. With Auto, the model that looks at commands is told to have one that wants to wait for your OK. That is a judgement and no wall, and with Bypass nobody looks. `swarm check` names what is missing.
 
-How a client shows all of this: [api.md](api.md#files).
+How a client shows all of this: [api.md](api.md#files), and what one chat and its tasks made: [The files of a chat](api.md#the-files-of-a-chat).
+That goes by `by` and `maybe` of all versions, so it has files from before too, as far as it is known who made them.

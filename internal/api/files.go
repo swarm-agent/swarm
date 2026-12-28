@@ -23,7 +23,7 @@ func files(c *core.Core, m *http.ServeMux, on func(pattern string, f func(r *htt
 		if err != nil {
 			return nil, err
 		}
-		return c.Files(r.Context(), wire.FilesQuery{Tags: r.Form["tag"], Deleted: r.FormValue("deleted") == "true", Limit: int(limit), Before: before, BeforeID: r.FormValue("before_id")})
+		return c.Files(r.Context(), wire.FilesQuery{Session: r.FormValue("session"), Paths: r.Form["path"], Tags: r.Form["tag"], Deleted: r.FormValue("deleted") == "true", Limit: int(limit), Before: before, BeforeID: r.FormValue("before_id")})
 	})
 	on("GET /v1/files/{id}", func(r *http.Request) (any, error) {
 		limit, err := num(r, "limit", 100, 1000)

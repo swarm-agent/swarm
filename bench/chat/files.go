@@ -155,7 +155,80 @@ func files() {
 	if len(heard) != len(list.Files) || list.Wrong != "" {
 		Wrong("clients heard of %d files, and %d are listed; %s", len(heard), len(list.Files), list.Wrong)
 	}
-	w.filesAfar(deep.ID)
+	w.filesAfar(map[string]string{"?tag=report": `"path":"report.md"`, "/" + deep.ID: `"n":1`, "/" + deep.ID + "/versions/2": "again"})
+}
+
+// made is what a client shows beside a chat: the files that it and its tasks made, kept right by events alone.
+func made() {
+	fmt.Println("made: the files of one chat and its tasks, and those beside a file")
+	w := newWorld("shop")
+	defer w.end()
+	w.project("Shop", "shop")
+	dir := Must(w.C.Files(bg, wire.FilesQuery{})).Folder
+	at := func(p string) string { return filepath.Join(dir, p) }
+	chat, other := w.chat("Make a page"), w.chat("Another")
+	own := Must(w.C.Companion(bg)).Session.ID
+	Must(w.C.SetModel(bg, own, wire.Agent{Model: model}))
+	of := func(id string) wire.Files { return Must(w.C.Files(bg, wire.FilesQuery{Session: id, Deleted: true})) }
+	begin := of(chat)
+	if len(begin.Files) != 0 {
+		Wrong("a new chat has the files %+v", begin.Files)
+	}
+
+	w.yes(chat, "write", in{"path": at("page/index.html"), "text": "<p>one"}, "done")
+	task := w.start(chat, "Shop", "Style it", write(at("page/style.css"), "p {}"), bash("echo 1 > $SWARM_FILES/page/data.txt"))
+	w.wait(task)
+	w.yes(own, "write", in{"path": at("list.txt"), "text": "tea"}, "done")
+	w.yes(other, "write", in{"path": at("page/index.html"), "text": "<p>two"}, "done")
+	put(at("page/style.css"), "p { color: red }")
+	w.has("page/style.css", 2, "p { color: red }")
+	put(at("page/data.txt"), "22")
+	w.has("page/data.txt", 2, "22")
+	Must(0, os.Remove(at("page/data.txt")))
+	w.until("the deletion is seen", func() bool { return len(Must(w.C.Files(bg, wire.FilesQuery{Session: task})).Files) == 1 })
+	put(at("page/data.txt"), "333") // by nobody known, so only what a client kept says that it is of the chat
+	w.has("page/data.txt", 4, "333")
+
+	says := func(list []wire.File) string {
+		var all []string
+		for _, f := range list {
+			all = append(all, fmt.Sprintf("%s %d by %v maybe %v", f.Path, f.N, f.Its.By, f.Its.Maybe))
+		}
+		return strings.Join(all, "; ")
+	}
+	const data, style, index = "page/data.txt 4 by [] maybe [1]", "page/style.css 2 by [1] maybe []", "page/index.html 2 by [1] maybe []"
+	for id, want := range map[string]string{chat: data + "; " + style + "; " + index, task: data + "; " + style,
+		other: "page/index.html 2 by [2] maybe []", own: "list.txt 1 by [1] maybe []"} {
+		if got := says(of(id).Files); got != want {
+			Wrong("%s has the files %q, not %q", id, got, want)
+		}
+		kept, end, over := []wire.File(nil), Must(w.C.Status(bg)).Seq, fmt.Errorf("over")
+		ctx, cancel := context.WithTimeout(bg, 10*time.Second)
+		w.C.Follow(ctx, begin.Seq, "none", func(fr wire.Frame, seq int64) error {
+			for _, e := range fr.Events {
+				if e.File != nil {
+					kept = client.KeepFile(kept, id, *e.File)
+				}
+			}
+			if seq >= end {
+				return over
+			}
+			return nil
+		})
+		cancel()
+		if got := says(kept); got != want {
+			Wrong("from events %s has the files %q, not %q", id, got, want)
+		}
+	}
+	for p, want := range map[string]int{"page/style.css": 1, "page/": 3, "/": 1, "page": 0} {
+		if l := Must(w.C.Files(bg, wire.FilesQuery{Paths: []string{p}})).Files; len(l) != want {
+			Wrong("at %s are %+v", p, l)
+		}
+	}
+	if _, err := w.C.Files(bg, wire.FilesQuery{Session: "s-none"}); err == nil {
+		Wrong("a session that is not there has files")
+	}
+	w.filesAfar(map[string]string{"?path=page/style.css&session=" + chat: `"its":{"by":[1]}`})
 }
 
 // turns has an agent that changes a file many times in one turn, by its tools and by commands. Somebody changes it in between, and
@@ -250,7 +323,7 @@ func (w *world) content(id string, n int) string {
 }
 
 // filesAfar gets the same through a connection to another computer, which is this one again.
-func (w *world) filesAfar(id string) {
+func (w *world) filesAfar(wants map[string]string) {
 	there := Must(os.MkdirTemp("", "swarm-afar"))
 	defer os.RemoveAll(there)
 	Must(0, os.Symlink(w.Dir, filepath.Join(there, ".swarm")))
@@ -266,7 +339,7 @@ func (w *world) filesAfar(id string) {
 	Must(w.C.AddServer(bg, "box.example"))
 	w.until("the other computer answers", func() bool { return Must(w.C.Servers(bg))[0].State == wire.Up })
 	url := "http://swarm/v1/computers/" + Must(w.C.Servers(bg))[0].ID + "/files"
-	for path, want := range map[string]string{"?tag=report": `"path":"report.md"`, "/" + id: `"n":1`, "/" + id + "/versions/2": "again"} {
+	for path, want := range wants {
 		if out, err := exec.Command("curl", "-s", "-m", "10", "--unix-socket", client.Socket(w.Dir), url+path).Output(); err != nil || !strings.Contains(string(out), want) {
 			Wrong("over the other computer, %s gives %q (%v)", path, out, err)
 		}

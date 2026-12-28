@@ -420,6 +420,9 @@ create table writing(
 	by text not null,
 	turn text not null
 ) without rowid;
+`, `
+-- Finds the files of one chat, among all versions there are.
+create index versions_by on versions(by) where by<>'';
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

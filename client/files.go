@@ -1,12 +1,14 @@
 package client
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 
 	"swarm/wire"
@@ -14,7 +16,10 @@ import (
 
 // Files lists files that agents and chats made, those that changed last first. Follow from Seq to keep the list right.
 func (c *Client) Files(ctx context.Context, q wire.FilesQuery) (out wire.Files, err error) {
-	v := url.Values{"tag": q.Tags}
+	v := url.Values{"tag": q.Tags, "path": q.Paths}
+	if q.Session != "" {
+		v.Set("session", q.Session)
+	}
 	if q.Deleted {
 		v.Set("deleted", "true")
 	}
@@ -26,6 +31,39 @@ func (c *Client) Files(ctx context.Context, q wire.FilesQuery) (out wire.Files, 
 		v.Set("before_id", q.BeforeID)
 	}
 	err = c.call(ctx, "GET", "/files?"+v.Encode(), nil, &out)
+	return
+}
+
+// KeepFile puts the file of an event into a list of the files of a session, if it is one of them. The list has to be whole, and
+// loaded with Deleted: a file that is deleted can come back. Load it again if a task goes to or from that session.
+func KeepFile(list []wire.File, session string, f wire.File) []wire.File {
+	its := wire.Its{}
+	i := slices.IndexFunc(list, func(o wire.File) bool { return o.ID == f.ID })
+	if i >= 0 && list[i].Its != nil {
+		other := func(n int) bool { return n != f.N } // this one can be a new state of the same version
+		its.By, its.Maybe = only(list[i].Its.By, other), only(list[i].Its.Maybe, other)
+	}
+	if f.By != nil && f.By.Of(session) {
+		its.By = append(its.By, f.N)
+	} else if slices.ContainsFunc(f.Maybe, func(m wire.Maker) bool { return m.Of(session) }) {
+		its.Maybe = append(its.Maybe, f.N)
+	}
+	list = only(list, func(o wire.File) bool { return o.ID != f.ID })
+	if len(its.By)+len(its.Maybe) == 0 {
+		return list
+	}
+	f.Its = &its
+	list = append(list, f)
+	slices.SortFunc(list, func(a, b wire.File) int { return cmp.Or(cmp.Compare(b.At, a.At), cmp.Compare(a.ID, b.ID)) })
+	return list
+}
+
+func only[T any](list []T, is func(T) bool) (out []T) {
+	for _, x := range list {
+		if is(x) {
+			out = append(out, x)
+		}
+	}
 	return
 }
 

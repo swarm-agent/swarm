@@ -593,14 +593,14 @@ func makers(db asker, rows ...fileRow) (map[string]wire.Maker, error) {
 	if err != nil {
 		return nil, err
 	}
-	list, err := db.QueryContext(context.Background(), "select id,kind,title from sessions where id in (select value from json_each(?))", string(ids))
+	list, err := db.QueryContext(context.Background(), "select id,kind,title,case kind when 'task' then chat else '' end from sessions where id in (select value from json_each(?))", string(ids))
 	if err != nil {
 		return nil, err
 	}
 	defer list.Close()
 	for list.Next() {
 		var m wire.Maker
-		if err := list.Scan(&m.Session, &m.Kind, &m.Title); err != nil {
+		if err := list.Scan(&m.Session, &m.Kind, &m.Title, &m.Chat); err != nil {
 			return nil, err
 		}
 		who[m.Session] = m
@@ -627,6 +627,50 @@ func (f fileRow) wire(who map[string]wire.Maker, get func(p string) (fileRow, bo
 	return w
 }
 
+// its finds the versions that a session or one of its tasks made or can have, by file.
+func (c *Core) its(ctx context.Context, session string) (map[string]*wire.Its, error) {
+	var there bool
+	if err := c.r.QueryRowContext(ctx, "select exists(select 1 from sessions where id=?)", session).Scan(&there); err != nil {
+		return nil, err
+	} else if !there {
+		return nil, notThere{fmt.Errorf("there is no session %s", session)}
+	}
+	rows, err := c.r.QueryContext(ctx, `with own as materialized (select id from sessions where id=?1 union select id from sessions where chat=?1 and kind='task')
+		select file,n,0 from versions where by<>'' and by in own
+		union all select file,n,1 from versions where maybe<>'null' and exists(select 1 from json_each(maybe) where value in own)
+		order by 1,2`, session)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	all := map[string]*wire.Its{}
+	for rows.Next() {
+		var file string
+		var n int
+		var maybe bool
+		if err := rows.Scan(&file, &n, &maybe); err != nil {
+			return nil, err
+		}
+		i := all[file]
+		if i == nil {
+			i = &wire.Its{}
+			all[file] = i
+		}
+		if maybe {
+			i.Maybe = append(i.Maybe, n)
+		} else {
+			i.By = append(i.By, n)
+		}
+	}
+	return all, rows.Err()
+}
+
+// at says whether a file is one of these paths, or directly in one of them that ends with a slash. "/" is the folder for files itself.
+func at(paths []string, p string) bool {
+	dir, _ := path.Split(p)
+	return slices.Contains(paths, p) || slices.Contains(paths, cmp.Or(dir, "/"))
+}
+
 // Files lists the files, those that changed last first.
 func (c *Core) Files(ctx context.Context, q wire.FilesQuery) (out wire.Files, err error) {
 	c.hub.mu.Lock()
@@ -639,6 +683,12 @@ func (c *Core) Files(ctx context.Context, q wire.FilesQuery) (out wire.Files, er
 	out.Wrong = s.wrong
 	s.mu.Unlock()
 	get := func(p string) (fileRow, bool) { r, ok := known[p]; return r, ok }
+	var its map[string]*wire.Its
+	if q.Session != "" {
+		if its, err = c.its(ctx, q.Session); err != nil {
+			return out, err
+		}
+	}
 	used := map[string]int{}
 	var want []string
 	for _, t := range q.Tags {
@@ -646,7 +696,7 @@ func (c *Core) Files(ctx context.Context, q wire.FilesQuery) (out wire.Files, er
 	}
 	var list []fileRow
 	for _, r := range known {
-		if _, is := r.tagged(); is || r.Hash == "" && !q.Deleted {
+		if _, is := r.tagged(); is || r.Hash == "" && !q.Deleted || q.Session != "" && its[r.ID] == nil || len(q.Paths) > 0 && !at(q.Paths, r.Path) {
 			continue
 		}
 		tags := known[r.Path+tagsEnd].Tags
@@ -666,7 +716,9 @@ func (c *Core) Files(ctx context.Context, q wire.FilesQuery) (out wire.Files, er
 		return out, err
 	}
 	for _, r := range list {
-		out.Files = append(out.Files, r.wire(who, get))
+		f := r.wire(who, get)
+		f.Its = its[r.ID]
+		out.Files = append(out.Files, f)
 	}
 	for _, t := range slices.Sorted(maps.Keys(used)) {
 		out.Tags = append(out.Tags, wire.TagUse{Tag: t, Files: used[t]})

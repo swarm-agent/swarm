@@ -5,7 +5,14 @@ type File struct {
 	ID   string   `json:"id"`
 	Path string   `json:"path"` // in the folder of Files, with slashes
 	Tags []string `json:"tags,omitempty"`
+	Its  *Its     `json:"its,omitempty"` // only in a list of the files of one session
 	FileVersion
+}
+
+// Its says which versions of a file are from a session or its tasks, by their N, the oldest first.
+type Its struct {
+	By    []int `json:"by,omitempty"`    // for certain
+	Maybe []int `json:"maybe,omitempty"` // only perhaps
 }
 
 // FileVersion is a file as it was once. What one agent did in one turn is one version, so the newest one can still be replaced under
@@ -31,10 +38,16 @@ type Maker struct {
 	Session string `json:"session"`
 	Kind    string `json:"kind,omitempty"`  // as in Session
 	Title   string `json:"title,omitempty"` // as it is now
+	Chat    string `json:"chat,omitempty"`  // of a task: the chat it belongs to, as in Session
 }
+
+// Of says whether this is the session, or one of its tasks.
+func (m Maker) Of(session string) bool { return m.Session == session || m.Chat == session }
 
 // FilesQuery says which files to list.
 type FilesQuery struct {
+	Session  string   // only what it or one of its tasks made or changed, or can have
+	Paths    []string // only these, and with a slash at the end what is directly in that folder; "/" is Folder itself
 	Tags     []string // a file has to have all of them
 	Deleted  bool     // also those that were deleted
 	Limit    int

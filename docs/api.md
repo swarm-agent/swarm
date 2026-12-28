@@ -611,6 +611,8 @@ Agents and chats keep files in one folder, and Swarm keeps earlier versions: [fi
 | Request | What it does |
 | --- | --- |
 | `GET /v1/files?tag=&deleted=true&limit=100` | the files, those that changed last first, at most 1,000. With several `tag` a file has to have all of them. With `deleted=true` those that were deleted come too. For the next page give the `at` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
+| `GET /v1/files?session=` | only the files that this session or one of its tasks made or changed, or perhaps did, also if somebody else changed them later: see [below](#the-files-of-a-chat). It can be a chat, a task or the companion; 404 if there is none |
+| `GET /v1/files?path=` | only the file with this path, or with a `/` at the end those directly in that folder. `path=/` is the `folder` itself. Several `path` are possible. So the `style.css` of the page `plans/shop.html` is `path=plans/style.css`, and all beside it are `path=plans/` |
 | `GET /v1/files/{id}?before=&limit=100` | `{file, versions}`: one file and its versions, the newest first. For older ones give the lowest `n` so far as `before` |
 | `GET /v1/files/{id}/versions/{n}` | the content of a version, as it is and not as JSON, also parts of it with `Range`. That of the newest version can change, and `Cache-Control` says so: ask again with its `ETag`. The others never change, so a client can keep them. 404 for a version with `deleted`. With `?aside=1` up to its `aside` it is a state that is kept beside the version, the oldest first |
 
@@ -619,7 +621,7 @@ Agents and chats keep files in one folder, and Swarm keeps earlier versions: [fi
 - **`aside`** is how many states a version replaced that can have been somebody else's. They are kept, and no list has them. Say so.
 - **`tags`** of the list are all that there are, whatever `tag` says. They count deleted files only with `deleted=true`.
 - **When.** `at` is when Swarm saw the version, and `modified` when it was changed by what the file itself says. Show `modified` if it is there: after a time in which Swarm was off, `at` is only when it started.
-- **Who.** `by` is certain. `maybe` is a list of agents that can have done it: say "perhaps", never that they did. Without both nobody knows, so do not say that it was the person. `title` is what the session is called now.
+- **Who.** `by` is certain. `maybe` is a list of agents that can have done it: say "perhaps", never that they did. Without both nobody knows, so do not say that it was the person. `title` is what the session is called now, and a task has the `chat` it belongs to.
 - **`hash`** is the SHA-256 of the content. Two versions with the same one are the same.
 - **`deleted`** says that the file was deleted with this version, which has no `modified` and no `hash`. The content before is in the version below it.
 - **Changes.** Each is an event `file` with all of the file, `tags` too. Follow from the `seq` of the list. Put it in place of the one with that `id`, and take it out if it is `deleted`. The `tags` with their numbers follow from the files, or load the list again.
@@ -628,6 +630,22 @@ Agents and chats keep files in one folder, and Swarm keeps earlier versions: [fi
 - Files on another computer are at `/v1/computers/{id}/files`, with the events of that one. An older Swarm answers 404. The `folder` is there too, so the app cannot open a file in it with a program here.
 
 Commands of agents can look at all of this.
+
+### The files of a chat
+
+To show beside a chat what was made in it, load `GET /v1/files?session=ID&deleted=true&limit=1000`, with further pages if there are more. `tag`, `path` and the rest work with it, and `tags`
+counts only these files. Each file is as it is now, whoever changed it last, and has `its`: the numbers of the versions that are from this chat or its tasks.
+
+    {"id": "f…", "path": "plans/shop.html", "n": 4, …, "its": {"by": [1, 3], "maybe": [2]}}
+
+- **`by`** is certain, and **`maybe`** is not. A file with only `maybe` was perhaps not made there at all: say so in the list too. A version in neither is from somebody else, or nobody knows.
+- **In the versions** of `GET /v1/files/{id}`, one is from the chat if `session` or `chat` in its `by` is the ID of the chat, and perhaps if that is so for one in its `maybe`.
+- **Changes.** Follow from the `seq` of the first page. The event `file` has no `its`, so work it out: take the `n` of the event out of the `its` you have, and put it into `by` or `maybe` if the version
+  is from the chat, as above. A file that then has any `its` belongs to the list, with what the event says of it. Order by `at`, the highest first. `KeepFile` in the Go client does this.
+- **Keep the deleted ones** and do not show them. If such a file comes back by somebody else, only your list knows that it is of this chat. A deletion by the chat is a version of it too.
+- **A task can go to another chat.** If a `session` event has another `chat` for a task than before, and one of the two is this one, load the list again.
+- A task of the companion counts as the companion's, but a thread that it began does not: ask for that by its own ID.
+- An older Swarm does not know `session` and `path` and answers with all files: there no file has `its`. So with `session` leave out files without it, and with `path` look at the path.
 
 ## Automations
 
