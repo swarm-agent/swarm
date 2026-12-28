@@ -294,7 +294,7 @@ impl App {
         let s = on.read(cx);
         let about = s.world().thread(x);
         let state = match x.state() {
-            _ if about.asks > 0 => State::Asks,
+            _ if about.asks > 0 || x.waits_in_chrome() => State::Asks,
             _ if about.runs() > 0 => State::Working,
             state => state,
         };

@@ -251,6 +251,8 @@ pub struct Swarm {
     pub adding: bool,
     /// What agents and chats made, once somebody looked.
     pub files: crate::files::Shelf,
+    /// Which Chromes are connected there.
+    pub chromes: crate::chrome::Chromes,
 }
 
 /// Where the look was kept before.
@@ -360,6 +362,7 @@ impl Swarm {
             cards_from: String::new(),
             adding: false,
             files: Default::default(),
+            chromes: Default::default(),
         }
     }
 
@@ -672,6 +675,9 @@ impl Swarm {
                     // Nor when something holds the companion back from learning.
                     if s.learning.shown && !s.learning.is_too_old() {
                         asked.push(s.look_at_learned(cx));
+                    }
+                    if s.wants_chromes() {
+                        asked.push(s.look_at_chromes(cx));
                     }
                     if !std::mem::take(&mut s.used) {
                         return asked;

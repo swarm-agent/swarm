@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use crate::chrome::Browser;
+
 #[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Provider {
@@ -191,6 +193,8 @@ pub struct Session {
     pub context: Option<Fill>,
     /// Of a thread: what the companion has to do with it.
     pub lead: Option<Lead>,
+    /// Of a thread, or of an agent without one: that it asks for the person's Chrome, or uses it.
+    pub browser: Option<Browser>,
 }
 
 /// How full a model is, in tokens. 0 is not known.

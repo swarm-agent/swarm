@@ -29,7 +29,7 @@ impl World {
 
     /// Those in which something works or waits for the person, also while they are in the archive.
     fn stirring(&self) -> HashSet<&str> {
-        let own = self.sessions.iter().filter(|s| s.runs() || !s.waits.is_empty()).map(Session::thread);
+        let own = self.sessions.iter().filter(|s| s.runs() || !s.waits.is_empty() || s.waits_in_chrome() || s.uses_chrome()).map(Session::thread);
         let goals = self.goals.iter().flatten().filter(|g| g.is_open() && !g.waits.is_empty()).flat_map(|g| &g.threads).map(|h| h.id.as_str());
         let asks = self.for_person().filter(|q| !q.offer).map(|q| q.thread.as_str());
         own.chain(goals).chain(asks).collect()

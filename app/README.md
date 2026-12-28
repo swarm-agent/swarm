@@ -35,7 +35,7 @@ In **3 threads working** a thread counts if its Orchestrator or one of its agent
 Pip beside the line shows how it is: he listens, thinks and speaks with it, works while something works, waves when something waits for you, is
 glad for a moment when all has ended well, and has trouble if it failed or its Swarm does not answer. After 5 minutes in which nothing happens, or after a stop, he sleeps.
 
-What waits for you is each command that needs your OK, each thread with a question for you, and each open goal that says so; a goal with such a command or question in one of its threads counts once. While there is any, the line never says that nothing needs you or that all is done.
+What waits for you is each command that needs your OK, each thread with a question for you or that [waits for you in Chrome](#your-chrome), and each open goal that says so; a goal with such a command, question or wait in one of its threads counts once. While there is any, the line never says that nothing needs you or that all is done.
 For a goal he waves for 5 minutes, and not while the companion works or answers you. After that he stands there awake, and the line still says it.
 
 The companion also begins by itself when one of its threads ends or needs something. If there is nothing to report, you see only that it worked. Otherwise what it says stands in its conversation,
@@ -88,7 +88,7 @@ While it is compacted, **Compacting…** stands there. After that a line across 
 - **Threads** are the others, last changed first. A part without any has no heading, and without the first two there is none at all.
 - **Old threads are hidden**: those in which nothing happened for more than 3 days, also not in their agents. The line at the end says how many, and a click shows them until you hide them again or the app closes. Nothing is deleted.
   It counts all of them, however many there are. Of those that are not among the newest 1,000 threads and agents of a computer, the app only knows that they are there until you click. An older Swarm does not say so much: then they are neither counted nor shown.
-  Never hidden is one with an automation, a pinned one, the open one, and one in which something works, waits for your OK, has work that cannot go in yet, or is on an open goal that waits for you.
+  Never hidden is one with an automation, a pinned one, the open one, and one in which something works, waits for your OK, asks for or uses your Chrome, has work that cannot go in yet, or is on an open goal that waits for you.
 - **Archive** is always in sight below the list, with how many threads are in it. A click opens the archived threads of all computers in the middle, last changed first: a click on one opens it, and **Unarchive** puts it back. That is also at the top of an archived thread while it is open.
   **Archive** in the row of a thread puts it there, and stops and deletes nothing. The thread is then not in the list, also if it is pinned or has an automation, except while something in it works, waits for you, or has work that cannot go in yet.
   When you write in it or to one of its agents, it is unarchived. What was unarchived stays in the list, also as an old one. The Swarm of the thread keeps it like a pin, as the setting `archived:<thread ID>`, so it cannot be changed while that Swarm does not answer.
@@ -278,6 +278,22 @@ that is, and where it works if that is somewhere else. Instead of a time it show
 New ones are made by asking for them in a thread, or by asking the companion, which has a thread make them. Then the page says so:
 **Made through** it for you, when, and from which words of yours. A click on the automation shows long ones in full. The thread has a line that says the same.
 It is so with the last change that was made through the companion, too.
+
+## Your Chrome
+
+A thread can ask to use the Chrome on your PC, with a plugin there. **The app allows nothing**: you do that in a window of the plugin, for that one thread and its agents.
+In such a thread, and in its agents, one line stands above the box, with all of it under the mouse:
+
+- **Asks for your Chrome**, and why, with **Answer in Chrome**. **Don't allow** takes the request away here too. While no Chrome is connected to the computer of the thread, **No Chrome is connected · Set up** is there instead, and leads to the settings. The request stays, and comes up in Chrome as soon as one is connected.
+- **Uses your Chrome**, since when and what it does there, with the site at most. **End** ends it.
+- **A step in your Chrome waits for your OK**: that one step cannot be undone, costs money or goes to other people. You answer it in Chrome, or **End** all of it here.
+
+In the list, one that asks or waits has the sign of a command that waits for you, and one that uses it a small window. Swarm counts the first two as waiting, so the line of the companion does too. While a computer does not answer, nothing of this is shown for it.
+
+**Your Chrome** in the settings is about this PC, whatever computer is chosen below. It says for each computer that answers which Chromes are connected to it, asked every 3 seconds while the settings are open.
+That can also be the Chrome of another PC that uses the same server.
+**Install** runs the program `swarm` beside the app with `chrome --json`, and shows the steps that it says, with the folder to copy or open. A `swarm` that is too old, or what went wrong, is said there. With `--try` nothing can be installed.
+A server with an older Swarm is left out, and nothing in its threads is about Chrome.
 
 ## Files
 
@@ -735,6 +751,7 @@ environment for agents that work on Swarm has
 | `src/shown.rs` | scrolls so that what was opened is in view |
 | `src/signin.rs` | waiting for the browser after a sign-in on a page |
 | `src/permit.rs` | Auto or Bypass, and the commands that wait for you |
+| `src/chrome.rs` | that a thread asks for your Chrome or uses it, ending that, and installing the plugin |
 | `src/questions.rs` | questions and "What next" above the box, and whether the box holds an answer or a message, in `box_goes` alone |
 | `src/home` | the main screen: threads on the left, the open one in the middle, its agents on the right; automations, usage and settings |
 | `src/home/computers.rs` | the list of computers, adding and removing a server, and where a new thread goes |

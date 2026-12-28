@@ -6,6 +6,7 @@ mod asked;
 mod avatar;
 mod character;
 mod chat;
+mod chrome;
 mod companion;
 mod computers;
 mod deep;

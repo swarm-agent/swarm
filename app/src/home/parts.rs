@@ -58,7 +58,9 @@ impl Render for Tip {
     fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
         let t = self.0;
         let lines = self.1.iter().enumerate().map(|(i, l)| div().text_color(if i == 0 { t.text } else { t.muted }).child(l.clone()));
-        col().max_w(px(320.)).px(px(12.)).py(px(8.)).rounded(t.round(8.)).bg(t.card).border_1().border_color(t.strong).font_family(t.font()).text_size(px(13.)).line_height(px(19.)).children(lines)
+        // In numbers if one wraps: else GPUI gives it the height of one line.
+        let wraps = self.1.iter().any(|l| l.chars().count() > 40);
+        col().map(|d| if wraps { d.w(px(320.)) } else { d.max_w(px(320.)) }).px(px(12.)).py(px(8.)).rounded(t.round(8.)).bg(t.card).border_1().border_color(t.strong).font_family(t.font()).text_size(px(13.)).line_height(px(19.)).children(lines)
     }
 }
 
@@ -156,7 +158,7 @@ impl App {
         let about = on.read(cx).world().thread(x);
         let (runs, cost) = (if up { about.runs() } else { 0 }, if about.cost > 0 { dollars(about.cost) } else { String::new() });
         let end = match () {
-            _ if up && about.asks > 0 => sign(&t, State::Asks),
+            _ if up && (about.asks > 0 || x.waits_in_chrome()) => sign(&t, State::Asks),
             // Not the sign of a command that waits.
             _ if up && on.read(cx).world().has_question(&x.id) => sign(&t, State::Waiting),
             _ if runs > 0 => sign(&t, State::Working),
@@ -179,7 +181,7 @@ impl App {
             None => count(about.agents, "agent"),
         };
         self.line(("thread", i), on, x, cx).when(!up, |d| d.opacity(0.55)).child(
-            col().flex_1().min_w_0().child(row().gap(px(10.)).children(self.voice_mark(on, &x.id)).child(cut(14.5, x.name())).child(end)).map(|d| match (runs, about.agents) {
+            col().flex_1().min_w_0().child(row().gap(px(10.)).children(self.voice_mark(on, &x.id)).child(cut(14.5, x.name())).children(self.chrome_mark(x).filter(|_| up)).child(end)).map(|d| match (runs, about.agents) {
                 (0, 0) if label.is_none() && tag.is_none() => d,
                 (0, _) => d.child(line(tag, agents, cost)),
                 _ => d.child(line(tag, agents, self.stop("row", Some(on), &x.id, runs, cx).into_any_element())).child(line(None, about.lead().into(), cost)),
@@ -194,7 +196,8 @@ impl App {
     }
 
     pub fn agent_sign(&self, on: &Entity<Swarm>, x: &Session, cx: &Context<Self>) -> Div {
-        sign(&self.theme, if x.runs() && !on.read(cx).is_up() { State::Stopped } else { x.state() })
+        let up = on.read(cx).is_up();
+        sign(&self.theme, if up && x.waits_in_chrome() { State::Asks } else if x.runs() && !up { State::Stopped } else { x.state() })
     }
 
     /// The same where there is little room. `where_too` says which computer it is on.
@@ -206,7 +209,7 @@ impl App {
         if !x.runs() || !up {
             return row_.child(self.agent_sign(on, x, cx)).child(cut(13.5, x.name()).text_color(t.muted)).children(tag).child(self.agent_end("right", on, x, cx));
         }
-        row_.items_start().child(sign(&t, x.state()).mt(px(3.))).child(
+        row_.items_start().child(self.agent_sign(on, x, cx).mt(px(3.))).child(
             col()
                 .flex_1()
                 .min_w_0()
@@ -224,6 +227,7 @@ impl App {
             return rest;
         }
         match x.state() {
+            _ if x.waits_in_chrome() => "Waits for you in Chrome".into(),
             State::Asks => "Waits for your OK".into(),
             State::Working if x.merging => format!("Going into {}", x.into),
             State::Waiting if x.unfinished => format!("Not finished, {}", ago(x.updated)),
@@ -280,7 +284,7 @@ impl App {
     /// They have their width in numbers: without it their text is first measured as if it had no room, and they get as high as that.
     pub fn known_first(&self, width: Pixels, cx: &Context<Self>) -> Div {
         let s = self.swarm.read(cx);
-        col().w(width).gap(px(10.)).child(self.asks(cx)).children(self.companion_rests(cx)).children(self.no_way(&self.swarm, cx))
+        col().w(width).gap(px(10.)).child(self.asks(cx)).children(self.chrome_line(cx)).children(self.companion_rests(cx)).children(self.no_way(&self.swarm, cx))
             .when(!s.model_problem.is_empty(), |d| d.child(small_words(&self.theme, s.model_problem.clone()).text_color(self.theme.err)))
             .children(self.talk_trouble(cx))
     }

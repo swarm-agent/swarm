@@ -36,7 +36,7 @@ pub use learned::LearnedPage;
 pub use models::{NARROW, Picker};
 pub use now::Thread;
 pub use providers::KeyForm;
-pub use parts::{Above, TALK, Tip};
+pub use parts::{Above, TALK, Tip, sign};
 use parts::{HEAD, heading};
 use sides::Side;
 

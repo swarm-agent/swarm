@@ -219,10 +219,10 @@ impl World {
         list
     }
 
-    /// How many open goals say what waits for the person. If that can be the command or the question that waits in a thread of the goal,
+    /// How many open goals say what waits for the person. If that can be the command, the question or the request for Chrome that waits in a thread of the goal,
     /// it is counted there.
     pub fn goals_waiting(&self) -> usize {
-        let asks = |g: &Goal| g.threads.iter().filter_map(|h| self.session(&h.id)).any(|x| self.thread(x).asks > 0 || self.has_question(&x.id));
+        let asks = |g: &Goal| g.threads.iter().filter_map(|h| self.session(&h.id)).any(|x| self.thread(x).asks > 0 || x.waits_in_chrome() || self.has_question(&x.id));
         self.goals.iter().flatten().filter(|g| g.is_open() && !g.waits.is_empty() && !asks(g)).count()
     }
 

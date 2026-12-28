@@ -3,6 +3,7 @@
 
 use serde_json::json;
 
+use crate::chrome::Browser;
 use crate::state::now;
 use crate::swarm::{Ask, Automation, Call, Counts, Fill, Hand, Lead, Machine, Message, Project, Question, Session, Through, Usage};
 use crate::world::{HOUR, Hour, World, clock};
@@ -42,6 +43,13 @@ const ASKS: [(bool, usize, usize, &str, &str); 3] = [
     (true, 0, 2, "git push origin checkout-v2", "uploads the changes to the shared online project, where others see them"),
     (false, 1, 1, "rm -rf ~/code/bakery-bot/data", "deletes the folder data in your own project, not in the agent's copy"),
     (true, 0, 5, "npm publish", "puts the package online for everyone"),
+];
+
+/// Whether it is on the server, thread there, and what it has to do with the person's Chrome.
+const CHROME: [(bool, usize, &str, &str, &str); 3] = [
+    (false, 3, "asked", "look at how other apps for notes show their prices", ""),
+    (true, 0, "on", "try the new checkout as a customer would", "reads shop.example"),
+    (true, 1, "waits", "send the texts to the translators", "clicks on mail.example"),
 ];
 
 /// This PC, and a server. The same IDs are on both, which happens to nobody but has to work.
@@ -97,6 +105,15 @@ fn world(server: bool) -> World {
         w.questions = Some(vec![q]);
         w.counts.working -= (w.thread(x).runs() > 0) as usize;
         w.counts.waits += 1;
+    }
+    for (_, t, state, why, doing) in CHROME.into_iter().filter(|x| x.0 == server) {
+        let works = w.session(&format!("t{t}")).is_some_and(|x| w.thread(x).runs() > 0);
+        if state != "on" {
+            w.counts.working -= works as usize;
+            w.counts.waits += 1;
+        }
+        let browser = Browser { state: state.into(), why: why.into(), since: at - 7 * 60_000, doing: doing.into() };
+        w.sessions.iter_mut().filter(|x| x.id == format!("t{t}")).for_each(|x| x.browser = Some(browser.clone()));
     }
     w.sessions.push(Session { id: if server { "companion-garage" } else { "companion" }.into(), kind: "companion".into(), title: "Companion".into(), status: "idle".into(), context: fill(148_000), messages: 2, since: at - 60_000, updated: at - 60_000, ..Default::default() });
     let auto = |i: usize, name: &str, project: usize, hours: i64, every: i64, state: &str, said: &str| Automation {
