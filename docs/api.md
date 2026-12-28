@@ -413,7 +413,8 @@ Commands of agents can read the designs, but not put one on.
 ### Drawing for the companion
 
 The companion changes its character itself when the person asks for it, with its tool `character`, which also changes [its name](#the-companion): it reads the design and how to write one, has a design drawn, looks at the picture, and wears it.
-It can only wear the text that it tried last, if that was drawn without a complaint and it got the picture in a step before. Swarm cannot draw, so a client does:
+It can only wear the text that it tried last, if that was drawn without a complaint and it got the picture in a step before.
+A design with the name of Pip or of one that is kept, but another text, is refused until the companion gives it a name of its own or says with `same` that it is that look, a little changed. Swarm cannot draw, so a client does:
 
 1. A client that can draw follows the live stream with `draws=true`.
 2. An update there has `"draw": {"id": "w…", "text": "name: Octo\n…"}`. It has no `id` of an event and does not come again. Only one client gets it, the one that connected last.

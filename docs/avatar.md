@@ -25,7 +25,7 @@ One line for each, in any order; only `shape:` is the last, and all lines after 
 
 | | |
 |---|---|
-| `name` | 1 to 24 letters |
+| `name` | 1 to 24 letters. A new look gets a name of its own, also if it is made from another one; a small change, such as bigger eyes, may keep it. It is not the name of the companion |
 | `about` | what it is, for people; Swarm does nothing with it |
 | `color`, `light` | its main color, and that of its light and its glowing parts, like `#2f7bff` |
 | `body` | `swarm` (cubes), `drop`, `bot`, `flame`, or `shape`: the function below |

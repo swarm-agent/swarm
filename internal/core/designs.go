@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"swarm/app/src/looks"
 	"swarm/wire"
 )
 
@@ -114,6 +115,16 @@ func checkDesign(text string) (name string, err error) {
 		return "", refuse(`the design has no name: it needs a line like "name: Pip"`)
 	}
 	return name, nil
+}
+
+// nameTaken says whether another look has this name: Pip, the one that is worn or one from before. A new look is made from
+// one of them, and easily keeps its name. A text that is there already is no other look.
+func (c *Core) nameTaken(name, text string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	all := append([]wire.Design{{Name: "Pip", Text: plainDesign(looks.Pip)}}, c.designs...)
+	return !slices.ContainsFunc(all, func(d wire.Design) bool { return d.Text == text }) &&
+		slices.ContainsFunc(all, func(d wire.Design) bool { return strings.EqualFold(d.Name, name) })
 }
 
 // putDesigns saves all of them in place of those that are there.

@@ -118,11 +118,16 @@ type tried struct {
 }
 
 // TryDesign is for the companion: a picture of the nine states of a design, or what is wrong with it.
-func (c *Core) TryDesign(ctx context.Context, text string) ([]byte, error) {
+// same says that it is still the look whose name it has, a little changed.
+func (c *Core) TryDesign(ctx context.Context, text string, same bool) ([]byte, error) {
 	c.setTried(tried{})
 	text = plainDesign(text)
-	if _, err := checkDesign(text); err != nil {
+	name, err := checkDesign(text)
+	if err != nil {
 		return nil, err
+	}
+	if !same && c.nameTaken(name, text) {
+		return nil, refuse("another look is called %s already. If this is a new look, give it a name of its own in its line name, such as Snail for a snail. Only if it is still %s, a little changed, try it with same", name, name)
 	}
 	png, err := c.draw(ctx, text)
 	if err != nil {

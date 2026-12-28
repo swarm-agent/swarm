@@ -116,6 +116,22 @@ func draws() {
 		Wrong("the client was asked %d times and not 2", n)
 	}
 
+	// A new look does not keep the name of the one that it was made from, and a small change may.
+	snail := text("Pip").Text + "\nabout: a snail"
+	asked := first.asked.Load()
+	w.no(me, tool, in{"do": "try", "design": snail}, "another look is called Pip already")
+	w.no(me, tool, in{"do": "try", "design": text("octo").Text + "\nabout: a snail"}, "another look is called octo already")
+	w.no(me, tool, wear, "nothing to wear")
+	if n := first.asked.Load(); n != asked {
+		Wrong("a look with the name of another one was drawn")
+	}
+	w.yes(me, tool, in{"do": "try", "design": strings.Replace(snail, "Pip", "Snail", 1)}, "It can be drawn")
+	w.yes(me, tool, wear, "You wear Snail now")
+	worn("Snail")
+	w.yes(me, tool, in{"do": "try", "design": text("Snail").Text + "\neyes: big", "same": true}, "It can be drawn")
+	w.yes(me, tool, wear, "You wear Snail now")
+	w.yes(me, tool, try("Octo"), "It can be drawn") // as it was before
+
 	// What was good is not worn after something else was wrong, nor before anybody saw it.
 	w.yes(me, tool, try("Good"))
 	w.no(me, tool, try("BROKEN"), "cannot be drawn")
