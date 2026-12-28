@@ -278,6 +278,15 @@ alter table sessions add column halted integer not null default 0;
 update sessions set halted=(select coalesce(max(id),0) from messages) where kind='chat' and case when lead='' then status='stopped' else lead->>'stopped' end;
 `, `
 alter table messages add column failed text not null default ''; -- of the companion: why its turn failed here
+`, `
+-- The character of the companion, and those before it: see designs.go.
+create table designs(
+	n integer primary key, -- 0: it is worn; 1: the one before
+	id text not null,
+	name text not null,
+	text text not null,
+	at integer not null    -- when it was put on last
+);
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

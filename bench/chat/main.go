@@ -40,6 +40,7 @@ func main() {
 		Part{Name: "attends", Run: attends},
 		Part{Name: "theirs", Run: theirs},
 		Part{Name: "goals", Run: goals},
+		Part{Name: "designs", Run: designs},
 		Part{Name: "environment", Run: environment},
 		Part{Name: "automations", Run: automations},
 		Part{Name: "late", Run: late},

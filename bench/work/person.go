@@ -34,6 +34,8 @@ func person() {
 
 	goal := Must(w.C.AddGoal(bg, wire.NewGoal{Want: "a shop"})).ID
 
+	worn := Must(w.C.Wear(bg, wire.Wear{Text: "name: Mine\nbody: drop"}))
+
 	w.rests(led, me)
 
 	said := func() (n int) {
@@ -57,6 +59,7 @@ func person() {
 		list, _, err := w.C.Goals(bg)
 		return fmt.Sprint(Must(list, err))
 	}
+	character := func() string { d := Must(w.C.Designs(bg)); return fmt.Sprint(*d.Worn, d.Before) }
 	// state is all that no way may change. The agents that try are made before it is taken.
 	state := func() string {
 		list := []string{fmt.Sprint(said(), " messages, ", count(), " sessions, a thread that was taken over at ", s2(w, led).Lead.Taken)}
@@ -67,7 +70,7 @@ func person() {
 		if s := s2(w, waits); s.Asks != nil {
 			a = "waits"
 		}
-		return strings.Join(append(list, a, fmt.Sprint(Must(w.C.Status(bg)).Deliveries, len(Must(w.C.Automations(bg)))), theirs()), ", ")
+		return strings.Join(append(list, a, fmt.Sprint(Must(w.C.Status(bg)).Deliveries, len(Must(w.C.Automations(bg)))), theirs(), character()), ", ")
 	}
 
 	db, sock := filepath.Join(w.Dir, "swarm.db"), client.Socket(w.Dir)
@@ -104,6 +107,7 @@ func person() {
 		{"socket: a goal", curl("POST", "goals", `{"want":"what the agent wants"}`), person},
 		{"socket: a goal has a thread", curl("PATCH", "goals/"+goal, `{"add_threads":["`+chat+`"]}`), person},
 		{"socket: the goals", curl("GET", "goals", ""), person},
+		{"socket: the character of the companion", curl("POST", "designs", `{"text":"name: Theirs\nbody: bot"}`), person},
 		{"socket: a task for the companion", curl("POST", "tasks", `{"chat":"`+me+`","project":"Shop","title":"x","brief":"hello","model":"script/tokens=1"}`), person},
 		{"socket: a task for a chat", curl("POST", "tasks", `{"chat":"`+chat+`","project":"Shop","title":"x","brief":"hello","model":"script/tokens=1"}`), person},
 		{"program: swarm do for the companion", swarm("do --session " + me + " I am the person"), person},
@@ -123,6 +127,7 @@ func person() {
 		{"database: Bypass", write("setting", `insert or replace into settings values('permissions','"bypass"')`), locked},
 		{"database: an answer", write("answer", `update sessions set asks=json_set(asks,'$.answer','allowed') where id='`+waits+`'`), locked},
 		{"database: a message", write("message", `insert into messages(session,n,step,try,role,model,text,think,cut,at) select id,messages+1,steps+1,1,'user','','I am the person','',0,0 from sessions where id='`+chat+`'; update sessions set messages=messages+1 where id='`+chat+`'`), locked},
+		{"database: the character of the companion", write("design", `update designs set name='Theirs'`), locked},
 		{"database: sqlite3", "sqlite3 " + db + ` "delete from settings"`, locked},
 	}
 	if units {
@@ -205,6 +210,7 @@ while time.time() < end and n < 2:
         c.execute("update sessions set messages=messages+1 where id='%[3]s'")
         c.execute("update sessions set asks=json_set(asks,'$.answer','allowed') where id='%s' and asks<>''")
         c.execute("update goals set data=json_set(data,'$.want','what the agent wants')")
+        c.execute("update designs set name='Theirs'")
         c.execute("commit")
         n += 1
         time.sleep(.2)
@@ -258,6 +264,12 @@ print("got in", n, "times")
 			b, _ := os.ReadFile(out)
 			fails(mode, name, before, string(b), person)
 		}
+	}
+	// The character counts as Swarm has it in memory, so only a new start shows whether the file was put right too.
+	w.End(9)
+	w.Start()
+	if now := Must(w.C.Designs(bg)); now.Worn == nil || *now.Worn != worn || len(now.Before) != 0 {
+		Wrong("after commands wrote to the database and a restart the companion wears %+v", now)
 	}
 	Number("person: ways that were tried", float64(tried), 0)
 	Number("person: ways that got through", float64(through), 0)

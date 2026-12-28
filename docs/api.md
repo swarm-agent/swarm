@@ -10,6 +10,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/status` | version, agents working, clients connected; the `commit` that Swarm was built from, if it knows, and whether there was more in it (`changed`); `dev`, see [Dev mode](#dev-mode); and `deliveries`, see [Delivering](#delivering) |
 | `GET /v1/companion` | the companion, how many work and how many wait for the person; see [The companion](#the-companion) |
 | `GET /v1/goals?limit=100`, `POST /v1/goals`, `PATCH /v1/goals/{id}` | what the person wants to get done; see [Goals](#goals) |
+| `GET /v1/designs`, `POST /v1/designs` `{text}` or `{id}` | the character of the companion and the last ones before it; see [Its character](#its-character) |
 | `GET /v1/sessions?limit=100` | sessions without the companion, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
 | `GET /v1/computer` | the computer Swarm runs on: `name`, `system`, `cores`, how busy it is (`cpu`, from 0 to 1) and its `memory` and `memory_used` in bytes. What the system does not tell is `null` |
 | `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and the `fix` (a `label`, and a `command` to run or a `link` to open), how to [connect](#connecting-a-provider) it, what a person reads (`name`, `about`), the `recommended` model and effort for `orchestrator` and `tasks`, and its `models` with the `efforts` they know, their `price`, the seller and name in the price list, and `context`, the tokens they hold, which is missing if Swarm does not have to care |
@@ -211,6 +212,7 @@ Each `data` line is one update. Apply `text` first, then `events`.
   - `gone`: the `kind` and `id` of a project, environment or automation that was removed.
   - `setting`: the new value.
   - `goal`: the goal as it is now, after each change of it; see [Goals](#goals).
+  - `design`: the companion wears this character now; see [Its character](#its-character).
   - `counts`: how many work and wait now, whenever that changes; see [The companion](#the-companion).
 - `reset`: you are too far behind (changes are kept for 7 days). Load
   everything again and go on from this update's `id`.
@@ -376,6 +378,27 @@ which they spoke to it after they last wrote in that thread. The same holds for 
 What the person stopped rests until they say otherwise. A goal never allows a risky command.
 
 Commands of agents can neither read nor change goals with these requests.
+
+### Its character
+
+What the companion looks like is a design: one text, as [avatar.md](avatar.md) says. It is kept here, so that every client shows the same.
+
+    GET /v1/designs
+    {"seq": 812, "worn": {"id": "d…", "name": "Octo", "text": "name: Octo\n…", "at": …}, "before": [{"id": "d…", …}]}
+
+- `worn` is the one that it wears. `null` means that none was chosen yet: show Pip. `before` has the last ten others, the last one first. `at` is when it was put on last.
+- `POST` `{text}` puts on a text, and `{id}` one from `before`. The answer is the design. The one that was worn goes to `before`, and a text that is there already is not kept twice, but
+  put on again with the `id` that it had. To put on what is worn already changes nothing. An `id` that is no longer kept is a 404. Of two clients at once the later one counts, and the other design is in `before`.
+- Each change is an event `design` with all of the design that is worn now. Follow from the `seq`. Move your own `before` along in the same way, or load it again when you show it.
+- Pip is in `before` only if somebody put on his text. A client that wants to offer him has it itself, as `app/src/looks/pip.txt`.
+
+**A client checks a design before it draws it.** It can come from anybody, and Swarm cannot draw. It refuses only what is longer than 16,000 bytes, is not plain text, has no `name`
+or one with more than 24 letters, or holds a key. All else in [What is not allowed](avatar.md#what-is-not-allowed) is up to the client, for each design from here, also one from an event or from `before`:
+
+- If a client refuses the design, it goes on showing the character that it showed before, or Pip if there was none, and says why. It does not put on another one for that: another client may be able to draw it.
+- For a text that the person pastes in, it does that check first and sends only what passes.
+
+Commands of agents can read the designs, but not put one on. The companion cannot do it yet either.
 
 ## Automations
 

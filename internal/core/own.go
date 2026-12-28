@@ -53,10 +53,10 @@ func (c *Core) hold(st map[string]*sql.Stmt) bool {
 	return c.begin(&Tx{conn: c.w, st: st}) == nil
 }
 
-// undo puts the settings and the goals back, removes messages that Swarm did not write, and lets every command
+// undo puts the settings, the goals and the designs back, removes messages that Swarm did not write, and lets every command
 // that waited or was just answered wait for the person.
 func (c *Core) undo(t *Tx) error {
-	log.Print("another program wrote to the database of Swarm: messages, answers, settings and goals from it are undone")
+	log.Print("another program wrote to the database of Swarm: messages, answers, settings, goals and designs from it are undone")
 	if _, err := t.exec("delete from messages where id>?", c.last); err != nil {
 		return err
 	}
@@ -80,7 +80,10 @@ func (c *Core) undo(t *Tx) error {
 	if err := c.returnGoals(t); err != nil {
 		return err
 	}
-	go c.tell("Something changed Swarm's database", "It was not Swarm, and could be a command of an agent. Messages, answers, settings and goals from it are undone.")
+	if err := t.putDesigns(c.designs); err != nil {
+		return err
+	}
+	go c.tell("Something changed Swarm's database", "It was not Swarm, and could be a command of an agent. Messages, answers, settings, goals and the companion's character from it are undone.")
 	return nil
 }
 
@@ -101,8 +104,8 @@ func (c *Core) readSettings() error {
 	return rows.Err()
 }
 
-// keep notes settings and goals that were saved.
-func (c *Core) keep(set []wire.Setting, goals []goalRow) {
+// keep notes settings, goals and designs that were saved.
+func (c *Core) keep(set []wire.Setting, goals []goalRow, designs []wire.Design) {
 	for _, g := range goals {
 		c.kept[g.ID] = g
 	}
@@ -110,6 +113,9 @@ func (c *Core) keep(set []wire.Setting, goals []goalRow) {
 	defer c.mu.Unlock()
 	for _, s := range set {
 		c.set[s.Key] = string(s.Value)
+	}
+	if designs != nil {
+		c.designs = designs
 	}
 }
 

@@ -297,6 +297,7 @@ type Event struct {
 	Environment *Environment `json:"environment,omitempty"`
 	Automation  *Automation  `json:"automation,omitempty"`
 	Goal        *Goal        `json:"goal,omitempty"`
+	Design      *Design      `json:"design,omitempty"` // the companion wears it now
 	Counts      *Counts      `json:"counts,omitempty"`
 	Gone        *Gone        `json:"gone,omitempty"`
 }

@@ -68,6 +68,7 @@ type Core struct {
 	closing bool
 	held    chan struct{}     // while no agent may begin; see hold.go
 	set     map[string]string // the settings; see own.go
+	designs []wire.Design     // the one that the companion wears, then those before it; only the writer changes them
 	later   map[string]*Live  // who begins after that
 	quiet   map[string]bool   // agents that only wait
 	called  map[string]bool   // and those of them that are about to go on
@@ -111,7 +112,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 		r.Close()
 		return nil, err
 	}
-	if err = errors.Join(c.readSettings(), c.readGoals()); err != nil {
+	if err = errors.Join(c.readSettings(), c.readGoals(), c.readDesigns()); err != nil {
 		wdb.Close()
 		r.Close()
 		return nil, err

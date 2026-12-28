@@ -115,7 +115,7 @@ command `swarm`, and for what a command leaves running. There is no key or passw
   systemd says about it, also if the person started it. With `--scope` it works for the person. Desktops start apps in such services too, with
   names that begin with `app-`, and those are let in.
 - **The database.** While Swarm runs, another program that wants to write hears `database is locked`. One that tries until it gets in between two
-  changes is noticed at once: its messages, answers, settings and goals are undone, and the person gets a notification. See `internal/core/own.go`.
+  changes is noticed at once: its messages, answers, settings, goals and character of the companion are undone, and the person gets a notification. See `internal/core/own.go`.
 
 A Swarm that an agent starts in a folder of its own, such as for a test, takes that agent's commands for its person.
 
