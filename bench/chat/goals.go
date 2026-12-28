@@ -31,6 +31,7 @@ func goals() {
 	w.wholeGoal(id)
 	w.theirThread(me, id)
 	w.takenOver(me, id)
+	w.answersThere(me, id)
 	w.goalAllowsNothing(me, id)
 	w.twoClients(me)
 	w.goalsKilled()
@@ -333,6 +334,102 @@ func (w *world) takenOver(me client.AsCompanion, id string) {
 	writes("the person gave it back", "Sent")
 	w.wait(t)
 	w.unsaid(id)
+}
+
+// answersThere: the person answers in a thread of the companion that is on a goal. That makes it theirs, and the companion
+// still hears how it ends, for the goal, and once.
+func (w *world) answersThere(me client.AsCompanion, id string) {
+	w.saysTo(id, "go on")
+	w.plays(id, nil, quietly)
+	had := len(w.updates(id))
+	hears := func(what string, wants ...string) (got string) {
+		had++
+		if list := w.hears(id, had); len(list) >= had {
+			got = list[had-1]
+		}
+		for _, want := range wants {
+			if no, is := strings.CutPrefix(want, "not "); strings.Contains(got, no) == is {
+				Wrong("%s: the companion should be told %q, but: %q", what, want, got)
+			}
+		}
+		return
+	}
+	const stays = "so it stays theirs"
+	g := Must(w.C.AddGoal(bg, wire.NewGoal{Want: "a name for my boat", DoneWhen: "I said the name"})).ID
+	t := Must(me.Start(bg, wire.NewThread{Title: "boat", Text: "Ask for the name", Goal: g, Model: "script/say=What+is+its+name%3F"})).ID
+	hears("its thread asked for a name", "What is its name?", "not "+stays)
+
+	// The person's case: nobody gives the thread back, and the goal is finished.
+	before := w.now().Session.Messages
+	w.plays(id, [][][]provider.Call{{{
+		call("write_thread", in{"thread": t, "text": "more"}), call("stop_thread", in{"thread": t}), call("lead_thread", in{"thread": t, "words": "Pip"}),
+		call("finish_goal", in{"goal": g, "stands": "It is called Pip"})}}}, "Your boat is called Pip.", quietly)
+	Must(w.C.Send(bg, t, "", "Pip"))
+	hears("the person answered there", tookOver, "you still hear when it ends", "not do not hear", `"boat", has ended`, "The person wrote there last", stays, "I said the name", "not You can write to it")
+	var failed []bool
+	for _, m := range Must(w.C.Messages(bg, id, before, 1000)) {
+		if m.Role == "tools" {
+			failed = append(failed, m.Calls[0].Failed)
+		}
+	}
+	if x := w.theirGoal(g); x.Status != wire.GoalDone || x.Stands != "It is called Pip" || !slices.Equal(failed, []bool{true, true, true, false}) {
+		Wrong("the person answered in the thread and it ended, and the goal is %+v; the tools failed: %v", x, failed)
+	}
+	if s := Must(w.C.Session(bg, t)); s.Messages != 4 || *s.Lead != (wire.Lead{Started: true, Taken: 3}) {
+		Wrong("the companion did something in the person's thread: %+v, %d messages", s.Lead, s.Messages)
+	}
+	say := func(text string) { Must(w.C.Send(bg, t, "", text)); w.wait(t) }
+	w.plays(id, nil, quietly)
+	say("thanks")
+	w.unheard("it ended after its goal was done", id, had)
+
+	// Given back after it was told, also with a kill, it hears only that.
+	giveBack := func(what string, wants ...string) {
+		w.End(syscall.SIGKILL)
+		w.Start()
+		Must(w.C.GiveBack(bg, t))
+		hears(what, append(wants, gaveBack)...)
+		w.unheard(what, id, had)
+	}
+	Must(w.C.ChangeGoal(bg, g, wire.GoalChange{Status: to(wire.GoalOpen)}))
+	say("or Octo")
+	hears("it ended on the open goal", `"boat", has ended`, stays, "not "+tookOver)
+	giveBack("given back after it was told of the end", "you were told before", "not has ended")
+
+	Must(w.C.SetModel(bg, t, wire.Agent{Model: "script/tokens=4&fail=1"}))
+	say("or Rex")
+	hears("it failed", `"boat", has failed: the script was told to fail`, stays)
+	giveBack("given back after it was told of the failure", "you were told before", "not has failed")
+
+	Must(w.C.SetModel(bg, t, wire.Agent{Model: model}))
+	brief := script.Calls(bash("python3 -c 'open(\"made.txt\",\"w\").write(\"RISKY\")'"))
+	say(script.Calls([]provider.Call{call("start_task", in{"project": "One", "title": "Asks", "brief": brief})}))
+	hears("a command waits there", `"Asks" wants to run this`, "Only they can allow it", stays)
+	giveBack("given back after it was told of the command", "you were told before", "not wants to run this")
+
+	// A stop holds, and so does what holds back all that begins by itself.
+	Must(w.C.SetModel(bg, t, wire.Agent{Model: slow}))
+	Must(w.C.Send(bg, t, "", "slowly"))
+	hears("taken over again", tookOver, "you still hear when it ends")
+	Must(w.C.StopAll(bg, t))
+	w.unheard("the person stopped what they took over", id, had)
+	Must(w.C.SetModel(bg, t, wire.Agent{Model: echoes}))
+	Must(0, w.C.Set(bg, "automations", in{"paused": true}))
+	say("or Tim")
+	w.unheard("it ended in a pause", id, had)
+	Must(w.C.GiveBack(bg, t))
+	Must(0, w.C.Set(bg, "automations", in{"paused": false}))
+	if got := hears("given back in the pause", gaveBack, "not "+stays); strings.Count(got, "has ended") != 1 {
+		Wrong("the end in a pause was not told once: %q", got)
+	}
+
+	// On no goal it is silent.
+	Must(w.C.ChangeGoal(bg, g, wire.GoalChange{RemoveThreads: []string{t}}))
+	say("or Tom")
+	hears("taken over on no goal", tookOver, "do not hear when it ends", "not has ended")
+	say("no, Pip")
+	w.unheard("it ended on no goal", id, had)
+	Must(w.C.ChangeGoal(bg, g, wire.GoalChange{Status: to(wire.GoalDone)}))
 }
 
 // unsaid waits until the companion has heard all that there is.

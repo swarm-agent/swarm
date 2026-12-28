@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"unicode"
 
@@ -22,7 +21,8 @@ import (
 //     own that they stopped: only what they said after the stop lets it go on. While one of the person's own is
 //     on an open goal it may write there: see goals.go.
 //   - A thread that it began is the person's as soon as they write there. Then it only reads it, until they
-//     give it back, or tell it to go on with it: see GiveBack and LeadThread.
+//     give it back, or tell it to go on with it: see GiveBack and LeadThread. While it is on an open goal the companion
+//     still hears when it ends, fails or asks, for the goal: see happens.
 //   - At most mostSaid messages go to one thread, and it begins at most mostAlone threads by itself, until the
 //     person says something again.
 //   - Its messages have a role of their own. Nothing that looks for the words of the person finds them.
@@ -319,7 +319,7 @@ func (t *Tx) leadAgain(id string) error {
 }
 
 // GiveBack is the person giving a thread that they took over or stopped back to the companion. It hears that, and how
-// the thread is, as nobody told it meanwhile.
+// the thread is, unless it was told that already because of a goal.
 func (c *Core) GiveBack(ctx context.Context, id string) (wire.Session, error) {
 	err := c.write(ctx, nil, func(t *Tx) error {
 		s, err := t.thread(id)
@@ -342,15 +342,8 @@ func (c *Core) GiveBack(ctx context.Context, id string) (wire.Session, error) {
 		if err != nil {
 			return err
 		}
-		switch {
-		case slices.ContainsFunc(busy, func(s sessionRow) bool { return s.Asks != nil }):
-			return t.note(id, hasAsked)
-		case len(busy) > 0:
-			return nil
-		case s.Status == wire.Failed:
-			return t.note(id, hasFailed)
-		case s.Status == wire.Idle:
-			return t.note(id, hasEnded)
+		if what := nowIs(s, busy); what != "" {
+			return t.note(id, what)
 		}
 		return nil
 	})

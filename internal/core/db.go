@@ -294,6 +294,13 @@ create table unseen(
 	gone integer not null, -- the number of the message up to which they have left
 	made integer not null  -- the step before which that was done
 ) without rowid;
+`, `
+-- What the companion was told of how a thread is, so that it is told once, also when the person gives it back: see attend.go.
+create table told(
+	thread text not null,
+	what text not null, -- see marksOf
+	primary key(thread, what)
+) without rowid;
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

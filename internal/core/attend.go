@@ -54,13 +54,17 @@ func (t *Tx) happens(s wire.Session, ended, asks bool) error {
 		id = s.Chat
 	}
 	th, err := scanSession(t.row(sessionCols+" where id=?", id))
-	if err == ErrNotFound || err == nil && th.Lead != nil && th.Lead.Taken > 0 {
+	if err == ErrNotFound {
 		return nil
 	} else if err != nil {
 		return err
 	}
 	if th.Lead == nil {
 		if yes, err := t.handed(th); err != nil || !yes {
+			return err
+		}
+	} else if th.Lead.Taken > 0 { // it is only told for the goal
+		if goals, err := t.goalsOf(id); err != nil || goals == "" {
 			return err
 		}
 	}
@@ -83,6 +87,58 @@ func (t *Tx) happens(s wire.Session, ended, asks bool) error {
 		return err
 	}
 	return t.note(id, hasEnded)
+}
+
+// marksOf gives what stands in the table told for a note of this kind about a thread as it is now. It is empty if that is no longer
+// so, and others each time that it ends or fails, and for each command that waits.
+func marksOf(what string, th sessionRow, busy []sessionRow) (list []string) {
+	switch {
+	case what == hasAsked:
+		for _, s := range busy {
+			if s.Asks != nil {
+				list = append(list, fmt.Sprint(hasAsked, " ", s.ID, " ", s.Asks.Call))
+			}
+		}
+	case what == hasFailed && th.Status == wire.Failed, what == hasEnded && th.Status == wire.Idle && len(busy) == 0:
+		list = []string{fmt.Sprint(what, " ", th.Since)}
+	}
+	return
+}
+
+// nowIs says which kind of note tells how a thread is. It is empty if it only works, or was stopped.
+func nowIs(th sessionRow, busy []sessionRow) string {
+	switch {
+	case len(marksOf(hasAsked, th, busy)) > 0:
+		return hasAsked
+	case len(busy) > 0:
+	case th.Status == wire.Failed:
+		return hasFailed
+	case th.Status == wire.Idle:
+		return hasEnded
+	}
+	return ""
+}
+
+// knows says whether the companion was told all of that.
+func (t *Tx) knows(thread string, marks []string) (bool, error) {
+	var n int
+	err := t.row("select count(*) from told where thread=? and what in (select value from json_each(?))", thread, asJSON(marks)).Scan(&n)
+	return len(marks) > 0 && n == len(marks), err
+}
+
+// tells notes that the companion is told that. Once all has ended, nothing of before can come again.
+func (t *Tx) tells(thread, what string, marks []string) error {
+	if what == hasEnded {
+		if _, err := t.exec("delete from told where thread=?", thread); err != nil {
+			return err
+		}
+	}
+	for _, m := range marks {
+		if _, err := t.exec("insert into told values(?,?) on conflict do nothing", thread, m); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // answered ends the companion's part in a thread of the person's own.
@@ -215,6 +271,11 @@ func (t *Tx) tellCompanion() error {
 		return err
 	}
 	var news, from []string
+	type saying struct {
+		note
+		marks []string
+	}
+	var told []saying // saved after all notes, as one thread can have several
 	wake := false
 	for _, n := range notes {
 		if _, err := t.exec("delete from tidings where thread=? and what=?", n.thread, n.what); err != nil {
@@ -224,15 +285,16 @@ func (t *Tx) tellCompanion() error {
 		if err != nil {
 			return err
 		}
-		text, err := t.noted(id, th, n.what)
+		goals, err := t.goalsOf(n.thread)
+		if err != nil {
+			return err
+		}
+		text, now, err := t.noted(id, th, n.what, goals != "")
 		if err != nil {
 			return err
 		}
 		if text != "" {
-			goals, err := t.goalsOf(n.thread)
-			if err != nil {
-				return err
-			}
+			told = append(told, saying{n, now})
 			text += goals
 			news, from = append(news, text), append(from, n.thread)
 			wake = wake || n.what != isTaken && th.halted == 0 // or it has nothing to do there
@@ -241,6 +303,11 @@ func (t *Tx) tellCompanion() error {
 			if err := t.answered(th); err != nil {
 				return err
 			}
+		}
+	}
+	for _, x := range told {
+		if err := t.tells(x.thread, x.what, x.marks); err != nil {
+			return err
 		}
 	}
 	if len(news) == 0 {
@@ -263,24 +330,48 @@ func (t *Tx) tellCompanion() error {
 	return nil
 }
 
-// noted puts a note into words. It is empty if things have changed since, so that there is nothing to look at.
-func (t *Tx) noted(companion string, th sessionRow, what string) (string, error) {
+// noted puts a note into words. It is empty if things have changed since, so that there is nothing to look at,
+// or if it was told that already. now is what is saved then as told: see marksOf.
+func (t *Tx) noted(companion string, th sessionRow, what string, onGoal bool) (text string, now []string, err error) {
 	busy, err := working(t.conn, th.ID)
 	if err != nil {
-		return "", err
+		return "", nil, err
+	}
+	now = marksOf(what, th, busy)
+	if what == isGiven {
+		now = marksOf(nowIs(th, busy), th, busy)
+	}
+	known, err := t.knows(th.ID, now)
+	if err != nil {
+		return "", nil, err
+	}
+	theirs := ""
+	if th.Lead != nil && th.Lead.Taken > 0 {
+		theirs = "\nThe person took it over, so it stays theirs: do not write there, stop it or take it back because of this. You are told for the goal: finish that if all that counts as done is there, or tell them what is missing."
+	}
+	if what == hasEnded || what == hasFailed || what == hasAsked {
+		if len(now) == 0 || known || theirs != "" && !onGoal {
+			return "", nil, nil
+		}
 	}
 	name := fmt.Sprintf("- The thread %s, %q, ", th.ID, th.Title)
 	switch what {
 	case isTaken:
-		return name + "is the person's now, because they wrote there. You still see it, but you do not write there or stop it, and do not hear when it ends.", nil
+		text = name + "is the person's now, because they wrote there. You still see it, but you do not write there or stop it"
+		if onGoal {
+			return text + ". As it is on an open goal, you still hear when it ends, fails or asks for an OK.", nil, nil
+		}
+		return text + ", and do not hear when it ends.", nil, nil
 	case isGiven:
-		text := name + "is yours again: the person gave it back to you."
+		text = name + "is yours again: the person gave it back to you."
 		if th.halted > 0 {
 			text += " They stopped it since, so it rests until they say otherwise."
 		} else if len(busy) == 0 && th.Status == wire.Stopped {
 			text += " It is stopped. See whether something is left to do there."
+		} else if known {
+			text += " How it is now you were told before. See whether something is left to do there."
 		}
-		return text, nil
+		return text, nil, nil
 	case hasAsked:
 		var asks []string
 		for _, s := range busy {
@@ -288,37 +379,32 @@ func (t *Tx) noted(companion string, th sessionRow, what string) (string, error)
 				asks = append(asks, fmt.Sprintf("%q wants to run this, which is risky because %s:\n%s", s.Title, s.Asks.Why, Quote(middle(s.Asks.Command, 600))))
 			}
 		}
-		if len(asks) == 0 {
-			return "", nil
-		}
-		return name + "waits for the person. " + strings.Join(asks, "\n") + "\nOnly they can allow it, in the app. Tell them what it would do, in plain words.", nil
+		return name + "waits for the person. " + strings.Join(asks, "\n") + "\nOnly they can allow it, in the app. Tell them what it would do, in plain words." + theirs, now, nil
 	case isLate:
 		if len(busy) == 0 {
-			return "", nil
+			return "", nil, nil
 		}
-		return name + fmt.Sprintf("works for longer than was meant for it (%d min). It goes on undisturbed, and you hear this once.", th.Minutes), nil
+		return name + fmt.Sprintf("works for longer than was meant for it (%d min). It goes on undisturbed, and you hear this once.", th.Minutes), nil, nil
 	case hasFailed:
-		if th.Status != wire.Failed {
-			return "", nil
-		}
-		return name + "has failed: " + strings.Join(strings.Fields(th.Error), " "), nil
-	}
-	if len(busy) > 0 || th.Status != wire.Idle {
-		return "", nil
+		return name + "has failed: " + strings.Join(strings.Fields(th.Error), " ") + theirs, now, nil
 	}
 	var last, by string
 	if err := t.row("select coalesce((select text from messages where session=? and role='assistant' and text<>'' order by n desc limit 1),'(nothing)')", th.ID).Scan(&last); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := t.row("select coalesce((select role from messages where session=? and role in ('user','companion') order by n desc limit 1),'')", th.ID).Scan(&by); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	text := name + "has ended, and nothing in it works any more."
-	if by == string(provider.User) && (th.Lead == nil || !th.Lead.Started) { // in one that it began they gave it back since
+	text = name + "has ended, and nothing in it works any more."
+	if by == string(provider.User) && (th.Lead == nil || !th.Lead.Started || theirs != "") { // or they gave it back since
 		text += " The person wrote there last."
 	}
+	said := " It said last:\n" + Quote(middle(last, mostLast))
+	if theirs != "" {
+		return text + said + theirs, now, nil
+	}
 	n, err := t.saidTo(companion, th.ID)
-	return text + fmt.Sprintf(" You can write to it %d more times before the person says something. It said last:\n%s", max(mostSaid-n, 0), Quote(middle(last, mostLast))), err
+	return text + fmt.Sprintf(" You can write to it %d more times before the person says something.", max(mostSaid-n, 0)) + said, now, err
 }
 
 // saidBy notes whether what the companion wrote is for the person, and tells them if they did not ask.

@@ -299,7 +299,7 @@ one, and only in `waits` if anything in it waits. A run of an automation, an age
 if it waits itself. When a number changes, the event `counts` has both: `{"working": 2, "waits": 1}`. Load `GET /v1/companion` once and follow from its `seq`.
 
 **What wakes it.** A thread that it began has ended and nothing in it works any more, has failed, waits for the person to allow a risky command, or works
-for longer than its `minutes` (then it has `late`). It hears of a thread of the person's own too, except how long it takes, while that is `own` on an open [goal](#goals). What it hears names the goals of the thread and what counts as done there. What happens within two seconds, or while the companion works, is one message with the role `update`. Each thing is told once,
+for longer than its `minutes` (then it has `late`). It hears of a thread of the person's own too, and of one that they took over, except how long it takes, while that is on an open [goal](#goals). What it hears names the goals of the thread and what counts as done there. What happens within two seconds, or while the companion works, is one message with the role `update`. Each thing is told once,
 also if Swarm is killed. Nothing wakes it while it is `stopped`, nor while the rules for [automations](#automations) hold them back: paused, or beyond the
 limit for plans or money at the provider that it uses. Then `held` in `GET /v1/companion` says why, if there is something to tell. It is told when that is over.
 
@@ -321,7 +321,7 @@ Such a message never answers a risky command: only `POST /v1/sessions/{id}/answe
 
 **Whose a thread is.** As soon as the person writes in a thread that the companion began, it is theirs. The same change that saves their message puts
 `taken` into `lead`: the number of that message. Clients get it with the `session` event. From then on Swarm refuses what the companion wants to write or stop there. It can still read
-the thread, and sees how it is, but nothing in it wakes it.
+the thread, and sees how it is, but nothing in it wakes it, unless it is on an open [goal](#goals): then the companion hears when it ends, fails or asks for an OK, to look at the goal. It stays the person's all the same.
 
 - **What the app shows.** While `lead` has `taken`, one quiet line below the message with that number says that the thread is theirs now, with "Give it back". While it has `stopped`, the line is at the
   end and says that the companion does nothing there after their stop, or with both that the thread is still theirs. The mark of a thread that the companion began goes by `started`, which stays, and
@@ -341,7 +341,7 @@ the thread, and sees how it is, but nothing in it wakes it.
     with `stopped` alone too. The thread itself does nothing until somebody writes there.
   - A stop of the companion is not one of the person, nor is it one of the thread if the person stops a single agent.
 - **What the companion hears.** It is told once that a thread was taken over, in an `update` that begins no turn, and once that it was given back. That wakes it, and it hears then too
-  if the thread has ended or failed or if a command waits there. If it took the thread back because the person said so, it knows, and is not told.
+  if the thread has ended or failed or if a command waits there, unless it was told that already because of a goal. If it took the thread back because the person said so, it knows, and is not told.
 
 **What it does itself**, in the limits that Swarm sets it. An app does not need these, and commands of agents are refused:
 
@@ -376,6 +376,7 @@ goals with the newest state of their threads, and in short up to five that were 
 **What a goal allows.** `own` says that the thread was the person's own when it was put on the goal. While the goal is open, the companion may write there without being asked each time, at most
 five messages as everywhere, and it hears when that thread has ended, failed or asks something. So only these put such a thread on a goal, or open a goal again that has one: the person with a request, and the companion in a turn in
 which they spoke to it after they last wrote in that thread. The same holds for a thread that they took over. Its own threads it puts on a goal at any time. One that it began is never `own`, so a goal does not give it back after the person stopped or [took it over](#the-companion): only what is said there does.
+While such a thread is on an open goal, the companion hears when it ends, fails or asks for an OK, and then finishes the goal or says what is missing. It cannot write there or stop it.
 What the person stopped rests until they say otherwise. A goal never allows a risky command.
 
 Commands of agents can neither read nor change goals with these requests.
