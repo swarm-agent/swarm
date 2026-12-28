@@ -76,6 +76,7 @@ does not work, the person decides. Choosing Bypass lets everything run that wait
 - `$TMPDIR` is a scratch folder of the agent, deleted when it ends.
 - Reading, searching and changing files with the other tools stays inside the copy and
   that folder, also through links.
+- `read` shows a PNG or JPEG as a picture, so an agent can look at its own screenshot: see [Pictures](providers.md#pictures).
 
 Git runs programs that settings in a repository can name. Swarm turns these off
 whenever it looks at files that an agent can change.
@@ -210,4 +211,4 @@ Write one file in `internal/tools`, make the tool with `New`, and add it to the 
 `internal/work` has to say so. Then add a call of it to `bench/work`.
 
 A tool that can answer with pictures is made with `Shows` and gives each as a PNG, beside its text. It has to make them small enough itself:
-[Pictures](providers.md#pictures) has the limits. `internal/tools/show.go` is the example. Only the benchmarks have that one.
+[Pictures](providers.md#pictures) has the limits. `read` is the example, with `internal/tools/picture.go`.

@@ -213,7 +213,7 @@ func (h digest) shown(r provider.Result, all bool) provider.Result {
 	for _, p := range list {
 		switch size := fmt.Sprintf("%d x %d pixels", p.Width, p.Height); {
 		case h.sight == nil || h.how == nil:
-			r.Text = beside(r.Text, "a picture of "+size+" was here, but this model does not take pictures. You have not seen it, so do not guess what it shows.")
+			r.Text = beside(r.Text, "a picture of "+size+" was here, but this model does not take pictures, so go on without it and say that you have not seen it.")
 		case !all || p.Message <= h.gone:
 			r.Text = beside(r.Text, "a picture of "+size+" was here. It has left the conversation, because there were too many. If you need it again, use the tool again.")
 		default:

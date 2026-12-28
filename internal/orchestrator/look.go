@@ -25,7 +25,7 @@ var lookTools = []tools.Tool[*bench]{
 		func(ctx context.Context, b *bench, in struct{ Name string }) (string, error) {
 			return b.pc.find(ctx, in.Name)
 		}),
-	tools.Lend(tools.Read, "Read a file or list a folder of the person, by its full path or ~/path. What Swarm's agents changed is not there: see read_task.", computer),
+	tools.Lend(tools.Read, "Read a file or list a folder of the person, by its full path or ~/path. What Swarm's agents changed is not there: see read_task."+tools.Pictures, computer),
 	tools.Lend(tools.Search, "Search a repository, or a folder in it, for a regular expression. path is required.", computer),
 }
 

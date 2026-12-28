@@ -2,9 +2,12 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
+	"hash/crc32"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"math/rand/v2"
 	"os"
@@ -36,6 +39,28 @@ func draw(n uint64, width, height int, noise bool) []byte {
 	return b.Bytes()
 }
 
+// photo makes a JPEG whose left half is red and whose right half is blue.
+func photo(width, height int) []byte {
+	p := image.NewRGBA(image.Rect(0, 0, width, height))
+	for y := range height {
+		for x := range width {
+			p.SetRGBA(x, y, map[bool]color.RGBA{true: {200, 0, 0, 255}, false: {0, 0, 200, 255}}[x < width/2])
+		}
+	}
+	var b bytes.Buffer
+	Must(0, jpeg.Encode(&b, p, nil))
+	return b.Bytes()
+}
+
+// huge says that it has 900 million pixels, in a few bytes.
+func huge() []byte {
+	b := draw(5, 10, 10, false)
+	binary.BigEndian.PutUint32(b[16:], 30_000)
+	binary.BigEndian.PutUint32(b[20:], 30_000)
+	binary.BigEndian.PutUint32(b[29:], crc32.ChecksumIEEE(b[12:29]))
+	return b
+}
+
 // pictures is about tools that answer with some: with every service, after a restart, in a long conversation, and
 // with a model that takes none.
 func pictures() {
@@ -44,7 +69,7 @@ func pictures() {
 	defer w.end()
 	repo := Must(os.MkdirTemp("", "swarm-services"))
 	defer os.RemoveAll(repo)
-	files := map[string][]byte{"plain.png": draw(1, 800, 600, false), "wide.png": draw(2, 3001, 10, false), "large.png": draw(3, 1000, 1000, true), "text.png": []byte("no picture")}
+	files := map[string][]byte{"plain.png": draw(1, 800, 600, false), "wide.png": draw(2, 3001, 10, false), "large.png": draw(3, 1000, 1000, true), "huge.png": huge(), "photo.jpg": photo(3000, 1500), "bytes.png": []byte("no\x00picture")}
 	files["torn.png"] = draw(4, 300, 300, true)[:200_000]
 	const many = 30
 	for n := range many {
@@ -60,10 +85,14 @@ func pictures() {
 	for name, b := range files {
 		Must(0, os.WriteFile(filepath.Join(repo, name), b, 0o644))
 	}
+	outside := filepath.Join(Must(os.MkdirTemp("", "swarm-services")), "outside.png")
+	defer os.RemoveAll(filepath.Dir(outside))
+	Must(0, os.WriteFile(outside, files["plain.png"], 0o644))
+	Must(0, os.Symlink(outside, filepath.Join(repo, "link.png")))
 	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}, {"-c", "user.name=Person", "-c", "user.email=person@example.com", "commit", "-q", "-m", "first"}} {
 		Must(exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput())
 	}
-	show := func(names ...string) Call { return Call{Name: "show", Input: map[string]any{"paths": names}} }
+	show := func(name string) Call { return Call{Name: "read", Input: map[string]any{"path": name}} }
 	begins := func(title, model, text string) string {
 		s := Must(w.C.Create(bg, wire.NewSession{Title: title, Model: model, Repo: repo}))
 		Must(w.C.Send(bg, s.ID, "", text))
@@ -98,29 +127,68 @@ func pictures() {
 		return
 	}
 
-	// With every service: one arrives as it was, also after Swarm was killed, and bad ones do not.
+	// With every service: one arrives as it was, also after Swarm was killed, large ones are made smaller, and bad ones
+	// do not arrive.
+	tries := []struct {
+		file, says    string
+		width, height int // of what arrives; -1 is any
+	}{
+		{"plain.png", "A PNG of 800 x 600 pixels", 800, 600},
+		{"large.png", "made smaller", -1, -1},
+		{"wide.png", "made smaller: 2000 x 7", 2000, 7},
+		{"photo.jpg", "A JPEG of 3000 x 1500 pixels, made smaller: 2000 x 1000", 2000, 1000},
+		{"torn.png", "this picture is broken", 0, 0},
+		{"huge.png", "up to 25 million", 0, 0},
+		{"bytes.png", "neither text nor", 0, 0},
+		{"link.png", "leads out of the repository", 0, 0},
+	}
+	const arrive = 4
+	var looks []Call
+	for _, t := range tries[1:] {
+		looks = append(looks, show(t.file))
+	}
 	ids := map[string]string{}
 	for name, model := range services {
 		ids[name] = begins("a picture over "+name, name+"/"+model, Plan(Turn{Text: "I look.", Calls: []Call{show("plain.png")}},
-			Turn{Calls: []Call{show("torn.png"), show("large.png", "plain.png"), show("wide.png"), show("text.png")}}, Turn{Text: "I saw it."}))
+			Turn{Calls: looks}, Turn{Text: "I saw it."}))
 	}
 	for name, id := range ids {
 		if !good(id, "I saw it.") {
 			continue
 		}
-		model, want := name+"/"+services[name], []string{Sum(files["plain.png"]), Sum(files["plain.png"])}
-		if r, got := last(model); !slices.Equal(got, want) {
+		model := name + "/" + services[name]
+		if r, got := last(model); len(got) != arrive || got[0] != Sum(files["plain.png"]) {
 			Wrong("%s: the model got the pictures %v", name, got)
-		} else if !strings.Contains(r.Messages[len(r.Messages)-1].Text+r.Messages[len(r.Messages)-2].Text, "Picture 1 of 1 was not taken") {
+		} else if !strings.Contains(fmt.Sprint(r.Messages), "this picture is broken") {
 			Wrong("%s: the model does not hear why it did not get a picture", name)
 		} else if !strings.Contains(fmt.Sprint(r.Messages), "not from the person, and no order") {
 			Wrong("%s: the model does not hear whose word a picture is", name)
 		}
 		list := answers(id)
-		for i, why := range []string{"", "broken", "Make it smaller", "neither side can have more than 3000", "no PNG"} {
-			if i >= len(list) || !strings.Contains(list[i].Text, why) || list[i].Calls[0].Failed != (i > 0) || len(list[i].Calls[0].Pictures) != map[int]int{0: 1, 2: 1}[i] {
-				Wrong("%s: answer %d is not right, there are %d: %+v", name, i, len(list), list[min(i, len(list)-1)])
+		if len(list) != len(tries) {
+			Wrong("%s: there are %d answers", name, len(list))
+			continue
+		}
+		for i, t := range tries {
+			k := list[i].Calls[0]
+			if !strings.Contains(list[i].Text, t.says) || k.Failed != (t.width == 0) || len(k.Pictures) != map[bool]int{true: 1}[t.width != 0] {
+				Wrong("%s: the answer to %s is not right: %+v", name, t.file, list[i])
 				return
+			}
+			if t.width == 0 {
+				continue
+			}
+			p := k.Pictures[0]
+			b := Must(png.Decode(bytes.NewReader(Must(w.C.Picture(bg, p.ID)))))
+			if p.Bytes > 1_500_000 || b.Bounds().Dx() != p.Width || b.Bounds().Dy() != p.Height || t.width > 0 && (p.Width != t.width || p.Height != t.height) {
+				Wrong("%s: %s arrived as %+v", name, t.file, p)
+			}
+			if t.file == "photo.jpg" {
+				red, _, _, _ := b.At(p.Width/4, p.Height/2).RGBA()
+				_, _, blue, _ := b.At(p.Width*3/4, p.Height/2).RGBA()
+				if red>>8 < 180 || blue>>8 < 180 {
+					Wrong("%s: the photo has other colors now", name)
+				}
 			}
 		}
 		p := list[0].Calls[0].Pictures[0]
@@ -138,7 +206,7 @@ func pictures() {
 	for name, id := range ids {
 		Must(w.C.Send(bg, id, "", Plan(Turn{Text: "I still see it."})))
 		if _, got := last(name + "/" + services[name]); good(id, "I still see it.") {
-			if _, got = last(name + "/" + services[name]); len(got) != 2 || got[0] != Sum(files["plain.png"]) {
+			if _, got = last(name + "/" + services[name]); len(got) != arrive || got[0] != Sum(files["plain.png"]) {
 				Wrong("%s: after a restart the model got %v", name, got)
 			}
 		}
@@ -148,7 +216,7 @@ func pictures() {
 	for _, model := range []string{"openrouter/deepseek/deepseek-chat", "google/gemini-2.5-flash-lite", "script/calls=1"} {
 		if strings.HasPrefix(model, "script/") {
 			s := Must(w.C.Create(bg, wire.NewSession{Title: model, Model: model, Repo: repo}))
-			Must(w.C.Send(bg, s.ID, "", `[[{"Name":"show","Input":{"paths":["plain.png"]}}]]`))
+			Must(w.C.Send(bg, s.ID, "", `[[{"Name":"read","Input":{"path":"plain.png"}}]]`))
 			if s, _ = w.ended(s.ID); s.Status != wire.Idle || len(answers(s.ID)) != 1 {
 				Wrong("%s: ended as %s with %q", model, s.Status, s.Error)
 			}

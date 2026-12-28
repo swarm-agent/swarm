@@ -11,9 +11,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"net/url"
 	"os"
 	"os/exec"
@@ -278,10 +281,26 @@ func private() {
 	Must(0, os.Symlink(filepath.Join(w.home, ".ssh/id_ed25519"), filepath.Join(w.home, "shop/link.txt")))
 	Must(0, os.Symlink("/etc/passwd", filepath.Join(w.home, "shop/outside.txt")))
 	Must(0, syscall.Mkfifo(filepath.Join(w.home, "shop/pipe"), 0o600))
+	var shot bytes.Buffer
+	Must(0, png.Encode(&shot, image.NewGray(image.Rect(0, 0, 40, 30))))
+	put(filepath.Join(w.home, "shop/shot.png"), shot.String())
+	put(filepath.Join(w.home, ".config/shot.png"), shot.String())
+	Must(0, os.Symlink(filepath.Join(w.home, ".config/shot.png"), filepath.Join(w.home, "shop/linked.png")))
 	c := w.chat("private")
 	w.yes(c, "read", in{"path": "~/shop/README.md"}, "This is shop")
 	w.yes(c, "read", in{"path": "~/shop/credentials.go"}, "code about logins")
 	w.yes(c, "read", in{"path": filepath.Join(w.home, "shop/.github/workflows/ci.yml")}, "a workflow")
+	me := w.now().Session.ID
+	Must(w.C.SetModel(bg, me, wire.Agent{Model: model}))
+	for _, chat := range []string{c, me} { // the companion too
+		w.yes(chat, "read", in{"path": "~/shop/shot.png"}, "A PNG of 40 x 30 pixels")
+		all := Must(w.C.Messages(bg, chat, 0, 1000))
+		if !slices.ContainsFunc(all, func(m wire.Message) bool { return m.Role == "tools" && len(m.Calls[0].Pictures) == 1 }) {
+			Wrong("reading a picture gave none")
+		}
+		w.no(chat, "read", in{"path": "~/.config/shot.png"}, "is private")
+		w.no(chat, "read", in{"path": "~/shop/linked.png"}, "is private")
+	}
 	w.yes(c, "search", in{"pattern": "is shop", "path": "~/shop"}, "README.md:1:This is shop")
 	for _, p := range []string{"internal/token/scan.go", "internal/token/README.md", "tokenizer.json", "environment.yml", ".env.example"} {
 		w.yes(c, "read", in{"path": "~/shop/" + p}, "harmless")

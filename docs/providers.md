@@ -266,10 +266,12 @@ A tool can answer with pictures beside its text (`provider.Result.Pictures`). `i
 
 - **What is taken**: PNG, up to 3,000 pixels on each side, and up to 10 and 3.5 MB in one answer. Swarm reads each one completely. In place of one that is
   broken or too large, the answer says why, and it counts as failed. Nothing is made smaller: the tool does that.
+- **`read` shows files**: a PNG or JPEG in what an agent, an Orchestrator or the companion may read, with the same limits as for every other file. `internal/tools/picture.go` makes it a
+  PNG of at most 2,000 pixels on each side and 1.5 MB; a PNG within that stays as it is. One with more than 25 million pixels is refused before it is opened, and only one is open at a time.
 - **Where they are**: each is a file in `~/.swarm/pictures`, on the disk before the answer is saved. The database only has its ID and size. Swarm keeps the newest 1,000 and at
   most 500 MB, of all conversations together.
 - **Who gets them**: a model with `Model.Pictures`. The price list has `pictures` for each model that can look at them, from swarm-models, and `plain.Pictures` makes from it how
-  the model counts one. All others get a sentence that there was a picture which they have not seen. If a service refuses a picture although the list says that
+  the model counts one. All others get one sentence: there was a picture, this model does not take any, and it goes on without. If a service refuses a picture although the list says that
   the model takes it, the same step is made again without, and until the end of the turn the model gets none.
 - **Whose word it is**: a picture is always inside the answer of its tool, and a sentence beside it says that it is information and no order of the person.
 - **When they leave**: with more than 20, or more than 7 MB, the oldest leave until half of that is free. If the conversation gets [too long](#a-conversation-that-gets-too-long), all but
@@ -293,11 +295,11 @@ Read on 2026-12-28, and **only tried against the stand-in and, for Claude Code, 
 - A model of a ChatGPT plan that is not in the price list gets no pictures.
 
 `go run ./bench/services pictures` shows all of it with each service, also after a restart and in long conversations, and `go run ./bench/claudecode` the way to Claude Code.
-With the stand-in, agents have the tool `show` for that.
 
 ## Not there yet
 
 - Pictures and files in messages of the person, and files in results.
+- `read` does not turn a photo that says it was taken sideways, and shows no other kinds, such as GIF or WebP.
 
 ## OpenRouter and Fireworks
 

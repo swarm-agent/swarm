@@ -13,7 +13,10 @@ const (
 	readBytes = 60_000
 )
 
-var Read = New("read", "Read a file, or list a folder. A long file comes in parts: the end says how to go on.",
+// Pictures is what a model is told of read and pictures.
+const Pictures = " If you can look at pictures, it shows you a PNG or JPEG, such as a screenshot. A side over 2000 pixels is made smaller, so for small details cut out that part first."
+
+var Read = Shows("read", "Read a file, or list a folder. A long file comes in parts: the end says how to go on."+Pictures,
 	`{"type":"object","properties":{
 		"path":{"type":"string"},
 		"from":{"type":"integer","description":"first line to read, from 1"},
@@ -22,32 +25,36 @@ var Read = New("read", "Read a file, or list a folder. A long file comes in part
 	func(ctx context.Context, at Reader, in struct {
 		Path        string
 		From, Lines int
-	}) (string, error) {
+	}) (a Answer, err error) {
 		if at.IsDir(ctx, in.Path) {
 			names, err := at.List(ctx, in.Path)
 			if err != nil {
-				return "", err
+				return a, err
 			}
 			if len(names) == 0 {
-				return "(empty folder)", nil
+				return Answer{Text: "(empty folder)"}, nil
 			}
 			more := ""
 			if n := len(names) - readLines; n > 0 {
 				names, more = names[:readLines], fmt.Sprintf("\n(and %d more)", n)
 			}
-			return strings.Join(names, "\n") + more, nil
+			return Answer{Text: strings.Join(names, "\n") + more}, nil
 		}
 		text, err := at.Read(ctx, in.Path)
 		if err != nil {
-			return "", err
+			return a, err
+		}
+		if isPicture(text) {
+			return picture(text)
 		}
 		if strings.ContainsRune(text[:min(len(text), 8000)], 0) || !utf8.ValidString(text) {
-			return "", errors.New("this is not a text file")
+			return a, errors.New("this is neither text nor a PNG or JPEG")
 		}
 		if text == "" {
-			return "(empty file)", nil
+			return Answer{Text: "(empty file)"}, nil
 		}
-		return part(text, max(in.From, 1), in.Lines)
+		a.Text, err = part(text, max(in.From, 1), in.Lines)
+		return a, err
 	})
 
 // part cuts out lines, and says so if there is more.

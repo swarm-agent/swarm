@@ -33,7 +33,7 @@ wants remembered. Nothing else is saved from one chat to the next.
 | Questions | ask, answer one of a task with what the person said, pass it on, take one back, offer two next steps |
 | Later | set, list, run and remove automations |
 | Memory | remember and forget something about the person |
-| The computer | find Git folders, read and search files |
+| The computer | find Git folders, read and search files, look at a PNG or JPEG |
 
 It has no shell and changes no file of a project. It reads below the person's home
 folder and in their projects, but no hidden files and none whose name says that they
