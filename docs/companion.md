@@ -41,7 +41,7 @@ The companion lives in the Swarm on your PC and works from there on every server
 ## What it learns by itself
 
 Now and then Swarm goes through what you wrote since the last time and keeps a short list about you: what you are at now, what you do, want and prefer. New things are added, and what is outdated is changed or
-removed, without you asking. You [see it](api.md#what-it-learned), each entry with when and where you wrote it, put it right, have it forgotten, or turn it off.
+removed, without you asking. You see it in the settings of the app, under "What the companion learned by itself" (and with the [API](api.md#what-it-learned)), each entry with when and where you wrote it, put it right, have it forgotten, or turn it off.
 
 - **From what.** Only your own messages, in all threads and to the companion, on this computer and on those that it works for. Not what a thread, an agent, a tool, a file or news said, and not a choice that you
   took, as its words are of who asked. What you write straight to an agent is left out too: its thread writes there the same way, and Swarm keeps no difference. Text that you paste is in your message, and only the model is told to leave it out.

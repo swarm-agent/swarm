@@ -2,7 +2,7 @@
 //! Swarm really does is here.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, Entity, FontWeight, SharedString, Stateful, div, px, relative};
+use gpui::{AnyElement, Context, Div, Entity, FontWeight, Pixels, SharedString, Size, Stateful, div, px, relative};
 
 use super::sides::Side;
 use crate::app::App;
@@ -40,10 +40,12 @@ fn version(s: &Status, on: bool) -> String {
 }
 
 impl App {
-    pub fn settings(&self, cx: &Context<Self>) -> AnyElement {
+    pub fn settings(&self, space: Size<Pixels>, cx: &Context<Self>) -> AnyElement {
         let on = self.tab.as_ref().unwrap_or(&self.swarm);
         let s = on.read(cx);
-        let page = col().w_full().min_w_0().max_w(px(720.)).gap(px(26.)).child(self.part("Look", "", self.looks(cx))).child(self.part("Companion", "", self.character_line(cx))).when(!self.all.servers().is_empty(), |d| d.child(self.tabs(on, cx)));
+        // In numbers: else a field in it whose text goes over more than one line gets no width. The agents are not beside this page.
+        let width = (space.width + px(self.width(Side::Agents) - 56.)).max(px(0.)).min(px(720.));
+        let page = col().w(width).gap(px(26.)).child(self.part("Look", "", self.looks(cx))).child(self.part("Companion", "", self.character_line(cx))).children(self.learned_about(cx).map(|about| self.part("What the companion learned by itself", about, self.learned(cx)))).when(!self.all.servers().is_empty(), |d| d.child(self.tabs(on, cx)));
         let page = match self.no_way(on, cx) {
             Some(why) => page.child(why),
             None => page

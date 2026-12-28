@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::home::sides::{Panel, Side};
+use crate::learned::Learning;
 use crate::place::Place;
 use crate::providers::Connecting;
 use crate::remote::{Home, Line, Remote};
@@ -186,6 +187,8 @@ pub struct Swarm {
     /// The person's answers to questions, by the ID of the question, until Swarm has them.
     pub answers: BTreeMap<String, Answer>,
     pub design_problem: Option<String>,
+    /// What the companion learned about the person by itself.
+    pub learning: Learning,
     /// A choice in the bar that Swarm said no to, and whether one is on its way.
     pub model_problem: String,
     pub changing_model: bool,
@@ -323,6 +326,7 @@ impl Swarm {
             providers: Default::default(),
             voices: None,
             voices_asked: (0, 0),
+            learning: Learning::default(),
             signed_out: false,
             connecting: Connecting::default(),
             prices: Default::default(),
@@ -567,6 +571,7 @@ impl Swarm {
             s.loaded = true;
             s.follow(seq, cx);
             s.look_at_agents(cx);
+            s.look_at_learned(cx).detach();
             // Setting up was not finished the last time: go on there.
             if s.first
                 && s.world.projects.is_empty()
@@ -660,6 +665,10 @@ impl Swarm {
                         s.asked(cx, |api| api.now(), |s, got, _| s.world.held = got.map(|n| n.held).unwrap_or_default()),
                         s.asked(cx, |api| api.status(), |s, got, _| s.status = got.unwrap_or(std::mem::take(&mut s.status))),
                     ];
+                    // Nor when something holds the companion back from learning.
+                    if s.learning.shown && !s.learning.is_too_old() {
+                        asked.push(s.look_at_learned(cx));
+                    }
                     if !std::mem::take(&mut s.used) {
                         return asked;
                     }
@@ -736,6 +745,8 @@ impl Swarm {
         // What went wrong while the way was lost is over.
         self.problem.clear();
         self.refused.clear();
+        self.learning.again();
+        self.look_at_learned(cx).detach();
         self.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
         (self.world.projects, self.world.automations, self.used) = (projects, automations, true);
         self.world.sort_automations();
@@ -933,6 +944,9 @@ impl Swarm {
                     self.look_for_archived(cx);
                 }
             }
+            if e.learned {
+                self.look_at_learned(cx).detach();
+            }
             if let Some(g) = e.gone {
                 self.world.projects.retain(|p| g.kind != "project" || p.id != g.id);
                 self.world.automations.retain(|a| g.kind != "automation" || a.id != g.id);
@@ -963,11 +977,16 @@ impl Swarm {
         }
         self.ask(cx, move |api| Ok(missing.iter().filter_map(|id| api.session(id).ok()).collect::<Vec<_>>()), |s, got, _| {
             for x in got.unwrap_or_default() {
-                if s.world.session(&x.id).is_none() {
-                    s.world.put(x);
-                }
+                s.put_missing(x);
             }
         });
+    }
+
+    /// What is there can be newer.
+    pub fn put_missing(&mut self, x: Session) {
+        if self.world.session(&x.id).is_none() {
+            self.world.put(x);
+        }
     }
 
     /// Among the newest sessions that were loaded are not all threads. The others come after them, so the start does not wait

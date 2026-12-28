@@ -8,6 +8,7 @@ mod computers;
 mod deliver;
 mod fill;
 mod goals;
+mod learned;
 mod list;
 mod models;
 mod now;
@@ -29,6 +30,7 @@ use crate::world::{UNNAMED, dollars};
 pub use computers::Menu;
 pub use deliver::Form;
 pub use goals::Goals;
+pub use learned::LearnedPage;
 pub use models::{NARROW, Picker};
 pub use now::Thread;
 pub use providers::KeyForm;
@@ -81,7 +83,7 @@ impl App {
             return self.with_sides(div().flex_1().min_w_0().h_full().child(self.talking(seen, space.width, cx)), cx);
         }
         let middle = match self.page {
-            Page::Settings => self.settings(cx),
+            Page::Settings => self.settings(space, cx),
             Page::Usage => self.usage(cx),
             Page::Character => self.character_page(space, cx),
             Page::Automations => self.automations(cx),

@@ -23,6 +23,7 @@ mod heard;
 mod home;
 mod hotkey;
 mod kit;
+mod learned;
 mod louder;
 mod mode;
 mod onboarding;

@@ -558,6 +558,8 @@ pub struct Event {
     pub gone: Option<Gone>,
     pub counts: Option<Counts>,
     pub setting: Option<Setting>,
+    /// What the companion learned has changed. What it is has to be asked for.
+    pub learned: bool,
 }
 
 /// Something the person chose for this Swarm. It is the same in every client.
@@ -743,7 +745,7 @@ impl Api {
         Api::read(self.ask(method, path, body.as_ref())?, path)
     }
 
-    fn read<T: DeserializeOwned>((code, mut r): (u16, BufReader<UnixStream>), path: &str) -> Result<T, String> {
+    pub fn read<T: DeserializeOwned>((code, mut r): (u16, BufReader<UnixStream>), path: &str) -> Result<T, String> {
         let mut text = String::new();
         r.read_to_string(&mut text).map_err(|e| e.to_string())?;
         if code >= 400 {

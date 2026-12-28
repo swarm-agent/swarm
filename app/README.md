@@ -55,6 +55,10 @@ Neither is ever the OK for a risky command, which stands above them in its own c
 **What it looks like** you choose in the settings, under "Companion": one of twelve, or your own with another body, colors, finish, eyes, headwear and hands. Its name is there too, and is not part of what it looks like: Enter keeps it, as after a double click. "Describe one" asks the companion for one.
 Copy gives its text to share, and Paste puts on one that you got. The last ten are kept, to go back.
 
+**What it learned by itself** is in the settings right under "Companion": what Swarm [concluded about you](../docs/companion.md#what-it-learns-by-itself) from what you wrote, each with when, on which computer and in which thread you wrote it. A click on the thread opens it.
+**Correct** makes one a field, where Enter saves. If Swarm refuses the text, it says why and what you typed stays, also if something is learned meanwhile or you open another page. **Forget** takes one off for good. On and Off are above them, with what it has cost and why nothing is learned now, if so.
+It is about the one companion that works, whatever computer you choose below. What you asked to remember is another part, "What Swarm knows about you", and is of each computer.
+
 **Goals** are what you want to get done. The open ones stand above the conversation of the companion: where each stands, what waits for you, and its threads, which a click opens.
 A click on the line above them, such as **1 open goal**, folds them to that line, which then says what waits for you, and another one unfolds them. They stay as you left them, also after a restart. Until you click it, they are folded while nothing waits for you.
 The box to write in is always in sight. Where the window is too low for all of it, what waits above the box comes first and scrolls, and the goals are only their line, without **Hide**, until there is room again.
@@ -713,6 +717,7 @@ environment for agents that work on Swarm has
 | `src/home/character.rs` | the page where you choose what the companion looks like |
 | `src/home/list.rs` | the list of threads: automations, pinned ones, the others, hiding the old ones, and the archive |
 | `src/home/goals.rs` | the goals of all computers above the conversation of the companion, and the form for one |
+| `src/learned.rs`, `src/home/learned.rs` | what the companion learned by itself: getting and changing it, and its part of the settings |
 | `src/home/voice.rs` | who hears and who speaks, in the settings |
 | `src/home/sides.rs` | the panels beside the middle: folding, moving, widening |
 | `src/world.rs` | projects, threads, agents and what was used, on one computer |

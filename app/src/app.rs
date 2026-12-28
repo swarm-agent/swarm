@@ -11,7 +11,7 @@ use crate::character::Character;
 use crate::companion::Companion;
 use crate::computers::Computers;
 use crate::home::sides::{Pull, Side};
-use crate::home::{Above, Form, Goals, KeyForm, Menu, Page, Picker};
+use crate::home::{Above, Form, Goals, KeyForm, LearnedPage, Menu, Page, Picker};
 use crate::kit::*;
 use crate::asked::Asked;
 use crate::mode::Mode;
@@ -82,6 +82,7 @@ pub struct App {
     pub delivering: Option<Form>,
     pub above: Above,
     pub goals: Goals,
+    pub learned: LearnedPage,
     pub questions: Questions,
     /// The old threads are in the list too.
     pub old_threads: bool,
@@ -125,7 +126,7 @@ impl App {
         let companion = Companion::new(theme, cx);
         // Whatever is different here can be different for it too.
         cx.observe_self(|a, cx| a.show_companion(cx)).detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), questions: Questions::default(), old_threads: false, stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), questions: Questions::default(), old_threads: false, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
         let (ways, changes) = ways.unzip();
@@ -182,7 +183,7 @@ impl App {
     /// One more computer.
     pub fn join(&mut self, make: impl FnOnce(&mut Context<Swarm>) -> Swarm, cx: &mut Context<Self>) {
         let on = cx.new(make);
-        on.update(cx, |s, _| (s.shows_old, s.shows_archive) = (self.old_threads, self.page == Page::Archive));
+        on.update(cx, |s, _| (s.shows_old, s.shows_archive, s.learning.shown) = (self.old_threads, self.page == Page::Archive, self.page == Page::Settings));
         self.watch(&on, cx);
         self.all.add(on);
         cx.notify();
@@ -247,6 +248,7 @@ impl App {
         self.aim(cx);
         self.voice_changed(on, cx);
         self.character_changed(cx);
+        self.seek_learned(cx);
         cx.notify();
     }
 
@@ -349,13 +351,20 @@ impl App {
         (self.delivering, self.keying, self.scroll) = (None, None, ScrollHandle::new());
         (self.page, self.picking, self.removing, self.stopping, self.tab, self.copied, self.menu) = (page, None, None, None, None, false, Menu::Closed);
         for on in self.all.iter() {
-            on.update(cx, |s, cx| s.show_archive(page == Page::Archive, cx));
+            on.update(cx, |s, cx| {
+                s.show_archive(page == Page::Archive, cx);
+                s.learning.shown = page == Page::Settings;
+            });
         }
         if matches!(page, Page::Automations | Page::Settings) {
             self.start_with_computer(None, cx);
         }
         if page == Page::Settings {
             self.swarm.update(cx, |s, cx| s.look_at_providers(cx)).detach();
+            self.companion_on(cx).clone().update(cx, |s, cx| {
+                s.learning.problem.clear();
+                s.look_at_learned(cx).detach();
+            });
         }
         if page == Page::Thread {
             window.focus(&self.input.focus_handle(cx));
@@ -485,6 +494,8 @@ impl Render for App {
                     a.close_key(window, cx);
                 } else if a.picking.is_some() {
                     a.close_models(window, cx);
+                } else if a.is_correcting() {
+                    a.close_correction(window, cx);
                 } else if a.goals.form.is_some() && a.in_companion(cx) && !a.is_voiced(cx) {
                     a.close_goal(window, cx);
                 } else if a.hush(cx) || a.escape_voice(cx) {
