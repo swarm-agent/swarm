@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"swarm/internal/afar"
 	"swarm/internal/tools"
@@ -35,6 +36,11 @@ var arrangeTools = []tools.Tool[*bench]{
 		func(ctx context.Context, b *bench, in struct{ Text, Computer string }) (string, error) {
 			return b.search(ctx, in.Text, strings.TrimSpace(in.Computer))
 		}),
+	tools.New("look_back", "Look up what the person did, also years ago: a diary that you made by yourself from what they wrote, each entry with its day and the message that it is from. By words, by time, or both; without either it is the newest. For what exactly was said, read that message, or use search_threads.",
+		`{"type":"object","properties":{"words":{"type":"string","description":"entries with any of them, those with most first; also give other words for the same"},"from":{"type":"string","description":"first day, such as 2026-03-01"},"to":{"type":"string","description":"last day"}},"additionalProperties":false}`,
+		func(ctx context.Context, b *bench, in struct{ Words, From, To string }) (string, error) {
+			return b.lookBack(ctx, in.Words, in.From, in.To)
+		}),
 	tools.New("arrange_threads", "Archive, unarchive, pin or unpin threads in the person's list, whoever began them, also on other computers. Only when the person asks for it. It stops and deletes nothing. A thread that is only old, so that the list leaves it out, comes back with unarchive.",
 		`{"type":"object","properties":{"do":{"type":"string","enum":["archive","unarchive","pin","unpin"]},"threads":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":100,"description":"their IDs"}},"required":["do","threads"],"additionalProperties":false}`,
 		func(ctx context.Context, b *bench, in struct {
@@ -43,6 +49,50 @@ var arrangeTools = []tools.Tool[*bench]{
 		}) (string, error) {
 			return b.arrange(ctx, in.Do, in.Threads)
 		}),
+}
+
+func (b *bench) lookBack(ctx context.Context, words, from, to string) (string, error) {
+	day := func(s string, more int) (int64, error) {
+		if s == "" {
+			return 0, nil
+		}
+		t, err := time.ParseInLocation(time.DateOnly, s, time.Local)
+		if err != nil {
+			return 0, fmt.Errorf("%q is no day such as 2026-03-01", s)
+		}
+		return t.AddDate(0, 0, more).UnixMilli(), nil
+	}
+	first, err := day(from, 0)
+	if err != nil {
+		return "", err
+	}
+	end, err := day(to, 1)
+	if err != nil {
+		return "", err
+	}
+	found, err := b.core.Did(ctx, words, first, end, true)
+	if err != nil {
+		return "", err
+	}
+	var lines []string
+	for _, d := range found.Did {
+		on := ""
+		if d.Computer != "" {
+			b.afield, on = true, " on "+d.Name
+		}
+		put := ""
+		if d.Corrected > 0 {
+			put = ", put right by the person"
+		}
+		lines = append(lines, fmt.Sprintf("%s: %s (message %d of %s%s%s)", time.UnixMilli(d.At).Format(time.DateOnly), d.Text, d.Message, d.Thread, on, put))
+	}
+	if len(lines) == 0 {
+		return "nothing found. search_threads looks through what was said itself", nil
+	}
+	if found.More > 0 {
+		lines = append(lines, fmt.Sprintf("(and %d more)", found.More))
+	}
+	return strings.Join(lines, "\n"), nil
 }
 
 func (b *bench) search(ctx context.Context, text, only string) (string, error) {

@@ -40,24 +40,30 @@ The companion lives in the Swarm on your PC and works from there on every server
 
 ## What it learns by itself
 
-Now and then Swarm goes through what you wrote since the last time and keeps a short list about you: what you are at now, what you do, want and prefer. New things are added, and what is outdated is changed or
-removed, without you asking. You see it in the settings of the app, under "What the companion learned by itself" (and with the [API](api.md#what-it-learned)), each entry with when and where you wrote it, put it right, have it forgotten, or turn it off.
+Swarm reads what you write and keeps two things about you, without you asking:
 
+- **A picture of now**, a few short lines, what matters most first. The companion is told it in each turn. A model writes it, and each time it weighs all of it against your new words: it changes, joins and removes lines.
+- **What you did**, a diary with dates, also of long ago. The companion looks things up in it with `look_back`, by words or by time, and finds what was said itself with `search_threads`. An entry stays until you have it forgotten.
+
+You see the picture in the settings of the app, under "What the companion learned by itself", each line with when and where you wrote it. You can put it right, have it forgotten, or turn all of it off. The diary is only in the [API](api.md#what-it-learned) so far, with the same.
+
+- **How soon.** At once: what you wrote in threads and is not in the picture yet, the companion is told word for word with your next message to it, the newest 20 messages and 600 bytes of each. A server has 3 seconds to say what you wrote there; if it does not, the companion is told so.
+  The picture follows when you have written nothing for two minutes, or after 20 minutes.
+- **Your old messages** are read once, the oldest first, in steps of at most 100 messages or 40,000 bytes, one after the other. Until all are read, the picture stays as it was before, so nothing old passes for now. The same goes for a server that you add later. If you take a server off and add it again, it is not read again.
 - **From what.** Only your own messages, in all threads and to the companion, on this computer and on those that it works for. Not what a thread, an agent, a tool, a file or news said, and not a choice that you
   took, as its words are of who asked. What you write straight to an agent is left out too: its thread writes there the same way, and Swarm keeps no difference. Text that you paste is in your message, and only the model is told to leave it out.
-- **It is not your word.** It is kept apart from what you had it remember, and learning never changes that. If newer words of yours go against one of those notes, the companion is told and asks you. What it learned
+- **A thread that is not about you**, such as one in which another AI writes through the API, can be kept out: the setting `unlearned:` with the ID of the thread, on its own computer. What came from it is forgotten, and nothing in it is read while the setting is on, also not later. If something came from this thread and another one together, all of it goes.
+- **It is not your word.** It is kept apart from what you had it remember, and learning never changes that. If newer words of yours go against one of those notes, the companion sees it and asks you. What it learned
   counts as no answer to a question and as no permission. Swarm refuses it in a message to a thread, a goal, an answer, a [file](files.md) and `remember` if it stands there word for word and you never said it to the companion. Put in other words Swarm
   cannot know it, and only the companion's rules forbid it. `remember` works for the companion only in a turn that you began.
-- **Who gets it.** Only the companion here, with the first step of each turn. No other computer, no thread, no event and no command of an agent. In a turn that [news](#news) began, what came from another computer than the one
+- **Who gets it.** Only the companion here. No other computer, no thread, no event and no command of an agent. In a turn that [news](#news) began, what came from another computer than the one
   that these are about is left out.
-- **Corrected or forgotten** is for good: from then on nothing that you wrote before counts, on no computer, so it cannot come back from the same old words. What you wrote just before that and was not read yet is lost for learning too.
+- **What you put right** holds over all that you wrote before, also to the companion, until you write something newer.
+- **Corrected or forgotten** is for good: from then on nothing that you wrote before counts, on no computer, so it cannot come back from the same old words. What was not read yet is lost for learning too. While your old messages are still being read, that is all the rest of them.
   A provider that keeps the conversation itself begins with a new one. Your messages stay in their threads, and the companion can still read them there.
-- **Keys and passwords.** A message in which Swarm recognises one is not sent to the model at all, and an entry with one is not kept. This finds the usual forms, not every secret.
-- **When.** Only if you wrote something new, once you have paused for five minutes or after half an hour, at most once an hour and eight times a day over all computers. Each run reads one computer, at most 60 messages and 30,000 bytes.
-  The first run for a computer reads only the newest of the last 30 days and does not wait for the hour. Nothing is read twice, also if you take a server off and add it again.
-- **What holds it back:** your stop of the companion, paused automations, a plan that is used up, and no more runs today. What you wrote waits.
-- **On which model.** The one for checks of commands: the setting `checks`, or else the one for tasks, on low effort and without tools. It gets the list, what is remembered, and your messages. Its cost is counted: `swarm usage --by result` has it as `learn`.
-- **How short.** At most 30 entries of 300 bytes; the oldest goes first. What you are at now goes after seven days without a word of it.
+- **Keys and passwords.** A message in which Swarm recognises one is not sent to the model at all, and a line with one is not kept. This finds the usual forms, not every secret.
+- **What holds it back:** your stop of the companion, paused automations, and a plan that is used up. What you wrote waits. After a failure it is tried again five minutes later.
+- **On which model.** The one for checks of commands: the setting `checks`, or else the one for tasks, on low effort and without tools. It gets the picture, the last lines of the diary, what is remembered, and your messages. Its cost is counted: `swarm usage --by result` has it as `learn`.
 - **A server** with an older Swarm is left out until it is updated. If you turn learning off on a server, nothing that you write there is learned.
 
 ## Its name

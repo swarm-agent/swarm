@@ -82,6 +82,7 @@ type Core struct {
 	quiet   map[string]bool   // agents that only wait
 	voices  sync.WaitGroup    // who is heard or spoken to now
 	learned string            // see learn.go; only the writer changes it
+	learnt  learning          // what is in it
 	learns  sync.WaitGroup    // ends when nothing is learned any more
 
 	// Deliver gets something when work went into a branch, or when the delivering of a project
@@ -147,10 +148,8 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 		c.counts.Working = -1 // so that clients that come back hear of them
 		err = c.write(context.Background(), nil, func(t *Tx) (err error) {
 			t.recount = true
-			if c.companion, err = t.makeCompanion(); err != nil {
-				return err
-			}
-			return t.dateNotes()
+			c.companion, err = t.makeCompanion()
+			return err
 		})
 	}
 	if err != nil {
@@ -860,8 +859,6 @@ func (t *Tx) setting(s wire.Setting) error {
 	switch s.Key {
 	case wire.CompanionName:
 		return t.named(s.Value)
-	case remembered:
-		return t.dateNotes()
 	case wire.Learning:
 		return t.turned()
 	}

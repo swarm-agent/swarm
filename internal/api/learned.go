@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	"swarm/internal/core"
 	"swarm/wire"
@@ -15,6 +16,14 @@ func learned(c *core.Core, all func(pattern string, f func(r *http.Request) (any
 			return nil, core.Refuse("%s, not a command of an agent", ownLearned)
 		}
 		return c.Learned(r.Context())
+	})
+	all("GET /v1/learned/did", func(r *http.Request) (any, error) {
+		if byAgent(r.Context()) {
+			return nil, core.Refuse("%s, not a command of an agent", ownLearned)
+		}
+		from, _ := strconv.ParseInt(r.FormValue("from"), 10, 64)
+		to, _ := strconv.ParseInt(r.FormValue("to"), 10, 64)
+		return c.Did(r.Context(), r.FormValue("text"), from, to, false)
 	})
 	all("PATCH /v1/learned/{id}", func(r *http.Request) (any, error) {
 		var in wire.LearnedChange

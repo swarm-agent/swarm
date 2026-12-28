@@ -394,6 +394,9 @@ create table versions(
 	maybe text not null,       -- sessions that can have done it, as JSON
 	primary key(file, n)
 ) without rowid;
+`, `
+-- All that the person wrote is read again from the beginning: see learn.go. Only what they corrected goes into the draft of the new picture.
+update learned set body=json_set(body,'$.draft',json((select json_group_array(json(value)) from json_each(body,'$.items') where value->>'corrected'>0)));
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

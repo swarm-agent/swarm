@@ -144,7 +144,8 @@ func (c *Core) keep(set []wire.Setting, goals []goalRow, questions []questionRow
 		c.bonds = *b
 	}
 	if learned != "" {
-		c.learned = learned
+		c.learned, c.learnt = learned, learning{}
+		json.Unmarshal([]byte(learned), &c.learnt) // Swarm wrote it
 	}
 }
 

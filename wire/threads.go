@@ -2,16 +2,18 @@ package wire
 
 import "strings"
 
-// Archived and Pinned stand before the ID of a thread in the keys of two settings of its Swarm. true is archived or pinned. false
-// is taken out of the archive, so that clients list the thread even if it is old, or no longer pinned.
+// These stand before the ID of a thread in the keys of settings of its Swarm. true is archived or pinned. false
+// is taken out of the archive, so that clients list the thread even if it is old, or no longer pinned. With Unlearned the companion
+// learns nothing about the person from the thread, and what it learned there is forgotten: for one in which somebody else writes in their place.
 const (
-	Archived = "archived:"
-	Pinned   = "pinned:"
+	Archived  = "archived:"
+	Pinned    = "pinned:"
+	Unlearned = "unlearned:"
 )
 
 // Mark says whether a setting is one of these, and whether it is on.
 func (s Setting) Mark() (is, on bool) {
-	return strings.HasPrefix(s.Key, Archived) || strings.HasPrefix(s.Key, Pinned), string(s.Value) == "true"
+	return strings.HasPrefix(s.Key, Archived) || strings.HasPrefix(s.Key, Pinned) || strings.HasPrefix(s.Key, Unlearned), string(s.Value) == "true"
 }
 
 // What can be done with threads in the list of the person.

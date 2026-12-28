@@ -172,7 +172,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		if learned, err = c.Remembered(context.WithoutCancel(ctx)); err != nil {
 			return err
 		}
-		if err := c.unlearn(s); err != nil {
+		if err := c.forgets(s); err != nil {
 			return err
 		}
 	}

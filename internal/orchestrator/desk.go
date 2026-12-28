@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 
 	"swarm/internal/afar"
 	"swarm/internal/core"
@@ -80,6 +81,14 @@ func (d *Desk) Others() (list [][2]string) {
 		}
 	}
 	return
+}
+
+func (d *Desk) Marks() map[string]bool {
+	all := map[string]bool{}
+	for _, c := range d.far.Computers() {
+		maps.Copy(all, c.Marks)
+	}
+	return all
 }
 
 func (d *Desk) Said(ctx context.Context, computer string, in wire.SaidAsked) (wire.Said, error) {

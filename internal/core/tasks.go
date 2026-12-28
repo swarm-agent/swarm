@@ -25,6 +25,8 @@ type Desk interface {
 	Seen() string
 	// Others gives the ID and the name of those that answer now, and Said asks one what the person wrote there: see learn.go.
 	Others() [][2]string
+	// Marks are the settings of threads there: see wire.Archived.
+	Marks() map[string]bool
 	Said(ctx context.Context, computer string, in wire.SaidAsked) (wire.Said, error)
 }
 
