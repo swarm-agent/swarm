@@ -312,6 +312,17 @@ pub fn until(at: i64) -> String {
     format!("{day}{:02}:{:02}", t.tm_hour, t.tm_min)
 }
 
+/// When something was: "14:05" today, and "24 Dec 14:05" on any other day.
+pub fn since(at: i64) -> String {
+    let (day, time) = (clock(at), until(at));
+    if day.1 == clock(crate::state::now()).1 {
+        return time;
+    }
+    let month = day.0[5..7].parse::<usize>().unwrap_or(1);
+    let name = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][month - 1];
+    format!("{} {name} {}", day.0[8..10].trim_start_matches('0'), time.rsplit(' ').next().unwrap_or(""))
+}
+
 /// The time of the person's clock: "2026-12-24 14:00", like Swarm names an hour, and the
 /// moment this day began.
 pub fn clock(at: i64) -> (String, i64) {

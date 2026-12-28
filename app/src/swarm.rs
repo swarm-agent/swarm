@@ -501,6 +501,7 @@ pub struct Message {
     pub failed: String,
     /// The ID of the question that this is the answer to.
     pub answers: String,
+    pub at: i64,
 }
 
 #[derive(Clone, Default, Deserialize)]

@@ -76,7 +76,7 @@ While it is compacted, **Compacting…** stands there. After that a line across 
 
 ## The list of threads
 
-- **Automations** are first: the chats in which an automation was made, whoever began them, as long as it can run again, also while it is paused. All of its runs are in that thread. The page Automations shows how the last one went, and **Open thread** there leads to it.
+- **Automations** are first: the chats in which an automation was made, whoever began them, as long as it can run again, also while it is paused. All of its runs are in that thread, each with the time when it began, and what came of it. The page Automations shows how the last one went, and **Open thread** there leads to it.
 - **Pinned** are those that you pinned: **Pin** and **Unpin** are in the row of a thread while the mouse is there. One with an automation stays above, pinned or not. The Swarm of the thread keeps
   the pin, also an older one, so every client that knows pins has it. While that Swarm does not answer, it cannot be changed.
 - **Threads** are the others, last changed first. A part without any has no heading, and without the first two there is none at all.

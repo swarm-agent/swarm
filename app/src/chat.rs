@@ -13,10 +13,14 @@ use crate::state::{Live, Swarm};
 use crate::swarm::{Call, Message, Shortened};
 use crate::talk::To;
 use crate::text_input::{Copy, Paste, SelectAll};
+use crate::world::since;
 
 pub const COMPOSER_MAX: f32 = 720.;
 /// Rows of threads in the conversation have numbers from here on, and those at the left lower ones.
 const BEGUN: usize = 1_000_000;
+
+/// How the words of Swarm about an automation begin.
+const AUTOMATION: &str = "The automation ";
 
 /// The name of a file. Swarm leaves long inputs out of its live news, so it can be missing.
 fn file(path: &str) -> &str {
@@ -86,6 +90,22 @@ fn asked(text: &str) -> Vec<String> {
         }
     }
     all
+}
+
+/// What Swarm quotes in its words for the Orchestrator.
+fn quoted(text: &str) -> String {
+    text.lines().filter_map(|l| l.strip_prefix('>')).map(str::trim).collect::<Vec<_>>().join("\n")
+}
+
+/// What an automation did. One run follows the other in a thread, for days, so each says when that was.
+fn automated(m: &Message) -> String {
+    let first = m.text.lines().next().unwrap_or("").split(". It started by itself").next().unwrap_or("");
+    if !first.starts_with(AUTOMATION) || m.at == 0 {
+        return first.to_string();
+    }
+    let first = first.trim_end_matches('.');
+    let first = first.strip_suffix("needs the person").map_or(first.to_string(), |f| format!("{f}needs you"));
+    format!("{first} · {}", since(m.at))
 }
 
 /// What the Orchestrator did, in words a person uses. Reading many files is one line.
@@ -281,9 +301,8 @@ impl App {
                     Some((title, End::Failed | End::Stopped)) => small_words(&t, format!("Did not finish: {title}")).text_color(t.err).into_any_element(),
                     // What an automation did, or what it wants done: the lines that are quoted.
                     None => {
-                        let quoted: Vec<_> = m.text.lines().filter_map(|l| l.strip_prefix('>')).map(str::trim).collect();
-                        let first = m.text.lines().next().unwrap_or("").split(". It started by itself").next().unwrap_or("").to_string();
-                        col().gap(px(4.)).child(small_words(&t, first)).when(!quoted.is_empty(), |d| d.child(prose(&t, &quoted.join("\n"), false))).into_any_element()
+                        let (first, quoted) = (automated(m), quoted(&m.text));
+                        col().gap(px(4.)).child(small_words(&t, first)).when(!quoted.is_empty(), |d| d.child(prose(&t, &quoted, false))).into_any_element()
                     }
                 })),
                 "assistant" => {
@@ -334,8 +353,9 @@ impl App {
         } else if s.is_opening() && s.is_up() && s.place.server.is_some() {
             parts.push((Part::Passing, working(&t, "opening", "Opening").into_any_element()));
         }
-        // Of the companion it stands with the message.
-        let said = s.messages.iter().rev().find(|m| m.role == "assistant").is_some_and(|m| m.failed == s.problem);
+        // Of the companion it stands with the message, and of a run of an automation with its end.
+        let said = s.messages.iter().rev().find(|m| m.role == "assistant").is_some_and(|m| m.failed == s.problem)
+            || s.messages.last().is_some_and(|m| m.role == "update" && m.text.starts_with(AUTOMATION) && quoted(&m.text) == s.problem.trim());
         if !s.problem.is_empty() && !said {
             parts.push((Part::Passing, small_words(&t, s.problem.clone()).text_color(t.err).into_any_element()));
         }
