@@ -21,7 +21,7 @@ It works with Chrome and Chromium from version 120 on, on Linux and Mac. A Chrom
 
 - **A window opens** when a thread asks. It shows the computer, the thread and its reason. If you close it, that is no answer: the request waits behind the icon, which shows `?`.
 - **The first time Chrome asks too**, whether Swarm may read and change pages. The plugin gives this right back whenever no thread uses it, and takes it again when you allow one. Chrome can ask again after a restart or a new version of the plugin.
-- **It is for this one thread and its agents.** They see only the tabs that they opened, which are in a group named "Swarm: …". If you take a tab out of the group, it is yours again.
+- **It is for this one thread and its agents.** They see only the tabs that they opened since you allowed it, which are in a group named "Swarm: …". A tab that you put into the group stays yours. If you take a tab out of the group, it is yours again.
 - **One step can need its own OK.** The plugin asks before a form is sent, a file is downloaded, or something is clicked whose name says buy, send, delete and the like, in English and ten other languages. Swarm judges each step as well and can want your OK for more. The window says what would happen, where, and what is in the form.
 - **Passwords, cards and codes** stay yours. Their fields are never read out and never filled in by an agent. Do that yourself in the tab, then let the thread go on. It also does not choose files.
 
@@ -39,7 +39,7 @@ A page on your own computer, your router or another device at home may trust who
 
 While a tab is in use it has a blue edge and a bar with "End". The icon shows `on`; click it and then "End" for the thread. Either ends it at once, also in the middle of a step. What the page had already begun is not taken back.
 
-It also ends when the thread is done, when Chrome closes, after 30 minutes without use, or from the app. The tabs stay, and are yours.
+It also ends when the thread is done, when Chrome closes, after 30 minutes without use, or from the app. The tabs stay, and are yours. Their group is then named "Swarm (ended)". If you allow the same thread again before Chrome closes, it opens its new tabs in that group, if it is still there. The tabs that are in it by then stay yours, and the thread cannot reach them.
 
 ## Removing
 

@@ -3,7 +3,8 @@
 import { guard, listen } from './addresses.js';
 import { say } from './helper.js';
 
-export const state = { threads: {}, leads: [] }; // leads: public names that turned out to lead to this computer or its network
+// leads: public names that turned out to lead to this computer or its network, groups: the tab group that each thread had last
+export const state = { threads: {}, leads: [], groups: {} };
 export const web = { origins: ['http://*/*', 'https://*/*'] };
 const idle = 30 * 60 * 1000;
 
@@ -25,7 +26,7 @@ export async function allow(ask) {
   if (!await chrome.permissions.contains(web)) return false;
   listen(true);
   // lan: addresses here that the person allowed, no: refused ones, lost: why tabs are gone
-  state.threads[ask.key] = { key: ask.key, computer: ask.computer, pc: ask.pc, on: ask.on, thread: ask.thread, title: ask.title, ask: ask.id, group: null, since: Date.now(), used: Date.now(), tabs: {}, lan: [], no: [], lost: {} };
+  state.threads[ask.key] = { key: ask.key, computer: ask.computer, pc: ask.pc, on: ask.on, thread: ask.thread, title: ask.title, ask: ask.id, group: state.groups[ask.key] ?? null, since: Date.now(), used: Date.now(), tabs: {}, lan: [], no: [], lost: {} };
   save();
   changed();
   return true;
@@ -36,6 +37,7 @@ export async function end(key, why) {
   const t = state.threads[key];
   if (!t) return;
   delete state.threads[key];
+  if (t.group !== null) state.groups[key] = t.group; // for when it is allowed again
   over(t, why);
   save();
   changed();

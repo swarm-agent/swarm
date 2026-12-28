@@ -92,8 +92,10 @@
   function read(first) {
     const lines = [];
     let next = first, now = '';
+    const point = '\x01', bare = s => s.replace(/[\x01\s]+/g, ''); // point begins a list item: no text of a page has it
     const flush = () => {
-      const s = now.replace(/\s+/g, ' ').trim();
+      if (!bare(now)) return now = now.includes(point) ? point : ''; // it goes before what comes next in the item
+      const s = now.replace(/\x01[\x01\s]*/g, '- ').replace(/\s+/g, ' ').trim();
       for (let i = 0; i < s.length; i += 4000) lines.push(s.slice(i, i + 4000));
       now = '';
     };
@@ -139,8 +141,10 @@
       if (tag === 'svg') return;
       if (block) flush();
       if (/^h[1-6]$/.test(tag)) now += '#'.repeat(+tag[1]) + ' ';
-      if (tag === 'li') now += '- ';
+      const before = now, count = lines.length;
+      if (tag === 'li') now += point;
       inside(node, faint);
+      if (tag === 'li' && lines.length === count && bare(now) === bare(before)) now = `${before} `; // an empty one
       if (tag === 'td' || tag === 'th') now += ' | ';
       else if (block && style.display !== 'inline-block' && style.display !== 'inline-flex') flush();
     };

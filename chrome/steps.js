@@ -207,8 +207,12 @@ async function tabs(job) {
   return { text: lines.join('\n') || 'No tab is open.' };
 }
 
-// more is why Swarm wants the person's OK, if that is not only what the plugin itself said at the try.
-const more = (s, needs) => s.ask && line(s.ask, 500) !== line(needs.join(' '), 500) ? [line(s.ask, 500)] : [];
+// more is why Swarm wants the person's OK, without what the plugin itself said at the try.
+function more(s, needs) {
+  if (!s.ask) return [];
+  const rest = line(needs.reduce((all, n) => all.replace(n, () => ' '), line(s.ask, 1e5)), 500);
+  return rest || !needs.length ? [rest] : [];
+}
 
 async function travel(job) {
   const { t, s } = job, opens = s.do === 'open', back = !opens && s.text === 'back' && !s.url;
