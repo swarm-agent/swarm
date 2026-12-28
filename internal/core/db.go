@@ -397,6 +397,29 @@ create table versions(
 `, `
 -- All that the person wrote is read again from the beginning: see learn.go. Only what they corrected goes into the draft of the new picture.
 update learned set body=json_set(body,'$.draft',json((select json_group_array(json(value)) from json_each(body,'$.items') where value->>'corrected'>0)));
+`, `
+-- What one session does to a file in one turn is one version. Those from before have no turn, so none of them is replaced.
+alter table versions add column turn text not null default ''; -- in which it came up, if one session made it or can have
+create index versions_hash on versions(hash);
+-- States that a later one of the same turn replaced, but that can have been somebody else's. They are in no list.
+create table aside(
+	file text not null,
+	n integer not null,
+	at integer not null,
+	modified integer not null,
+	size integer not null,
+	hash text not null,
+	maybe text not null,
+	unique(file, n, hash)
+);
+create index aside_hash on aside(hash);
+-- What Swarm is about to write into a file for a session, so that it still knows whose it is if it is killed before it saved the version.
+create table writing(
+	path text primary key,
+	hash text not null,
+	by text not null,
+	turn text not null
+) without rowid;
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

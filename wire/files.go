@@ -8,7 +8,8 @@ type File struct {
 	FileVersion
 }
 
-// FileVersion is a file as it was once.
+// FileVersion is a file as it was once. What one agent did in one turn is one version, so the newest one can still be replaced under
+// its number.
 type FileVersion struct {
 	N        int    `json:"n"`                  // 1 is the oldest
 	At       int64  `json:"at"`                 // when Swarm saw it
@@ -21,6 +22,8 @@ type FileVersion struct {
 	// Maybe has the agents with a command that named the folder while this version came up. Each can have made it, and so can
 	// anybody else.
 	Maybe []Maker `json:"maybe,omitempty"`
+	// Aside is how many states this version replaced that only may have been of the same agent, so they are kept beside it.
+	Aside int `json:"aside,omitempty"`
 }
 
 // Maker is an agent, a thread or the companion.

@@ -227,7 +227,7 @@ func (r reader) Read(b []byte) (int, error) {
 	return r.Reader.Read(b)
 }
 
-// keep saves a content for good, unless it is there already.
+// keep saves a content, unless it is there already.
 func (f *Folder) keep(from io.Reader, size int64) (hash string, n int64, err error) {
 	free, err := run.Room(f.store)
 	if err != nil {
@@ -266,6 +266,15 @@ func syncDir(dir string) error {
 		return err
 	}
 	return errors.Join(d.Sync(), d.Close())
+}
+
+// Drop deletes a content that no version has any more. If that fails, it only takes space.
+func (f *Folder) Drop(hash string) { os.Remove(f.Content(hash)) }
+
+// Hash is what a text is kept under.
+func Hash(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
 }
 
 // Content is the file with a content that was kept.

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"mime"
 	"net/http"
 	"path/filepath"
@@ -41,7 +42,14 @@ func files(c *core.Core, m *http.ServeMux, on func(pattern string, f func(r *htt
 			reply(w, nil, bad{err})
 			return
 		}
-		name, v, content, err := c.FileContent(r.Context(), r.PathValue("id"), n)
+		aside := int64(0)
+		if a := r.URL.Query().Get("aside"); a != "" {
+			if aside, err = strconv.ParseInt(a, 10, 64); err != nil || aside < 1 {
+				reply(w, nil, bad{fmt.Errorf("aside is a number from 1, not %q", a)})
+				return
+			}
+		}
+		name, v, stays, content, err := c.FileContent(r.Context(), r.PathValue("id"), n, aside)
 		if err != nil {
 			reply(w, nil, err)
 			return
@@ -57,7 +65,10 @@ func files(c *core.Core, m *http.ServeMux, on func(pattern string, f func(r *htt
 		h.Set("Content-Security-Policy", "sandbox") // a page can be from anybody
 		h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 		h.Set("ETag", `"`+v.Hash+`"`)
-		h.Set("Cache-Control", "private, max-age=31536000, immutable")
+		h.Set("Cache-Control", "private, no-cache") // ask each time: the ETag says whether it is still the same
+		if stays {
+			h.Set("Cache-Control", "private, max-age=31536000, immutable")
+		}
 		http.ServeContent(w, r, "", time.Time{}, content)
 	})
 }

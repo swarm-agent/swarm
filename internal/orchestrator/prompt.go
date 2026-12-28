@@ -60,7 +60,7 @@ Nothing is set up yet, and the person may see Swarm for the first time. They wan
 // shelf is about the folder for files, for chats and the companion.
 const shelf = `
 Files
-- What is to last beyond a chat, such as a report, a plan or a page for the person, can be a file below %s. It is the one place where you write files yourself, with write and edit, and agents know it too. They are ordinary files, and Swarm keeps every version by itself.
+- What is to last beyond a chat, such as a report, a plan or a page for the person, can be a file below %s. It is the one place where you write files yourself, with write and edit, and agents know it too. They are ordinary files, and Swarm keeps earlier versions by itself: what you do to a file in one turn becomes one.
 - Tag plan.md with words in the file plan.md.tags beside it, such as: shop report. Never write a password, key or token there.
 `
 

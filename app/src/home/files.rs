@@ -347,12 +347,14 @@ impl App {
                 .children(open)
         });
         let perhaps = v.list.iter().any(|x| x.by.is_none() && !x.maybe.is_empty());
+        let aside: Vec<_> = v.list.iter().filter(|x| x.aside > 0).map(|x| format!("{} in version {}", x.aside, x.n)).collect();
         let on = on.clone();
         col()
             .gap(px(5.))
             .child(place)
             .children(lines.collect::<Vec<_>>())
             .when(perhaps, |d| d.child(small_words(&t, "“Perhaps” is only that an agent had a command running that names the folder. It can also have been you or somebody else.")))
+            .when(!aside.is_empty(), |d| d.child(small_words(&t, format!("An agent changed it again in the same turn, but these states can have been yours too, so Swarm keeps them: {}. docs/files.md says how to get them.", aside.join(", ")))))
             .when(v.reading && v.list.is_empty(), |d| d.child(small(&t, "Reading its versions…")))
             .when(!v.failed.is_empty(), |d| d.child(small_words(&t, format!("Its versions could not be read: {}", v.failed)).text_color(t.err)))
             .when(v.has_more() || !v.failed.is_empty(), |d| {
@@ -395,7 +397,7 @@ impl App {
                 return opening::open(&opening::inside(&folder, &file.path)?);
             }
             let api = api.ok_or("There is no way to it now.")?;
-            let copy = opening::copy(&format!("{there}-{}-{n}", file.id), &opening::copy_name(&file.path, &name), |to| api.content(&file.id, &v, to))?;
+            let copy = opening::copy(&format!("{there}-{}-{n}-{:.12}", file.id, v.hash), &opening::copy_name(&file.path, &name), |to| api.content(&file.id, &v, to))?;
             opening::open(&copy)
         };
         let computer = self.all.there(on, cx);

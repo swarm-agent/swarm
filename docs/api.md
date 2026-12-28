@@ -602,7 +602,7 @@ Commands of agents can neither follow with `draws=true` nor answer. Nothing but 
 
 ## Files
 
-Agents and chats keep files in one folder, and Swarm keeps every version: [files.md](files.md) says how. There is no request that changes a file: whoever wants to writes into the `folder`.
+Agents and chats keep files in one folder, and Swarm keeps earlier versions: [files.md](files.md) says how. There is no request that changes a file: whoever wants to writes into the `folder`.
 
     GET /v1/files?tag=shop&tag=report
     {"seq": 812, "folder": "/home/me/.swarm/files", "tags": [{"tag": "report", "files": 3}, {"tag": "shop", "files": 5}],
@@ -612,9 +612,11 @@ Agents and chats keep files in one folder, and Swarm keeps every version: [files
 | --- | --- |
 | `GET /v1/files?tag=&deleted=true&limit=100` | the files, those that changed last first, at most 1,000. With several `tag` a file has to have all of them. With `deleted=true` those that were deleted come too. For the next page give the `at` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
 | `GET /v1/files/{id}?before=&limit=100` | `{file, versions}`: one file and its versions, the newest first. For older ones give the lowest `n` so far as `before` |
-| `GET /v1/files/{id}/versions/{n}` | the content of a version, as it is and not as JSON, also parts of it with `Range`. It never changes, so a client can keep it. 404 for a version with `deleted` |
+| `GET /v1/files/{id}/versions/{n}` | the content of a version, as it is and not as JSON, also parts of it with `Range`. That of the newest version can change, and `Cache-Control` says so: ask again with its `ETag`. The others never change, so a client can keep them. 404 for a version with `deleted`. With `?aside=1` up to its `aside` it is a state that is kept beside the version, the oldest first |
 
 - **A file** has its newest version in it: `n` is the number of that, and also how many there are. The `id` stays with the path, also after the file was deleted and came back.
+- **The newest version can be replaced** under its `n`, with another `hash`, `size`, `at`, `by` or `maybe`, as what one agent does in a turn is [one version](files.md#one-turn-is-one-version). So do not take the same `n` for the same content, and read the newest again after an event.
+- **`aside`** is how many states a version replaced that can have been somebody else's. They are kept, and no list has them. Say so.
 - **`tags`** of the list are all that there are, whatever `tag` says. They count deleted files only with `deleted=true`.
 - **When.** `at` is when Swarm saw the version, and `modified` when it was changed by what the file itself says. Show `modified` if it is there: after a time in which Swarm was off, `at` is only when it started.
 - **Who.** `by` is certain. `maybe` is a list of agents that can have done it: say "perhaps", never that they did. Without both nobody knows, so do not say that it was the person. `title` is what the session is called now.

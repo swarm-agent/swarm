@@ -14,6 +14,7 @@ import (
 
 	. "swarm/bench/kit"
 	"swarm/client"
+	files_ "swarm/internal/files"
 	"swarm/internal/provider"
 	"swarm/internal/provider/script"
 	"swarm/wire"
@@ -97,6 +98,8 @@ func files() {
 		Wrong("a file of its command is by %+v, maybe %+v", a.By, a.Maybe)
 	}
 
+	w.turns(at)
+
 	// The person, in place and as editors do. Nobody is named.
 	put(at("plans/shop.md"), "three\n")
 	if f = w.has("plans/shop.md", 3, "three\n"); f.By != nil || f.Maybe != nil {
@@ -107,8 +110,8 @@ func files() {
 	w.has("plans/shop.md", 4, "four\n")
 	put(at("plans/shop.md"), "one\n")
 	w.has("plans/shop.md", 5, "one\n")
-	if n := len(Must(filepath.Glob(filepath.Join(w.Dir, "versions/*/*")))); n != 10 { // one, two, three, four, both tags, tea, agent, RISKY, README
-		Wrong("%d contents are kept, not 10", n)
+	if n := len(Must(filepath.Glob(filepath.Join(w.Dir, "versions/*/*")))); n != 17 { // one, two, three, four, both tags, tea, agent, RISKY, README, and 7 of turns
+		Wrong("%d contents are kept, not 17", n)
 	}
 	Must(0, os.Remove(at("plans/shop.md")))
 	w.until("a deleted file is no longer listed", func() bool { return len(Must(w.C.Files(bg, wire.FilesQuery{Tags: []string{"shop"}})).Files) == 0 })
@@ -153,6 +156,71 @@ func files() {
 		Wrong("clients heard of %d files, and %d are listed; %s", len(heard), len(list.Files), list.Wrong)
 	}
 	w.filesAfar(deep.ID)
+}
+
+// turns has an agent that changes a file many times in one turn, by its tools and by commands. Somebody changes it in between, and
+// Swarm is killed.
+func (w *world) turns(at func(string) string) {
+	const page = "pages/a.md"
+	edit := func(old, new string) provider.Call {
+		return call("edit", in{"path": at(page), "old": old, "new": new})
+	}
+	put(at(page), "before\n")
+	id := w.has(page, 1, "before\n").ID
+	var many []provider.Call
+	for i := range 19 {
+		many = append(many, edit(fmt.Sprintf("text %d.", i), fmt.Sprintf("text %d.", i+1)))
+	}
+	pause := []provider.Call{call("bash", in{"command": "sleep 3"})}
+	task := Must(w.C.StartTask(bg, wire.NewTask{Project: "Shop", Title: "Change a page", Model: model, Brief: script.Calls(
+		[]provider.Call{call("write", in{"path": at(page), "text": "text 0.\n"})}, many, pause,
+		[]provider.Call{edit("text 19", "text 20")},
+		[]provider.Call{call("bash", in{"command": "cd $SWARM_FILES/pages; echo c1 >> a.md; sleep 1; echo c2 >> a.md"})},
+		[]provider.Call{edit("text 20", "text 21")}, pause,
+		[]provider.Call{edit("by hand", "by hand and agent")})}))
+	now := func(what, want string) (f wire.File) {
+		w.until(what, func() bool {
+			for _, x := range Must(w.C.Files(bg, wire.FilesQuery{})).Files {
+				if x.ID == id {
+					f = x
+				}
+			}
+			return f.Hash == files_.Hash(want)
+		})
+		return
+	}
+	by := func(v wire.FileVersion) bool { return v.By != nil && v.By.Session == task.ID && v.Maybe == nil }
+	if f := now("many edits are there", "text 19.\n"); f.N != 2 || !by(f.FileVersion) || f.Aside != 0 {
+		Wrong("after many edits the page is %+v", f)
+	}
+	w.End(syscall.SIGKILL)
+	w.Start()
+	if f := now("the agent went on after commands", "text 21.\nc1\nc2\n"); f.N != 2 || !by(f.FileVersion) || f.Aside != 2 {
+		Wrong("after commands the page is %+v", f)
+	}
+	for i, want := range []string{"text 20.\nc1\n", "text 20.\nc1\nc2\n"} {
+		r := Must(w.C.FileAside(bg, id, 2, i+1))
+		if got := string(Must(io.ReadAll(r))); got != want {
+			Wrong("state %d beside the page is %q", i+1, got)
+		}
+		r.Close()
+	}
+	put(at(page), "by hand\n")
+	if s := w.wait(task.ID); s.Status != wire.Idle {
+		Wrong("the agent ended as %+v", s)
+	}
+	Must(w.C.Send(bg, task.ID, "", script.Calls([]provider.Call{edit("hand", "hands"), edit("hands", "both hands")})))
+	w.wait(task.ID)
+	w.has(page, 5, "by both hands and agent\n")
+	v := w.versions(id)
+	if len(v) != 5 || !by(v[0]) || !by(v[1]) || v[2].By != nil || v[2].Maybe != nil || !by(v[3]) || v[4].By != nil {
+		Wrong("the versions of the page are %+v", v)
+	}
+	for i, want := range []string{"by hand and agent\n", "by hand\n", "text 21.\nc1\nc2\n", "before\n"} {
+		if got := w.content(id, 4-i); got != want {
+			Wrong("version %d of the page is %q", 4-i, got)
+		}
+	}
 }
 
 // has waits until a file has this version, and looks at what is in it.

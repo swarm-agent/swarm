@@ -287,7 +287,7 @@ Changes show by themselves. Nothing can be changed, deleted or restored here: th
 - **A click opens the file** with the program that this PC has for that kind. The app shows no content itself, and below the file it says which program it was, or why none.
   - On this PC that is the file itself, so what you change and save there is the next version.
   - From a server it is a copy, named such as "plan (copy from box).md".
-- **The versions** open with the button at the right: when each one came up, its size and who made it. **By** is certain. **Perhaps** is only that an agent had a command running that names the folder, and **Not known by whom** means that Swarm does not know. The same goes for a deletion.
+- **The versions** open with the button at the right: when each one came up, its size and who made it. **By** is certain. **Perhaps** is only that an agent had a command running that names the folder, and **Not known by whom** means that Swarm does not know. The same goes for a deletion. What an agent does in one turn is [one version](../docs/files.md#one-turn-is-one-version), which changes here while it works. If it replaced states that can have been yours, a line says that they are kept.
 - **Open old version** gives a copy named such as "plan (old version 3 of 5).md", and the page says that it is not the file as it is now. A click on a deleted file shows its versions.
 - **Copies can only be read**, so nobody edits one by mistake. They are in `~/.cache/swarm-app/opened`, where only you can look. Those older than a week go when the next one is made.
 - **The folder** on this PC opens at the top of the page, and that of a file among its versions. For a server the path is there, to copy.

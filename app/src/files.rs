@@ -37,12 +37,16 @@ pub struct Version {
     pub at: i64,
     pub modified: i64,
     pub size: u64,
+    /// Of the content. That of the newest version can still change.
+    pub hash: String,
     /// The file was deleted then, so there is no content.
     pub deleted: bool,
     /// Who made it. That is certain.
     pub by: Option<Maker>,
     /// Agents that can have made it, or somebody else.
     pub maybe: Vec<Maker>,
+    /// States that it replaced, but that can have been somebody else's. Swarm keeps them.
+    pub aside: usize,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -81,6 +85,8 @@ pub struct Versions {
     pub list: Vec<Version>,
     pub reading: bool,
     pub failed: String,
+    /// How often the newest ones were asked for. An answer that comes late has an old state of the newest.
+    asked: u64,
 }
 
 impl Versions {
@@ -267,7 +273,7 @@ impl Swarm {
     /// Shows the versions of a file, or hides them if they are shown.
     pub fn show_versions(&mut self, id: &str, cx: &mut Context<Self>) {
         let id = if self.files.versions.id == id { "" } else { id };
-        self.files.versions = Versions { id: id.into(), ..Versions::default() };
+        self.files.versions = Versions { id: id.into(), asked: self.files.versions.asked, ..Versions::default() };
         if !id.is_empty() {
             self.read_versions(false, cx);
         }
@@ -281,9 +287,11 @@ impl Swarm {
         (v.reading, v.failed) = (true, String::new());
         let id = v.id.clone();
         let asked = id.clone();
+        v.asked += !older as u64;
+        let nth = v.asked;
         self.asked(cx, move |api| api.versions(&asked, before), move |s, got, _| {
             let v = &mut s.files.versions;
-            if v.id != id {
+            if v.id != id || !older && v.asked != nth {
                 return;
             }
             v.reading = false;

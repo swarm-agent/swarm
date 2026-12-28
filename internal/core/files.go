@@ -48,6 +48,8 @@ type fileRow struct {
 	At, Modified, Size int64
 	Maybe              []string // sessions
 	Stamp              string
+	Turn               string   // in which it came up; empty: no later state replaces it
+	Aside              int      // states in between that are kept beside it
 	Tags               []string // that it says, if it is one for tags
 }
 
@@ -74,7 +76,8 @@ type shelf struct {
 	mu      sync.Mutex // whoever saves versions
 	known   map[string]fileRow
 	missing map[string]away
-	uses    map[string]int // by session: commands that run and name the folder
+	uses    map[string]using   // by session
+	writing map[string]writing // by path: what is not saved yet
 	wrong   string
 }
 
@@ -82,6 +85,24 @@ type shelf struct {
 type away struct {
 	since time.Time
 	maybe []string
+	turn  string
+}
+
+// using is a session with commands that run now and name the folder.
+type using struct {
+	commands int
+	turn     string // of the last one
+}
+
+// writing is what Swarm writes into a file for a session.
+type writing struct{ hash, by, turn string }
+
+// turn names what a session works on now, from the moment it began, or last ended a turn, until it ends this one. It is the same
+// after Swarm was killed in between, and while messages come that it reads on the way.
+func (c *Core) turn(session string) (turn string, err error) {
+	err = c.r.QueryRow(`select id||' '||since||' '||coalesce((select step from messages where session=s.id and role='assistant' and calls='' order by n desc limit 1),0)
+		from sessions s where id=?`, session).Scan(&turn)
+	return
 }
 
 func (c *Core) openShelf(dir string) error {
@@ -90,10 +111,10 @@ func (c *Core) openShelf(dir string) error {
 		return err
 	}
 	s := &shelf{Folder: f, asks: make(chan chan struct{}), wake: make(chan struct{}, 1), dirty: map[string]bool{}, all: true,
-		known: map[string]fileRow{}, missing: map[string]away{}, uses: map[string]int{}}
+		known: map[string]fileRow{}, missing: map[string]away{}, uses: map[string]using{}, writing: map[string]writing{}}
 	s.ctx, s.end = context.WithCancel(context.Background())
 	c.shelf = s
-	rows, err := c.r.Query("select f.id,f.path,f.stamp,f.tags,v.n,v.at,v.modified,v.size,v.hash,v.by,v.maybe from files f join versions v on v.file=f.id and v.n=f.n")
+	rows, err := c.r.Query("select f.id,f.path,f.stamp,f.tags,v.n,v.at,v.modified,v.size,v.hash,v.by,v.maybe,v.turn," + asideCount + " from files f join versions v on v.file=f.id and v.n=f.n")
 	if err != nil {
 		return err
 	}
@@ -101,7 +122,7 @@ func (c *Core) openShelf(dir string) error {
 	for rows.Next() {
 		var r fileRow
 		var tags, maybe string
-		if err := rows.Scan(&r.ID, &r.Path, &r.Stamp, &tags, &r.N, &r.At, &r.Modified, &r.Size, &r.Hash, &r.By, &maybe); err != nil {
+		if err := rows.Scan(&r.ID, &r.Path, &r.Stamp, &tags, &r.N, &r.At, &r.Modified, &r.Size, &r.Hash, &r.By, &maybe, &r.Turn, &r.Aside); err != nil {
 			return err
 		}
 		if err := errors.Join(json.Unmarshal([]byte(tags), &r.Tags), json.Unmarshal([]byte(maybe), &r.Maybe)); err != nil {
@@ -109,7 +130,23 @@ func (c *Core) openShelf(dir string) error {
 		}
 		s.known[r.Path] = r
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	left, err := c.r.Query("select path,hash,by,turn from writing")
+	if err != nil {
+		return err
+	}
+	defer left.Close()
+	for left.Next() {
+		var p string
+		var w writing
+		if err := left.Scan(&p, &w.hash, &w.by, &w.turn); err != nil {
+			return err
+		}
+		s.writing[p] = w
+	}
+	return left.Err()
 }
 
 func (s *shelf) close() {
@@ -183,6 +220,7 @@ type change struct {
 	files.Taken
 	by    string
 	maybe []string
+	turn  string // of the one session that made it or can have
 }
 
 // lookAtFiles keeps what changed. If it has to look again before something happens, it says when.
@@ -245,7 +283,12 @@ func (c *Core) lookAtFiles() (again time.Duration) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		now := slices.DeleteFunc(changes, func(ch change) bool {
-			newer := s.known[ch.path].N != known[ch.path].N // Swarm wrote there since
+			is, was := s.known[ch.path], known[ch.path]
+			newer := is.N != was.N || is.Hash != was.Hash || is.Stamp != was.Stamp // Swarm wrote there since
+			if !newer && ch.Hash != "" {
+				_, err := os.Stat(s.Content(ch.Hash)) // it can have been that of a state that was replaced since
+				newer = err != nil
+			}
 			if newer {
 				s.changed(ch.path)
 			}
@@ -253,7 +296,7 @@ func (c *Core) lookAtFiles() (again time.Duration) {
 		})
 		for i := range now {
 			if now[i].Hash != "" {
-				now[i].maybe = s.users()
+				s.whose(&now[i])
 			}
 		}
 		if err := c.saveFiles(now); err != nil && !errors.Is(err, ErrClosed) {
@@ -268,7 +311,8 @@ func (c *Core) lookAtFiles() (again time.Duration) {
 			s.mu.Lock()
 			m, was := s.missing[p]
 			if !was {
-				m = away{time.Now(), s.users()}
+				m.since = time.Now()
+				m.maybe, m.turn = s.users()
 			}
 			if k := s.known[p]; k.Hash == "" {
 				delete(s.missing, p)
@@ -277,7 +321,7 @@ func (c *Core) lookAtFiles() (again time.Duration) {
 				later(goneAfter - age + time.Millisecond)
 			} else {
 				delete(s.missing, p)
-				changes = append(changes, change{path: p, maybe: m.maybe})
+				changes = append(changes, change{path: p, maybe: m.maybe, turn: m.turn})
 			}
 			s.mu.Unlock()
 			return
@@ -324,14 +368,47 @@ func (c *Core) lookAtFiles() (again time.Duration) {
 		s.wrong = wrong.Error()
 	case all:
 		s.wrong = ""
+		if again == 0 && len(s.writing) > 0 { // it was killed before it wrote them
+			var drop []string
+			if err := c.write(context.Background(), nil, func(t *Tx) (err error) {
+				hashes := map[string]bool{}
+				for _, w := range s.writing {
+					hashes[w.hash] = true
+				}
+				if drop, err = unused(t, hashes); err == nil {
+					_, err = t.exec("delete from writing")
+				}
+				return err
+			}); err == nil {
+				clear(s.writing)
+				for _, h := range drop {
+					s.Drop(h)
+				}
+			}
+		}
 	}
 	return again
 }
 
-// users are the sessions with a command that runs now and names the folder.
-func (s *shelf) users() []string { return slices.Sorted(maps.Keys(s.uses)) } // mu is held
+// users are the sessions with a command that runs now and names the folder. If it is only one, turn is what it works on.
+func (s *shelf) users() (all []string, turn string) { // mu is held
+	if all = slices.Sorted(maps.Keys(s.uses)); len(all) == 1 {
+		turn = s.uses[all[0]].turn
+	}
+	return
+}
 
-// saveFiles makes versions of what changed, one after the other. What has the content that is known already is none.
+// whose says who made a change that Swarm found, or can have.
+func (s *shelf) whose(ch *change) { // mu is held
+	if w, ok := s.writing[ch.path]; ok && w.hash == ch.Hash {
+		ch.by, ch.turn = w.by, w.turn
+	} else {
+		ch.maybe, ch.turn = s.users()
+	}
+}
+
+// saveFiles makes versions of what changed, one after the other. What has the content that is known already is none, and what the
+// newest version was made in the same turn as replaces that.
 func (c *Core) saveFiles(changes []change) error { // mu of the shelf is held
 	s := c.shelf
 	next := map[string]fileRow{}
@@ -342,8 +419,16 @@ func (c *Core) saveFiles(changes []change) error { // mu of the shelf is held
 		r, ok := s.known[p]
 		return r, ok
 	}
-	var rows []fileRow // the new versions
+	type save struct {
+		fileRow
+		was *fileRow // that it replaces
+	}
+	var rows []save
+	var wrote []string // by Swarm itself
 	for _, ch := range changes {
+		if ch.by != "" {
+			wrote = append(wrote, ch.path)
+		}
 		r, there := now(ch.path)
 		if ch.Hash == r.Hash {
 			if there && ch.Hash != "" && ch.Stamp != r.Stamp {
@@ -355,7 +440,13 @@ func (c *Core) saveFiles(changes []change) error { // mu of the shelf is held
 		if !there {
 			r = fileRow{ID: newID("f"), Path: ch.path}
 		}
-		r.N++
+		var was *fileRow
+		if ch.turn != "" && ch.turn == r.Turn {
+			last := r
+			was = &last
+		} else {
+			r.N, r.Aside, r.Turn = r.N+1, 0, ch.turn
+		}
 		r.Hash, r.Size, r.Modified, r.Stamp, r.By, r.Maybe, r.Tags = ch.Hash, ch.Size, ch.Modified, ch.Stamp, ch.by, ch.maybe, nil
 		if _, is := r.tagged(); is && r.Hash != "" {
 			if text, err := os.ReadFile(s.Content(r.Hash)); err != nil {
@@ -365,29 +456,54 @@ func (c *Core) saveFiles(changes []change) error { // mu of the shelf is held
 			}
 		}
 		next[ch.path] = r
-		rows = append(rows, r)
+		rows = append(rows, save{r, was})
 	}
-	if len(next) == 0 {
+	if len(next) == 0 && len(wrote) == 0 {
 		return nil
 	}
+	var drop []string
 	err := c.write(context.Background(), nil, func(t *Tx) error {
-		tell := map[string]bool{}
+		tell, gone := map[string]bool{}, map[string]bool{}
 		for _, r := range rows {
 			maybe, err := json.Marshal(r.Maybe)
 			if err != nil {
 				return err
 			}
-			if _, err := t.exec("insert into versions(file,n,at,modified,size,hash,by,maybe) values(?,?,?,?,?,?,?,?)", r.ID, r.N, t.now, r.Modified, r.Size, r.Hash, r.By, string(maybe)); err != nil {
+			if _, err := t.exec("insert into versions(file,n,at,modified,size,hash,by,maybe,turn) values(?,?,?,?,?,?,?,?,?) on conflict(file,n) do update set at=excluded.at, modified=excluded.modified, size=excluded.size, hash=excluded.hash, by=excluded.by, maybe=excluded.maybe", r.ID, r.N, t.now, r.Modified, r.Size, r.Hash, r.By, string(maybe), r.Turn); err != nil {
 				return err
+			}
+			last := next[r.Path]
+			last.At = t.now
+			if was := r.was; was != nil && was.Hash != "" && was.By != "" {
+				gone[was.Hash] = true
+			} else if was != nil && was.Hash != "" { // it can have been the person's
+				maybe, err := json.Marshal(was.Maybe)
+				if err != nil {
+					return err
+				}
+				if _, err := t.exec("insert or ignore into aside(file,n,at,modified,size,hash,maybe) select ?1,?2,?3,?4,?5,?6,?7 where not exists(select 1 from versions where file=?1 and hash=?6)",
+					was.ID, was.N, cmp.Or(was.At, t.now), was.Modified, was.Size, was.Hash, string(maybe)); err != nil {
+					return err
+				}
+				if err := t.row("select count(*) from aside where file=? and n=?", was.ID, was.N).Scan(&last.Aside); err != nil {
+					return err
+				}
 			}
 			about, is := r.tagged()
 			if !is {
 				about = r.Path
 			}
 			tell[about] = true
-			last := next[r.Path]
-			last.At = t.now
 			next[r.Path] = last
+		}
+		var err error
+		if drop, err = unused(t, gone); err != nil {
+			return err
+		}
+		for _, p := range wrote {
+			if _, err := t.exec("delete from writing where path=?", p); err != nil {
+				return err
+			}
 		}
 		for _, r := range next {
 			tags, err := json.Marshal(r.Tags)
@@ -416,8 +532,28 @@ func (c *Core) saveFiles(changes []change) error { // mu of the shelf is held
 	})
 	if err == nil {
 		maps.Copy(s.known, next)
+		for _, p := range wrote {
+			delete(s.writing, p)
+		}
+		for _, h := range drop { // what is read at the same time is looked at again: see lookAtFiles
+			s.Drop(h)
+		}
 	}
 	return err
+}
+
+// unused gives those contents that no version has, nor what is kept beside one.
+func unused(t *Tx, hashes map[string]bool) (none []string, err error) {
+	for h := range hashes {
+		var used bool
+		if err := t.row("select exists(select 1 from versions where hash=?1) or exists(select 1 from aside where hash=?1)", h).Scan(&used); err != nil {
+			return nil, err
+		}
+		if !used {
+			none = append(none, h)
+		}
+	}
+	return none, nil
 }
 
 // tagsIn reads the tags in a text: words, with spaces, commas or lines between them.
@@ -473,7 +609,7 @@ func makers(db asker, rows ...fileRow) (map[string]wire.Maker, error) {
 }
 
 func (f fileRow) version(who map[string]wire.Maker) wire.FileVersion {
-	v := wire.FileVersion{N: f.N, At: f.At, Modified: f.Modified, Size: f.Size, Hash: f.Hash, Deleted: f.Hash == ""}
+	v := wire.FileVersion{N: f.N, At: f.At, Modified: f.Modified, Size: f.Size, Hash: f.Hash, Deleted: f.Hash == "", Aside: f.Aside}
 	if m, ok := who[f.By]; ok {
 		v.By = &m
 	}
@@ -551,11 +687,14 @@ func (c *Core) file(id string) (r fileRow, get func(p string) (fileRow, bool), e
 	return r, nil, notThere{fmt.Errorf("there is no file %s", id)}
 }
 
-const versionCols = "select n,at,modified,size,hash,by,maybe from versions where file=?"
+const (
+	asideCount  = "(select count(*) from aside a where a.file=v.file and a.n=v.n)"
+	versionCols = "select n,at,modified,size,hash,by,maybe," + asideCount + " from versions v where file=?"
+)
 
 func scanVersion(row scanner) (r fileRow, err error) {
 	var maybe string
-	if err = row.Scan(&r.N, &r.At, &r.Modified, &r.Size, &r.Hash, &r.By, &maybe); err == nil {
+	if err = row.Scan(&r.N, &r.At, &r.Modified, &r.Size, &r.Hash, &r.By, &maybe, &r.Aside); err == nil {
 		err = json.Unmarshal([]byte(maybe), &r.Maybe)
 	}
 	return
@@ -594,24 +733,37 @@ func (c *Core) FileVersions(ctx context.Context, id string, before int64, limit 
 	return out, nil
 }
 
-// FileContent opens a version of a file. It is a copy that nobody changes.
-func (c *Core) FileContent(ctx context.Context, id string, n int64) (name string, v wire.FileVersion, content *os.File, err error) {
+// FileContent opens a version of a file, or with aside, from 1, a state in between that is kept beside it. stays says that this
+// content never changes: that of the newest version can.
+func (c *Core) FileContent(ctx context.Context, id string, n, aside int64) (name string, v wire.FileVersion, stays bool, content *os.File, err error) {
 	f, _, err := c.file(id)
 	if err != nil {
-		return "", v, nil, err
+		return "", v, false, nil, err
 	}
-	r, err := scanVersion(c.r.QueryRowContext(ctx, versionCols+" and n=?", id, n))
-	if errors.Is(err, sql.ErrNoRows) || err == nil && r.Hash == "" {
-		err = notThere{fmt.Errorf("%s has no content under the number %d", f.Path, n)}
+	stays = aside > 0 || n < int64(f.N)
+	last := ""
+	for {
+		row := c.r.QueryRowContext(ctx, versionCols+" and n=?", id, n)
+		if aside > 0 {
+			row = c.r.QueryRowContext(ctx, "select n,at,modified,size,hash,'',maybe,0 from aside where file=? and n=? order by rowid limit 1 offset ?", id, n, aside-1)
+		}
+		r, err := scanVersion(row)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && r.Hash == "" {
+			err = notThere{fmt.Errorf("%s has no content under the number %d", f.Path, n)}
+		}
+		if err != nil {
+			return "", v, false, nil, err
+		}
+		content, err = os.Open(c.shelf.Content(r.Hash))
+		if errors.Is(err, fs.ErrNotExist) {
+			if r.Hash != last { // it can have been replaced in this moment
+				last = r.Hash
+				continue
+			}
+			err = notThere{fmt.Errorf("version %d of %s is no longer on the disk: somebody else than Swarm deleted it", n, f.Path)}
+		}
+		return path.Base(f.Path), r.version(nil), stays, content, err
 	}
-	if err != nil {
-		return "", v, nil, err
-	}
-	content, err = os.Open(c.shelf.Content(r.Hash))
-	if errors.Is(err, fs.ErrNotExist) {
-		err = notThere{fmt.Errorf("version %d of %s is no longer on the disk: somebody else than Swarm deleted it", n, f.Path)}
-	}
-	return path.Base(f.Path), r.version(nil), content, err
 }
 
 // checkFiles finds versions whose content is not whole.
@@ -620,7 +772,7 @@ func checkFiles(dir string, r *sql.DB) (bad []string, err error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.Query("select distinct hash,size from versions where hash<>''")
+	rows, err := r.Query("select hash,size from versions where hash<>'' union select hash,size from aside")
 	if err != nil {
 		return nil, err
 	}
@@ -705,21 +857,37 @@ func (s *Shelf) Write(p, text string) error {
 	f := s.c.shelf
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var changes []change
-	// What somebody else wrote and Swarm has not seen yet is a version of its own.
-	if i, err := f.Look(p); err == nil && files.Stamp(i) != f.known[p].Stamp {
-		t, err := f.Take(f.ctx, p)
-		if err != nil {
-			return fmt.Errorf("nothing was written, because what is in %s now could not be kept: %w", p, err)
-		}
-		changes = append(changes, change{path: p, Taken: t, maybe: f.users()})
-	}
-	t, err := f.Folder.Write(p, text)
+	turn, err := s.c.turn(s.session)
 	if err != nil {
 		return err
 	}
+	// What somebody else wrote and Swarm has not seen yet is a version of its own.
+	if i, err := f.Look(p); err == nil && files.Stamp(i) != f.known[p].Stamp {
+		t, err := f.Take(f.ctx, p)
+		if err == nil {
+			ch := change{path: p, Taken: t}
+			f.whose(&ch)
+			err = s.c.saveFiles([]change{ch})
+		}
+		if err != nil {
+			return fmt.Errorf("nothing was written, because what is in %s now could not be kept: %w", p, err)
+		}
+	}
+	w := writing{files.Hash(text), s.session, turn}
+	if err := s.c.write(context.Background(), nil, func(t *Tx) error {
+		_, err := t.exec("insert or replace into writing(path,hash,by,turn) values(?,?,?,?)", p, w.hash, w.by, w.turn)
+		return err
+	}); err != nil {
+		return err
+	}
+	f.writing[p] = w
+	t, err := f.Folder.Write(p, text)
+	if err != nil {
+		delete(f.writing, p)
+		return err
+	}
 	delete(f.missing, p)
-	return s.c.saveFiles(append(changes, change{path: p, Taken: t, by: s.session}))
+	return s.c.saveFiles([]change{{path: p, Taken: t, by: s.session, turn: turn}})
 }
 
 // Named says whether a line of shell names the folder.
@@ -752,14 +920,20 @@ func (s *Shelf) Uses() (done func()) {
 		}
 	}
 	look(func() {})
+	turn, err := s.c.turn(s.session)
+	if err != nil {
+		log.Printf("what a command does to files is not seen as one turn: %v", err)
+	}
 	f.mu.Lock()
-	f.uses[s.session]++
+	f.uses[s.session] = using{f.uses[s.session].commands + 1, turn}
 	f.mu.Unlock()
 	return func() {
 		look(func() {
 			f.mu.Lock()
 			defer f.mu.Unlock()
-			if f.uses[s.session]--; f.uses[s.session] == 0 {
+			if u := f.uses[s.session]; u.commands > 1 {
+				f.uses[s.session] = using{u.commands - 1, u.turn}
+			} else {
 				delete(f.uses, s.session)
 			}
 		})

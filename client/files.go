@@ -37,7 +37,15 @@ func (c *Client) FileVersions(ctx context.Context, id string, before int) (out w
 
 // FileContent opens the content of a version. It can be large. Close it.
 func (c *Client) FileContent(ctx context.Context, id string, n int) (io.ReadCloser, error) {
-	path := fmt.Sprintf("/files/%s/versions/%d", url.PathEscape(id), n)
+	return c.content(ctx, fmt.Sprintf("/files/%s/versions/%d", url.PathEscape(id), n))
+}
+
+// FileAside opens one of the states that are kept beside a version, from 1 to its Aside. The first is the oldest.
+func (c *Client) FileAside(ctx context.Context, id string, n, nth int) (io.ReadCloser, error) {
+	return c.content(ctx, fmt.Sprintf("/files/%s/versions/%d?aside=%d", url.PathEscape(id), n, nth))
+}
+
+func (c *Client) content(ctx context.Context, path string) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", "http://swarm/v1"+path, nil)
 	if err != nil {
 		return nil, err
