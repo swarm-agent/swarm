@@ -332,7 +332,10 @@ impl App {
             }
         })
         .detach();
-        self.mode = Some(Mode { on: on.clone(), id, turns, judge, asked_n: 0, pause: vec![], pause_words: String::new(), n: self.talk.next(), says: 0, room: Arc::new(Mutex::new(Ears::new())), over: Over::default(), stopped: false, sounds: false, ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, stop: false, stopping: false, skip: String::new(), cut_at: None, cut_sent: None, asks: HashSet::new(), news: VecDeque::new(), why: None, typing: false, asked: String::new(), asked_before: String::new(), saying: String::new(), heard: 0, before, more: HashMap::new() });
+        // Swarm's last words can still be on their way, and its echo is where it was.
+        let (room, over) = self.left.take().unwrap_or_else(|| (Arc::new(Mutex::new(Ears::new())), Over::default()));
+        room.lock().unwrap_or_else(PoisonError::into_inner).again();
+        self.mode = Some(Mode { on: on.clone(), id, turns, judge, asked_n: 0, pause: vec![], pause_words: String::new(), n: self.talk.next(), says: 0, room, over, stopped: false, sounds: false, ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, stop: false, stopping: false, skip: String::new(), cut_at: None, cut_sent: None, asks: HashSet::new(), news: VecDeque::new(), why: None, typing: false, asked: String::new(), asked_before: String::new(), saying: String::new(), heard: 0, before, more: HashMap::new() });
         self.spoken.update(cx, |s, _| s.begin());
         // Whoever leaves sees all that was said.
         self.reading.follow();
@@ -345,7 +348,9 @@ impl App {
 
     /// It ends. What was heard and not sent is in the box.
     pub fn leave_voice(&mut self, cx: &mut Context<Self>) {
-        let Some(m) = self.mode.take() else { return };
+        let Some(mut m) = self.mode.take() else { return };
+        m.falls_silent();
+        self.left = Some((m.room.clone(), std::mem::take(&mut m.over).again()));
         m.on.update(cx, |s, _| s.voiced = None);
         self.input.update(cx, |i, cx| {
             i.end_hearing(cx);

@@ -503,25 +503,32 @@ The companion has a body that moves. The app only shows Pip so far; there are el
 ### Escape, and voice mode opened again
 
 `examples/over/leaves.rs` has the person press Escape at six places in an answer, or leave voice mode with it and open it again 0.2 or 0.4 seconds later, and speak 0.5, 1 or 1.5 seconds after Escape, while Swarm's last words are still on their way to the microphone.
-Or they open voice mode while an answer comes, and speak from 0.7 seconds before its first sound to 1.2 after it: a sentence or a single word, a breath of 0.8 seconds, and another sentence. The room is "their room", with the echo 0.78 or 0.985 seconds late. The last line is the same words without any answer.
+Or they open voice mode while an answer comes, and speak from 0.7 seconds before its first sound to 1.2 after it: a sentence or a single word, a breath of 0.8 seconds, and another sentence. The room is "their room", with the echo 0.78 or 0.985 seconds late. "Both in silence" is the same words without any answer.
+In the last two lines Escape comes 1.5 to 2.7 seconds into the first answer since voice mode is on, with an echo of -34 and a person of -23, and words are known 0.5 to 1.5 seconds after their sound. In the last one Swarm's words of the second before Escape are heard as others.
 
 | | as it was said | words of theirs missing | words of Swarm's beside theirs | only Swarm's words |
 | --- | --- | --- | --- | --- |
 | wanted | all | 0 | 0 | 0 |
-| Escape | 31 of 36 | 5 | 0 | 0 |
+| Escape | 33 of 36 | 3 | 0 | 0 |
 | Escape, and nobody speaks | 12 of 12 | 0 | 0 | 0 |
-| left and opened again | 15 of 36 | 0 | 21 | 0 |
-| left and opened again, and nobody speaks | 2 of 12 | 0 | 0 | 10 |
+| left and opened again | 34 of 36 | 2 | 0 | 0 |
+| left and opened again, and nobody speaks | 12 of 12 | 0 | 0 | 0 |
 | opened as an answer begins | 15 of 36 | 21 | 3 | 0 |
 | one word and the rest as an answer begins | 18 of 36 | 14 | 4 | 0 |
-| Escape in a new voice mode | 31 of 36 | 5 | 0 | 0 |
+| Escape in a new voice mode | 33 of 36 | 3 | 0 | 0 |
 | both in silence | 72 of 72 | 0 | 0 | 0 |
+| Escape in the first answer, late words | 86 of 90 | 4 | 0 | 0 |
+| the same, and some are heard wrongly | 86 of 90 | 4 | 0 | 0 |
 
-These are faults that are still there:
+- Who hears does not say when a word was said, and can write it otherwise than Swarm said it: "life" for "files". So after Swarm fell silent, only what is louder than its echo goes to them until that has gone by. That is so if the person is louder than the echo, or if nobody knows yet how loud they are.
+- After Escape Swarm's words can only come before the person's: from the first one on that is theirs, all are.
+- Whoever leaves voice mode and opens it again finds the same room: the app keeps what `ears.rs` knows and what Swarm said last, in memory only. It takes the default microphone and loudspeaker each time, and does not notice if these are others by then: it learns them anew as in a talk that goes on.
+- Before this 31 of 36 were as they were said after Escape, 15 of 36 and 2 of 12 after leaving, and 84 and 81 of 90 in the first answer.
 
-- Voice mode that was opened again knows nothing of what Swarm just said, nor of its echo, so Swarm's last words are the person's.
+What is still wrong:
+
+- One word at the beginning that Swarm also said lately is taken for Swarm's: "I" think, "is" there.
 - When an answer has just begun, some of the person's words are not heard, probably because the last step of AEC3 takes them before the echo is known, and some are heard and dropped.
-- After Escape the comparison took some words for Swarm's in 4 of 36, and in one some were not heard.
 
 ## In a fresh copy
 

@@ -88,6 +88,8 @@ const MARGIN: usize = SECOND / 5;
 const LONGEST: usize = SECOND * 2;
 /// So often the echo is looked for, in samples.
 const LOOK: usize = SECOND / 10;
+/// The echo goes out of so many samples at once.
+const BLOCK: usize = 64;
 
 /// What the sound says about words that are heard while Swarm speaks, or right after it.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -166,6 +168,12 @@ pub struct Ears {
     went: bool,
     run: usize,
     softer: usize,
+    /// The microphone was off until now.
+    opens: bool,
+    /// Voice mode is on again, and Swarm has said nothing since: who hears now never heard its voice.
+    anew: bool,
+    /// When Swarm said something last.
+    ended: Option<Instant>,
     /// When a voice of theirs was there last that had lasted as long as a turn.
     lasted: Option<Instant>,
     /// Until when Swarm's voice comes out of the loudspeaker.
@@ -238,6 +246,9 @@ impl Ears {
             run: 0,
             softer: 0,
             lasted: None,
+            ended: None,
+            opens: false,
+            anew: false,
             sounds: None,
             open: false,
             good: 0.,
@@ -264,7 +275,7 @@ impl Ears {
                 self.open = self.voice.is_some_and(|v| now.saturating_duration_since(v) < Duration::from_millis(100));
                 self.turn.clear();
                 self.how = How::Loud;
-                (self.theirs, self.stopped, self.lasted) = (0, false, None);
+                (self.theirs, self.stopped, self.lasted, self.anew) = (0, false, None, false);
             }
             self.sounds = Some(now + Duration::from_secs_f64(waits as f64 / rate as f64));
             if !self.is_quiet() {
@@ -273,9 +284,22 @@ impl Ears {
         }
     }
 
+    /// Voice mode was left and is there again: the room, the echo and how loud the person speaks are the same.
+    pub fn again(&mut self) {
+        (self.deaf, self.stopped, self.told, self.anew) = (false, false, true, true);
+        self.turn.clear();
+        self.kept.clear();
+    }
+
+    /// The microphone was off, and is on now.
+    pub fn opens(&mut self) {
+        self.opens = true;
+    }
+
     /// Swarm says nothing more now.
     pub fn ends(&mut self, now: Instant) {
         self.falls_silent(now);
+        self.ended = Some(now);
         self.sounds = self.sounds.map(|s| s.min(now).checked_sub(REST).unwrap_or(s));
         self.how = How::Loud;
     }
@@ -328,7 +352,7 @@ impl Ears {
 
     /// Whether the person said anything since Swarm began to speak. If not, all words are its own, however late they come.
     pub fn spoke(&self, now: Instant) -> bool {
-        self.is_apart() || !self.noticed || self.stopped || self.is_clearly(now) || self.after >= ANY
+        self.is_apart() || !self.noticed || self.stopped || self.anew || self.is_clearly(now) || self.after >= ANY
     }
 
     /// How long after it was played Swarm's voice can still be heard.
@@ -387,6 +411,16 @@ impl Ears {
     /// What the microphone heard: gives what goes to who makes words of it, and what happened. With a voice over
     /// Swarm's more comes back than went in, because its beginning was held back.
     pub fn heard(&mut self, sound: &[i16], now: Instant) -> (Vec<i16>, Option<News>) {
+        if std::mem::take(&mut self.opens) {
+            // What was played while it was off has to go by, or its echo would seem later than it is.
+            let off = self.echo.since(now).as_secs_f64().min(LONGEST as f64 / SECOND as f64);
+            let off = ((off * SECOND as f64) as usize).saturating_sub(sound.len());
+            // In whole blocks, with what is left from before.
+            let off = (self.raw.len() + off).next_multiple_of(BLOCK) - self.raw.len();
+            if off > 0 {
+                self.heard(&vec![0; off], now);
+            }
+        }
         self.raw.extend_from_slice(sound);
         let mut clean = self.echo.heard(sound, now);
         let raw: Vec<i16> = self.raw.drain(..clean.len()).collect();
@@ -545,8 +579,12 @@ impl Ears {
         self.run = if self.softer > BETWEEN { 0 } else { self.run + clean.len() };
         let strong = echoes && !self.apart && !doubt && near > FAINT && near < f32::MAX && self.is_strong();
         let theirs = strong && self.run > 0;
+        // Swarm speaks no more, and its last sound is still on its way: only what is louder than that is the person's. If they are known to be
+        // no louder, all goes on.
+        let comes = !plays && !self.apart && !self.stopped && self.ended.is_some_and(|e| now < e + self.late());
+        let rests = comes && near < f32::MAX && if self.is_strong() { self.run == 0 } else { self.person <= FAINT && before < most + ABOVE };
         // Until the echo is known all of it goes on, and who has the words looks whose they are.
-        let goes = !echoes || self.apart || if self.open { theirs || !strong } else { !self.trusted && !(plays && self.deaf) };
+        let goes = !rests && (!echoes || self.apart || if self.open { theirs || !strong } else { !self.trusted && !(plays && self.deaf) });
         if !echoes {
             self.open = false;
         }

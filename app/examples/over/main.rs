@@ -75,6 +75,8 @@ const CLEARLY: f64 = 0.5;
 const BADLY: f64 = 0.2;
 /// Two of them say stop.
 const WRONG: [&str; 12] = ["next", "you", "an", "is", "no", "processed", "I", "think", "wait", "the", "want", "to"];
+/// Swarm said "any more" and "files", and this was heard.
+const OTHERS: [&str; 2] = ["anymore", "life"];
 /// The app sends nothing that is older than this, in samples. It is more than `LONGEST` in `ears.rs`.
 const HELD: usize = R * 21 / 10;
 fn long() -> f64 {
@@ -282,6 +284,8 @@ struct Talk<'a> {
     stops: Option<(f64, Option<f64>)>,
     /// Only one answer comes, however much is said.
     once: bool,
+    /// Swarm's words of the last second before Escape are heard as others.
+    wrongly: bool,
 }
 
 /// When Swarm answers in a talk, after all of the question has arrived, and so long after it was stopped the next answer comes, if more is said.
@@ -486,13 +490,16 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
         }
         if let Some((_, again)) = stops.take_if(|s| s.0 <= t) {
             // As `mode.rs` does it.
-            if speaks && again.is_none() {
+            if speaks {
                 over.ends(tail(&said, course.heard().unwrap_or(0)), ears.is_theirs(when(t)), ears.late(), when(t));
                 ears.ends(when(t));
             }
             (speaks, pause) = (false, f64::MAX);
             if let Some(again) = again {
-                (ears, over, deep) = (Ears::new(), Over::default(), Deep::new(R as u32));
+                ears.again();
+                ears.opens();
+                over = over.again();
+                deep = Deep::new(R as u32);
                 // Who hears is another one, and what was said until then is gone.
                 (known, ends, spoke, away) = (String::new(), None, false, t + again);
                 to_know.clear();
@@ -630,7 +637,8 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                 let badly = w.own && part <= CLEARLY * whole;
                 if part > if w.own && way.over > 0. { BADLY } else { CLEARLY } * whole && loud > faint {
                     let at = talk.map_or(t + extra, |k| (w.to as f64 / R as f64 + k.later).max(t + LEAST));
-                    to_know.push((at, if badly { WRONG[w.from / PIECE % WRONG.len()].into() } else { w.word.clone() }, w.own));
+                    let other = w.own && talk.is_some_and(|k| k.wrongly && k.stops.is_some_and(|s| w.from as f64 / R as f64 > ANSWERS + s.0 - 1.));
+                    to_know.push((at, if other { OTHERS[w.from / PIECE % OTHERS.len()].into() } else if badly { WRONG[w.from / PIECE % WRONG.len()].into() } else { w.word.clone() }, w.own));
                     return true;
                 }
                 false

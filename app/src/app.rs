@@ -9,6 +9,7 @@ use crate::home::sides::{Pull, Side};
 use crate::home::{Form, Goals, KeyForm, Menu, Page, Picker};
 use crate::kit::*;
 use crate::mode::Mode;
+use crate::over::Over;
 use crate::reading::Reading;
 use crate::shown::Shown;
 use crate::spoken::Spoken;
@@ -19,6 +20,7 @@ use crate::talk::Talk;
 use crate::text_input::TextInput;
 use crate::theme::themes;
 use crate::update::Update;
+use crate::voice::Room;
 
 actions!(app, [Send, Speak, New, FoldLeft, FoldRight, Settings, Back]);
 
@@ -43,6 +45,8 @@ pub struct App {
     pub talk: Talk,
     /// Voice mode, while it is on in a thread.
     pub mode: Option<Mode>,
+    /// What voice mode knew of the room when it was left, and what Swarm said last. It is nowhere but here.
+    pub left: Option<(Room, Over)>,
     /// What voice mode looks like, before the thread it is on in.
     pub spoken: Entity<Spoken>,
     pub companion: Companion,
@@ -100,7 +104,7 @@ impl App {
         let companion = Companion::new(theme, cx);
         // Whatever is different here can be different for it too.
         cx.observe_self(|a, cx| a.show_companion(cx)).detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, spoken, companion, all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, goals: Goals::default(), stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, left: None, spoken, companion, all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, goals: Goals::default(), stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         for name in servers {
             app.join(|cx| Swarm::new(Place::server(name, once), false, cx), cx);

@@ -3,7 +3,7 @@
 //! itself how late the microphone is, up to `LATEST`. Nothing here knows about a device or a window.
 
 use std::collections::VecDeque;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use sonora_aec3::block::Block;
 use sonora_aec3::block_processor::BlockProcessor;
@@ -108,6 +108,11 @@ impl Echo {
             }
             (self.late, self.since) = (usize::MAX, 0);
         }
+    }
+
+    /// How long the microphone has given nothing.
+    pub fn since(&self, now: Instant) -> Duration {
+        self.came.map_or(Duration::ZERO, |c| now.saturating_duration_since(c))
     }
 
     /// What the microphone heard, without what was played. A few samples can stay for the next time,

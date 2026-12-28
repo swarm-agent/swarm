@@ -317,6 +317,9 @@ fn record(rate: u32, room: Option<Room>, call: &Arc<Call>, broken: &Arc<Mutex<Op
         drop(SOUNDS.lock().unwrap_or_else(PoisonError::into_inner));
     }
     let mut microphone = Microphone::open(rate)?;
+    if let Some(room) = &room {
+        ears(room).opens();
+    }
     let _ = tell.unbounded_send(Heard::Begun);
     let (own, why) = (call.clone(), broken.clone());
     let (to, sound) = channel();

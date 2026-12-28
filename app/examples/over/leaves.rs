@@ -18,6 +18,10 @@ const AGAIN: [f64; 2] = [0.2, 0.4];
 const BEGIN: [f64; 9] = [-0.7, -0.5, -0.3, -0.1, 0.1, 0.3, 0.5, 0.8, 1.2];
 const BREATH: f64 = 0.8;
 const LATER: [f64; 2] = [0.5, 1.];
+/// A real recognizer: words come so long after their sound. And a real person who is near, with a loud loudspeaker: the echo, and they.
+const FIRST: [f64; 5] = [1.5, 1.8, 2.1, 2.4, 2.7];
+const AFTER: [f64; 3] = [0.5, 1., 1.5];
+const NEAR: (f64, f64) = (-34., -23.);
 /// The answer ends before its first sound.
 const SILENT: Option<(f64, Option<f64>)> = Some((-HOLDS, None));
 
@@ -27,6 +31,9 @@ struct Job {
     stops: Option<(f64, Option<f64>)>,
     late: f64,
     later: f64,
+    /// How loud the echo is, and the person who speaks over it.
+    echo: f64,
+    wrongly: bool,
     n: usize,
 }
 
@@ -41,7 +48,7 @@ struct Line {
 
 pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip) {
     let (nothing, question) = (Clip { text: String::new(), sound: vec![0.; R], words: vec![] }, get("a00.flac", LOUD));
-    let names = ["Escape", "Escape, and nobody speaks", "left and opened again", "left and opened again, and nobody speaks", "opened as an answer begins", "one word and the rest as an answer begins", "Escape in a new voice mode", "both in silence"];
+    let names = ["Escape", "Escape, and nobody speaks", "left and opened again", "left and opened again, and nobody speaks", "opened as an answer begins", "one word and the rest as an answer begins", "Escape in a new voice mode", "both in silence", "Escape in the first answer, late words", "the same, and some are heard wrongly"];
     let mut jobs: Vec<Job> = vec![];
     for late in LATE {
         for (a, at) in AT.iter().enumerate() {
@@ -49,26 +56,38 @@ pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip) {
                 let stops = Some((*at, leaves.then(|| AGAIN[a % 2])));
                 for (b, then) in THEN.iter().enumerate() {
                     let n = 3 * a + b;
-                    let mut job = |line| jobs.push(Job { line, says: vec![(at + then, get(SAYS[n % SAYS.len()], LOUD))], stops, late, later: LATER[n % 2], n });
+                    let mut job = |line| jobs.push(Job { line, says: vec![(at + then, get(SAYS[n % SAYS.len()], LOUD))], stops, late, later: LATER[n % 2], echo: ROOM.0, wrongly: false, n });
                     job(line);
                     if !leaves {
                         job(6);
                     }
                 }
-                jobs.push(Job { line: line + 1, says: vec![], stops, late, later: LATER[0], n: a });
+                jobs.push(Job { line: line + 1, says: vec![], stops, late, later: LATER[0], echo: ROOM.0, wrongly: false, n: a });
             }
         }
         for (n, at) in BEGIN.iter().enumerate() {
             for (k, later) in LATER.iter().enumerate() {
                 let (one, two) = (get(SAYS[(n + k) % SAYS.len()], LOUD), get(SAYS[(n + k + 3) % SAYS.len()], LOUD));
                 let second = at + one.sound.len() as f64 / R as f64 + BREATH;
-                jobs.push(Job { line: 4, says: vec![(*at, one.clone()), (second, two.clone())], stops: None, late, later: *later, n: n + k });
-                jobs.push(Job { line: 7, says: vec![(*at, one), (second, two.clone())], stops: SILENT, late, later: *later, n: n + k });
+                jobs.push(Job { line: 4, says: vec![(*at, one.clone()), (second, two.clone())], stops: None, late, later: *later, echo: ROOM.0, wrongly: false, n: n + k });
+                jobs.push(Job { line: 7, says: vec![(*at, one), (second, two.clone())], stops: SILENT, late, later: *later, echo: ROOM.0, wrongly: false, n: n + k });
                 // One word alone, and then the rest: Swarm knows the room here.
                 let word = get("b40.flac", LOUD);
                 let second = at + word.sound.len() as f64 / R as f64 + BREATH;
-                jobs.push(Job { line: 5, says: vec![(*at, word.clone()), (second, two.clone())], stops: None, late, later: *later, n: n + k });
-                jobs.push(Job { line: 7, says: vec![(*at, word), (second, two)], stops: SILENT, late, later: *later, n: n + k });
+                jobs.push(Job { line: 5, says: vec![(*at, word.clone()), (second, two.clone())], stops: None, late, later: *later, echo: ROOM.0, wrongly: false, n: n + k });
+                jobs.push(Job { line: 7, says: vec![(*at, word), (second, two)], stops: SILENT, late, later: *later, echo: ROOM.0, wrongly: false, n: n + k });
+            }
+        }
+    }
+    for late in LATE {
+        for (a, at) in FIRST.iter().enumerate() {
+            for (b, then) in THEN.iter().enumerate() {
+                for (c, after) in AFTER.iter().enumerate() {
+                    for (line, wrongly) in [(8, false), (9, true)] {
+                        let n = 9 * a + 3 * b + c;
+                        jobs.push(Job { line, says: vec![(at + then, get(SAYS[n % SAYS.len()], NEAR.1))], stops: Some((*at, None)), late, later: late + after, echo: NEAR.0, wrongly, n });
+                    }
+                }
             }
         }
     }
@@ -83,8 +102,8 @@ pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip) {
                 while let Some((n, job)) = { let n = next.fetch_add(1, Ordering::Relaxed); jobs.get(n).map(|j| (n, j)) } {
                     let last = job.says.last().map_or(job.stops.map_or(0., |s| s.0), |s| s.0 + s.1.sound.len() as f64 / R as f64);
                     let over = job.says.iter().map(|(t, c)| (*t, Kind::Says, c)).collect();
-                    let talk = Talk { hello: if [4, 6].contains(&job.line) { &nothing } else { &question }, over, later: job.later, long: ANSWERS + last + 6., lines: 20, stops: job.stops, once: true };
-                    let f = run(&way(ROOM.0, job.late), &swarm[job.n % 8..], &[], &[], 900 + job.n as u64, Some(&talk));
+                    let talk = Talk { hello: if [4, 6, 8, 9].contains(&job.line) { &nothing } else { &question }, over, later: job.later, long: ANSWERS + last + 6., lines: 20, stops: job.stops, once: true, wrongly: job.wrongly };
+                    let f = run(&way(job.echo, job.late), &swarm[job.n % 8..], &[], &[], 900 + job.n as u64, Some(&talk));
                     found.lock().unwrap_or_else(PoisonError::into_inner).push((n, f));
                 }
             });

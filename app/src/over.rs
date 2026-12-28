@@ -56,6 +56,8 @@ pub struct Over {
     /// The words that are final since then, and the last guess.
     sure: String,
     raw: String,
+    /// The person's words stopped it.
+    stopped: bool,
     /// What was heard and does not count is still in the next guess.
     past: String,
     /// The person speaks now, and the first of the words that are not final yet were heard before that.
@@ -85,6 +87,8 @@ struct Tail {
     known: String,
     /// And what was in the guess before their voice.
     before: String,
+    /// No voice was noticed until then, so Swarm's words can only come before theirs.
+    first: bool,
 }
 
 fn small(text: &str) -> Vec<String> {
@@ -152,6 +156,20 @@ fn lead<'a>(text: &'a str, own: &str) -> &'a str {
     text.trim_end().strip_suffix(own.trim_end()).unwrap_or("")
 }
 
+/// What follows Swarm's last words: from the first word of the person's on all is theirs, also what Swarm had said too.
+fn from_theirs(text: &str, said: &str) -> String {
+    let own = part(text, said);
+    let Some(first) = own.split_whitespace().next() else { return own };
+    let mut from = 0;
+    while let Some(i) = text[from..].find(first).map(|i| from + i) {
+        if !text[..i].ends_with(char::is_alphanumeric) {
+            return text[i..].to_string();
+        }
+        from = i + first.len();
+    }
+    own
+}
+
 /// A word that says stop and does not sound like one that Swarm said.
 fn surely_stops(own: &str, said: &str) -> bool {
     small(own).iter().any(|w| has(STOPS, w) && !small(said).iter().any(|s| sounds_like(w, s)))
@@ -173,6 +191,12 @@ impl Over {
     /// Somebody else makes the words from now on, so none of those before come again.
     pub fn anew(&mut self) {
         (self.rest, self.raw, self.past, self.late) = (None, String::new(), String::new(), false);
+        self.tail.iter_mut().for_each(|t| (t.known, t.before) = (String::new(), String::new()));
+    }
+
+    /// Voice mode was left and is there again: what Swarm said last can still be heard.
+    pub fn again(self) -> Over {
+        Over { tail: self.tail, takes: self.takes, ..Over::default() }
     }
 
     /// Swarm became quiet, because there is a voice. `apart`: it cannot have been its own.
@@ -249,7 +273,7 @@ impl Over {
             // Swarm's words before the person's first one stay its own, whatever follows.
             Piece { own: part(&self.sure, said), past: join(&past, lead(&new, &own)), said: said.to_string(), all: self.sure.clone(), before: past.clone() }
         });
-        (self.since, self.sure, self.early) = (None, String::new(), None);
+        (self.since, self.sure, self.early, self.stopped) = (None, String::new(), None, true);
         Some(own)
     }
 
@@ -278,6 +302,7 @@ impl Over {
     pub fn ends(&mut self, said: &str, apart: bool, later: Duration, now: Instant) {
         let said = self.lately(said, now);
         let mut before = self.past.clone();
+        let first = self.since.is_none() && !std::mem::take(&mut self.stopped);
         if self.since.take().is_none() {
             // It was Swarm, or nothing that counts.
             self.past = std::mem::take(&mut self.raw);
@@ -288,7 +313,7 @@ impl Over {
         }
         self.sure.clear();
         self.early = None;
-        self.tail = (!apart).then(|| Tail { until: now + later + self.usual() + SPARE, said, known: String::new(), before });
+        self.tail = (!apart).then(|| Tail { until: now + later + self.usual() + SPARE, said, known: String::new(), before, first });
         self.late = false;
     }
 
@@ -309,12 +334,15 @@ impl Over {
                 t.known = new.clone();
             }
             let theirs = after(&new, &t.known);
-            let own = if self.late { part(&theirs, &t.said) } else { theirs.clone() };
+            let own = if self.late && t.first { from_theirs(&theirs, &t.said) } else if self.late { part(&theirs, &t.said) } else { theirs.clone() };
             if last {
                 t.known.clear();
             } else {
-                // Swarm's words before the person's first one stay its own, whatever follows.
-                t.known = join(&t.known, lead(&theirs, &own));
+                // Swarm's words before the person's first one stay its own, whatever follows. Of a guess the last word can be half of another:
+                // "tha" is no "that" if it becomes "thank".
+                let swarms = lead(&theirs, &own);
+                let sure = if own.is_empty() { swarms.trim_end().rsplit_once(char::is_whitespace).map_or("", |(before, _)| before) } else { swarms };
+                t.known = join(&t.known, sure);
             }
             own
         } else {
