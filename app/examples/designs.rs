@@ -4,6 +4,9 @@
 //!     cargo run --release --example designs -- times           how long a picture of each character takes, at 40 and 260 dots
 //!     cargo run --release --example designs -- FOLDER          pictures of all characters and their states
 //!     cargo run --release --example designs -- wear FILE       a design of your own, or why not
+//!     cargo run --release --example designs -- asked        as the first, but the next one only after each line that it reads
+//!
+//! `go run ./bench/app designs` does the last, and looks at the screen meanwhile.
 
 #[allow(dead_code)] // not everything is shown
 #[path = "../src/avatar.rs"]
@@ -32,9 +35,12 @@ impl Render for Show {
     }
 }
 
+/// All bad ones are red, so one that is worn is seen at once.
+const RED: &str = "name: Bad\ncolor: #ff2020\nlight: #ffd000\n";
+
 /// What a stranger could send: its name, a word that the reason has to have, and the text.
 fn bad() -> Vec<(&'static str, &'static str, String)> {
-    let own = |code: &str| format!("name: Bad\nbody: shape\nshape:\n{code}\n");
+    let own = |code: &str| format!("{RED}body: shape\nshape:\n{code}\n");
     let shape = |inside: &str| own(&format!("fn shape(q: vec3<f32>) -> f32 {{\n{inside}\n}}"));
     let deep = format!("return {}length(q){};", "(".repeat(3000), ")".repeat(3000));
     let nested = "var d = length(q) - 0.9;\nfor (var i = 0; i < 32; i++) { for (var j = 0; j < 32; j++) { for (var k = 0; k < 32; k++) { d += sin(d) * 0.0001; } } }\nreturn d;";
@@ -42,7 +48,7 @@ fn bad() -> Vec<(&'static str, &'static str, String)> {
     vec![
         ("nothing", "nothing", String::new()),
         ("not a design", "cannot read", "Make me a purple octopus".into()),
-        ("unknown eyes", "tall", "name: Bad\nbody: drop\neyes: laser\n".into()),
+        ("unknown eyes", "tall", format!("{RED}body: drop\neyes: laser\n")),
         ("does not compile", "Line 3", shape("let d = length(q);\nreturn d - radius;")),
         ("another type", "return", shape("return q;")),
         ("endless loop", "for ever", shape("loop { }\nreturn 1.0;")),
@@ -50,7 +56,7 @@ fn bad() -> Vec<(&'static str, &'static str, String)> {
         ("calls itself", "recursive", shape("return shape(q * 0.5);")),
         ("loops in loops", "too slow", shape(nested)),
         ("too many steps", "steps", shape(slow)),
-        ("far too slow", "times as long", shape(&slow.replace("i < 32", "i < 28").replace("j < 32", "j < 28").replace("k < 32", "k < 28"))),
+        ("far too slow", "picture", shape(&slow.replace("i < 32", "i < 28").replace("j < 32", "j < 28").replace("k < 32", "k < 28"))),
         ("not a number", "not a number", shape("return (length(q) - 0.9) * sqrt(q.x);")),
         ("a color that is no number", "not a number", shape("paint = vec3<f32>(log(q.y));\nreturn length(q) - 0.9;")),
         ("empty", "empty", shape("return 1.0;")),
@@ -59,7 +65,7 @@ fn bad() -> Vec<(&'static str, &'static str, String)> {
         ("a texture", "texture", shape("return textureLoad(t, vec2<i32>(0), 0).x;")),
         ("what stays", "cannot stand", own("var<workgroup> a: f32;\nfn shape(q: vec3<f32>) -> f32 { return a; }")),
         ("outside of an array", "a[i]", shape("var a = array<f32, 3>(1.0, 2.0, 3.0);\na[i32(q.x * 100000.0)] = 5.0;\nreturn a[0];")),
-        ("out of the shape", "", own("fn shape(q: vec3<f32>) -> f32 { return length(q) - 0.9; } }\nfn extra() { {")),
+        ("out of the shape", "cannot stand", own("fn shape(q: vec3<f32>) -> f32 { return length(q) - 0.9; } }\nfn extra() { {")),
         ("too deep", "deep", shape(&deep)),
         ("too long", "too long", own(&"// more\n".repeat(4000))),
     ]
@@ -116,6 +122,28 @@ async fn refuses(avatar: &Entity<Avatar>, cx: &mut AsyncApp) -> bool {
         }
     }
     good
+}
+
+/// Tries the next bad one for each line that comes in, and at the end a good one that is as red.
+async fn asked(avatar: &Entity<Avatar>, cx: &mut AsyncApp) -> bool {
+    let line = |cx: &AsyncApp| cx.background_executor().spawn(async { std::io::stdin().read_line(&mut String::new()).is_ok_and(|n| n > 0) });
+    println!("ready");
+    for (name, word, text) in bad() {
+        if !line(cx).await {
+            return false;
+        }
+        match wear(avatar, &text, cx).await {
+            Err(why) if why.contains(word) => println!("refused\t{name}\t{why}"),
+            Err(why) => println!("another reason\t{name}\t{why}"),
+            Ok(()) => println!("taken\t{name}\t"),
+        }
+    }
+    let good = format!("{RED}body: shape\nshape:\nfn shape(q: vec3<f32>) -> f32 {{\npaint = color;\nreturn length(q) - 0.9;\n}}\n");
+    if !line(cx).await {
+        return false;
+    }
+    println!("good\ta red ball\t{}", wear(avatar, &good, cx).await.err().unwrap_or_default());
+    line(cx).await
 }
 
 async fn times() -> Result<(), String> {
@@ -176,6 +204,7 @@ fn main() {
             }
             let good = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
                 [] => refuses(&avatar, cx).await,
+                ["asked"] => asked(&avatar, cx).await,
                 ["times"] => times().await.map_err(|e| println!("{e}")).is_ok(),
                 ["wear", file] => {
                     let answer = wear(&avatar, &std::fs::read_to_string(file).unwrap_or_default(), cx).await;

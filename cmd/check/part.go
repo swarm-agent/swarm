@@ -14,10 +14,14 @@ import (
 // are left to the whole check: see long.
 var covers = map[string][]string{
 	"app/":                          {"app"},
+	"app/src/looks/":                {"app"}, // these four: a companion's character, its check and its drawing
+	"app/src/design.rs":             {"app"},
+	"app/src/avatar.rs":             {"app"},
+	"app/patches/gpui-0.2.2/":       {"app"},
 	"app/src/finished/":             {"finished", "app"},
 	"app/examples/":                 {"finished"},
 	"app/examples/avatar.rs":        {},
-	"app/examples/designs.rs":       {},
+	"app/examples/designs.rs":       {"app"},
 	"app/examples/echo.rs":          {}, // needs recorded speech, see app/README.md
 	"app/examples/own.rs":           {},
 	"internal/work/":                {"work"},

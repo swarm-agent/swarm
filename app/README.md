@@ -243,6 +243,7 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app over        # only talking over Swarm, with five minutes in which nobody does; it takes 12 minutes
     go run ./bench/app itself      # only Swarm that hears its own voice; it takes two minutes
     go run ./bench/app key         # only the key that works from any program
+    go run ./bench/app designs     # only bad designs for the companion; it takes some seconds
     go run ./bench/app companion   # only the companion, with pictures, also in a light theme
 
 Starts the app on a screen that nobody sees and does with mouse and keyboard what a person does:
@@ -280,6 +281,8 @@ or FAIL and the reason.
   While nobody presses it, the thread that waits for it must not wake up. `SWARM_APP_SAYS_KEY` has the app write down when the key goes down and up.
 - The whole way of the companion, with the scripted model: the person writes, it begins a thread, the thread ends, it wakes, and what it says stands in its conversation, while Pip thinks, works and is idle again.
   A turn with nothing to report must not show, and in voice mode its news must not come while it speaks.
+- A small window has Pip alone, from `examples/designs.rs`, and gives him 22 bad designs one after the other. Each has to be refused with its reason. While each is tried and after it the screen
+  has to show Pip, and he has to move. All bad ones are red, and at the end so is a good one that he does put on: that shows that the screen would tell.
 - After a FAIL the screen before the step and at its end are kept, with the logs, and it says where.
 - Nothing goes on running afterwards, also when it is interrupted or killed. Several can run at once.
 - Main buttons are found by their color, and panels by theirs, in the usual theme: when `src/theme.rs`
@@ -486,6 +489,7 @@ The companion has a body that moves. The app only shows Pip so far; there are el
 - A character is one text, see [docs/avatar.md](../docs/avatar.md); those of Swarm are in `src/looks`. `src/design.rs` reads it. `Avatar::wear(text, cx)` puts it on: a thread beside the one that draws checks it and makes the pipeline,
   until then the character before stays, and the answer says why if it does. `design::pictures(text, side, ground)` gives its nine states as a PNG.
   `avatar_check.rs` beside `avatar.wgsl` reads the shape before any graphics see it, and `blade_avatar.rs` tries it on a device of its own.
+  Pip is only compiled there and not judged: when he was, and 24 windows began at once without a graphics card, he was too slow for every one of them and never came. Now he came to all, after 70 seconds.
 - `cargo run --release --example designs` gives Pip 22 bad designs, such as an endless loop, a binding and what is far too slow. Each was refused with its reason, and Pip stayed. The slowest answer took 2.7 seconds, and the window never waited longer than 29 ms; alone it was 16.
 - With `-- times` it says how long a picture takes. On software graphics with 8 very busy cores that was 0.6 to 1.3 ms at 40 dots and 12 to 32 at 260, Pip being the slowest.
 - It moves without any view being built again, but the window is put on the screen anew. Its picture is drawn again only when it has changed, not when something else moves.

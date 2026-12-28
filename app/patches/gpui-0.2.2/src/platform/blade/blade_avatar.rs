@@ -40,6 +40,11 @@ const QUICK: Duration = Duration::from_millis(4);
 /// While it is tried: so long a picture of any size may take, and the picture has so many dots at first.
 const PATIENCE: Duration = Duration::from_millis(1500);
 const TINY: u32 = 12;
+/// The graphics get so many ms to end with one. The first can have to be compiled, and a busy computer is no fault of it.
+/// What belongs to the program is only slow if the computer is, so it gets all the time that it needs.
+const WAITS: u32 = 10_000;
+const COMPILES: u32 = 40_000;
+const OWN_WAITS: u32 = 300_000;
 /// Farther out it would be cut: the rays look no farther.
 const FAR: f32 = 2.14;
 /// Of 40 by 40 dots.
@@ -99,17 +104,34 @@ impl BladeAvatarMaker {
         }
     }
 
+    /// Only has the drivers compile it. Nothing is judged: if this goes wrong, the window's own device finds out.
+    fn warm(&self, shape: &AvatarShape) {
+        let (Ok(source), Ok(own)) = (source(shape), own_device()) else { return };
+        let run = AssertUnwindSafe(|| {
+            let mut draw = build(&own, &source, false)?.draw;
+            draw_alone(&own, &draw, AvatarPicture { size: [TINY as f32; 2], ..Default::default() }, 1, OWN_WAITS)?;
+            own.destroy_render_pipeline(&mut draw);
+            Some(())
+        });
+        if !matches!(catch_unwind(run), Ok(Some(()))) {
+            std::mem::forget(own); // still busy, or broken
+        }
+    }
+
     fn try_drawing(&self, own: &gpu::Context, pipelines: &Pipelines, shape: &AvatarShape, usual: Option<Duration>, pictures: &[AvatarPicture]) -> Result<(f32, Vec<(Duration, Vec<u8>)>), Stopped> {
         let look = pipelines.look.as_ref().ok_or("Nothing looks at it.")?;
         let mut slowest = Duration::ZERO;
         for side in [TINY, 40, TRIED] {
             let picture = AvatarPicture { size: [side as f32; 2], hands: 0., ..Default::default() };
             // The first use can compile it, which is not what it takes.
-            let took = |times| draw_alone(own, &pipelines.draw, picture, times);
-            let first = if side == TINY { took(1).map(|_| ()).and_then(|_| took(1)) } else { took(1) };
+            let took = |times| draw_alone(own, &pipelines.draw, picture, times, WAITS);
+            let first = if side == TINY { draw_alone(own, &pipelines.draw, picture, 1, COMPILES).and_then(|_| took(1)) } else { took(1) };
             let Some((mut one, dots)) = first else {
                 return Err(Stopped::Stuck);
             };
+            if one > PATIENCE {
+                one = one.min(took(2).ok_or(Stopped::Stuck)?.0); // something else can have been in the way
+            }
             if one > PATIENCE {
                 return Err(Stopped::Bad(format!("It is far too slow: a picture of {side} by {side} dots took {} ms.", one.as_millis())));
             }
@@ -137,7 +159,7 @@ impl BladeAvatarMaker {
         if shape.body == OWN && found.reach > FAR {
             return Err(Stopped::Bad(format!("It is too large: it reaches {:.1} from its middle, and {FAR} is the most. A body of about 1 is right.", found.reach)));
         }
-        let drawn = pictures.iter().map(|p| draw_alone(own, &pipelines.draw, *p, 1)).collect::<Option<Vec<_>>>().ok_or(Stopped::Stuck)?;
+        let drawn = pictures.iter().map(|p| draw_alone(own, &pipelines.draw, *p, 1, WAITS)).collect::<Option<Vec<_>>>().ok_or(Stopped::Stuck)?;
         Ok((found.reach, drawn))
     }
 }
@@ -159,7 +181,10 @@ impl AvatarMaker for BladeAvatarMaker {
         let reach = match known {
             // Mesa's software graphics compile it at the first use, in the one queue where the window would wait
             // behind it. After this it is in their cache.
-            Some(reach) if self.gpu.device_information().is_software_emulated => self.try_out(shape, None, &[]).map(|_| reach)?,
+            Some(reach) if self.gpu.device_information().is_software_emulated => {
+                self.warm(shape);
+                reach
+            }
             Some(reach) => reach,
             None => self.try_out(shape, *usual, &[])?.0,
         };
@@ -167,7 +192,7 @@ impl AvatarMaker for BladeAvatarMaker {
         clear(&self.gpu);
         let run = AssertUnwindSafe(|| {
             let pipeline = build(&self.gpu, &source, false)?.draw;
-            let (took, _) = draw_alone(&self.gpu, &pipeline, AvatarPicture { size: [TRIED as f32; 2], ..Default::default() }, 4)?;
+            let (took, _) = draw_alone(&self.gpu, &pipeline, AvatarPicture { size: [TRIED as f32; 2], ..Default::default() }, 4, if known.is_some() { OWN_WAITS } else { COMPILES })?;
             Some((pipeline, took.mul_f32(10_000. / (TRIED * TRIED) as f32)))
         });
         let (pipeline, took) = catch_unwind(run).ok().flatten().ok_or("The graphics cannot draw it.")?;
@@ -236,13 +261,13 @@ struct Found {
 
 fn survey(gpu: &gpu::Context, look: &gpu::RenderPipeline) -> Result<Found, Stopped> {
     let plain = AvatarPicture { size: [128., 112.], hands: 0., look: [0.; 4], ..Default::default() };
-    let (_, dots) = draw_alone(gpu, look, plain, 1).ok_or(Stopped::Stuck)?;
+    let (_, dots) = draw_alone(gpu, look, plain, 1, COMPILES).ok_or(Stopped::Stuck)?;
     let most = |n: usize| dots.chunks(4).map(|d| d[n]).max().unwrap_or(0);
     Ok(Found { wrong: most(0) > 0, solid: most(1) > 0, reach: most(2) as f32 / 255. * 4. })
 }
 
 /// The best time of so many, and what it looks like. Nothing if the graphics do not end; then what they use is left to them.
-fn draw_alone(gpu: &gpu::Context, pipeline: &gpu::RenderPipeline, avatar: AvatarPicture, times: usize) -> Option<(Duration, Vec<u8>)> {
+fn draw_alone(gpu: &gpu::Context, pipeline: &gpu::RenderPipeline, avatar: AvatarPicture, times: usize, wait: u32) -> Option<(Duration, Vec<u8>)> {
     let size = avatar.size.map(|n| n as u32);
     let mut encoder = gpu.create_command_encoder(gpu::CommandEncoderDesc { name: "avatar", buffer_count: 1 });
     let kept = Kept::new(gpu, size);
@@ -263,7 +288,7 @@ fn draw_alone(gpu: &gpu::Context, pipeline: &gpu::RenderPipeline, avatar: Avatar
         }
         let began = Instant::now();
         let done = gpu.submit(&mut encoder);
-        if !gpu.wait_for(&done, 10_000) {
+        if !gpu.wait_for(&done, wait) {
             return None;
         }
         if n < times {
@@ -287,7 +312,7 @@ fn clear(gpu: &gpu::Context) {
     let mut encoder = gpu.create_command_encoder(gpu::CommandEncoderDesc { name: "avatar", buffer_count: 1 });
     encoder.start();
     let done = gpu.submit(&mut encoder);
-    if gpu.wait_for(&done, 10_000) {
+    if gpu.wait_for(&done, WAITS) {
         for mut pipeline in old {
             gpu.destroy_render_pipeline(&mut pipeline);
         }

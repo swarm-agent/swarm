@@ -310,7 +310,7 @@ func (c *check) test(ctx context.Context, building, testing []string) error {
 		return nil
 	}
 	go func() {
-		app <- withApp && try("build of the app", "the app does not build", dir, "cargo", "build", "--release", "--locked", "--quiet")
+		app <- withApp && try("build of the app", "the app does not build", dir, "cargo", "build", "--release", "--locked", "--quiet", "--bins", "--example", "designs") // bench/app needs both
 	}()
 	jobs, err := c.jobs(ctx, testing)
 	if err == nil && c.part != "" {
