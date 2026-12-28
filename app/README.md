@@ -161,6 +161,8 @@ The settings have the [MCP servers](../docs/api.md#mcp-servers) of the chosen co
 
 - **Connect a server** asks for a name, a command or an address, and keys if it needs any: variables for a program, headers for an address. If Swarm refuses it, its words are at the form, and all that was typed stays there.
 - **A value** shows only stars and goes with the form. Later the form has only the name of the key: an empty field leaves the value as it is, and another value replaces it. A value is one line.
+- **A server that wants a sign-in** is added by its address without a key. Then it has the button **Sign in with the browser**: the page opens, the app says at which address it is, and after the person agreed there the server says that
+  it works. That also goes for Swarm on a connected server, with the browser on this PC. Swarm stays signed in by itself; if that ends, the button is there again. **Sign in again** changes the account or what is allowed.
 - Each server says how it is, with Swarm's own words if something is wrong. Then there is **Try again**, and **Enter a key** if the server wants one. **Show the tools** gives their names.
 - **Turn off**, **Change** and **Remove** are beside its name. **Remove** asks once more.
 - An older Swarm does not know this, and the app says so there.
@@ -813,7 +815,7 @@ environment for agents that work on Swarm has
 | `src/onboarding.rs` | the first start: a conversation that ends with your projects |
 | `src/providers.rs` | connecting, changing and removing a provider on one computer |
 | `src/shown.rs` | scrolls so that what was opened is in view |
-| `src/signin.rs` | waiting for the browser after a sign-in on a page |
+| `src/signin.rs` | waiting for the browser after a sign-in on a page, of a provider or an MCP server |
 | `src/permit.rs` | Auto or Bypass, and the commands that wait for you |
 | `src/chrome.rs` | that a thread asks for your Chrome or uses it, ending that, and installing the plugin |
 | `src/questions.rs` | questions and "What next" above the box, and whether the box holds an answer or a message, in `box_goes` alone |

@@ -22,6 +22,7 @@ import (
 type web struct {
 	address string
 	headers map[string]string // secret
+	account *account          // nil if a key in the headers is in its place
 	http    *http.Client
 	changed chan struct{}
 	gone    chan struct{}
@@ -36,7 +37,11 @@ type web struct {
 func (sv *server) address() (link, error) {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.MaxIdleConnsPerHost = 16
-	return &web{address: sv.Address, headers: sv.values, changed: make(chan struct{}, 1), gone: make(chan struct{}),
+	a := sv.account
+	if byHand(sv.values) {
+		a = nil
+	}
+	return &web{address: sv.Address, headers: sv.values, account: a, changed: make(chan struct{}, 1), gone: make(chan struct{}),
 		// The headers go to this address and nowhere else.
 		http: &http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
@@ -59,13 +64,49 @@ func (w *web) end(t *trouble) *trouble {
 	return t
 }
 
+// request sends a message. If the server does not take the access of a sign-in any more, that is renewed and the message sent
+// once more: a server that says so did nothing with it.
 func (w *web) request(ctx context.Context, method string, b []byte) (*http.Response, error) {
+	for try := 0; ; try++ {
+		access, err := w.account.access(ctx, w.address)
+		if err != nil {
+			return nil, err
+		}
+		w.mu.Lock()
+		session := w.session
+		w.mu.Unlock()
+		res, err := w.send(ctx, method, b, access)
+		if err != nil {
+			return nil, err
+		}
+		if res.StatusCode/100 == 2 {
+			return res, nil
+		}
+		if res.StatusCode == http.StatusUnauthorized && access != "" && try == 0 && method != http.MethodDelete {
+			if err := w.account.renewed(ctx, access); err != nil {
+				res.Body.Close()
+				return nil, err
+			}
+			if w.account.signedIn(w.address) {
+				res.Body.Close()
+				continue
+			}
+		}
+		defer res.Body.Close()
+		return nil, w.refused(ctx, res, session, access)
+	}
+}
+
+func (w *web) send(ctx context.Context, method string, b []byte, access string) (*http.Response, error) {
 	r, err := http.NewRequestWithContext(ctx, method, w.address, bytes.NewReader(b))
 	if err != nil {
 		return nil, err
 	}
 	for k, v := range w.headers {
 		r.Header.Set(k, v)
+	}
+	if access != "" {
+		r.Header.Set("Authorization", "Bearer "+access)
 	}
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Accept", "application/json, text/event-stream")
@@ -85,11 +126,7 @@ func (w *web) request(ctx context.Context, method string, b []byte) (*http.Respo
 		}
 		return nil, w.end(unreachable(err))
 	}
-	if res.StatusCode/100 == 2 {
-		return res, nil
-	}
-	defer res.Body.Close()
-	return nil, w.refused(res, session)
+	return res, nil
 }
 
 // unreachable says why there was no answer at all.
@@ -113,7 +150,7 @@ func unreachable(err error) *trouble {
 }
 
 // refused says what an answer means that is none.
-func (w *web) refused(res *http.Response, session string) *trouble {
+func (w *web) refused(ctx context.Context, res *http.Response, session, access string) *trouble {
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 	var m message
 	said := ""
@@ -121,10 +158,17 @@ func (w *web) refused(res *http.Response, session string) *trouble {
 		said = m.Error.Message
 	}
 	switch code := res.StatusCode; {
-	case code == http.StatusUnauthorized && len(w.headers) == 0:
-		return w.end(&trouble{key: true, unsent: true, text: "The server wants a sign-in or a key. Swarm cannot sign in there in the browser, but if the service gives you a key, add it as a header, such as Authorization with the value Bearer and the key.", said: said})
+	case code == http.StatusUnauthorized && w.account != nil && res.Request.Method != http.MethodDelete:
+		t := w.account.asks(ctx, w.address, res.Header)
+		if t.said = said; !t.signIn && len(w.headers) > 0 {
+			t.text = "The server does not take this key. Look at the headers, or get a new key from the service."
+		}
+		return w.end(t)
 	case code == http.StatusUnauthorized:
 		return w.end(&trouble{key: true, unsent: true, text: "The server does not take this key. Look at the headers, or get a new key from the service.", said: said})
+	case code == http.StatusForbidden && access != "":
+		w.account.lacks(res.Header)
+		return &trouble{key: true, signIn: true, unsent: true, text: "The server does not allow this with this sign-in. The person can sign in again in the settings, and allow more there.", said: said}
 	case code == http.StatusForbidden:
 		return &trouble{key: true, unsent: true, text: "The server does not allow this. The key can be wrong, or have no right to do it.", said: said}
 	case code == http.StatusNotFound && session != "":

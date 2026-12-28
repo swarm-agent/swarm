@@ -21,7 +21,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/computer` | the computer Swarm runs on: `name`, `system`, `cores`, how busy it is (`cpu`, from 0 to 1) and its `memory` and `memory_used` in bytes. What the system does not tell is `null` |
 | `/v1/computers` | the other computers that Swarm is connected to, and everything on them; see [Other computers](#other-computers) |
 | `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and the `fix` (a `label`, and a `command` to run or a `link` to open), how to [connect](#connecting-a-provider) it, what a person reads (`name`, `about`), the `recommended` model and effort for `orchestrator` and `tasks`, and its `models` with the `efforts` they know, their `price`, the seller and name in the price list, `context`, the tokens they hold, which is missing if Swarm does not have to care, and `pictures`, how they count a picture of a tool, which is missing if they get none |
-| `GET`, `POST /v1/mcp`, `PATCH`, `DELETE /v1/mcp/{id}`, `POST /v1/mcp/{id}/try` | the MCP servers that the person connected, and how each is; see [MCP servers](#mcp-servers) |
+| `GET`, `POST /v1/mcp`, `PATCH`, `DELETE /v1/mcp/{id}`, `POST /v1/mcp/{id}/try`, `POST`, `PUT /v1/mcp/{id}/signin` | the MCP servers that the person connected, and how each is; see [MCP servers](#mcp-servers) |
 | `PUT`, `DELETE /v1/providers/{name}/key` `{key}` | keeps a key that the service takes, or removes it; see [Connecting a provider](#connecting-a-provider) |
 | `POST`, `PUT`, `DELETE /v1/providers/{name}/signin` | begins a sign-in on a page `{port}`, takes its answer `{address}`, or signs out |
 | `GET /v1/voice`, `POST /v1/hear`, `POST /v1/speak` | who hears and speaks, and the two streams for it; see [Hearing and speaking](#hearing-and-speaking) |
@@ -171,12 +171,13 @@ The person can connect servers with tools of their own, of two sorts: a program 
 | `POST /v1/mcp` `{name, command, variables}` or `{name, address, headers}` | adds a server and starts it, or with `"off": true` only adds it. `variables` and `headers` are like `{"API_KEY": "…"}` |
 | `PATCH /v1/mcp/{id}` `{name, command, address, on, set_variables, remove_variables, set_headers, remove_headers}` | changes only what it has. A server that is on starts anew, and calls that were going on fail. `set_` is like above, and `remove_` a list of names. A program cannot become an address |
 | `POST /v1/mcp/{id}/try` `{}` | starts it anew, now |
-| `DELETE /v1/mcp/{id}` | ends and forgets it, with its values |
+| `POST /v1/mcp/{id}/signin` `{port}`, `PUT` `{address}` | begins a sign-in in the browser, and takes its answer; see [below](#signing-in-at-an-mcp-server) |
+| `DELETE /v1/mcp/{id}` | ends and forgets it, with its values and its sign-in |
 
-All but `DELETE` answer with the server. It is mostly `starting` then, and an event `mcp` tells of each change: load the list again. Commands of agents can only look.
+All but `DELETE` and the `POST` of a sign-in answer with the server. It is mostly `starting` then, and an event `mcp` tells of each change: load the list again. Commands of agents can only look.
 
 - **`state`** is `off`, `starting`, `works` or `wrong`. With `wrong`, `why` says in plain words what is wrong and what to do: show it as it is. With `wants_key` too, the server wants a
-  sign-in or another key: ask for a header. Swarm cannot sign in there in the browser.
+  sign-in or another key: ask for a header. With `sign_in` too, the person can sign in there in the browser: offer that first.
 - A start can take a minute, as some programs are downloaded first. `works` is how it was at the last use: Swarm does not ask an address all the time.
 - **A server that ended** is `wrong` until the next use of one of its tools, which starts it again. It keeps its `tools` in the list, so that agents still find them.
 - **`tools`** and their descriptions are from the server, so they can be from anybody. `left_out` counts those that Swarm does not take: with a name that is not made of letters, digits, `_`, `-` and `.`,
@@ -186,6 +187,24 @@ All but `DELETE` answer with the server. It is mostly `starting` then, and an ev
   6 letters, for one that the server changed, or in pictures. Other programs of the person can see the variables of a program that runs, as with every program.
 - **A key in the command or the address** is refused, and `error` says what to do: for a program a variable, which the command can also name, such as `--key $API_KEY`; for an address a header. Swarm knows a key by its
   looks or by what stands before it, so it can miss one. A service that takes its key only in the address cannot be used.
+
+### Signing in at an MCP server
+
+A server with an address can want the person to sign in, by the [authorization of MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization). Then it has `sign_in`. It goes
+as with [a provider that has a page](#connecting-a-provider): the app waits on a port of the computer with the browser, `POST .../signin` `{"port": 54321}` gives `{"link", "back"}`, and
+`PUT .../signin` `{"address": "/auth/callback?code=..."}` brings what came back. The answer is the server, which starts with it, or 400 with the reason. `signed_in` says that there is a sign-in; it can be done anew at any time.
+
+- **Which servers**: those that say who signs people in (RFC 9728, or as before June 2025 the server itself) and where (RFC 8414 or OpenID), take new programs by themselves (RFC 7591) and have PKCE with S256.
+  For any other, `why` says what is missing, and a key as a header still works. A program that the service has to know before, by an ID or a page of its own, is not possible.
+- **Swarm registers itself for each sign-in**, as many services take only the exact port. It asks for the rights that the server names; the person chooses on the page. If a right is missing later, the agent hears that, and the
+  next sign-in asks for it too.
+- **Renewing**: Swarm renews the access when it is about to run out or the server refuses it, once for all calls that wait, and has the new tokens on the disk before it uses them. If the service cannot be reached, the call
+  fails and the next one tries again. If the service refuses, the server is `wrong` with `sign_in`, also after a restart. If Swarm is killed in the moment between the answer of the service and the disk, the person has to sign in again.
+- **Where the tokens are**: in `~/.swarm/keys`, and in no log, error or answer here. In what a server says `[key]` stands in their place, also for the ones just before.
+- **What a server names can be from anybody.** Swarm only asks, opens or gives a secret to addresses with `https://`, or with `http://` if they and the server are both on Swarm's own computer. They must not lead into a private network,
+  unless the server is in one itself. Only the address of the server gets the access, and a redirect gets no secret. An answer has to come from the service that the person was sent to.
+- **It ends** with the server, with another address for it, and with a header `Authorization`, which counts more. Swarm then also tells the service, if that has a way for it (RFC 7009). It does not do that for the old sign-in when the person signs in anew.
+- A server on the computer of a connected Swarm with a page on `localhost` cannot be signed in at from another computer: the browser would look for it on its own.
 
 The list without the values is in `~/.swarm/mcp.json`, which Swarm reads only when it starts. The Go side is `internal/mcp`. How agents use the tools is in [agents.md](agents.md#tools-of-mcp-servers).
 

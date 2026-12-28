@@ -29,6 +29,7 @@ type trouble struct {
 	text   string
 	said   string // by the server
 	key    bool   // it wants a sign-in or another key
+	signIn bool   // the person can sign in there in the browser
 	dead   bool   // the link is of no use any more
 	unsent bool   // the server surely did not do what it was asked for
 	code   int    // of an error that the server answered with
@@ -53,12 +54,13 @@ type link interface {
 // server is one server with the values that it has now. A change makes a new one.
 type server struct {
 	saved
-	values map[string]string // of its variables or headers: secret
-	hides  *strings.Replacer
-	s      *Servers
-	life   context.Context
-	end    context.CancelFunc
-	all    sync.WaitGroup
+	values  map[string]string // of its variables or headers: secret
+	hides   *strings.Replacer
+	account *account // nil for a program
+	s       *Servers
+	life    context.Context
+	end     context.CancelFunc
+	all     sync.WaitGroup
 
 	mu       sync.Mutex
 	link     link          // nil while there is none
@@ -72,7 +74,7 @@ type server struct {
 }
 
 func (s *Servers) make(c saved, values map[string]string) *server {
-	sv := &server{saved: c, values: values, hides: hider(values), s: s}
+	sv := &server{saved: c, values: values, hides: hider(values), account: s.account(c), s: s}
 	sv.life, sv.end = context.WithCancel(context.Background())
 	if s.closed {
 		sv.end()
@@ -116,7 +118,7 @@ func (sv *server) stop() <-chan struct{} {
 func (sv *server) view() wire.MCPServer {
 	sv.mu.Lock()
 	defer sv.mu.Unlock()
-	v := wire.MCPServer{ID: sv.ID, Name: sv.Name, Command: sv.Command, Address: sv.Address, On: sv.On, LeftOut: sv.leftOut}
+	v := wire.MCPServer{ID: sv.ID, Name: sv.Name, Command: sv.Command, Address: sv.Address, On: sv.On, LeftOut: sv.leftOut, SignedIn: sv.account.signedIn(sv.Address)}
 	var names []string
 	for k := range sv.values {
 		names = append(names, k)
@@ -140,7 +142,7 @@ func (sv *server) view() wire.MCPServer {
 	default:
 		v.State = wire.MCPWrong
 		if sv.err != nil {
-			v.Why, v.WantsKey = sv.err.text, sv.err.key
+			v.Why, v.WantsKey, v.SignIn = sv.err.text, sv.err.key, sv.err.signIn
 		}
 	}
 	return v

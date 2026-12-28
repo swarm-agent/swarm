@@ -239,6 +239,8 @@ the person can do. `Fix.Do` is `wire.Page` if signing in again helps, otherwise 
 
 If a service wants people to be told that its plan is used, `Status` has the words and the link in `Use`.
 
+[MCP servers](api.md#signing-in-at-an-mcp-server) use the same way through the app, with `internal/mcp/signin.go` in place of a provider.
+
 The provider `script` has a page with nothing behind it, to try the way of the answer.
 
 ## The stand-in

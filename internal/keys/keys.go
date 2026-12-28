@@ -70,6 +70,10 @@ func (k *Key) set(secret string) error {
 	if err = errors.Join(err, f.Sync(), f.Close()); err == nil {
 		err = os.Rename(f.Name(), k.file)
 	}
+	if d, e := os.Open(dir); err == nil && e == nil { // the new name has to be on the disk too, where that can be asked for
+		d.Sync()
+		d.Close()
+	}
 	if err != nil {
 		os.Remove(f.Name())
 		return fmt.Errorf("the key could not be saved: %w", err)

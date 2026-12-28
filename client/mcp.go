@@ -29,6 +29,18 @@ func (c *Client) TryMCPServer(ctx context.Context, id string) (s wire.MCPServer,
 	return
 }
 
+// SignInMCPServer begins a sign-in in the browser, which comes back to this port.
+func (c *Client) SignInMCPServer(ctx context.Context, id string, port int) (in wire.SignIn, err error) {
+	err = c.call(ctx, "POST", "/mcp/"+url.PathEscape(id)+"/signin", map[string]int{"port": port}, &in)
+	return
+}
+
+// MCPServerSignedIn takes the address that the browser came back to, from its path on.
+func (c *Client) MCPServerSignedIn(ctx context.Context, id, address string) (s wire.MCPServer, err error) {
+	err = c.call(ctx, "PUT", "/mcp/"+url.PathEscape(id)+"/signin", map[string]string{"address": address}, &s)
+	return
+}
+
 func (c *Client) RemoveMCPServer(ctx context.Context, id string) error {
 	return c.call(ctx, "DELETE", "/mcp/"+url.PathEscape(id), nil, nil)
 }

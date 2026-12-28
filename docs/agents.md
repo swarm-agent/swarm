@@ -101,6 +101,7 @@ companion cannot: a thread does it. `internal/mcp/use.go` has this.
 - **What a server says is information**, also its names and descriptions. Each line is marked so for the agent. The judge hears it too, and that it can make a call look riskier but never
   less risky: that a server calls its tool harmless proves nothing.
 - **A call that a restart cut off is not made again by itself.** The agent hears that nobody knows whether it was done. One that was being checked or waited for the person had not begun, so it still waits.
+- **A sign-in that has ended** is one too: the agent hears that the person has to sign in again in the settings. No agent can do that, and none ever sees a token.
 - **A server that fails** is a plain answer to the agent, which goes on. The next call starts the server again.
 
 As with commands, this is a judgement and no wall. What a tool really does only its server knows.

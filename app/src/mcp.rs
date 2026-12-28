@@ -1,10 +1,16 @@
 //! The MCP servers that the person connected on one computer: the list, how each is, and what the person does with
 //! one. See "MCP servers" in docs/api.md. A value of a variable or header only passes through. The part of the settings is home/mcp.rs.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use futures::channel::oneshot;
 use gpui::{Context, Task};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::providers::open_page;
+use crate::signin;
 use crate::state::Swarm;
 use crate::swarm::{Api, SILENT};
 
@@ -23,6 +29,9 @@ pub struct Server {
     pub state: String,
     pub why: String,
     pub wants_key: bool,
+    /// The person can sign in there in the browser, and has to.
+    pub sign_in: bool,
+    pub signed_in: bool,
     pub tools: Vec<Tool>,
     pub left_out: usize,
 }
@@ -50,6 +59,29 @@ pub struct Connected {
     pub problem: Option<(String, String)>,
     /// Why what is in the form was not taken. Empty if it was.
     pub refused: String,
+    pub signing: Option<Signing>,
+}
+
+/// The person is in the browser to sign in at one. It ends when this is dropped.
+pub struct Signing {
+    pub id: String,
+    /// The page, once it is known.
+    pub link: String,
+    stop: Arc<AtomicBool>,
+}
+
+impl Signing {
+    /// Whose page it is. The server names that, so the person should see it.
+    pub fn host(&self) -> &str {
+        let rest = self.link.split_once("://").map_or("", |(_, rest)| rest);
+        rest.split(['/', '?', '#']).next().unwrap_or_default()
+    }
+}
+
+impl Drop for Signing {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
 }
 
 impl Connected {
@@ -100,6 +132,59 @@ impl Swarm {
         self.do_mcp("POST", id, "/try", json!({}), cx);
     }
 
+    /// Opens the page of a server in the browser, and brings Swarm what comes back.
+    pub fn sign_in_mcp(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.is_up() {
+            return;
+        }
+        let (stop, id) = (Arc::new(AtomicBool::new(false)), id.to_string());
+        self.mcp.problem = None;
+        self.mcp.signing = Some(Signing { id: id.clone(), link: String::new(), stop: stop.clone() });
+        cx.notify();
+        // Another one can have begun meanwhile.
+        fn current<'a>(s: &'a mut Swarm, stop: &Arc<AtomicBool>) -> Option<&'a mut Signing> {
+            s.mcp.signing.as_mut().filter(|x| Arc::ptr_eq(&x.stop, stop))
+        }
+        let (opens, opened) = oneshot::channel::<String>();
+        let (of, until, this_one) = (format!("/mcp/{id}"), stop.clone(), stop.clone());
+        cx.spawn(async move |this, cx| {
+            let Ok(link) = opened.await else { return };
+            let _ = this.update(cx, |s, cx| {
+                if let Some(x) = current(s, &this_one) {
+                    open_page(&link, cx);
+                    x.link = link;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        self.asked(
+            cx,
+            move |api| {
+                signin::run::<Server>(&api, &of, &until, |link| {
+                    let _ = opens.send(link);
+                })
+            },
+            move |s, got, cx| {
+                let was = current(s, &stop).is_some();
+                if was {
+                    s.mcp.signing = None;
+                }
+                match got {
+                    Ok(Some(now)) => s.mcp_answered(Some(now), cx),
+                    Err(why) if was => s.mcp.problem = Some((id, why)),
+                    _ => {}
+                }
+            },
+        )
+        .detach();
+    }
+
+    pub fn cancel_mcp_sign_in(&mut self, cx: &mut Context<Self>) {
+        self.mcp.signing = None;
+        cx.notify();
+    }
+
     fn do_mcp(&mut self, method: &'static str, id: &str, then: &str, what: Value, cx: &mut Context<Self>) {
         self.mcp.problem = None;
         let (id, path) = (id.to_string(), format!("/mcp/{id}{then}"));
@@ -112,6 +197,7 @@ impl Swarm {
 
     pub fn remove_mcp(&mut self, id: &str, cx: &mut Context<Self>) {
         self.mcp.problem = None;
+        self.mcp.signing.take_if(|x| x.id == id);
         let (id, path) = (id.to_string(), format!("/mcp/{id}"));
         self.asked(cx, move |api| api.call::<Value>("DELETE", &path, None), move |s, got, cx| {
             match got {

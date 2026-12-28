@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
-use crate::swarm::{Api, Provider};
+use serde::de::DeserializeOwned;
+
+use crate::swarm::Api;
 
 /// Who takes longer begins again.
 const PATIENCE: Duration = Duration::from_secs(15 * 60);
@@ -18,13 +20,13 @@ const MOST: usize = 64 * 1024;
 const PAGE: &str = "<!doctype html><meta charset=utf-8><title>Swarm</title><style>body{font:18px sans-serif;margin:20vh auto;max-width:26em;padding:0 1em;text-align:center}</style>\
 <script>history.replaceState(null,'','/')</script><h2>You can go back to Swarm</h2><p>It says there whether it worked. This page can be closed.</p>";
 
-/// Signs in on the page of a provider. `opens` gets the page for the browser. None if `stop` was
-/// set before the browser came back.
-pub fn run(api: &Api, name: &str, stop: &AtomicBool, opens: impl FnOnce(String)) -> Result<Option<Provider>, String> {
+/// Signs in on the page of a provider or an MCP server: `of` is its path in the API, and what comes back is how it is
+/// then. `opens` gets the page for the browser. None if `stop` was set before the browser came back.
+pub fn run<T: DeserializeOwned>(api: &Api, of: &str, stop: &AtomicBool, opens: impl FnOnce(String)) -> Result<Option<T>, String> {
     let no = |e: std::io::Error| format!("This computer cannot wait for the browser: {e}");
     let door = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(no)?;
     door.set_nonblocking(true).map_err(no)?;
-    let to = api.begin_sign_in(name, door.local_addr().map_err(no)?.port())?;
+    let to = api.begin_sign_in(of, door.local_addr().map_err(no)?.port())?;
     let path = path_of(&to.back).ok_or("Swarm did not say where the browser comes back to.")?;
     opens(to.link);
     let (tell, came) = channel();
@@ -36,7 +38,7 @@ pub fn run(api: &Api, name: &str, stop: &AtomicBool, opens: impl FnOnce(String))
             std::thread::spawn(move || answer(c, &path, tell));
         }
         if let Ok(address) = came.recv_timeout(Duration::from_millis(50)) {
-            return api.end_sign_in(name, &address).map(Some);
+            return api.end_sign_in(of, &address).map(Some);
         }
         if Instant::now() > end {
             return Err("The browser did not come back in time. You can try it again.".into());

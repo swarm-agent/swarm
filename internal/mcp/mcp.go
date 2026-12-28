@@ -1,8 +1,8 @@
 // Package mcp has the MCP servers that the person connected: programs on this computer, and addresses that speak
 // Streamable HTTP. It keeps the list, starts them, says how each is, and calls their tools for whoever asks.
 //
-// What a server says is from anybody. It is cut, cleaned of the values of its variables and headers, and never
-// logged. Those values are only in package keys and in the memory of Swarm.
+// What a server says is from anybody. It is cut, cleaned of the values of its variables and headers and of what a sign-in gave,
+// and never logged. Those are only in package keys and in the memory of Swarm.
 package mcp
 
 import (
@@ -58,7 +58,9 @@ type Servers struct {
 	mu     sync.Mutex // also held while the list is saved
 	list   []*server
 	closed bool
-	ending sync.WaitGroup // those that were replaced or removed
+	// The sign-ins at servers with an address, by the ID of the server.
+	accounts map[string]*account
+	ending   sync.WaitGroup // those that were replaced or removed
 }
 
 // saved is what the file has of a server.
@@ -72,7 +74,7 @@ type saved struct {
 
 // Open begins to start all that are on.
 func Open(o Options) (*Servers, error) {
-	s := &Servers{o: o, Changed: make(chan struct{}, 1)}
+	s := &Servers{o: o, Changed: make(chan struct{}, 1), accounts: map[string]*account{}}
 	b, err := os.ReadFile(o.File)
 	if errors.Is(err, fs.ErrNotExist) {
 		return s, nil
@@ -104,6 +106,9 @@ func (s *Servers) Close() {
 		s.ending.Go(func() { <-sv.stop() })
 	}
 	s.ending.Wait()
+	for _, a := range s.accounts {
+		a.close()
+	}
 }
 
 func (s *Servers) changed() {
@@ -252,7 +257,13 @@ func (s *Servers) Change(id string, in wire.MCPChange) (v wire.MCPServer, err er
 		return v, errors.Join(err, s.keep(id, old.values))
 	}
 	s.list = list
-	sv.run(s.end(old))
+	gone := s.end(old)
+	if a := sv.account; a != nil && (c.Address != old.Address || byHand(values)) { // it is for that address only, and a key counts more
+		if err := a.forget(); err != nil {
+			log.Printf("the sign-in at an MCP server could not be removed: %v", err)
+		}
+	}
+	sv.run(gone)
 	s.changed()
 	return sv.view(), nil
 }
@@ -281,7 +292,7 @@ func (s *Servers) Again(id string) (v wire.MCPServer, err error) {
 	return s.list[i].view(), nil
 }
 
-// Remove ends a server and forgets it, with its variables or headers.
+// Remove ends a server and forgets it, with its variables or headers and its sign-in.
 func (s *Servers) Remove(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -296,7 +307,12 @@ func (s *Servers) Remove(id string) error {
 	s.list = list
 	s.end(old)
 	s.changed()
-	return s.keep(id, nil)
+	err = s.keep(id, nil)
+	if old.account != nil {
+		err = errors.Join(err, old.account.forget())
+		delete(s.accounts, id)
+	}
+	return err
 }
 
 // end stops a server that is not in the list any more. mu is held.

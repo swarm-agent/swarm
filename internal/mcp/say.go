@@ -62,15 +62,15 @@ func hider(values map[string]string) *strings.Replacer {
 }
 
 func (sv *server) hide(text string) string {
-	if sv.hides == nil {
-		return text
+	if sv.hides != nil {
+		text = sv.hides.Replace(text)
 	}
-	return sv.hides.Replace(text)
+	return sv.account.hide(text)
 }
 
 // hideIn does it in all texts of a message.
 func (sv *server) hideIn(message json.RawMessage) (json.RawMessage, error) {
-	if sv.hides == nil || len(message) == 0 {
+	if sv.hides == nil && sv.account == nil || len(message) == 0 {
 		return message, nil
 	}
 	d := json.NewDecoder(bytes.NewReader(message))

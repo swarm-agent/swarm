@@ -11,6 +11,7 @@ use crate::computers::key;
 use crate::kit::*;
 use crate::mcp::Server;
 use crate::permit::sentence;
+use crate::providers::open_page;
 use crate::state::Swarm;
 use crate::text_input::TextInput;
 
@@ -163,12 +164,29 @@ impl App {
             link(&t, (id, i), label).on_click(cx.listener(move |a, _, window, cx| a.ask_server_form(&on, Some(&x), only_keys, window, cx)))
         };
         let wrong = x.state == "wrong";
-        let quiet = (form.is_none() && !sure).then(|| {
+        let signing = on.read(cx).mcp.signing.as_ref().filter(|s| s.id == x.id);
+        let waits = signing.map(|s| {
+            let (again, host) = (s.link.clone(), s.host());
+            let text = if host.is_empty() { "Asking for the page to sign in on".to_string() } else { format!("Finish in your browser, on {host}. It opens by itself.") };
+            row()
+                .flex_wrap()
+                .gap(px(6.))
+                .child(working(&t, "mcp-signing", text))
+                .when(!again.is_empty(), |d| d.child(link(&t, "mcp-page", "Open the page again").on_click(cx.listener(move |_, _, _, cx| open_page(&again, cx)))))
+                .child(act("mcp-signing-not", "Cancel", |s, _, cx| s.cancel_mcp_sign_in(cx)))
+        });
+        // The one thing to do is a button of its own, and not one of many links.
+        let sign_in = (wrong && x.sign_in && signing.is_none() && form.is_none() && !sure).then(|| {
+            let (on, id) = (on.clone(), x.id.clone());
+            row().pt(px(4.)).child(button(&t, ("mcp-sign-in", i), "Sign in with the browser", true, true).on_click(cx.listener(move |_, _, _, cx| on.update(cx, |s, cx| s.sign_in_mcp(&id, cx)))))
+        });
+        let quiet = (form.is_none() && !sure && signing.is_none()).then(|| {
             let of = of.clone();
             row()
                 .ml_auto()
                 .gap(px(2.))
-                .when(wrong && x.wants_key, |d| d.child(opens("mcp-key", "Enter a key", true).text_color(t.accent)))
+                .when(wrong && x.wants_key, |d| d.child(opens("mcp-key", "Enter a key", true).when(!x.sign_in, |l| l.text_color(t.accent))))
+                .when(!wrong && x.on && x.signed_in, |d| d.child(act("mcp-again", "Sign in again", |s, id, cx| s.sign_in_mcp(id, cx))))
                 .when(wrong, |d| d.child(act("mcp-try", "Try again", |s, id, cx| s.try_mcp(id, cx)).text_color(t.accent)))
                 .child(if x.on { act("mcp-off", "Turn off", |s, id, cx| s.turn_mcp(id, false, cx)) } else { act("mcp-on", "Turn on", |s, id, cx| s.turn_mcp(id, true, cx)) })
                 .child(opens("mcp-change", "Change", false))
@@ -182,7 +200,7 @@ impl App {
             row()
                 .ml_auto()
                 .gap(px(2.))
-                .child(small(&t, "Its keys go too.").pr(px(6.)))
+                .child(small(&t, if x.signed_in { "Its keys and the sign-in go too." } else { "Its keys go too." }).pr(px(6.)))
                 .child(link(&t, ("mcp-sure", i), "Remove it").text_color(t.err).on_click(cx.listener(move |a, _, _, cx| {
                     a.removing = None;
                     on.update(cx, |s, cx| s.remove_mcp(&id, cx));
@@ -202,6 +220,8 @@ impl App {
             .child(row().flex_wrap().gap_x(px(12.)).child(div().flex_1().min_w(px(200.)).text_size(px(15.)).line_height(px(22.)).font_weight(FontWeight::BOLD).child(x.name.clone())).children(quiet).children(ask))
             .child(small(&t, what.clone()).text_size(px(12.)).font_family(MONO))
             .child(state)
+            .children(sign_in)
+            .children(waits)
             .children(problem)
             .children(tools)
             .children(names)
@@ -245,7 +265,7 @@ impl App {
             .child(
                 col()
                     .gap(px(6.))
-                    .child(small(&t, format!("Keys, if it needs any: each is a {}, with a name and a value. The values stay on {place}, in a file that only you can read, and are not shown again.", if f.by_address { "header" } else { "variable" })))
+                    .child(small(&t, format!("Keys, if it needs any: each is a {}, with a name and a value. The values stay on {place}, in a file that only you can read, and are not shown again.{}", if f.by_address { "header" } else { "variable" }, if f.by_address && !f.only_keys { " If the server wants you to sign in with the browser, leave them out and connect: a button for that comes then." } else { "" })))
                     .children(keys)
                     .child(row().ml(px(-8.)).child(link(&t, "mcp-key-add", "Add a key").on_click(cx.listener(|a, _, window, cx| a.add_key_row(window, cx))))),
             )

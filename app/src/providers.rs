@@ -263,7 +263,7 @@ impl Swarm {
 
     fn on_page(&mut self, name: String, stop: Arc<AtomicBool>, cx: &mut Context<Self>) {
         let (opens, opened) = oneshot::channel::<String>();
-        let (to, until, this_one) = (name.clone(), stop.clone(), stop.clone());
+        let (to, until, this_one) = (format!("/providers/{name}"), stop.clone(), stop.clone());
         cx.spawn(async move |this, cx| {
             let Ok(link) = opened.await else { return };
             let _ = this.update(cx, |s, cx| {
@@ -278,7 +278,7 @@ impl Swarm {
         self.asked(
             cx,
             move |api| {
-                signin::run(&api, &to, &until, |link| {
+                signin::run::<Provider>(&api, &to, &until, |link| {
                     let _ = opens.send(link);
                 })
             },

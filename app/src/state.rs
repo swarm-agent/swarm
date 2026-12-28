@@ -389,7 +389,7 @@ impl Swarm {
     /// which can take a moment, and a Swarm to try things out ends with it.
     pub fn end(&mut self) -> impl Send + use<> {
         self.stop.store(true, Ordering::Relaxed);
-        self.connecting.signing = None;
+        (self.connecting.signing, self.mcp.signing) = (None, None);
         (self.seek, self.line) = (Task::ready(()), Line::Connecting);
         (self.way.take(), take(&self.found))
     }

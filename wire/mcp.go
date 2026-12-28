@@ -21,8 +21,10 @@ type MCPServer struct {
 	State     string    `json:"state"`
 	Why       string    `json:"why,omitempty"`
 	WantsKey  bool      `json:"wants_key,omitempty"` // it wants a sign-in or another key
-	Tools     []MCPTool `json:"tools,omitempty"`     // since it last worked
-	LeftOut   int       `json:"left_out,omitempty"`  // tools that Swarm does not take
+	SignIn    bool      `json:"sign_in,omitempty"`   // the person can sign in there in the browser, and has to
+	SignedIn  bool      `json:"signed_in,omitempty"`
+	Tools     []MCPTool `json:"tools,omitempty"`    // since it last worked
+	LeftOut   int       `json:"left_out,omitempty"` // tools that Swarm does not take
 }
 
 // MCPTool is what a server says of a tool. It can be from anybody.

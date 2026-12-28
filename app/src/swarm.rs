@@ -799,12 +799,12 @@ impl Api {
     }
 
     /// See signin.rs. The browser comes back to this port.
-    pub fn begin_sign_in(&self, provider: &str, port: u16) -> Result<SignIn, String> {
-        self.call("POST", &format!("/providers/{provider}/signin"), Some(json!({"port": port})))
+    pub fn begin_sign_in(&self, of: &str, port: u16) -> Result<SignIn, String> {
+        self.call("POST", &format!("{of}/signin"), Some(json!({"port": port})))
     }
 
-    pub fn end_sign_in(&self, provider: &str, address: &str) -> Result<Provider, String> {
-        self.call("PUT", &format!("/providers/{provider}/signin"), Some(json!({"address": address})))
+    pub fn end_sign_in<T: DeserializeOwned>(&self, of: &str, address: &str) -> Result<T, String> {
+        self.call("PUT", &format!("{of}/signin"), Some(json!({"address": address})))
     }
 
     pub fn folders(&self) -> Result<Vec<Folder>, String> {
