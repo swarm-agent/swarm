@@ -87,11 +87,11 @@ The companion of another computer does this here. Each of its requests has the h
 
 | Request | What it does |
 | --- | --- |
-| `POST /v1/afar/join` `{by, name, number, new}` | works for this Swarm from now on, and returns `{number, packet}`, or `{why}` if it does not: `other`, `ended` or `own`. `name` is what the person calls it. Asked again it changes only that. `number` is that of the joining it knows of, and `new` says that it never asked before |
+| `POST /v1/afar/join` `{by, name, number, new}` | works for this Swarm from now on, and returns `{number, packet, words}`, or `{why}` if it does not: `other`, `ended` or `own`. `name` is what the person calls it. Asked again it changes only that. `number` is that of the joining it knows of, and `new` says that it never asked before |
 | `POST /v1/afar/news` `{by, number, saved, next}` | drops the news up to `saved`, and with `next` returns what happened since: `{packet, text, wake}`, or `{}`. Until they are saved the same come again |
 | `POST /v1/afar/leave` `{by, number, saved}` | no longer works for this Swarm: the own companion does again |
-| `POST /v1/afar/threads` `{by, number, word, news, seen, key, title, text, goal, minutes}` | begins a thread, and returns its session. `goal` is the ID of an open goal here |
-| `POST /v1/afar/threads/{id}/messages` `{by, number, word, news, seen, key, text}` | writes to a thread |
+| `POST /v1/afar/threads` `{by, number, word, news, seen, key, title, text, goal, minutes, words}` | begins a thread, and returns its session. `words` is what the person said to that companion in this turn, if they began it: only then the thread can make [automations](#automations). Send it only if the joining said `words`: an older Swarm refuses it. `goal` is the ID of an open goal here |
+| `POST /v1/afar/threads/{id}/messages` `{by, number, word, news, seen, key, text, words}` | writes to a thread. `words` is as above |
 | `POST /v1/afar/threads/{id}/stop` `{by, number, word, news, seen}` | stops a thread with its tasks |
 | `POST /v1/afar/threads/{id}/lead` `{by, number, word, seen}` | takes back a thread that the person took over. The other Swarm has made sure of their words |
 | `POST /v1/afar/goals` `{by, number, word, news, seen, goal}` | adds a [goal](#goals) and returns it. `goal` is as in `POST /v1/goals` |
@@ -562,6 +562,9 @@ of these: a request with both is refused. Then these are different:
 - `at`: when the next run begins. It is 0 while there is nothing new, which does not mean that the automation has
   ended. When it is over and the run has not begun, the work waits, and `why` says for what. After a run that
   could not begin it is 0 with `new` above 0.
+
+`made` is there if the person had it made through the companion, and `changed` if they had it changed so last: `name` is what they call that
+companion, `words` what they had said to it, and `at` when. Swarm sets them, and leaves out what a request says there.
 
 `PATCH` with `after` ends the times, and with `at` ends `after`. Work that waits is forgotten when `after`
 becomes another project or the clock. [orchestrator.md](orchestrator.md#after-work-went-in) says what counts

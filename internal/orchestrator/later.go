@@ -52,11 +52,15 @@ var laterTools = []tools.Tool[*bench]{
 		}),
 	tools.New("run_automation", "Start a run of an automation now. Its schedule stays.", oneAutomation,
 		func(ctx context.Context, b *bench, in struct{ Automation string }) (string, error) {
-			if err := b.mayAutomate(ctx); err != nil {
+			by, err := b.core.MayAutomate(ctx, b.chat.ID)
+			if err != nil {
 				return "", err
 			}
 			a, err := b.core.RunAutomation(ctx, in.Automation)
 			if err != nil {
+				return "", err
+			}
+			if err := b.core.Through(ctx, b.chat.ID, "started", a.Name, by); err != nil {
 				return "", err
 			}
 			if a.Soon {
@@ -85,19 +89,6 @@ var laterTools = []tools.Tool[*bench]{
 
 const oneAutomation = `{"type":"object","properties":{"automation":{"type":"string","description":"its ID"}},"required":["automation"],"additionalProperties":false}`
 
-// mayAutomate keeps automations from making more of themselves: only what the person
-// said in this turn can lead to one.
-func (b *bench) mayAutomate(ctx context.Context) error {
-	if b.chat.Automation != "" {
-		return errors.New("a run of an automation cannot make, change or start automations")
-	}
-	asked, err := b.core.Asked(ctx, b.chat.ID)
-	if err == nil && asked == "" {
-		err = errors.New("only in answer to the person, and this turn began by itself. Suggest it to them instead")
-	}
-	return err
-}
-
 func setAutomation(ctx context.Context, b *bench, in struct {
 	Automation, Name, Note, Project, Folder, Environment, At, Until string
 
@@ -108,7 +99,8 @@ func setAutomation(ctx context.Context, b *bench, in struct {
 	Most   *int `json:"most_runs_a_day"`
 	Paused *bool
 }) (string, error) {
-	if err := b.mayAutomate(ctx); err != nil && (in.Paused == nil || !*in.Paused) { // it can always pause one
+	by, err := b.core.MayAutomate(ctx, b.chat.ID)
+	if err != nil && (in.Paused == nil || !*in.Paused) { // it can always pause one
 		return "", err
 	}
 	at, err := clock(in.At)
@@ -128,13 +120,15 @@ func setAutomation(ctx context.Context, b *bench, in struct {
 		wait = *in.Wait * time.Minute.Milliseconds()
 	}
 	var a wire.Automation
+	did := "made"
 	if in.Automation != "" {
 		ch := wire.AutomationChange{Name: given(in.Name), Note: given(in.Note), Project: given(in.Project), Folder: given(in.Folder), Environment: given(in.Environment),
 			After: given(in.After), Wait: given(wait), At: given(at), Days: in.Days, Until: given(until), Most: in.Most, Paused: in.Paused}
 		if in.Every != nil {
 			ch.Every = &every
 		}
-		a, err = b.core.ChangeAutomation(ctx, in.Automation, ch)
+		did = "changed"
+		a, err = b.core.ChangeAutomation(ctx, in.Automation, ch, by)
 	} else {
 		if at == 0 && in.After == "" {
 			if every <= 0 {
@@ -154,9 +148,12 @@ func setAutomation(ctx context.Context, b *bench, in struct {
 		if in.Most != nil {
 			a.Most = *in.Most
 		}
-		a, err = b.core.CreateAutomation(ctx, a)
+		a, err = b.core.CreateAutomation(ctx, a, by)
 	}
 	if err != nil {
+		return "", err
+	}
+	if err := b.core.Through(ctx, b.chat.ID, did, a.Name, by); err != nil {
 		return "", err
 	}
 	s, err := b.automation(ctx, a)

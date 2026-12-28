@@ -363,6 +363,9 @@ create index questions_open on questions(asker) where ended=0;
 create index questions_ended on questions(ended);
 create index questions_news on questions(thread) where news<>'';
 alter table messages add column answers text not null default ''; -- the ID of the question that this answers
+`, `
+-- Of a message of the companion to a thread: what the person had said to it in that turn. Empty if they did not begin it: see through.go.
+alter table messages add column words text not null default '';
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

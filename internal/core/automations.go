@@ -253,11 +253,11 @@ func on(list []string, at int64) bool {
 }
 
 // CreateAutomation saves a new one. It runs at At, also after a restart, or after work
-// that goes in from now on.
-func (c *Core) CreateAutomation(ctx context.Context, in wire.Automation) (a wire.Automation, err error) {
+// that goes in from now on. by is there if the person had it made through the companion.
+func (c *Core) CreateAutomation(ctx context.Context, in wire.Automation, by *wire.Through) (a wire.Automation, err error) {
 	err = c.write(ctx, nil, func(t *Tx) error {
 		a = wire.Automation{ID: newID("a"), Name: in.Name, Note: in.Note, Chat: in.Chat, Project: in.Project, Folder: in.Folder, Environment: in.Environment,
-			After: in.After, Wait: in.Wait, At: in.At, Every: in.Every, Days: slices.Clone(in.Days), Until: in.Until, Most: in.Most, Created: t.now}
+			After: in.After, Wait: in.Wait, At: in.At, Every: in.Every, Days: slices.Clone(in.Days), Until: in.Until, Most: in.Most, Created: t.now, Made: by}
 		switch {
 		case a.After != "" && a.At != 0:
 			return refuse("it starts either after work went in or by the clock, not both")
@@ -292,11 +292,14 @@ func (c *Core) CreateAutomation(ctx context.Context, in wire.Automation) (a wire
 }
 
 // ChangeAutomation changes what the change names and leaves the rest. After and the
-// clock take the place of each other.
-func (c *Core) ChangeAutomation(ctx context.Context, id string, ch wire.AutomationChange) (a wire.Automation, err error) {
+// clock take the place of each other. by is as in CreateAutomation.
+func (c *Core) ChangeAutomation(ctx context.Context, id string, ch wire.AutomationChange, by *wire.Through) (a wire.Automation, err error) {
 	err = c.write(ctx, nil, func(t *Tx) error {
 		if a, err = t.automation(id); err != nil {
 			return err
+		}
+		if by != nil {
+			a.Changed = by
 		}
 		was, wait, at, paused := a.After, a.Wait, a.At, a.Paused
 		clock := ch.At != nil || ch.Every != nil && *ch.Every != 0 || ch.Days != nil && len(*ch.Days) > 0 || ch.Until != nil && *ch.Until != 0

@@ -329,6 +329,20 @@ pub struct Automation {
     /// Of the last run: running, failed, stopped, quiet, news or question.
     pub state: String,
     pub said: String,
+    /// The person had it made through the companion, or had it changed so last.
+    pub made: Option<Through>,
+    pub changed: Option<Through>,
+}
+
+/// How the person had something done through the companion.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Through {
+    /// What they called that companion.
+    pub name: String,
+    /// What they had said to it.
+    pub words: String,
+    pub at: i64,
 }
 
 /// A computer that agents work on.

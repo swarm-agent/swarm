@@ -42,14 +42,15 @@ type Far struct {
 
 // place is one of them. What is in it is guarded by Far.
 type place struct {
-	id   string // in the list; it never changes
-	look holder.Look
-	stop context.CancelFunc // of who follows it
-	over <-chan struct{}    // closed when that has ended
-	seen *seen              // nil until it has answered
-	news chan struct{}      // something can have happened there, or the companion is free to hear it
-	old  bool               // no companion can join it
-	not  string             // why this one does not work for it: see wire.Joined
+	id    string // in the list; it never changes
+	look  holder.Look
+	stop  context.CancelFunc // of who follows it
+	over  <-chan struct{}    // closed when that has ended
+	seen  *seen              // nil until it has answered
+	news  chan struct{}      // something can have happened there, or the companion is free to hear it
+	old   bool               // no companion can join it
+	words bool               // it takes the words of the person: see wire.Joined
+	not   string             // why this one does not work for it: see wire.Joined
 }
 
 // seen is how things are there, or were.
@@ -68,6 +69,7 @@ type Computer struct {
 	Name     string
 	Old      bool      // it needs a newer Swarm before anything can be seen
 	Not      string    // why the companion does not work for it, and sees nothing of it: see wire.Joined
+	Words    bool      // a thread there can make automations for the person because of what the companion writes
 	Answers  bool      // else all of this is as it was at Since
 	Since    time.Time // zero: it has not answered since Swarm started here
 	Threads  []wire.Session
@@ -254,7 +256,7 @@ func (f *Far) Computers() (list []Computer) {
 		if p.look.Gone {
 			continue
 		}
-		c := Computer{ID: p.look.ID, Name: p.look.Name, Old: p.look.Old || p.old, Not: p.not}
+		c := Computer{ID: p.look.ID, Name: p.look.Name, Old: p.look.Old || p.old, Not: p.not, Words: p.words}
 		if s := p.seen; s != nil && !c.Old && c.Not == "" {
 			c.Answers, c.Since, c.Goals, c.Projects = s.live && p.look.To != nil, s.until, s.goals, s.projects
 			if !c.Answers && s.live { // it is just being noticed

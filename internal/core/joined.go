@@ -138,7 +138,7 @@ func (c *Core) Join(ctx context.Context, in wire.Join) (out wire.Joined, err err
 		}
 	}
 	err = c.write(ctx, nil, func(t *Tx) error {
-		out = wire.Joined{}
+		out = wire.Joined{Words: true}
 		b, err := t.joined()
 		if err != nil {
 			return err

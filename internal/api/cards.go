@@ -104,14 +104,14 @@ func cards(c *core.Core, on func(pattern string, f func(r *http.Request) (any, e
 		if err := body(r, &in); err != nil {
 			return nil, err
 		}
-		return c.CreateAutomation(r.Context(), in)
+		return c.CreateAutomation(r.Context(), in, nil)
 	})
 	on("PATCH /v1/automations/{id}", func(r *http.Request) (any, error) {
 		var in wire.AutomationChange
 		if err := body(r, &in); err != nil {
 			return nil, err
 		}
-		return c.ChangeAutomation(r.Context(), r.PathValue("id"), in)
+		return c.ChangeAutomation(r.Context(), r.PathValue("id"), in, nil)
 	})
 	on("DELETE /v1/automations/{id}", func(r *http.Request) (any, error) {
 		return c.DeleteAutomation(r.Context(), r.PathValue("id"))

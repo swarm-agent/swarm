@@ -401,9 +401,10 @@ func (c *Core) askedBy(ctx context.Context, chat, role string) (text string, err
 }
 
 // askedQuery gives what somebody said in the turn that a chat is working on, after the message with the ID ?3 of the database.
+// It goes by steps: what came while the turn before still wrote its last words has a lower number than those, and is for this one.
 const askedQuery = `with now as (select steps from sessions where id=?1)
 	select coalesce(group_concat(text,char(10)),'') from (select text from messages where session=?1 and role=?2 and id>?3 and step<=(select steps from now)
-	and n>coalesce((select max(n) from messages where session=?1 and role='assistant' and calls='' and step<(select steps from now)),0) order by n)`
+	and step>coalesce((select max(step) from messages where session=?1 and role='assistant' and calls='' and step<(select steps from now)),0) order by n)`
 
 // Work names the commit before a session's work and the one with it. The first is
 // empty if there is no work.

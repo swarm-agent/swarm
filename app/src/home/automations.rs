@@ -127,6 +127,15 @@ impl Automation {
         }
     }
 
+    /// That it was made or changed through the companion, for the person. With `all`, from which words, in full.
+    fn through(&self, all: bool) -> impl Iterator<Item = String> + '_ {
+        [("Made", &self.made), ("Changed", &self.changed)].into_iter().filter_map(move |(did, by)| {
+            let by = by.as_ref()?;
+            let words = if all { by.words.clone() } else { by.words.split_whitespace().collect::<Vec<_>>().join(" ") };
+            Some(format!("{did} through {} for you, {}: \u{201c}{words}\u{201d}", by.name, ago(by.at)))
+        })
+    }
+
     /// The person should look at it.
     fn calls(&self) -> bool {
         matches!(self.state.as_str(), "failed" | "question") || self.paused && !self.why.is_empty()
@@ -253,6 +262,7 @@ impl App {
                     .min_w_0()
                     .child(row().gap(px(10.)).child(cut(14.5, a.name.clone()).font_weight(FontWeight::BOLD)).child(small(&t, a.next(s.all_paused())).flex_none()).children(self.tag(on, cx)))
                     .child(line(a.starts(w)))
+                    .children(a.through(false).map(line))
                     .children(a.waiting(w).map(line))
                     .children(held.map(line))
                     .child(line(a.result()).when(a.calls(), |d| d.text_color(t.text)))
@@ -307,6 +317,7 @@ impl App {
                     .pb(px(14.))
                     .gap(px(8.))
                     .child(small(&t, a.note.clone()).text_color(t.muted))
+                    .children(a.through(true).filter(|s| s.chars().count() > 90 || s.contains('\n')).map(|s| small(&t, s)))
                     .when(!a.after.is_empty(), |d| d.child(small(&t, format!("A run begins when no more work went in for {}, and at the latest {} after the first.", span(a.wait), span(5 * a.wait)))))
                     .when(a.said.trim().chars().count() > 90 || a.said.trim().contains('\n'), |d| d.child(prose(&t, &a.said, false)))
                     .children(w.automated.iter().find(|u| u.group.get("automation") == Some(&a.id)).map(|u| small(&t, format!("{} at list price in the last 30 days, without what was said in its thread", dollars(u.cost_nanos)))))

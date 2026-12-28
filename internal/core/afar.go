@@ -69,11 +69,11 @@ func (c *Core) StartAfar(ctx context.Context, in wire.AfarThread) (wire.Session,
 				return refuse(sayBegun, n)
 			}
 		}
-		return t.saysAfar(id, "", in.Text, in.Afar, nil)
+		return t.saysAfar(id, "", in.Text, in.Words, in.Afar, nil)
 	})
 }
 
-func (t *Tx) saysAfar(thread, key, text string, a wire.Afar, m *wire.Message) error {
+func (t *Tx) saysAfar(thread, key, text, words string, a wire.Afar, m *wire.Message) error {
 	said, err := t.hearAs(wire.Message{Session: thread, Role: wire.Companion, Text: text}, key, true)
 	if err != nil {
 		return err
@@ -81,8 +81,10 @@ func (t *Tx) saysAfar(thread, key, text string, a wire.Afar, m *wire.Message) er
 	if m != nil {
 		*m = said
 	}
-	_, err = t.exec("update messages set afar=? where session=? and n=?", wordOf(a), thread, said.N)
-	return err
+	if _, err = t.exec("update messages set afar=? where session=? and n=?", wordOf(a), thread, said.N); err != nil || a.News > 0 {
+		return err
+	}
+	return t.because(said, words)
 }
 
 // wordOf is kept with a message: whose it is, after which word of the person, and whether it did that because of news.
@@ -144,7 +146,7 @@ func (c *Core) WriteAfar(ctx context.Context, id string, in wire.AfarMessage) (m
 		}); err != nil {
 			return err
 		}
-		return t.saysAfar(id, in.Key, in.Text, in.Afar, &m)
+		return t.saysAfar(id, in.Key, in.Text, in.Words, in.Afar, &m)
 	})
 	return m, err
 }

@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use crate::state::now;
-use crate::swarm::{Ask, Automation, Call, Counts, Fill, Lead, Machine, Message, Project, Session, Usage};
+use crate::swarm::{Ask, Automation, Call, Counts, Fill, Lead, Machine, Message, Project, Session, Through, Usage};
 use crate::world::{HOUR, Hour, World, clock};
 
 const PROJECTS: [(&str, &str, &[&str]); 5] = [
@@ -104,7 +104,7 @@ fn world(server: bool) -> World {
     w.automations = vec![
         // Work that just went in, and the run for it is coming.
         Automation { after: "p4".into(), wait: HOUR, new: 3, at: at + 50 * 60_000, last_at: at - 20 * HOUR, ..auto(4, "Try the new maps in Field Notes", 1, 0, 0, "news", "The maps of Atlas load twice as fast in Field Notes now. Nothing broke.") },
-        auto(0, "Watch the shop for errors", 0, 1, 2, "quiet", ""),
+        Automation { made: Some(Through { name: "Companion".into(), words: "Have somebody look at the errors of the shop every two hours".into(), at: at - 72 * HOUR }), ..auto(0, "Watch the shop for errors", 0, 1, 2, "quiet", "") },
         auto(1, "Run all tests and fix what broke", 0, 9, 24, "news", "Two tests of the checkout failed since yesterday. Both are fixed and in main."),
         auto(2, "Check the maps of Atlas", 4, 11, 24, "question", "The map of Norway has two sources now. Which one should count?"),
         auto(3, "Update packages with known holes", 2, 80, 168, "quiet", ""),

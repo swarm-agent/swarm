@@ -28,12 +28,15 @@ type AfarThread struct {
 	Text    string `json:"text"`
 	Goal    string `json:"goal,omitempty"` // on that computer
 	Minutes int    `json:"minutes,omitempty"`
+	// Words are what the person said to the companion in this turn, if they began it. Only for a Swarm that takes them: see Joined.
+	Words string `json:"words,omitempty"`
 }
 
 type AfarMessage struct {
 	Afar
-	Key  string `json:"key"`
-	Text string `json:"text"`
+	Key   string `json:"key"`
+	Text  string `json:"text"`
+	Words string `json:"words,omitempty"` // as in AfarThread
 }
 
 // AfarGoal adds a goal, and AfarGoalChange changes one, finishes it or opens it again.
@@ -61,6 +64,7 @@ type Joined struct {
 	Number int64  `json:"number,omitempty"`
 	Packet int64  `json:"packet,omitempty"`
 	Why    string `json:"why,omitempty"`
+	Words  bool   `json:"words,omitempty"` // it takes Words with a message. An older Swarm refuses a message that has them
 }
 
 const (

@@ -293,6 +293,16 @@ func (b *bench) does(ctx context.Context, c afar.Computer, words string, do func
 	return err
 }
 
+// behind gives what the person said in this turn, for a message to a thread on another computer. If Swarm there is too old to take
+// that, note says so.
+func (b *bench) behind(ctx context.Context, c afar.Computer) (words, note string, err error) {
+	if c.Words {
+		words, err = b.core.Behind(ctx)
+		return words, "", err
+	}
+	return "", " Swarm there is too old to know that the person asked you, so a thread there makes, changes and starts no automation because of you. If this is about one, say that " + c.Name + " needs a newer Swarm for it: the person has to update it.", nil
+}
+
 // astray says why a call is not for a turn that began because of news from another computer: such a turn does and reads only what
 // is there. What a thread there says must reach nothing on any other computer.
 func (b *bench) astray(ctx context.Context, call provider.Call) error {

@@ -131,7 +131,7 @@ func (f *Far) join(ctx context.Context, p *place, there client.Afar) bool {
 		}
 	}
 	f.mu.Lock()
-	p.old, p.not = old, j.Why
+	p.old, p.not, p.words = old, j.Why, j.Words
 	f.mu.Unlock()
 	return j.Number > 0
 }

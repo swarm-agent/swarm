@@ -284,6 +284,13 @@ func (c *Core) startThread(ctx context.Context, in wire.NewThread, lead *wire.Le
 
 func (t *Tx) says(companion, thread, key, text string) (wire.Message, error) {
 	m, err := t.hearAs(wire.Message{Session: thread, Role: wire.Companion, Text: text}, key, true)
+	if err != nil {
+		return m, err
+	}
+	words, err := t.behind()
+	if err == nil {
+		err = t.because(m, words)
+	}
 	if err == nil {
 		err = t.leadOn(companion, thread)
 	}

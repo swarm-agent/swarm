@@ -25,6 +25,7 @@ The companion lives in the Swarm on your PC and works from there on every server
 
 - **When you ask, it starts, writes to and stops threads on a server**, and takes one back that you took over. A new thread uses the model and the projects of its computer.
 - **Your word is needed, or news from there.** In a turn that you did not begin Swarm on the PC does something only on the server that the news came from. That server refuses it too, unless it is told which message of yours or which news it is for. A turn that news began counts as yours from the step on in which the companion reads what you wrote meanwhile.
+- **Automations.** You can ask the companion for one, and a thread there makes, changes or starts it, as [on the PC](orchestrator.md#automations). With each message that it writes in a turn you began, the PC sends what you said to it in that turn, at most 1,000 bytes and without keys. The server keeps that, and shows it with the automation: who can look at Swarm there can read it, also a command of an agent. In a turn that news began nothing is sent, and the server refuses the automation. If Swarm on the server is too old for this, the PC sends no words and the companion is told that it needs a newer one. If that on the PC is too old, the thread is told so.
 - **Once or not known.** Each start, message and new goal has a key. If the connection breaks in the middle, the PC sends it again for 30 seconds, and the server does it once. After that, or if Swarm on the PC is killed, the companion hears that it is not known and that it has to look first.
 - **In a turn that news began the companion also forgets the other computers.** What it read of them and news from them are left out of what the model gets, and a provider that keeps the conversation itself, such as Claude Code, begins with a new one. `go run ./bench/claudecode apart` shows that with the installed Claude Code and a played model.
 
@@ -76,6 +77,7 @@ After a kill at either end the same packet comes again with the same number, and
 | Get into the running `ssh` | No file leads there, and Linux does not let others open that kind of line. On the server the small part of `swarm` is closed to others too |
 | On the server, use the small part of `swarm` | It is known as a command there: it can look, as at any Swarm, and change nothing |
 | On the server, claim to be the companion of the PC, also for a goal | The same |
+| Have an automation made as if you had asked the companion | Only Swarm notes your words, from its own messages. A command can neither write as the companion nor send such words |
 | Go from the server to the PC | Only the PC opens anything |
 | Change the list | Swarm reads the file only when it starts, and writes its own list over it |
 | Join, take the news, take a server off, or have the server's companion work again | Refused, on the PC and on the server |

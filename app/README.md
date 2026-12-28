@@ -246,7 +246,9 @@ that is, and where it works if that is somewhere else. Instead of a time it show
 - **Next** with a time once work went in, and how many pieces wait. The time moves when more goes in.
 - **Held up** when the run cannot begin, such as after the last run of the day, and why. The work is kept.
 
-New ones are made by asking for them in a thread.
+New ones are made by asking for them in a thread, or by asking the companion, which has a thread make them. Then the page says so:
+**Made through** it for you, when, and from which words of yours. A click on the automation shows long ones in full. The thread has a line that says the same.
+It is so with the last change that was made through the companion, too.
 
 ## A newer build
 

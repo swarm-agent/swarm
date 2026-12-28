@@ -114,6 +114,11 @@ together, so a crash never doubles or loses one.
 - **Who may make them.** The Orchestrator, in answer to the person, also without being asked
   for one if it serves what they want. A run of an automation can never make, change or start
   one: a turn that began by itself cannot, until the person writes into it.
+- **Through the companion.** A message of the companion counts too, if it wrote that in a turn that the person began: they asked it for the
+  automation. The companion never begins one on its own. Swarm keeps to it, not a model: with each such message it saves what the person had said to the
+  companion in that turn. If news, a question of a thread, an automation or a server's news began the turn, there is nothing to save, and the thread is refused. One such message among those that a turn of the thread
+  answers is enough for that, and so is a run of an automation that is still going on there. Whether those words really ask for an automation Swarm cannot tell. So it shows them: a line in the thread and the page
+  Automations say through whom it was made or changed, for the person, and from which words. Of a run that was started so, only the thread does.
 
 ### After work went in
 

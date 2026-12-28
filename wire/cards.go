@@ -123,6 +123,16 @@ type Automation struct {
 	State       string   `json:"state,omitempty"`   // of the last run: running, failed, stopped, quiet, news or question
 	Said        string   `json:"said,omitempty"`    // what the last run ended with
 	Created     int64    `json:"created,omitempty"`
+	// Made is there if a thread made it because the companion wrote there for the person, and Changed if one changed it so last.
+	Made    *Through `json:"made,omitempty"`
+	Changed *Through `json:"changed,omitempty"`
+}
+
+// Through is how the person had something done through the companion. Swarm notes it itself: nobody can send it.
+type Through struct {
+	Name  string `json:"name"`  // what the person calls that companion
+	Words string `json:"words"` // what they had said to it in the turn in which it wrote to the thread. A long text is cut
+	At    int64  `json:"at"`
 }
 
 // How the run of an automation ended, besides Failed and Stopped.

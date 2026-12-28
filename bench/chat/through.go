@@ -1,0 +1,180 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	. "swarm/bench/kit"
+	"swarm/internal/provider"
+	"swarm/internal/provider/script"
+	"swarm/wire"
+)
+
+// through: a thread makes, changes and starts automations because of the companion only if the person began its turn. There are
+// two whole Swarms, with an ssh server of the benchmark's own between them.
+func through() {
+	fmt.Println("through: automations that the person asks the companion for, here and on another computer")
+	w := newWorld("one")
+	defer w.end()
+	w.throughHere()
+
+	there := Must(os.MkdirTemp("", "swarm-afar"))
+	defer os.RemoveAll(there)
+	ssh := Afar("box.example", there, w.home)
+	if ssh == nil {
+		fmt.Println("no sshd here: the other computer is left out")
+		return
+	}
+	defer ssh.End()
+	w.End(syscall.SIGTERM)
+	w.Env = append(w.Env, "PATH="+w.home+":"+os.Getenv("PATH"))
+	w.Start()
+	box := &world{Swarm: &Swarm{Dir: filepath.Join(there, ".swarm"), Env: []string{"HOME=" + there}}, home: there}
+	Must(0, os.Mkdir(box.Dir, 0o700))
+	box.Start()
+	defer box.End(syscall.SIGTERM)
+	Must(0, box.C.Set(bg, "orchestrator", wire.Agent{Model: model}))
+	Must(w.C.AddServer(bg, "box.example"))
+	id := w.now().Session.ID
+	w.until("the companion works for the other computer", func() bool { l := box.now().Session.Lead; return l != nil && l.Afar == id })
+	w.throughAfar(box, id)
+}
+
+func automates(more in) string {
+	x := in{"name": "Tea", "note": "Water the tea", "every_minutes": 1440}
+	for k, v := range more {
+		x[k] = v
+	}
+	return script.Calls([]provider.Call{call("set_automation", x)})
+}
+
+// toolSaid is what the last tool of a thread said, once it has said something after the message n.
+func (w *world) toolSaid(t string, n int) (said string, failed bool) {
+	w.until("a tool of the thread answers", func() bool {
+		for _, m := range Must(w.C.Messages(bg, t, n, 100)) {
+			if m.Role == "tools" {
+				said, failed = m.Text, m.Calls[0].Failed
+			}
+		}
+		return said != ""
+	})
+	w.wait(t)
+	return
+}
+
+// settles waits until the companion has heard all news, which are gathered for a while.
+func (w *world) settles(id string) {
+	for had := -1; had != len(w.updates(id)); time.Sleep(4 * time.Second) {
+		had = len(w.updates(id))
+	}
+	w.wait(id)
+}
+
+func (w *world) newest(title string) (id string) {
+	w.until("there is the thread "+title, func() bool {
+		list, _, _ := w.C.Sessions(bg, 100)
+		for _, s := range list {
+			if s.Title == title {
+				id = s.ID
+			}
+		}
+		return id != ""
+	})
+	return
+}
+
+func (w *world) shows(t, did, name, words string) {
+	for _, u := range w.updates(t) {
+		if strings.HasPrefix(u, "The automation Tea was "+did+" through "+name+", for the person") && strings.Contains(u, "\n> "+words) {
+			return
+		}
+	}
+	Wrong("the thread does not show that it was %s through %s because of %q: %q", did, name, words, w.updates(t))
+}
+
+func (w *world) throughHere() {
+	id := w.now().Session.ID
+	Must(0, w.C.Set(bg, "orchestrator", wire.Agent{Model: model}))
+	Must(0, w.C.Set(bg, wire.CompanionName, "Max"))
+	begins := func(title, text string) [][]provider.Call {
+		return [][]provider.Call{{call("start_thread", in{"title": title, "text": text})}}
+	}
+	// The end of the first thread is news, and in that turn it has another one begun.
+	w.plays(id, [][][]provider.Call{begins("Asked", automates(nil)), begins("By itself", automates(nil))}, "ok", quietly)
+	Must(w.C.Send(bg, id, "", "water my tea every day"))
+	t := w.newest("Asked")
+	if said, failed := w.toolSaid(t, 0); failed {
+		Wrong("the person asked the companion, and the thread was refused: %s", said)
+	}
+	w.shows(t, "made", "Max", "water my tea every day")
+	list := Must(w.C.Automations(bg))
+	if len(list) != 1 || list[0].Made == nil || list[0].Made.Name != "Max" || list[0].Made.Words != "water my tea every day" || list[0].Chat != t {
+		Wrong("the automation does not say through whom it was made: %+v", list)
+		return
+	}
+	if said, failed := w.toolSaid(w.newest("By itself"), 0); !failed || !strings.Contains(said, "did not ask the companion") {
+		Wrong("news began the turn of the companion, and the thread was not refused: %s", said)
+	}
+	w.wait(id)
+
+	// While a run of it goes on, no word through the companion makes more of them.
+	Must(w.C.SetModel(bg, t, wire.Agent{Model: model + "&wait=1500"}))
+	n := Must(w.C.Session(bg, t)).Messages
+	Must(w.C.RunAutomation(bg, list[0].ID))
+	w.plays(id, [][][]provider.Call{{{call("write_thread", in{"thread": t, "text": automates(in{"name": "More"})})}}}, "ok", quietly)
+	Must(w.C.Send(bg, id, "", "and one more"))
+	if said, failed := w.toolSaid(t, n); !failed || !strings.Contains(said, "a run of one cannot") {
+		Wrong("a run made an automation because of the companion: %s", said)
+	}
+	lie := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "False", Note: "x", At: time.Now().Add(time.Hour).UnixMilli(), Made: list[0].Made}))
+	if lie.Made != nil {
+		Wrong("a request can say that an automation was made through the companion")
+	}
+	w.wait(id)
+}
+
+func (w *world) throughAfar(box *world, id string) {
+	w.settles(id)
+	w.plays(id, [][][]provider.Call{{{call("start_thread", in{"computer": "box", "title": "There", "text": automates(nil)})}}}, "ok", quietly)
+	Must(w.C.Send(bg, id, "", "water the tea on box"))
+	t := box.newest("There")
+	if said, failed := box.toolSaid(t, 0); failed {
+		Wrong("the person asked the companion, and the thread on the other computer was refused: %s", said)
+		return
+	}
+	box.shows(t, "made", "Max", "water the tea on box")
+	list := Must(box.C.Automations(bg))
+	if len(list) != 1 || list[0].Made == nil || list[0].Made.Name != "Max" || list[0].Made.Words != "water the tea on box" {
+		Wrong("the automation on the other computer does not say through whom it was made: %+v", list)
+		return
+	}
+	w.settles(id)
+	n := Must(box.C.Session(bg, t)).Messages
+	again := func(more in) [][]provider.Call {
+		more["automation"] = list[0].ID
+		return [][]provider.Call{{call("write_thread", in{"thread": t, "text": automates(more)})}}
+	}
+	// First because of the person, and then because of the news of that.
+	w.plays(id, [][][]provider.Call{again(in{"note": "Water it well"}), again(in{"note": "Drown it"})}, "ok", quietly)
+	Must(w.C.Send(bg, id, "", "water it well"))
+	box.until("it was changed", func() bool { a := box.automation(list[0].ID); return a.Changed != nil && a.Note == "Water it well" })
+	box.wait(t)
+	box.shows(t, "changed", "Max", "water it well")
+	box.until("news from there have it written to again", func() bool {
+		said := ""
+		for _, m := range Must(box.C.Messages(bg, t, n, 100)) {
+			if m.Role == "tools" {
+				said = m.Text
+			}
+		}
+		return strings.Contains(said, "did not ask the companion")
+	})
+	if a := box.automation(list[0].ID); a.Note != "Water it well" {
+		Wrong("news changed an automation on the other computer: %+v", a)
+	}
+	w.wait(id)
+}

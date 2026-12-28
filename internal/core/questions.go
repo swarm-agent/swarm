@@ -418,6 +418,15 @@ func (c *Core) Reply(ctx context.Context, id, by string, in wire.NewAnswer) (out
 		if m, err = t.hearAs(m, "", true); err != nil {
 			return err
 		}
+		if m.Role == wire.Companion { // as with all that it writes to a thread: see through.go
+			words, err := t.behind()
+			if err != nil {
+				return err
+			}
+			if err := t.because(m, words); err != nil {
+				return err
+			}
+		}
 		if by == "" && q.Way[0].Who == wire.Companion && seen != "" {
 			if _, err := t.exec("update messages set afar=? where session=? and n=?", seen, m.Session, m.N); err != nil {
 				return err
