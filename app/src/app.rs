@@ -6,7 +6,7 @@ use gpui::{Context, Entity, FocusHandle, Focusable, ScrollHandle, Window, action
 use crate::companion::Companion;
 use crate::computers::Computers;
 use crate::home::sides::{Pull, Side};
-use crate::home::{Form, KeyForm, Menu, Page, Picker};
+use crate::home::{Form, Goals, KeyForm, Menu, Page, Picker};
 use crate::kit::*;
 use crate::mode::Mode;
 use crate::reading::Reading;
@@ -63,6 +63,7 @@ pub struct App {
     pub removing: Option<String>,
     /// The project whose delivering is being set up.
     pub delivering: Option<Form>,
+    pub goals: Goals,
     /// The button that stops more than one was clicked once: which one.
     pub stopping: Option<String>,
     /// The first start is over.
@@ -99,7 +100,7 @@ impl App {
         let companion = Companion::new(theme, cx);
         // Whatever is different here can be different for it too.
         cx.observe_self(|a, cx| a.show_companion(cx)).detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, spoken, companion, all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, spoken, companion, all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, goals: Goals::default(), stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         for name in servers {
             app.join(|cx| Swarm::new(Place::server(name, once), false, cx), cx);
@@ -410,6 +411,8 @@ impl Render for App {
                     a.close_key(window, cx);
                 } else if a.picking.is_some() {
                     a.close_models(window, cx);
+                } else if a.goals.form.is_some() && a.in_companion(cx) && !a.is_voiced(cx) {
+                    a.close_goal(window, cx);
                 } else if a.hush(cx) || a.escape_voice(cx) {
                 } else if a.page != Page::Thread {
                     a.show(Page::Thread, window, cx);

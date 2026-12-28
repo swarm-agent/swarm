@@ -100,7 +100,13 @@ impl App {
             .on_click(cx.listener(|a, _, window, cx| a.new_thread(window, cx)))
     }
 
-    fn line(&self, id: (&'static str, usize), on: &Entity<Swarm>, session: &Session, cx: &Context<Self>) -> Stateful<Div> {
+    /// Beside the name of a thread: the companion began it, and whose it is now.
+    pub fn led(&self, i: usize, x: &Session) -> Option<Stateful<Div>> {
+        let (yours, tip) = if x.taken().is_some() { (true, "Your companion began this, and it is yours now") } else { (false, "Your companion began this") };
+        x.is_led().then(|| div().id(("led", i)).flex_none().child(face(&self.theme, yours)).tooltip(self.tip(tip)))
+    }
+
+    pub fn line(&self, id: (&'static str, usize), on: &Entity<Swarm>, session: &Session, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let open = self.page == Page::Thread && self.swarm == *on && on.read(cx).open == session.id;
         let (on, to) = (on.clone(), session.id.clone());
@@ -142,7 +148,7 @@ impl App {
             None => count(about.agents, "agent"),
         };
         self.line(("thread", i), on, x, cx).when(!up, |d| d.opacity(0.55)).child(
-            col().flex_1().min_w_0().child(row().gap(px(10.)).children(x.is_led().then(|| div().id(("led", i)).flex_none().child(face(&t)).tooltip(self.tip("Your companion began this")))).children(self.voice_mark(on, &x.id)).child(cut(14.5, x.name())).child(end)).map(|d| match (runs, about.agents) {
+            col().flex_1().min_w_0().child(row().gap(px(10.)).children(self.led(i, x)).children(self.voice_mark(on, &x.id)).child(cut(14.5, x.name())).child(end)).map(|d| match (runs, about.agents) {
                 (0, 0) if label.is_none() => d,
                 (0, _) => d.child(line(agents, cost)),
                 _ => d.child(line(agents, self.stop("row", Some(on), &x.id, runs, cx).into_any_element())).child(line(about.lead().into(), cost)),

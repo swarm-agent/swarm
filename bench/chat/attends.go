@@ -306,7 +306,7 @@ func (w *world) fails(me client.AsCompanion, id string) {
 	uses := func(model string) { Must(w.C.SetModel(bg, id, wire.Agent{Model: model})) }
 	isNews := func(what string, empty bool) {
 		s, m := w.wait(id), w.last(id)
-		if s.Status != wire.Failed || s.Error == "" || s.News != m.N || m.Role != "assistant" || !m.Cut || (m.Text == "") != empty {
+		if s.Status != wire.Failed || s.Error == "" || s.News != m.N || m.Role != "assistant" || !m.Cut || m.Failed != s.Error || (m.Text == "") != empty {
 			Wrong("%s: the companion is %s (%q) with news %d, and its last message is %+v", what, s.Status, s.Error, s.News, m)
 		}
 	}
@@ -336,6 +336,9 @@ func (w *world) fails(me client.AsCompanion, id string) {
 	w.plays(id, nil, quietly)
 	w.saysTo(id, "go on")
 	same("nothing to report")
+	if m := Must(w.C.Messages(bg, id, was-1, 1)); len(m) != 1 || m[0].Failed == "" || w.now().Session.Error != "" {
+		Wrong("after the next turn the reason is not with the message of the one that failed: %+v", m)
+	}
 	if n := w.toldNews(); n != told+1 {
 		Wrong("the person was told %d times of one failure", n-told)
 	}

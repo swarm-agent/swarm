@@ -4,6 +4,7 @@
 mod automations;
 mod computers;
 mod deliver;
+mod goals;
 mod models;
 mod now;
 mod parts;
@@ -22,6 +23,7 @@ use crate::kit::*;
 use crate::world::dollars;
 pub use computers::Menu;
 pub use deliver::Form;
+pub use goals::Goals;
 pub use models::{NARROW, Picker};
 pub use now::Thread;
 pub use providers::KeyForm;
@@ -148,6 +150,7 @@ impl App {
     fn companion_start(&self, space: Size<Pixels>, cx: &Context<Self>) -> AnyElement {
         col()
             .size_full()
+            .children(self.goals(space, cx))
             .child(div().id("start").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll).flex().flex_col().justify_center().child(self.companion_greets()))
             .child(self.foot(space, cx))
             .into_any_element()
@@ -157,6 +160,7 @@ impl App {
     fn thread(&self, space: Size<Pixels>, cx: &Context<Self>) -> AnyElement {
         col()
             .size_full()
+            .children(self.goals(space, cx))
             .child(div().id("chat").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.reading.scroll).on_scroll_wheel(cx.listener(|a, _, _, cx| a.turned(cx))).child(
                 row().justify_center().px(px(28.)).py(px(24.)).child(div().w_full().min_w_0().max_w(px(720.)).child(self.transcript(cx))),
             ))
@@ -227,7 +231,7 @@ impl App {
                 (n, on) => format!("{on} of {} working", count(n, "agent")),
             };
             // The right side says it too, when it is there.
-            return head.child(name).children(computer).when(self.look().no_right, |d| d.child(small(&t, about).flex_none()));
+            return head.child(name).children(computer).when(self.look().no_right, |d| d.child(small(&t, about).flex_none())).children(self.goal_links(cx));
         }
         let back = w.session(&x.chat).map(|c| (c.id.clone(), c.name()));
         head.when_some(back, |d, (id, title)| {

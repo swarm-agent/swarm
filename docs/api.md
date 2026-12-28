@@ -304,7 +304,7 @@ limit for plans or money at the provider that it uses. Then `held` in `GET /v1/c
 
 - **News.** `news` of its session is the number of its last message that is for the person. If it is above the last one they saw, there is something new. Swarm sends
   the message to their devices too if it was woken and they did not ask. A turn that failed is news too: its last message has `cut`, and no `text` if nothing was written, and
-  `error` of the session says why until the next turn begins. A turn that was stopped is no news, nor is waiting for a limit.
+  `failed` with the reason, which stays there. `error` of the session has it too, until the next turn begins. A turn that was stopped is no news, nor is waiting for a limit.
 - **Quiet turns.** If nothing matters, its turn ends with a message that has `quiet`: it says "Nothing to report." and nothing else. With any other word beside that it is news. Leave out all from the `update` that began the turn up to it. While such a turn goes on, show at most that it
   works: whether it is for the person is known at the end.
 - **A risky command** in a thread is in `asks` of the task that waits, as always. The companion only tells of it. Show the command itself with the buttons: only
@@ -320,8 +320,9 @@ Such a message never answers a risky command: only `POST /v1/sessions/{id}/answe
 `taken` into `lead`: the number of that message. Clients get it with the `session` event. From then on Swarm refuses what the companion wants to write or stop there. It can still read
 the thread, and sees how it is, but nothing in it wakes it.
 
-- **What the app shows.** While `lead` has `taken`, one quiet line below the message with that number says that the thread is theirs now, with "Give it back". The mark of a thread
-  that the companion began goes by `started`, which stays.
+- **What the app shows.** While `lead` has `taken`, one quiet line below the message with that number says that the thread is theirs now, with "Give it back". While it has `stopped`, the line is at the
+  end and says that the companion does nothing there after their stop, or with both that the thread is still theirs. The mark of a thread that the companion began goes by `started`, which stays, and
+  looks different while there is `taken`.
 - **Give it back** is `POST /v1/sessions/{id}/give_back`. Then `taken` is gone, so the line goes too. If the thread is the companion's already and not `stopped`, as another client was first, nothing
   changes and the answer is the session. In a chat that the companion did not begin it is refused.
 - **Telling the companion** to go on with it does the same, and the app has nothing to call: the event comes when the companion takes it back. Swarm lets it do that only with words that

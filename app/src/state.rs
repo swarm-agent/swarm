@@ -171,6 +171,8 @@ pub struct Swarm {
     pub problem: String,
     /// Why something in the settings could not be changed.
     pub refused: String,
+    /// Why a goal could not be changed.
+    pub goal_problem: String,
     /// A choice in the bar that Swarm said no to, and whether one is on its way.
     pub model_problem: String,
     pub changing_model: bool,
@@ -282,6 +284,7 @@ impl Swarm {
             stop: Default::default(),
             problem: String::new(),
             refused: String::new(),
+            goal_problem: String::new(),
             model_problem: String::new(),
             changing_model: false,
             providers: Default::default(),
@@ -516,10 +519,12 @@ impl Swarm {
 
     fn load(&mut self, cx: &mut Context<Self>) {
         self.ask(cx, |api| api.all(), |s, got, cx| {
-            let Some(All { sessions, seq, projects, settings, automations, now }) = s.fail(got) else { return };
+            let Some(All { sessions, seq, projects, settings, automations, now, goals }) = s.fail(got) else { return };
             s.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
             (s.world.projects, s.world.automations, s.world.sessions) = (projects, automations, sessions);
             s.companion(now, cx);
+            s.world.goals = goals;
+            s.look_at_goals(cx);
             s.world.sort_automations();
             s.loaded = true;
             s.follow(seq, cx);
@@ -552,6 +557,7 @@ impl Swarm {
     fn go_to(&mut self, id: &str, cx: &mut Context<Self>) {
         self.open = id.to_string();
         self.model_problem.clear();
+        self.goal_problem.clear();
         self.running = self.world().session(id).is_some_and(|s| s.runs());
         self.problem = self.world().session(id).map(|s| s.problem()).unwrap_or_default();
         (self.messages, self.written, self.sending) = (vec![], vec![], None);
@@ -671,7 +677,7 @@ impl Swarm {
     }
 
     fn reload(&mut self, got: Result<All, String>, cx: &mut Context<Self>) {
-        let Some(All { sessions, projects, settings, automations, now, .. }) = self.fail(got) else { return };
+        let Some(All { sessions, projects, settings, automations, now, goals, .. }) = self.fail(got) else { return };
         // What went wrong while the way was lost is over.
         self.problem.clear();
         self.refused.clear();
@@ -682,6 +688,11 @@ impl Swarm {
             self.session(x);
         }
         self.companion(now, cx);
+        self.goal_problem.clear();
+        if goals.is_some() {
+            self.world.goals = goals;
+        }
+        self.look_at_goals(cx);
         self.read_messages(cx);
         self.read_voiced(cx);
     }
@@ -829,6 +840,10 @@ impl Swarm {
                     self.read_runs(cx);
                 }
             }
+            if let Some(g) = e.goal {
+                self.world.put_goal(g);
+                self.look_at_goals(cx);
+            }
             if let Some(c) = e.counts {
                 self.world.counts = c;
             }
@@ -852,6 +867,49 @@ impl Swarm {
     /// What the open one is writing now, after what it wrote that is not among the messages yet.
     pub fn lives(&self) -> impl Iterator<Item = &Live> {
         self.written.iter().chain(self.lives.get(&self.open)).filter(|l| self.example.is_none() && !l.text.trim().is_empty() && !(self.turn.woken && self.is_companion(&self.open)))
+    }
+
+    /// A thread of a goal can be too old to be among those that were loaded.
+    fn look_at_goals(&mut self, cx: &mut Context<Self>) {
+        let of = self.world.goals.iter().flatten().flat_map(|g| &g.threads);
+        let missing: HashSet<String> = of.filter(|h| self.world.session(&h.id).is_none()).map(|h| h.id.clone()).collect();
+        if missing.is_empty() {
+            return;
+        }
+        self.ask(cx, move |api| Ok(missing.iter().filter_map(|id| api.session(id).ok()).collect::<Vec<_>>()), |s, got, _| {
+            for x in got.unwrap_or_default() {
+                if s.world.session(&x.id).is_none() {
+                    s.world.put(x);
+                }
+            }
+        });
+    }
+
+    /// Changes a goal, or without an ID makes a new one. It is done when Swarm has answered.
+    pub fn set_goal(&mut self, id: Option<String>, body: Value, cx: &mut Context<Self>) -> Task<()> {
+        self.goal_problem.clear();
+        cx.notify();
+        self.asked(cx, move |api| api.set_goal(id.as_deref(), body), |s, got, _| match got {
+            Ok(g) => s.world.put_goal(g),
+            Err(why) => s.goal_problem = why,
+        })
+    }
+
+    /// The thread that is open is the companion's again.
+    pub fn give_back(&mut self, cx: &mut Context<Self>) {
+        let id = self.open.clone();
+        if let Some(e) = &mut self.example {
+            if let Some(l) = e.sessions.iter_mut().find(|x| x.id == id).and_then(|x| x.lead.as_mut()) {
+                (l.taken, l.stopped) = (0, false);
+            }
+            return cx.notify();
+        }
+        // What is different then comes with the stream.
+        self.ask(cx, move |api| api.give_back(&id), |s, got: Result<Session, String>, _| match got {
+            Ok(_) => {}
+            Err(why) if s.is_up() => s.problem = why,
+            Err(_) => {}
+        });
     }
 
     /// Shows the runs of an automation, or hides them if they are shown.

@@ -15,7 +15,7 @@ use crate::kit::*;
 use crate::select::{BUBBLE, Kind, words};
 use crate::spoken::{LINES, WORDS};
 use crate::state::Swarm;
-use crate::swarm::Counts;
+use crate::swarm::{Counts, Session};
 use crate::talk::To;
 use crate::world;
 
@@ -59,10 +59,12 @@ impl Companion {
     }
 }
 
-/// Its sign where there is no room for a picture. It is drawn here as the mark is.
-pub fn face(t: &Theme) -> Div {
-    let eye = || div().flex_none().w(px(2.)).h(px(4.)).rounded(t.round(1.)).bg(t.accent);
-    row().flex_none().w(px(15.)).h(px(13.)).justify_center().gap(px(3.)).rounded(t.round(4.)).border_1().border_color(t.accent).child(eye()).child(eye())
+/// Its sign where there is no room for a picture. It is drawn here as the mark is. In a thread that is the person's now
+/// it has no color, and its eyes are closed.
+pub fn face(t: &Theme, yours: bool) -> Div {
+    let (color, w, h) = if yours { (t.faint, 3., 1.) } else { (t.accent, 2., 4.) };
+    let eye = || div().flex_none().w(px(w)).h(px(h)).rounded(t.round(1.)).bg(color);
+    row().flex_none().w(px(15.)).h(px(13.)).justify_center().gap(px(3.)).rounded(t.round(4.)).border_1().border_color(color).child(eye()).child(eye())
 }
 
 impl App {
@@ -334,10 +336,24 @@ impl App {
             .child(body(&t, "One conversation that is always here."))
     }
 
+    /// Whose a thread is, below the message with which the person took it over, or at the end after they stopped it.
+    pub fn whose_line(&self, x: &Session, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let s = self.swarm.read(cx);
+        let line = match (x.taken().is_some(), x.is_held()) {
+            (true, false) => "This thread is yours now.",
+            (true, true) => "After your stop, this thread is still yours.",
+            _ => "After your stop, your companion does nothing here until you say so.",
+        };
+        row().gap(px(4.)).justify_end().child(small_words(&t, line).min_w_0()).when(s.is_up(), |d| {
+            d.child(link(&t, "give-back", "Give it back").text_color(t.accent).tooltip(self.tip("Then your companion goes on here")).on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.give_back(cx)))))
+        })
+    }
+
     /// In a thread: what the companion wrote there, and not the person.
     pub fn from_companion(&self, text: &str) -> AnyElement {
         let t = self.theme;
         let text = div().min_w_0().max_w(px(460.)).px(px(BUBBLE)).py(px(10.)).rounded(t.round(14.)).border_1().border_color(t.accent.opacity(0.5)).text_size(px(15.)).line_height(px(23.)).text_color(t.text).child(words(text.trim().to_string()).kind(Kind::Bubble));
-        col().items_end().gap(px(5.)).child(row().gap(px(7.)).child(face(&t)).child(small(&t, "Companion").text_color(t.accent))).child(text).into_any_element()
+        col().items_end().gap(px(5.)).child(row().gap(px(7.)).child(face(&t, false)).child(small(&t, "Companion").text_color(t.accent))).child(text).into_any_element()
     }
 }

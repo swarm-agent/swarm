@@ -375,8 +375,8 @@ func (t *Tx) addMessage(m *wire.Message, key string, state []byte) error {
 		}
 		calls = string(b)
 	}
-	if _, err := t.exec("insert into messages(session,n,step,try,role,model,text,think,calls,cut,spoken,goes_on,cut_at,quiet,at,key,state) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-		m.Session, m.N, m.Step, m.Try, m.Role, m.Model, m.Text, m.Think, calls, m.Cut, m.Spoken, m.GoesOn, m.CutAt, m.Quiet, m.At, nullable(key), state); err != nil {
+	if _, err := t.exec("insert into messages(session,n,step,try,role,model,text,think,calls,cut,spoken,goes_on,cut_at,quiet,failed,at,key,state) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		m.Session, m.N, m.Step, m.Try, m.Role, m.Model, m.Text, m.Think, calls, m.Cut, m.Spoken, m.GoesOn, m.CutAt, m.Quiet, m.Failed, m.At, nullable(key), state); err != nil {
 		return err
 	}
 	e := *m

@@ -30,6 +30,12 @@ The companion also begins by itself when one of its threads ends or needs someth
 and its line has a mark until you have seen it. In voice mode with it, that is read aloud once nobody has spoken for 1.5 seconds and nothing is being thought about. After a stop it begins nothing by itself until you
 write to it. If that or something else holds it back, the reason stands above its box. A risky command that waits in one of its threads can be allowed or refused from its conversation too.
 
+**Goals** are what you want to get done. The open ones stand above the conversation of the companion: where each stands, what waits for you, and its threads, which a click opens.
+**More** shows what counts as done, and there you can change a goal, finish it, or open it again. **Add a goal** and **Done goals** are at the top. Without a goal nothing else is there. The goals are kept by Swarm, so every client has the same.
+
+As soon as you write in a thread that the companion began, it is yours: a quiet line there says so, with **Give it back**, and its small face at the left has no color and closed eyes. After you stopped a thread that it began, the line says
+that the companion does nothing there until you say so. Why a turn of the companion failed stays in its conversation.
+
 **Ctrl Alt Space** works from any program while the app runs, also when its window is hidden or on another workspace. It brings the
 window to the front with the companion: in voice mode if somebody can hear and speak, and if not with its box. Pressed again it leaves voice mode, in whatever thread that is on.
 What is half written stays with the thread that it is for, and is there when you come back.
@@ -576,6 +582,7 @@ environment for agents that work on Swarm has
 | `src/home/computers.rs` | the list of computers, adding and removing a server, and where a new thread goes |
 | `src/home/providers.rs` | the list of providers, and the field for a key |
 | `src/home/models.rs` | choosing a model and its effort, with a search: in the settings, and from the box to write in |
+| `src/home/goals.rs` | the goals above the conversation of the companion, and the form for one |
 | `src/home/voice.rs` | who hears and who speaks, in the settings |
 | `src/home/sides.rs` | the panels beside the middle: folding, moving, widening |
 | `src/world.rs` | projects, threads, agents and what was used, on one computer |

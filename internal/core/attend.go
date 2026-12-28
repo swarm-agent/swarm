@@ -328,7 +328,8 @@ func (t *Tx) saidBy(s *sessionRow, m *wire.Message, failed error) error {
 	}
 	said := strings.TrimSpace(m.Text)
 	if failed != nil {
-		said = "It could not go on: " + failed.Error()
+		m.Failed = failed.Error() // the session forgets it with the next turn
+		said = "It could not go on: " + m.Failed
 	} else if m.Quiet = saysNothing(said); m.Quiet {
 		return nil
 	}

@@ -58,7 +58,7 @@ fn world(server: bool) -> World {
     for (t, (_, title, project, agents, working, min)) in THREADS.into_iter().filter(|x| x.0 == server).enumerate() {
         let chat = format!("t{t}");
         let status = |on| if on { "running" } else { "idle" }.to_string();
-        w.sessions.push(Session { id: chat.clone(), kind: "chat".into(), title: title.into(), status: status(server && t == 0), since: at - min * 60_000, updated: at - min * 60_000, lead: (t == 1).then_some(Lead { started: true }), ..Default::default() });
+        w.sessions.push(Session { id: chat.clone(), kind: "chat".into(), title: title.into(), status: status(server && t == 0), since: at - min * 60_000, updated: at - min * 60_000, lead: (t == 1).then_some(Lead { started: true, ..Default::default() }), ..Default::default() });
         w.spent.insert(chat.clone(), agents as i64 * 730_000_000 + 410_000_000);
         for a in 0..agents {
             let id = format!("{chat}a{a}");
@@ -137,7 +137,7 @@ pub fn messages(w: &World, s: &Session) -> Vec<Message> {
     let mut list: Vec<Message> = vec![];
     let mut say = |role: &str, text: String, calls: Vec<Call>| {
         let n = list.len() as i64 + 1;
-        list.push(Message { session: s.id.clone(), n, step: n, role: role.into(), text, calls, quiet: false });
+        list.push(Message { session: s.id.clone(), n, step: n, role: role.into(), text, calls, ..Default::default() });
     };
     // Each call with the answer to it, which for a new agent has its ID.
     let call = |say: &mut dyn FnMut(&str, String, Vec<Call>), text: &str, calls: Vec<(&str, serde_json::Value, String)>| {

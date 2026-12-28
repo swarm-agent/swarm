@@ -23,6 +23,10 @@ var withCompanion = []doing{
 	{"command waits for an OK", (*person).asks},
 	{"the companion", (*person).companion},
 	{"the companion has it done", (*person).wholePath},
+	{"goals", (*person).keepsGoals},
+	{"a thread of a goal is taken over", (*person).takesOver},
+	{"many goals", (*person).manyGoals},
+	{"why the companion failed", (*person).keepsReason},
 	{"a key from any program", (*person).fromAnywhere},
 	{"talk with the companion", (*person).talksToCompanion},
 	{"the companion in a light theme", (*person).lightCompanion},
@@ -260,22 +264,28 @@ func (p *person) wholePath() {
 	need(p.C.SetModel(bg, id, wire.Agent{})) // that of the setting again
 }
 
-// face is the line of the first thread that has the mark of the companion, or 0. That is a frame 15 wide, before the name: its sides are
-// of one color for some dots, and beside them is what is behind it.
+// face is the line of the first thread that has the mark of the companion, or 0.
 func (p *picture) face() int {
-	for y := companionRow.Max.Y; y < height-180; y++ {
-		for x := 12; x < 30; x++ {
+	at, _ := p.faceIn(image.Rect(12, companionRow.Max.Y, 30, height-180))
+	return at.Y
+}
+
+// faceIn finds the first mark of the companion. That is a frame 15 wide, before the name: its sides are
+// of one color for some dots, and beside them is what is behind it.
+func (p *picture) faceIn(in image.Rectangle) (image.Point, bool) {
+	for y := in.Min.Y; y < in.Max.Y; y++ {
+		for x := in.Min.X; x < in.Max.X; x++ {
 			ok := true
 			for i := range 4 {
 				side, ground := p.at(x, y+i), p.at(x-1, y+i)
 				ok = ok && far(side, ground) && apart(p.at(x+14, y+i), side) < 12 && !far(p.at(x+15, y+i), ground) && !far(p.at(x+2, y+i), ground)
 			}
 			if ok {
-				return y + 3
+				return image.Pt(x, y+3), true
 			}
 		}
 	}
-	return 0
+	return image.Point{}, false
 }
 
 // talksToCompanion presses the key while another program has the keyboard, now that somebody hears and speaks.

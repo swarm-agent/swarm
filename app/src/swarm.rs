@@ -196,6 +196,35 @@ pub struct Session {
 pub struct Lead {
     /// It began the thread.
     pub started: bool,
+    /// The number of the message with which the person took it over, or 0.
+    pub taken: i64,
+    /// The person stopped the thread, so the companion goes on there only if they say so.
+    pub stopped: bool,
+}
+
+/// Something that the person wants to get done.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Goal {
+    pub id: String,
+    pub want: String,
+    /// What counts as done. Empty if nobody said.
+    pub done_when: String,
+    pub stands: String,
+    /// What waits for the person.
+    pub waits: String,
+    pub threads: Vec<GoalThread>,
+    /// open or done
+    pub status: String,
+    pub created: i64,
+    pub updated: i64,
+    pub ended: i64,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct GoalThread {
+    pub id: String,
 }
 
 /// How much goes on. A thread counts as one with all its agents.
@@ -369,6 +398,8 @@ pub struct Message {
     pub calls: Vec<Call>,
     /// The end of a turn of the companion in which nothing was for the person.
     pub quiet: bool,
+    /// Why a turn of the companion failed here.
+    pub failed: String,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -409,6 +440,7 @@ pub struct Event {
     pub step: Option<Value>,
     pub project: Option<Project>,
     pub automation: Option<Automation>,
+    pub goal: Option<Goal>,
     pub gone: Option<Gone>,
     pub counts: Option<Counts>,
     pub setting: Option<Setting>,
@@ -448,6 +480,7 @@ pub struct All {
     pub automations: Vec<Automation>,
     /// An older Swarm has none.
     pub now: Option<Now>,
+    pub goals: Option<Vec<Goal>>,
 }
 
 /// Nothing was asked.
@@ -617,11 +650,32 @@ impl Api {
     /// is read comes with the stream.
     pub fn all(&self) -> Result<All, String> {
         let (sessions, seq) = self.sessions()?;
-        Ok(All { sessions, seq, projects: self.projects()?, settings: self.settings()?, automations: self.automations()?, now: self.now().ok() })
+        Ok(All { sessions, seq, projects: self.projects()?, settings: self.settings()?, automations: self.automations()?, now: self.now().ok(), goals: self.goals().ok() })
     }
 
     pub fn now(&self) -> Result<Now, String> {
         self.call("GET", "/companion", None)
+    }
+
+    pub fn goals(&self) -> Result<Vec<Goal>, String> {
+        self.field("/goals", "goals")
+    }
+
+    /// Changes what is in it, or without an ID makes a new one.
+    pub fn set_goal(&self, id: Option<&str>, body: Value) -> Result<Goal, String> {
+        match id {
+            Some(id) => self.call("PATCH", &format!("/goals/{id}"), Some(body)),
+            None => self.call("POST", "/goals", Some(body)),
+        }
+    }
+
+    pub fn session(&self, id: &str) -> Result<Session, String> {
+        self.call("GET", &format!("/sessions/{id}"), None)
+    }
+
+    /// The thread is the companion's again.
+    pub fn give_back(&self, id: &str) -> Result<Session, String> {
+        self.call("POST", &format!("/sessions/{id}/give_back"), Some(json!({})))
     }
 
     pub fn automations(&self) -> Result<Vec<Automation>, String> {

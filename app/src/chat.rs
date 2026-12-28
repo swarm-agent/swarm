@@ -60,6 +60,8 @@ fn happened(text: &str) -> Vec<String> {
             h if h.starts_with("has ended") => "has ended",
             h if h.starts_with("has failed") => "has failed",
             h if h.starts_with("waits") => "waits for you",
+            h if h.starts_with("is the person's") => "is yours now",
+            h if h.starts_with("is yours again") => "is the companion's again",
             _ => "takes longer than was meant",
         };
         Some(format!("“{}” {how}", title.replace("\\\"", "\"")))
@@ -97,6 +99,11 @@ pub fn did(calls: &[Call], done: bool) -> Vec<String> {
             "start_thread" => lines.push(format!("{} a thread: {}", say("Began", "Beginning"), field(c, "title"))),
             "write_thread" => lines.push(say("Wrote to a thread", "Writing to a thread")),
             "stop_thread" => lines.push(say("Stopped a thread", "Stopping a thread")),
+            "lead_thread" => lines.push(say("Took a thread back", "Taking a thread back")),
+            "add_goal" => lines.push(format!("{} a goal: {}", say("Added", "Adding"), field(c, "want"))),
+            "change_goal" if c.input["reopen"] == true => lines.push(say("Opened a goal again", "Opening a goal again")),
+            "change_goal" => lines.push(say("Changed a goal", "Changing a goal")),
+            "finish_goal" => lines.push(say("Finished a goal", "Finishing a goal")),
             "read_thread" | "list_threads" => lines.push(say("Looked at your threads", "Looking at your threads")),
             "read_task" | "list_tasks" => lines.push(say("Looked at your agents", "Looking at your agents")),
             "edit" => lines.push(format!("{} {}", say("Changed", "Changing"), file(&field(c, "path")))),
@@ -194,7 +201,12 @@ impl App {
                 parts.push(written(l));
             }
             match m.role.as_str() {
-                "user" => parts.push((Part::Message(m.n), bubble(&m.text))),
+                "user" => {
+                    parts.push((Part::Message(m.n), bubble(&m.text)));
+                    if let Some(x) = s.world().session(&s.open).filter(|x| x.taken() == Some(m.n) && !x.is_held()) {
+                        parts.push((Part::Whose, self.whose_line(x, cx).into_any_element()));
+                    }
+                }
                 "companion" => parts.push((Part::Message(m.n), self.from_companion(&m.text))),
                 "update" if matches!(ended(&m.text), Some((_, End::Stopped))) => {
                     stopped += 1;
@@ -223,6 +235,9 @@ impl App {
                         self.reading.select.written(Part::Text(m.step), m.text.trim());
                         parts.push((Part::Text(m.step), div().child(prose(&t, m.text.trim(), false)).children(self.read_button(m.n, &m.text, cx)).into_any_element()));
                     }
+                    if !m.failed.is_empty() {
+                        parts.push((Part::Failed(m.n), small_words(&t, m.failed.clone()).text_color(t.err).into_any_element()));
+                    }
                     // An agent that was started here is shown as it is now.
                     let (started, other): (Vec<Call>, Vec<Call>) = s.answered(m).into_iter().partition(|c| ["start_task", "start_thread"].contains(&c.name.as_str()));
                     let lines = did(&other, true);
@@ -245,6 +260,10 @@ impl App {
             }
         }
         parts.extend(lives.map(written));
+        // A stop comes after all that was said.
+        if let Some(x) = s.world().session(&s.open).filter(|x| x.is_held()) {
+            parts.push((Part::Whose, self.whose_line(x, cx).into_any_element()));
+        }
         if let Some(text) = &s.sending {
             parts.push((Part::Passing, bubble(text)));
         }
@@ -253,7 +272,9 @@ impl App {
         } else if s.is_opening() && s.is_up() && s.place.server.is_some() {
             parts.push((Part::Passing, working(&t, "opening", "Opening").into_any_element()));
         }
-        if !s.problem.is_empty() {
+        // Of the companion it stands with the message.
+        let said = s.messages.iter().rev().find(|m| m.role == "assistant").is_some_and(|m| m.failed == s.problem);
+        if !s.problem.is_empty() && !said {
             parts.push((Part::Passing, small_words(&t, s.problem.clone()).text_color(t.err).into_any_element()));
         }
         if let Some(at) = show.filter(|_| s.cards.iter().any(|c| !c.added)) {

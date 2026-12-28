@@ -228,6 +228,8 @@ type Message struct {
 	Spoken bool `json:"spoken,omitempty"`
 	// Quiet is the end of a turn of the companion in which nothing was for the person.
 	Quiet bool `json:"quiet,omitempty"`
+	// Failed is why a turn of the companion failed. It stays when the next one begins.
+	Failed string `json:"failed,omitempty"`
 	// GoesOn and CutAt are as they were sent, see NewMessage.
 	GoesOn bool    `json:"goes_on,omitempty"`
 	CutAt  *string `json:"cut_at,omitempty"`

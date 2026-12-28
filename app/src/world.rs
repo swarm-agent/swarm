@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use crate::swarm::{Automation, Counts, Machine, Project, Session, Usage};
+use crate::swarm::{Automation, Counts, Goal, Machine, Project, Session, Usage};
 
 pub const HOUR: i64 = 60 * 60 * 1000;
 
@@ -73,6 +73,17 @@ impl Session {
         self.lead.as_ref().is_some_and(|l| l.started)
     }
 
+    /// The number of the message with which the person took it over from the companion.
+    pub fn taken(&self) -> Option<i64> {
+        self.lead.as_ref().map(|l| l.taken).filter(|n| *n > 0)
+    }
+
+    /// The person stopped it, and the companion, which began it, does nothing there until they say so. That is not the
+    /// status: it can work or have ended.
+    pub fn is_held(&self) -> bool {
+        self.lead.as_ref().is_some_and(|l| l.started && l.stopped)
+    }
+
     pub fn name(&self) -> String {
         if self.title.is_empty() { "New thread".into() } else { self.title.clone() }
     }
@@ -115,6 +126,8 @@ pub struct World {
     pub counts: Counts,
     /// Why the companion is not told now what happened in its threads. Empty if it is.
     pub held: String,
+    /// The open ones, the first one first, and then those that are done, the last one first. None from a Swarm that knows none.
+    pub goals: Option<Vec<Goal>>,
     /// How busy the computer is, while that is known.
     pub machine: Option<Machine>,
     /// Those that run next come first, those that have ended last.
@@ -185,6 +198,17 @@ impl World {
             Some(o) => *o = s,
             None => self.sessions.push(s),
         }
+    }
+
+    /// What comes late does not replace what is newer.
+    pub fn put_goal(&mut self, g: Goal) {
+        let all = self.goals.get_or_insert_default();
+        if all.iter().any(|o| o.id == g.id && o.updated > g.updated) {
+            return;
+        }
+        all.retain(|o| o.id != g.id);
+        all.push(g);
+        all.sort_by(|a, b| (a.ended > 0, -a.ended, a.created, &a.id).cmp(&(b.ended > 0, -b.ended, b.created, &b.id)));
     }
 
     pub fn put_automation(&mut self, a: Automation) {

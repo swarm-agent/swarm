@@ -18,9 +18,13 @@ pub enum Part {
     Text(i64),
     /// The message with this number, or what was done in it.
     Message(i64),
+    /// Why the turn failed that ended with it.
+    Failed(i64),
     /// The agents that were started in it.
     Agents(i64),
     Cards,
+    /// The line that says whose the thread is.
+    Whose,
     /// What is only there for now, such as what the agent does. Nobody reads on from it.
     Passing,
 }
