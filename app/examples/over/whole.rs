@@ -9,10 +9,10 @@ use super::first::{ROOM, way};
 use super::{ANSWERS, Chance, Clip, Did, Found, Kind, R, Talk, bare, run};
 
 /// Of the sentences in `bench/finished` some of which the made-up recognizer gets each word in silence.
-const SAYS: [&str; 7] = ["a47.flac", "a54.flac", "a56.flac", "b29.flac", "b34.flac", "b36.flac", "b38.flac"];
+pub const SAYS: [&str; 7] = ["a47.flac", "a54.flac", "a56.flac", "b29.flac", "b34.flac", "b36.flac", "b38.flac"];
 /// How loud they speak, how late the echo is, and how late the words are.
 const LOUD: [f64; 2] = [-37., -45.];
-const LATE: [f64; 2] = [ROOM.1, 0.985];
+pub const LATE: [f64; 2] = [ROOM.1, 0.985];
 const LATER: [f64; 3] = [0.5, 1., 2.];
 /// So many moments in the first seconds of the answer.
 const MOMENTS: usize = 42;
@@ -49,7 +49,7 @@ struct Line {
 }
 
 /// Which of these words are there, in this order.
-fn there(words: &[String], all: &[String]) -> Vec<bool> {
+pub fn there(words: &[String], all: &[String]) -> Vec<bool> {
     // The longest way through both.
     let mut best = vec![vec![0; all.len() + 1]; words.len() + 1];
     for i in (0..words.len()).rev() {
@@ -130,7 +130,7 @@ pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip) {
             s.spawn(|| {
                 while let Some((n, job)) = { let n = next.fetch_add(1, Ordering::Relaxed); jobs.get(n).map(|j| (n, j)) } {
                     let hello = if job.at < 0. { &nothing } else { &question };
-                    let talk = Talk { hello, over: vec![(job.at, Kind::Says, &job.says)], later: job.later, long: ANSWERS + job.at.max(0.) + 9., lines: 20 };
+                    let talk = Talk { hello, over: vec![(job.at, Kind::Says, &job.says)], later: job.later, long: ANSWERS + job.at.max(0.) + 9., lines: 20, stops: None, once: false };
                     let f = run(&way(ROOM.0, job.late), &job.swarm, &[], &[], 700 + job.seed, Some(&talk));
                     found.lock().unwrap_or_else(PoisonError::into_inner).push((n, f));
                 }

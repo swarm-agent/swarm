@@ -303,7 +303,7 @@ The second needs no sound: it gives `src/own.rs` Swarm's words with mistakes, an
 
 ## Measuring talking over Swarm
 
-    cargo run --release --example over -- ../bench/finished    # SHOW=1 says what happens when, STILL=1 is a microphone without offset and rumble, FIRST=1 does only the first answers, WHOLE=1 only whole sentences over them, LINE=room only the lines with that
+    cargo run --release --example over -- ../bench/finished    # SHOW=1 says what happens when, STILL=1 is a microphone without offset and rumble, FIRST=1 does only the first answers, WHOLE=1 only whole sentences over them, LEAVES=1 only those who stop Swarm with a key, leave or open voice mode, LINE=room only the lines with that
 
 `examples/over` has Swarm speak for five minutes into a made-up room, with a microphone that is late, uneven and has another clock, and somebody who says "wait, stop", "yes", "okay" and coughs. It uses the files of the app: `ears.rs` notices a voice
 over Swarm's, `reel.rs` makes Swarm softer or silent, and `over.rs` decides from the words. `cmd/check` does not run it.
@@ -483,6 +483,29 @@ The companion has a body that moves. So far there is one, Pip. `src/companion.rs
   first with a small picture, and get fewer if drawing would take them more than a quarter of the time.
 - On software graphics with 8 busy cores one picture took 1.4 to 2 ms at 40 px, 5 ms at 112 and 17 to 25 at 260. In a window of 300 by 300 dots an idle one used 6 to 15 % of one core,
   asleep and hidden less than 1 %.
+
+### Escape, and voice mode opened again
+
+`examples/over/leaves.rs` has the person press Escape at six places in an answer, or leave voice mode with it and open it again 0.2 or 0.4 seconds later, and speak 0.5, 1 or 1.5 seconds after Escape, while Swarm's last words are still on their way to the microphone.
+Or they open voice mode while an answer comes, and speak from 0.7 seconds before its first sound to 1.2 after it: a sentence or a single word, a breath of 0.8 seconds, and another sentence. The room is "their room", with the echo 0.78 or 0.985 seconds late. The last line is the same words without any answer.
+
+| | as it was said | words of theirs missing | words of Swarm's beside theirs | only Swarm's words |
+| --- | --- | --- | --- | --- |
+| wanted | all | 0 | 0 | 0 |
+| Escape | 31 of 36 | 5 | 0 | 0 |
+| Escape, and nobody speaks | 12 of 12 | 0 | 0 | 0 |
+| left and opened again | 15 of 36 | 0 | 21 | 0 |
+| left and opened again, and nobody speaks | 2 of 12 | 0 | 0 | 10 |
+| opened as an answer begins | 15 of 36 | 21 | 3 | 0 |
+| one word and the rest as an answer begins | 18 of 36 | 14 | 4 | 0 |
+| Escape in a new voice mode | 31 of 36 | 5 | 0 | 0 |
+| both in silence | 72 of 72 | 0 | 0 | 0 |
+
+These are faults that are still there:
+
+- Voice mode that was opened again knows nothing of what Swarm just said, nor of its echo, so Swarm's last words are the person's.
+- When an answer has just begun, some of the person's words are not heard, probably because the last step of AEC3 takes them before the echo is known, and some are heard and dropped.
+- After Escape the comparison took some words for Swarm's in 4 of 36, and in one some were not heard.
 
 ## In a fresh copy
 

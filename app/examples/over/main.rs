@@ -8,7 +8,8 @@
 //! is louder than all else in what the app sends, of the person and of Swarm, a third of a second later. When Swarm's
 //! voice is overdriven, it also gets those of it that are less clear, but as another word. What the app would send as the person's is counted.
 //!
-//! After that `first.rs` has somebody talk over the first answer; FIRST=1 does only that. And `whole.rs` has them say a whole sentence, WHOLE=1.
+//! After that `first.rs` has somebody talk over the first answer; FIRST=1 does only that. And `whole.rs` has them say a whole sentence, WHOLE=1, and `leaves.rs` has them stop
+//! Swarm with Escape, leave voice mode or open it, and speak right then, LEAVES=1.
 //!
 //! The microphone has an offset and a rumble that nobody hears, as a real one had. STILL=1 leaves them out.
 
@@ -22,6 +23,7 @@ mod echo;
 #[path = "../../src/finished/mod.rs"]
 mod finished;
 mod first;
+mod leaves;
 #[path = "../../src/heard.rs"]
 mod heard;
 #[path = "../../src/louder.rs"]
@@ -276,6 +278,10 @@ struct Talk<'a> {
     long: f64,
     /// Sentences in an answer.
     lines: usize,
+    /// Escape so many seconds after the first echo. If they leave voice mode with that, it is there again so much later.
+    stops: Option<(f64, Option<f64>)>,
+    /// Only one answer comes, however much is said.
+    once: bool,
 }
 
 /// When Swarm answers in a talk, after all of the question has arrived, and so long after it was stopped the next answer comes, if more is said.
@@ -371,7 +377,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
     let long = talk.map_or_else(long, |t| t.long);
     let faint = talk.map_or(-52., |_| faint());
     // Whether something is said after this in a talk, so that there is another answer.
-    let more = |t: f64| talk.is_none_or(|k| k.over.last().is_some_and(|o| ANSWERS + o.0 > t));
+    let more = |t: f64| talk.is_none_or(|k| !k.once && k.over.last().is_some_and(|o| ANSWERS + o.0 > t));
     let mut chance = Chance(seed);
     let room: Vec<f32> = room(&mut chance).into_iter().rev().collect();
     // With chances of its own, so that all else is the same without it.
@@ -458,6 +464,11 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
         }
     }
     let mut trusted = 0usize;
+    // Voice mode is off until then.
+    let mut away = 0.;
+    // The first sample that these ears heard.
+    let mut opened = 0;
+    let mut stops = talk.and_then(|k| k.stops).map(|(at, again)| (ANSWERS + HOLDS + at, again));
     let mut message = Message::default();
     let said_by = |plan: &[(f64, Kind, Clip)], t: f64| plan.iter().filter(|p| p.0 < t && t < p.0 + 20.).flat_map(|p| p.2.words.iter().map(|w| w.0.as_str())).collect::<Vec<_>>().join(" ");
     for tick in 0..(long * 100.) as usize {
@@ -472,6 +483,20 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
             over.begins(ears.voice(), false, when(t));
             // As the words of the question did.
             over.took(Duration::from_secs_f64(talk.map_or(KNOWN, |k| (k.later - way.late).max(LEAST))));
+        }
+        if let Some((_, again)) = stops.take_if(|s| s.0 <= t) {
+            // As `mode.rs` does it.
+            if speaks && again.is_none() {
+                over.ends(tail(&said, course.heard().unwrap_or(0)), ears.is_theirs(when(t)), ears.late(), when(t));
+                ears.ends(when(t));
+            }
+            (speaks, pause) = (false, f64::MAX);
+            if let Some(again) = again {
+                (ears, over, deep) = (Ears::new(), Over::default(), Deep::new(R as u32));
+                // Who hears is another one, and what was said until then is gone.
+                (known, ends, spoke, away) = (String::new(), None, false, t + again);
+                to_know.clear();
+            }
         }
         let mut out = vec![0f32; R / 100];
         if speaks {
@@ -544,6 +569,10 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
         }
         while coming.front().is_some_and(|c| c.0 <= t) {
             let Some((_, mut piece, end)) = coming.pop_front() else { break };
+            if t < away {
+                opened = end;
+                continue;
+            }
             let begun = Instant::now();
             let was = ears.how();
             // As `voice.rs` does it.
@@ -554,7 +583,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
             f.softs += usize::from(was == How::Loud && ears.how() == How::Soft);
             f.soft += if ears.how() == How::Soft { PIECE as f64 / R as f64 } else { 0. };
             // Only whole blocks of 64 samples come back.
-            let from = (end / 64 * 64).saturating_sub(out.len());
+            let from = (opened + (end - opened) / 64 * 64).saturating_sub(out.len());
             for (i, s) in out.iter().enumerate() {
                 sent[from + i] = *s as f32 / 32768.;
             }
@@ -759,6 +788,9 @@ fn main() {
         c.words.clear();
         c
     };
+    if std::env::var("LEAVES").is_ok() {
+        return leaves::all(&swarm, &get);
+    }
     if std::env::var("WHOLE").is_ok() {
         return whole::all(&swarm, &get);
     }
@@ -802,5 +834,6 @@ fn main() {
     if only.is_none() {
         first::all(&swarm, &get, &cough, &dir.join("noises").join("fan-1.flac"));
         whole::all(&swarm, &get);
+        leaves::all(&swarm, &get);
     }
 }

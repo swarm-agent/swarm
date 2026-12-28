@@ -232,7 +232,7 @@ pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip, cough: &dyn Fn(&str)
             let line = line(format!("echo {echo}, person {p}"));
             for seed in 0..SEEDS {
                 for t in TIMES {
-                    let mut job = |kind, c, later| jobs.push(Job { line, way: way(echo, 0.985), swarm: of(seed), talk: Talk { hello, over: vec![(t, kind, c)], later, long: super::ANSWERS + t + REST, lines: 20 }, clear: *p > echo + PEAK, seed });
+                    let mut job = |kind, c, later| jobs.push(Job { line, way: way(echo, 0.985), swarm: of(seed), talk: Talk { hello, over: vec![(t, kind, c)], later, long: super::ANSWERS + t + REST, lines: 20, stops: None, once: false }, clear: *p > echo + PEAK, seed });
                     for later in LATER {
                         job(Kind::Stop, stop, later);
                         job(Kind::Listens, hmm, later);
@@ -243,7 +243,7 @@ pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip, cough: &dyn Fn(&str)
         }
         let line = line(format!("echo {echo}, nobody speaks"));
         for seed in 0..4 * SEEDS {
-            jobs.push(Job { line, way: way(echo, 0.985), swarm: of(seed), talk: Talk { hello: &theirs[0][0], over: vec![], later: LATER[1], long: 34., lines: 20 }, clear: false, seed });
+            jobs.push(Job { line, way: way(echo, 0.985), swarm: of(seed), talk: Talk { hello: &theirs[0][0], over: vec![], later: LATER[1], long: 34., lines: 20, stops: None, once: false }, clear: false, seed });
         }
     }
     let (echo, late) = ROOM;
@@ -252,7 +252,7 @@ pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip, cough: &dyn Fn(&str)
     let rooms = names.map(|n| line(format!("their room: {n}")));
     for seed in 0..SEEDS {
         for t in TIMES {
-            let mut job = |line: usize, kind, c, later, clear| jobs.push(Job { line: rooms[line], way: way(echo, late), swarm: of(seed), talk: Talk { hello, over: vec![(t, kind, c)], later, long: super::ANSWERS + t + REST, lines: 20 }, clear, seed });
+            let mut job = |line: usize, kind, c, later, clear| jobs.push(Job { line: rooms[line], way: way(echo, late), swarm: of(seed), talk: Talk { hello, over: vec![(t, kind, c)], later, long: super::ANSWERS + t + REST, lines: 20, stops: None, once: false }, clear, seed });
             for later in LATER {
                 for (n, (c, (_, loud))) in short.iter().zip(WORDS).enumerate() {
                     job([0, 0, 0, 0, 1, 1, 2][n], Kind::Says, c, later, loud > echo + PEAK);
@@ -266,10 +266,10 @@ pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip, cough: &dyn Fn(&str)
         }
         for later in LATER {
             let over = SIX.iter().enumerate().map(|(i, t)| (*t, Kind::Stop, &short[i % 3])).collect();
-            jobs.push(Job { line: rooms[5], way: way(echo, late), swarm: of(seed), talk: Talk { hello, over, later, long: 40., lines: 20 }, clear: true, seed });
+            jobs.push(Job { line: rooms[5], way: way(echo, late), swarm: of(seed), talk: Talk { hello, over, later, long: 40., lines: 20, stops: None, once: false }, clear: true, seed });
             // The whole answer, and one that is over soon.
             for lines in [20, 2] {
-                jobs.push(Job { line: rooms[6], way: way(echo, late), swarm: &ones[seed as usize], talk: Talk { hello, over: vec![], later, long: 20., lines }, clear: false, seed });
+                jobs.push(Job { line: rooms[6], way: way(echo, late), swarm: &ones[seed as usize], talk: Talk { hello, over: vec![], later, long: 20., lines, stops: None, once: false }, clear: false, seed });
             }
         }
     }
@@ -278,7 +278,7 @@ pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip, cough: &dyn Fn(&str)
     for (n, (t, c)) in bursts.iter().enumerate() {
         for late in [ROOM.1, 0.985] {
             let line = two[usize::from(*t >= 1.)];
-            jobs.push(Job { line, way: way(echo, late), swarm: &swarm[n % 8..], talk: Talk { hello, over: vec![(*t, Kind::Stop, c)], later: 1.5, long: super::ANSWERS + t + 5., lines: 20 }, clear: false, seed: n as u64 });
+            jobs.push(Job { line, way: way(echo, late), swarm: &swarm[n % 8..], talk: Talk { hello, over: vec![(*t, Kind::Stop, c)], later: 1.5, long: super::ANSWERS + t + 5., lines: 20, stops: None, once: false }, clear: false, seed: n as u64 });
         }
     }
     // A soft "okay", at other moments of the answer.
@@ -298,7 +298,7 @@ pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip, cough: &dyn Fn(&str)
     let soft = line(format!("their room: a soft \"okay\", {} to {}", SOFT.1, SOFT.0));
     for (n, (t, c)) in okays.iter().enumerate() {
         for late in [ROOM.1, 0.985] {
-            jobs.push(Job { line: soft, way: way(echo, late), swarm: &swarm[n % 8..], talk: Talk { hello, over: vec![(*t, Kind::Says, c)], later: 1., long: super::ANSWERS + t + 7., lines: 20 }, clear: false, seed: n as u64 });
+            jobs.push(Job { line: soft, way: way(echo, late), swarm: &swarm[n % 8..], talk: Talk { hello, over: vec![(*t, Kind::Says, c)], later: 1., long: super::ANSWERS + t + 7., lines: 20, stops: None, once: false }, clear: false, seed: n as u64 });
         }
     }
     if let Ok(only) = std::env::var("LINE") {
