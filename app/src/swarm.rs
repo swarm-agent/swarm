@@ -632,6 +632,12 @@ pub struct All {
     pub designs: Option<Designs>,
 }
 
+#[derive(Deserialize)]
+pub struct Threads {
+    pub sessions: Vec<Session>,
+    pub older: Vec<String>,
+}
+
 /// Nothing was asked.
 pub const SILENT: &str = "Swarm does not answer.";
 /// It was asked, and nobody knows whether it was done.
@@ -833,6 +839,11 @@ impl Api {
         let more: Vec<_> = awake.into_iter().filter(|x| sessions.iter().all(|s| s.id != x.id)).collect();
         sessions.extend(more);
         Ok(All { sessions, seq, projects: self.projects()?, settings: self.settings()?, automations: self.automations()?, now: self.now().ok(), goals: self.goals().ok(), questions: self.questions()?, designs: self.designs().ok() })
+    }
+
+    /// The threads that changed since then, and the IDs of the older ones. An older Swarm does not know this.
+    pub fn threads(&self, since: i64) -> Result<Threads, String> {
+        self.call("GET", &format!("/threads?since={since}"), None)
     }
 
     pub fn now(&self) -> Result<Now, String> {

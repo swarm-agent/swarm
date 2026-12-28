@@ -1,11 +1,13 @@
 //! Everything there is on one computer besides the open conversation: projects, threads,
 //! agents and what was used.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use crate::swarm::{Automation, Counts, Goal, Machine, Project, Question, Session, Usage};
+use crate::swarm::{Automation, Counts, Goal, Machine, Project, Question, Session, Threads, Usage};
 
 pub const HOUR: i64 = 60 * 60 * 1000;
+/// A thread in which nothing happened for longer is hidden at first.
+pub const OLD: i64 = 3 * 24 * HOUR;
 /// The companion is called so until the person gives it a name.
 pub const UNNAMED: &str = "Companion";
 
@@ -134,6 +136,8 @@ pub struct World {
     pub projects: Vec<Project>,
     /// Threads, agents and the companion.
     pub sessions: Vec<Session>,
+    /// Old threads that are not among them, by their IDs.
+    pub older: HashSet<String>,
     /// How much works and waits, as Swarm counts it.
     pub counts: Counts,
     /// Why the companion is not told now what happened in its threads. Empty if it is.
@@ -241,8 +245,18 @@ impl World {
         }
         match self.sessions.iter_mut().find(|o| o.id == s.id) {
             Some(o) => *o = s,
-            None => self.sessions.push(s),
+            None => {
+                self.older.remove(&s.id);
+                self.sessions.push(s);
+            }
         }
+    }
+
+    /// Adds the threads that are not there yet. What is there can be newer.
+    pub fn put_threads(&mut self, all: Threads) {
+        let there: HashSet<String> = self.sessions.iter().map(|s| s.id.clone()).collect();
+        self.sessions.extend(all.sessions.into_iter().filter(|s| !there.contains(&s.id)));
+        self.older = all.older.into_iter().filter(|id| !there.contains(id)).collect();
     }
 
     /// What comes late does not replace what is newer.

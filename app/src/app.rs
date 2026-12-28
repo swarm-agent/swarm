@@ -181,6 +181,7 @@ impl App {
     /// One more computer.
     pub fn join(&mut self, make: impl FnOnce(&mut Context<Swarm>) -> Swarm, cx: &mut Context<Self>) {
         let on = cx.new(make);
+        on.update(cx, |s, _| s.shows_old = self.old_threads);
         self.watch(&on, cx);
         self.all.add(on);
         cx.notify();

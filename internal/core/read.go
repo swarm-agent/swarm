@@ -126,6 +126,29 @@ func (c *Core) Awake(ctx context.Context) ([]wire.Session, error) {
 	return c.sessions(ctx, sessionCols+" where (status='running' or waits<>'') and kind<>'companion' order by updated desc,id")
 }
 
+// Threads lists the chats in which something happened since then, newest first, and the IDs of all older ones, so that a
+// client knows of each without reading them. Those that were runs of automations are left out: see Runs.
+func (c *Core) Threads(ctx context.Context, since int64) (list []wire.Session, older []string, err error) {
+	const threads = " where kind='chat' and automation='' and updated"
+	if list, err = c.sessions(ctx, sessionCols+threads+">=? order by updated desc,id", since); err != nil {
+		return nil, nil, err
+	}
+	rows, err := c.r.QueryContext(ctx, "select id from sessions"+threads+"<?", since)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	older = []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, nil, err
+		}
+		older = append(older, id)
+	}
+	return list, older, rows.Err()
+}
+
 func (c *Core) sessions(ctx context.Context, q string, args ...any) ([]wire.Session, error) {
 	rows, err := c.r.QueryContext(ctx, q, args...)
 	if err != nil {

@@ -2,6 +2,7 @@
 //! buttons that stop them. It is in short at the left on every page, and in full on a page
 //! of its own.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use gpui::prelude::*;
@@ -71,7 +72,8 @@ impl World {
 
     /// Threads in which something works, the busiest first.
     pub fn busy(&self) -> Vec<(&Session, Thread)> {
-        let mut list: Vec<_> = self.sessions.iter().filter(|s| s.kind == "chat").map(|s| (s, self.thread(s))).filter(|(_, t)| t.runs() > 0).collect();
+        let on: HashSet<&str> = self.sessions.iter().filter(|s| s.runs()).map(|s| if s.is_agent() { s.chat.as_str() } else { s.id.as_str() }).collect();
+        let mut list: Vec<_> = self.sessions.iter().filter(|s| s.kind == "chat" && on.contains(s.id.as_str())).map(|s| (s, self.thread(s))).filter(|(_, t)| t.runs() > 0).collect();
         list.sort_by_key(|(s, t)| (std::cmp::Reverse(t.asks), std::cmp::Reverse(t.runs()), -s.updated));
         list
     }

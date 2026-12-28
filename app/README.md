@@ -81,6 +81,7 @@ While it is compacted, **Compacting…** stands there. After that a line across 
   the pin, also an older one, so every client that knows pins has it. While that Swarm does not answer, it cannot be changed.
 - **Threads** are the others, last changed first. A part without any has no heading, and without the first two there is none at all.
 - **Old threads are hidden**: those in which nothing happened for more than 3 days, also not in their agents. The line at the end says how many, and a click shows them until you hide them again or the app closes. Nothing is deleted.
+  It counts all of them, however many there are. Of those that are not among the newest 1,000 threads and agents of a computer, the app only knows that they are there until you click. An older Swarm does not say so much: then they are neither counted nor shown.
   Never hidden is one with an automation, a pinned one, the open one, and one in which something works, waits for your OK, has work that cannot go in yet, or is on an open goal that waits for you.
 
 ## This PC and servers

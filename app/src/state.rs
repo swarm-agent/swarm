@@ -17,7 +17,7 @@ use crate::place::Place;
 use crate::providers::Connecting;
 use crate::remote::{Home, Line, Remote};
 use crate::swarm::*;
-use crate::world::{HOUR, Hour, World, clock};
+use crate::world::{HOUR, Hour, OLD, World, clock};
 
 /// A project that is not added yet.
 #[derive(Clone, Default, Deserialize)]
@@ -214,6 +214,8 @@ pub struct Swarm {
     pub status: Status,
     /// Something was used since the totals were read.
     used: bool,
+    /// The person wants to see the old threads.
+    pub shows_old: bool,
     /// The first start is not over: a new thread is about setting up.
     pub first: bool,
     /// The thread or agent that is open. Empty for a new thread.
@@ -328,6 +330,7 @@ impl Swarm {
             used: true,
             runs: Default::default(),
             starts: None,
+            shows_old: false,
             status: Default::default(),
             first: false,
             open: String::new(),
@@ -554,6 +557,7 @@ impl Swarm {
             s.world.questions = questions;
             s.designs = designs;
             s.look_for_threads(cx);
+            s.look_for_old(cx);
             s.world.sort_automations();
             s.loaded = true;
             s.follow(seq, cx);
@@ -743,6 +747,7 @@ impl Swarm {
             self.designs = designs;
         }
         self.look_for_threads(cx);
+        self.look_for_old(cx);
         self.read_messages(cx);
         self.read_shortened(cx);
         self.read_voiced(cx);
@@ -956,6 +961,24 @@ impl Swarm {
                 }
             }
         });
+    }
+
+    /// Among the newest sessions that were loaded are not all threads. The others come after them, so the start does not wait
+    /// for it, and of the old ones only their IDs until the person wants to see them.
+    fn look_for_old(&mut self, cx: &mut Context<Self>) {
+        let since = if self.shows_old { 0 } else { now() - OLD };
+        self.ask(cx, move |api| api.threads(since), |s, got, _| {
+            if let Ok(all) = got {
+                s.world.put_threads(all);
+            }
+        });
+    }
+
+    pub fn show_old(&mut self, yes: bool, cx: &mut Context<Self>) {
+        self.shows_old = yes;
+        if yes && !self.world.older.is_empty() {
+            self.look_for_old(cx);
+        }
     }
 
     /// The thread that is open, also if it is one of its agents that is.

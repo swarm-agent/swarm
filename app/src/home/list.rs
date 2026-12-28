@@ -11,10 +11,7 @@ use crate::computers::key;
 use crate::kit::*;
 use crate::state::{Swarm, now};
 use crate::swarm::Session;
-use crate::world::{HOUR, World};
-
-/// A thread in which nothing happened for longer is hidden at first.
-const OLD: i64 = 3 * 24 * HOUR;
+use crate::world::{OLD, World};
 
 impl World {
     /// The chats with an automation that can run again, also while it is paused.
@@ -40,6 +37,7 @@ impl App {
         for (on, w) in self.all.with_threads(&self.swarm, cx) {
             let s = on.read(cx);
             let (runs, awake) = (w.automated(), w.awake());
+            old += w.older.len();
             let open = if self.swarm == *on { s.open_thread() } else { "" };
             for x in w.threads() {
                 let id = x.id.as_str();
@@ -88,6 +86,9 @@ impl App {
             .child(small(&t, does))
             .on_click(cx.listener(|a, _, _, cx| {
                 a.old_threads = !a.old_threads;
+                for on in a.all.iter() {
+                    on.update(cx, |s, cx| s.show_old(a.old_threads, cx));
+                }
                 cx.notify();
             }))
     }
