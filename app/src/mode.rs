@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use futures::StreamExt;
 use futures::channel::mpsc::unbounded;
 use gpui::prelude::*;
-use gpui::{Context, Div, Entity, Focusable, FontWeight, Hsla, Stateful, Window, canvas, div, px};
+use gpui::{Context, Div, Entity, Focusable, FontWeight, Hsla, Pixels, Stateful, Window, canvas, div, px};
 
 use serde_json::json;
 
@@ -18,6 +18,7 @@ use crate::aloud::{aloud, leaves_out};
 use crate::app::App;
 use crate::asked::{Act, Asked, Asking, Moment, Reply, Then, UNHEARD};
 use crate::avatar::State;
+use crate::chat::COMPOSER_MAX;
 use crate::finished::{Answer, Finished, words};
 use crate::heard::word;
 use crate::home::Page;
@@ -1187,7 +1188,7 @@ impl App {
 
     /// In place of the thread and the box: room for the words, see spoken.rs. What waits for the person
     /// is above them, and what one can do below.
-    pub fn talking(&self, seen: f32, cx: &Context<Self>) -> Div {
+    pub fn talking(&self, seen: f32, wide: Pixels, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let empty = self.input.read(cx).is_empty();
         let place = self.spoken.read(cx).place.clone();
@@ -1220,8 +1221,9 @@ impl App {
         all.child(row().absolute().bottom(px(low)).left_0().w_full().justify_center().opacity(seen).child(press))
             // Until then all of it is in the thread that goes.
             .when(seen == 1., |d| {
+                let width = (wide - px(56.)).max(px(0.)).min(px(COMPOSER_MAX));
                 let above = div().id("voice-above").absolute().top(px(64.)).left_0().w_full().bottom(px(WORDS + 124.)).overflow_y_scroll();
-                d.children(self.companion_large(cx)).child(above.child(row().justify_center().px(px(28.)).child(self.known_first(cx)))).child(keys)
+                d.children(self.companion_large(cx)).child(above.child(row().justify_center().px(px(28.)).child(self.known_first(width, cx)))).child(keys)
             })
     }
 

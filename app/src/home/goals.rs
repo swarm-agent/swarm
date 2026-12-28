@@ -5,7 +5,7 @@ use gpui::prelude::*;
 use gpui::{ClickEvent, Context, Div, Entity, Focusable, FontWeight, Pixels, ScrollHandle, Size, Stateful, Window, div, font, px, relative};
 use serde_json::{Value, json};
 
-use super::parts::{heading, sign};
+use super::parts::{TALK, heading, sign};
 use crate::app::App;
 use crate::chat::COMPOSER_MAX;
 use crate::computers::key;
@@ -23,6 +23,13 @@ const ASKS: [(&str, &str, &str); 4] = [
     ("stands", "Where it stands", ""),
     ("waits", "What waits for you", ""),
 ];
+
+/// What is around the list: the line above it, its card and what is free there.
+const AROUND: f32 = 64.;
+/// With less room than this the list says nothing: then only the line above it is there.
+const LEAST: f32 = 48.;
+/// The fields of a form keep this.
+const FORM: f32 = 70.;
 
 #[derive(Default)]
 pub struct Goals {
@@ -126,21 +133,6 @@ impl App {
         if open.is_empty() && done.is_empty() && form.is_none() && problem.is_none() {
             return None;
         }
-        let folded = self.goals_folded(&open, cx);
-        let (inside, scroll) = match form {
-            // Alone, so that its buttons are always in sight.
-            Some(f) => (Some(col().child(self.goal_form(f, cx))), &f.scroll),
-            None => {
-                let mut parts: Vec<_> = if folded { vec![] } else { open.iter().map(|(on, g)| self.goal(on, g, space, cx)).collect() };
-                if !done.is_empty() {
-                    parts.push(div().id("goals-ended").pt(px(10.)).child(heading(&t, "Done")));
-                }
-                let (lines, any) = (parts.len(), !parts.is_empty());
-                parts.extend(done.iter().map(|(on, g)| self.goal(on, g, space, cx)));
-                let line = |(i, d): (usize, Stateful<Div>)| if i == 0 || i >= lines { d } else { d.border_t_1().border_color(t.line) };
-                (Some(col().px(px(14.)).children(parts.into_iter().enumerate().map(line))).filter(|_| any), &self.goals.scroll)
-            }
-        };
         // The conversation keeps most of the room, so this takes less if a command or a question waits there too.
         let waits = !self.all.asking(cx).is_empty() || !self.asked(cx).is_empty();
         let most = space.height
@@ -150,15 +142,36 @@ impl App {
                 (false, true) => 0.36,
                 (false, false) => 0.2,
             };
+        // What waits above the box comes first, with its choices. A form that is being filled in stays.
+        let left = self.above.left.get().map_or(most, |left| left - px(TALK + AROUND));
+        let least = if form.is_some() { px(FORM) } else { px(0.) };
+        let most = most.min(left).max(least);
+        let crowded = form.is_none() && most < px(LEAST);
+        let folded = crowded || self.goals_folded(&open, cx);
+        // In numbers: else its text is first measured as if it had no room, and the list gets less wide than its card.
+        let width = (space.width - px(56.)).max(px(0.)).min(px(COMPOSER_MAX));
+        let list = width - px(2.);
+        let (inside, scroll) = match form {
+            // Alone, so that its buttons are always in sight.
+            Some(f) => (Some(col().w(list).child(self.goal_form(f, cx))), &f.scroll),
+            None => {
+                let mut parts: Vec<_> = if folded { vec![] } else { open.iter().map(|(on, g)| self.goal(on, g, space, cx)).collect() };
+                if !done.is_empty() && !crowded {
+                    parts.push(div().id("goals-ended").pt(px(10.)).child(heading(&t, "Done")));
+                }
+                let (lines, any) = (parts.len(), !parts.is_empty());
+                parts.extend(done.iter().filter(|_| !crowded).map(|(on, g)| self.goal(on, g, space, cx)));
+                let line = |(i, d): (usize, Stateful<Div>)| if i == 0 || i >= lines { d } else { d.border_t_1().border_color(t.line) };
+                (Some(col().w(list).px(px(14.)).children(parts.into_iter().enumerate().map(line))).filter(|_| any), &self.goals.scroll)
+            }
+        };
         Some(
             // The ground of the window is around it: the conversation begins below that.
             row().flex_none().justify_center().px(px(28.)).pt(px(12.)).pb(px(if inside.is_some() { 16. } else { 4. })).child(
                 col()
-                    .w_full()
-                    .min_w_0()
-                    .max_w(px(COMPOSER_MAX))
+                    .w(width)
                     .gap(px(6.))
-                    .when(!open.is_empty(), |d| d.child(self.goals_line(&open, folded, cx)))
+                    .when(!open.is_empty(), |d| d.child(self.goals_line(&open, folded, crowded, cx)))
                     .children(problem.map(|p| small(&t, p.clone()).text_color(t.err)))
                     .children(inside.map(|list| {
                         // Nothing that scrolls comes into the round corners.
@@ -169,7 +182,7 @@ impl App {
                                     .relative()
                                     .w_full()
                                     .child(div().id(if form.is_some() { "goal-fields" } else { "goals" }).w_full().max_h(most).overflow_y_scroll().track_scroll(scroll).child(list))
-                                    .child(soft_ends(&t, scroll)),
+                                    .child(soft_ends(t.card, scroll)),
                             )
                             .children(form.map(|f| self.goal_foot(f, cx)))
                     })),
@@ -184,7 +197,7 @@ impl App {
     }
 
     /// How many there are and, while they are folded, what matters most. A click folds or unfolds them.
-    fn goals_line(&self, open: &[(&Entity<Swarm>, &Goal)], folded: bool, cx: &Context<Self>) -> Stateful<Div> {
+    fn goals_line(&self, open: &[(&Entity<Swarm>, &Goal)], folded: bool, crowded: bool, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let on = self.swarm.read(cx).place.server.clone().unwrap_or_default();
         let waiting: Vec<_> = open.iter().map(|(_, g)| g).filter(|g| !g.waits.is_empty()).collect();
@@ -196,17 +209,18 @@ impl App {
             .id("goals-fold")
             .w_full()
             .gap(px(5.))
-            .cursor_pointer()
             .child(heading(&t, count(open.len(), "open goal")).flex_none())
             .child(cut(13., waits.unwrap_or_default()).text_color(t.accent))
-            .child(small(&t, if folded { "Show" } else { "Hide" }).flex_none())
-            .hover(move |s| s.text_color(t.accent))
-            .on_click(cx.listener(move |a, _, _, cx| {
-                a.known.change(|k| {
-                    k.goals_folded.insert(on.clone(), !folded);
-                });
-                cx.notify();
-            }))
+            .map(|d| match crowded {
+                // They come back by themselves, as the person left them.
+                true => d.tooltip(self.tip("There is room for them again once less waits for you, or in a higher window")),
+                false => d.cursor_pointer().child(small(&t, if folded { "Show" } else { "Hide" }).flex_none()).hover(move |s| s.text_color(t.accent)).on_click(cx.listener(move |a, _, _, cx| {
+                    a.known.change(|k| {
+                        k.goals_folded.insert(on.clone(), !folded);
+                    });
+                    cx.notify();
+                })),
+            })
     }
 
     fn goal(&self, on: &Entity<Swarm>, g: &Goal, space: Size<Pixels>, cx: &Context<Self>) -> Stateful<Div> {

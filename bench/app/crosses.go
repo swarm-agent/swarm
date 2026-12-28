@@ -20,7 +20,7 @@ import (
 
 // crosses is a question that goes from one computer to another: the person has the companion begin a thread on a server, and
 // that one asks while its task works. The companion passes the question on, the person clicks a choice, and the thread
-// has the answer. The server is a second Swarm here, with an ssh server of the benchmark's own between them.
+// has the answer. The question is of two lines, and a goal is open above it: the box to write in stays in sight. The server is a second Swarm here, with an ssh server of the benchmark's own between them.
 func (p *person) crosses() {
 	home := p.path(named)
 	shop, ticks, enough := filepath.Join(home, "shop"), filepath.Join(home, "ticks"), filepath.Join(home, "enough")
@@ -44,7 +44,7 @@ func (p *person) crosses() {
 		call("bash", in{"command": "while [ ! -e " + enough + " ]; do date +%s%3N >> " + ticks + "; sleep 0.05; done", "seconds": 300}))))
 	// The thread takes a second for each step, so the task is at work when it asks. What it says begins with what it heard.
 	asks := script.Calls([]provider.Call{call("start_task", in{"project": "Shop", "title": "Build the till", "brief": "Build it"})},
-		[]provider.Call{call("ask", in{"question": "Which bank?", "choices": []string{"The one you have", "A new one"}})})
+		[]provider.Call{call("ask", in{"question": "What are the shop's opening hours, with days and times, for the line in the README?", "choices": []string{"The ones you have", "New ones"}})})
 	need(0, box.C.Set(bg, "orchestrator", wire.Agent{Model: "script/" + url.Values{"do": {asks, "[]"}, "tokens": {"20"}, "rate": {"20"}}.Encode()}))
 
 	server := need(p.C.AddServer(bg, named))
@@ -55,6 +55,7 @@ func (p *person) crosses() {
 		p.until("a click did not open the companion", p.companionOpen)
 	}
 	defer func() { need(p.C.SetModel(bg, companion, wire.Agent{})) }() // that of the setting again
+	goal := need(p.C.AddGoal(bg, wire.NewGoal{Want: "A shop where people can buy my tea", Stands: "The till is being built.", Waits: "say when it opens"}))
 	p.actsAfter(0, [][][]provider.Call{
 		{{call("start_thread", in{"computer": named, "title": "Till", "text": "Build a till."})}},
 		{{call("pass_question", in{})}},
@@ -76,6 +77,7 @@ func (p *person) crosses() {
 		shown = time.Now()
 		return ok
 	})
+	p.until("the box to write in is not in sight below the question", p.boxInSight)
 	question := func() wire.Question {
 		list, _, err := box.C.Questions(bg)
 		if need(list, err); len(list) != 1 {
@@ -118,13 +120,13 @@ func (p *person) crosses() {
 		for _, m := range need(box.C.Messages(bg, q.Thread, 0, 100)) {
 			if m.Answers == q.ID {
 				heard = m
-			} else if heard.N > 0 && m.Role == "assistant" && strings.Contains(m.Text, "A new one") {
+			} else if heard.N > 0 && m.Role == "assistant" && strings.Contains(m.Text, "New ones") {
 				said = m
 			}
 		}
 		return said.N > 0
 	})
-	if heard.Text != "A new one" || heard.Role != "user" {
+	if heard.Text != "New ones" || heard.Role != "user" {
 		fail("the thread heard %q from %s", heard.Text, heard.Role)
 	}
 	p.until("the task did not work on after the answer", func() bool { return len(strings.Fields(p.log(named+"/ticks"))) > ticked })
@@ -148,5 +150,7 @@ func (p *person) crosses() {
 
 	need(0, os.WriteFile(enough, nil, 0o600))
 	p.until("the task did not end", func() bool { return need(box.C.Session(bg, task.ID)).Status == wire.Idle })
+	done := "done"
+	need(p.C.ChangeGoal(bg, goal.ID, wire.GoalChange{Status: &done}))
 	need(0, p.C.RemoveServer(bg, server.ID))
 }

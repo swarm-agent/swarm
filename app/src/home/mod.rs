@@ -32,8 +32,8 @@ pub use goals::Goals;
 pub use models::{NARROW, Picker};
 pub use now::Thread;
 pub use providers::KeyForm;
-pub use parts::Tip;
-use parts::heading;
+pub use parts::{Above, TALK, Tip};
+use parts::{HEAD, heading};
 use sides::Side;
 
 /// What the middle shows.
@@ -70,14 +70,15 @@ impl App {
         // What was just said is shown at once, also where the thread takes a moment to begin.
         let new = s.open.is_empty() && s.sending.is_none();
         let mut space = window.viewport_size();
-        space.width -= px(self.width(Side::Threads) + self.width(Side::Agents));
+        // What scrolls gets its width in numbers: with long text in it, GPUI takes "full" for less.
+        space.width = (space.width - px(self.width(Side::Threads) + self.width(Side::Agents))).max(px(0.));
         // While voice mode comes or goes there is some of both.
         let (seen, going) = (self.spoken.read(cx).seen(), self.spoken.read(cx).is_going());
         if going {
             window.request_animation_frame();
         }
         if seen == 1. && !going {
-            return self.with_sides(div().flex_1().min_w_0().h_full().child(self.talking(seen, cx)), cx);
+            return self.with_sides(div().flex_1().min_w_0().h_full().child(self.talking(seen, space.width, cx)), cx);
         }
         let middle = match self.page {
             Page::Settings => self.settings(cx),
@@ -95,7 +96,7 @@ impl App {
         let middle = div().flex_1().min_h_0().when(self.page != Page::Thread, |d| d.track_focus(&self.focus)).child(middle);
         let middle = col().size_full().when(!plain, |d| d.child(self.head(space.width, cx))).child(middle);
         let middle = div().flex_1().min_w_0().h_full().relative().child(middle.when(seen > 0., |d| d.opacity(1. - seen)));
-        self.with_sides(middle.when(seen > 0., |d| d.child(self.talking(seen, cx).absolute().top_0().left_0())), cx)
+        self.with_sides(middle.when(seen > 0., |d| d.child(self.talking(seen, space.width, cx).absolute().top_0().left_0())), cx)
     }
 
     /// Above the middle: what is open.
@@ -115,7 +116,7 @@ impl App {
                 }.to_string()).font_weight(FontWeight::BOLD))
                 .child(link(&t, "close", if p == Page::Character { "Back to the settings" } else { "Close" }).on_click(cx.listener(move |a, _, window, cx| a.show(if p == Page::Character { Page::Settings } else { Page::Thread }, window, cx)))),
         };
-        about(row().flex_none().h(px(52.)).px(px(28.)).gap(px(10.)).border_b_1().border_color(t.edge))
+        about(row().flex_none().h(px(HEAD)).px(px(28.)).gap(px(10.)).border_b_1().border_color(t.edge))
     }
 
     fn threads(&self, cx: &Context<Self>) -> Div {
@@ -157,7 +158,7 @@ impl App {
         };
         col()
             .size_full()
-            .child(div().id("start").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll).child(col().min_h_full().justify_center().child(page)))
+            .child(div().id("start").flex_1().min_h(px(TALK)).overflow_y_scroll().track_scroll(&self.scroll).child(col().w(space.width).min_h_full().justify_center().child(page)))
             .child(self.foot(space, cx))
             .into_any_element()
     }
@@ -167,7 +168,7 @@ impl App {
         col()
             .size_full()
             .children(self.goals(space, cx))
-            .child(div().id("start").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll).flex().flex_col().justify_center().child(self.companion_greets(cx)))
+            .child(div().id("start").flex_1().min_h(px(TALK)).overflow_y_scroll().track_scroll(&self.scroll).flex().flex_col().justify_center().child(div().w(space.width).child(self.companion_greets(cx))))
             .child(self.foot(space, cx))
             .into_any_element()
     }
@@ -177,8 +178,8 @@ impl App {
         col()
             .size_full()
             .children(self.goals(space, cx))
-            .child(div().id("chat").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.reading.scroll).on_scroll_wheel(cx.listener(|a, _, _, cx| a.turned(cx))).child(
-                row().justify_center().px(px(28.)).py(px(24.)).child(div().w_full().min_w_0().max_w(px(720.)).child(self.transcript(cx))),
+            .child(div().id("chat").flex_1().min_h(px(TALK)).overflow_y_scroll().track_scroll(&self.reading.scroll).on_scroll_wheel(cx.listener(|a, _, _, cx| a.turned(cx))).child(
+                row().w(space.width).justify_center().px(px(28.)).py(px(24.)).child(div().w(space.width - px(56.)).min_w_0().max_w(px(720.)).child(self.transcript(cx))),
             ))
             .child(self.foot(space, cx))
             .into_any_element()

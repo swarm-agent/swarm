@@ -1,16 +1,25 @@
 //! The small parts of the main screen.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, Entity, FontWeight, Pixels, SharedString, Size, Stateful, div, px, relative};
+use gpui::{AnyElement, Context, Div, Entity, FontWeight, Pixels, ScrollHandle, SharedString, Size, Stateful, canvas, div, px, relative};
 
 use super::Page;
 use crate::app::App;
 use crate::chat::COMPOSER_MAX;
 use crate::computers::key;
 use crate::kit::*;
+use crate::soft::soft_ends;
 use crate::state::{Swarm, now};
 use crate::swarm::{Session, Usage};
 use crate::world::{State, UNNAMED, World, clock, dollars};
+
+/// So high is what says above the middle what is open.
+pub const HEAD: f32 = 52.;
+/// So much of the conversation is in sight, whatever waits above the box to write in.
+pub const TALK: f32 = 64.;
 
 /// A dot says that an agent works; the others have a sign, so nothing is told by color
 /// alone.
@@ -32,6 +41,14 @@ pub fn stat(t: &Theme, label: impl Into<SharedString>, value: impl Into<SharedSt
 
 pub fn heading(t: &Theme, text: impl Into<SharedString>) -> Div {
     small(t, text).font_weight(FontWeight::BOLD)
+}
+
+/// What is above the box to write in.
+#[derive(Default)]
+pub struct Above {
+    scroll: ScrollHandle,
+    /// The height that this and the box left for all else in the last frame, if all of this is shown.
+    pub left: Rc<Cell<Option<Pixels>>>,
 }
 
 /// A few words under the mouse.
@@ -233,20 +250,37 @@ impl App {
 
     /// The box to write in, at the foot of the page.
     pub fn foot(&self, mut space: Size<Pixels>, cx: &Context<Self>) -> Div {
-        let pad = px(28.);
+        let (pad, top, gap) = (px(28.), px(4.), px(10.));
         space.width = (space.width - pad * 2.).max(px(0.));
-        // Whatever waits, the box stays in sight.
-        let most = (space.height - px(260.)).max(px(120.));
-        let above = div().id("above-box").w_full().max_h(most).overflow_y_scroll().child(self.known_first(cx).children(self.questions(space.width, cx)));
-        row().flex_none().justify_center().px(pad).pb(px(20.)).pt(px(4.)).child(
-            col().w_full().min_w_0().max_w(px(COMPOSER_MAX)).gap(px(10.)).child(above).child(self.composer(space, cx)).children(self.using(cx)),
-        )
+        let width = space.width.min(px(COMPOSER_MAX));
+        let (scroll, left) = (self.above.scroll.clone(), self.above.left.clone());
+        // Whatever waits, the box stays in sight: only what is above it gets lower, and scrolls.
+        let above = div()
+            .flex()
+            .flex_col()
+            .relative()
+            .min_h_0()
+            .child(div().id("above-box").w(width).min_h_0().overflow_y_scroll().track_scroll(&scroll).child(self.known_first(width, cx).children(self.questions(width, cx))))
+            .child(soft_ends(self.theme.bg, &scroll));
+        // What there is besides all of that is for the goals and the conversation.
+        let measure = canvas(
+            move |at, window, _| {
+                let now = at.top() - gap - (scroll.bounds().size.height + scroll.max_offset().height) - top - px(HEAD);
+                if left.replace(Some(now)).is_none_or(|old| (old - now).abs() > px(0.5)) {
+                    window.on_next_frame(|window, _| window.refresh());
+                }
+            },
+            |_, _, _, _| {},
+        );
+        let composer = div().relative().flex_none().w(width).child(measure.absolute().size_full()).child(self.composer(space, cx));
+        col().min_h_0().items_center().gap(gap).px(pad).pb(px(20.)).pt(top).child(above).child(composer).children(self.using(cx).map(|d| d.flex_none().w(width)))
     }
 
     /// What waits for the person, or is wrong: above the box to write in, or above the words of voice mode.
-    pub fn known_first(&self, cx: &Context<Self>) -> Div {
+    /// They have their width in numbers: without it their text is first measured as if it had no room, and they get as high as that.
+    pub fn known_first(&self, width: Pixels, cx: &Context<Self>) -> Div {
         let s = self.swarm.read(cx);
-        col().w_full().min_w_0().max_w(px(COMPOSER_MAX)).gap(px(10.)).child(self.asks(cx)).children(self.companion_rests(cx)).children(self.no_way(&self.swarm, cx))
+        col().w(width).gap(px(10.)).child(self.asks(cx)).children(self.companion_rests(cx)).children(self.no_way(&self.swarm, cx))
             .when(!s.model_problem.is_empty(), |d| d.child(small_words(&self.theme, s.model_problem.clone()).text_color(self.theme.err)))
             .children(self.talk_trouble(cx))
     }

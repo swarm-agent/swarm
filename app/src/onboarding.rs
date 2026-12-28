@@ -6,7 +6,7 @@ use gpui::prelude::*;
 use gpui::{Context, Div, FontWeight, Window, div, px};
 
 use crate::app::App;
-use crate::home::Menu;
+use crate::home::{Menu, TALK};
 use crate::kit::*;
 use crate::state::Role;
 
@@ -24,7 +24,8 @@ impl App {
         let t = self.theme;
         let s = self.swarm.read(cx);
         let (ready, fresh, found) = (s.is_ready(), s.messages.is_empty() && s.sending.is_none(), s.folders.as_ref().map(Vec::len));
-        let mut talk = col().w_full().min_w_0().max_w(px(720.)).gap(px(18.)).child(mark(38.)).child(
+        let wide = window.viewport_size().width;
+        let mut talk = col().w(wide - px(56.)).min_w_0().max_w(px(720.)).gap(px(18.)).child(mark(38.)).child(
             col().gap(px(8.)).child(title(&t, "Hi, I'm your Orchestrator")).child(body(&t, "You tell me what you want done, in any of your projects. I give the work to agents, many at once, and come back when it is finished.")),
         );
         talk = talk.child(if ready { body(&t, "I think with this:") } else { body(&t, if s.agent(Role::Orchestrator).0.model.is_empty() { "First I need an AI to think with. One is enough.".into() } else { s.needs() }) }).child(self.providers(&self.swarm, true, cx));
@@ -54,7 +55,7 @@ impl App {
             .size_full()
             .relative()
             .child(top)
-            .child(div().id("talk").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.reading.scroll).on_scroll_wheel(cx.listener(|a, _, _, cx| a.turned(cx))).child(row().justify_center().px(px(28.)).pb(px(36.)).child(talk)))
+            .child(div().id("talk").flex_1().min_h(px(TALK)).overflow_y_scroll().track_scroll(&self.reading.scroll).on_scroll_wheel(cx.listener(|a, _, _, cx| a.turned(cx))).child(row().w(wide).justify_center().px(px(28.)).pb(px(36.)).child(talk)))
             .child(self.foot(window.viewport_size(), cx))
             .children(server)
     }

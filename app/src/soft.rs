@@ -1,9 +1,7 @@
 //! Text that does not all fit: it ends in "…" after two lines, or runs out softly where one can scroll on.
 
 use gpui::prelude::*;
-use gpui::{App, Bounds, Div, Font, LineFragment, Pixels, ScrollHandle, canvas, div, fill, linear_color_stop, linear_gradient, point, px, size};
-
-use crate::theme::Theme;
+use gpui::{App, Bounds, Div, Font, Hsla, LineFragment, Pixels, ScrollHandle, canvas, div, fill, linear_color_stop, linear_gradient, point, px, size};
 
 /// So much of what goes on above or below is half in sight.
 const SOFT: Pixels = px(24.);
@@ -27,10 +25,10 @@ pub fn two_lines(size: f32, text: &str, font: Font, width: Pixels, cx: &App) -> 
     whole(size, &text).line_clamp(2)
 }
 
-/// Goes over what scrolls, in a part that is `relative` and as large as that: it runs out into the color of the card,
+/// Goes over what scrolls, in a part that is `relative` and as large as that: it runs out into the color behind it,
 /// above and below, but only where there is more.
-pub fn soft_ends(t: &Theme, scroll: &ScrollHandle) -> impl IntoElement + use<> {
-    let (card, scroll) = (t.card, scroll.clone());
+pub fn soft_ends(ground: Hsla, scroll: &ScrollHandle) -> impl IntoElement + use<> {
+    let scroll = scroll.clone();
     canvas(
         |_, _, _| {},
         move |at, _, window, _| {
@@ -38,7 +36,7 @@ pub fn soft_ends(t: &Theme, scroll: &ScrollHandle) -> impl IntoElement + use<> {
             let below = scroll.max_offset().height - above;
             let mut soft = |top: Pixels, angle: f32| {
                 let to = Bounds::new(point(at.left(), top), size(at.size.width, SOFT));
-                window.paint_quad(fill(to, linear_gradient(angle, linear_color_stop(card, 0.), linear_color_stop(card.opacity(0.), 1.))));
+                window.paint_quad(fill(to, linear_gradient(angle, linear_color_stop(ground, 0.), linear_color_stop(ground.opacity(0.), 1.))));
             };
             if above > px(1.) {
                 soft(at.top(), 180.);

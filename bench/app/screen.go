@@ -223,14 +223,16 @@ func (p *person) arrange(command string, w, h int) {
 		return
 	}
 	// The window has its new size before the app has drawn in it: then nothing moves, and all is old.
-	bar := p.composer()
-	x, y := bar.Max.X-5, bar.Max.Y-4
-	p.until("the box to write in is not where it belongs in the new size", func() bool {
-		s := p.look()
-		return s.at(x, y-46) == card && s.at(x+8, y-46) != card && s.at(bar.Min.X+4, y-46) == card && s.at(bar.Min.X-4, y-46) != card &&
-			s.at(bar.Min.X+100, y) == card && s.at(bar.Min.X+100, y+8) != card
-	})
+	p.until("the box to write in is not where it belongs in the new size", p.boxInSight)
 	p.still()
+}
+
+// boxInSight says whether the box to write in is where it belongs, down to its lower edge, in the usual theme.
+func (p *person) boxInSight() bool {
+	s, bar := p.look(), p.composer()
+	x, y := bar.Max.X-5, bar.Max.Y-4
+	return s.at(x, y-46) == card && s.at(x+8, y-46) != card && s.at(bar.Min.X+4, y-46) == card && s.at(bar.Min.X-4, y-46) != card &&
+		s.at(bar.Min.X+100, y) == card && s.at(bar.Min.X+100, y+8) != card
 }
 
 func (p *person) write(text string) { p.xdo("type", "--delay", "8", text) }
