@@ -2,6 +2,7 @@
 
 mod aloud;
 mod app;
+mod asked;
 mod avatar;
 mod character;
 mod chat;

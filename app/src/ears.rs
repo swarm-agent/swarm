@@ -365,6 +365,11 @@ impl Ears {
         self.is_apart() || !self.noticed || self.stopped || self.anew || self.is_clearly(now) || self.after >= ANY
     }
 
+    /// Whether there was a voice when nothing of Swarm could be heard any more. One moment alone can be a noise.
+    pub fn is_after(&self, now: Instant) -> bool {
+        self.after >= VOICED && self.silence.is_some() && !self.plays(now)
+    }
+
     /// How long after it was played Swarm's voice can still be heard.
     pub fn late(&self) -> Duration {
         Duration::from_millis(self.louder.late().unwrap_or(self.echo.delay().max(0) as usize) as u64) + GONE_BY

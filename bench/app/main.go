@@ -2,14 +2,14 @@
 // a screen that nobody sees, with a Swarm, a home folder and a repository of its own, and
 // does with mouse and keyboard what a person does:
 //
-//	go run ./bench/app [works|pictures|far|voice|over|first|itself|key|companion|chats|designs]
+//	go run ./bench/app [works|pictures|far|voice|over|first|itself|key|companion|chats|designs|asks]
 //
 // Without a word it does all of that in eight windows at once, and ends after 5 minutes at the latest: see both.
 // After each step it asks Swarm whether the right thing happened, and looks at the screen.
 // With "pictures" it keeps one of every step, and says where. With "far" it only talks with a Swarm on another
 // computer, with "voice" it does only voice mode, with pictures, and with "over" somebody talks
 // over Swarm, which takes 12 minutes, with "first" only over the first answer, with "itself" Swarm hears its own voice, with "key" it only presses the key that works from any program,
-// with "companion" it does only what has to do with the companion, with pictures, with "chats" only that it stays one chat and chats that are long, and with "designs" the person chooses what the companion looks like, and it gets bad designs. A script plays the model, and
+// with "companion" it does only what has to do with the companion, with pictures, with "chats" only that it stays one chat and chats that are long, with "asks" only that questions are asked aloud in voice mode, and with "designs" the person chooses what the companion looks like, and it gets bad designs. A script plays the model, and
 // a Claude Code that is signed out stands before the real one, so no plan is used.
 package main
 
@@ -44,8 +44,9 @@ func main() {
 	onlyWorks := len(os.Args) == 2 && os.Args[1] == "works"
 	onlyChats := len(os.Args) == 2 && os.Args[1] == "chats"
 	onlyDesigns := len(os.Args) == 2 && os.Args[1] == "designs"
-	if len(os.Args) > 1 && !onlyWorks && !onlyDesigns && !onlyChats && !onlyCompanion && !onlyFirst && !onlyKey && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {
-		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [works|pictures|far|voice|over|first|itself|key|companion|chats|designs]")
+	onlyAsks := len(os.Args) == 2 && os.Args[1] == "asks"
+	if len(os.Args) > 1 && !onlyWorks && !onlyAsks && !onlyDesigns && !onlyChats && !onlyCompanion && !onlyFirst && !onlyKey && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {
+		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [works|pictures|far|voice|over|first|itself|key|companion|chats|designs|asks]")
 		os.Exit(2)
 	}
 	os.Args = os.Args[:1]
@@ -79,6 +80,12 @@ func main() {
 			all := Must(os.MkdirTemp(r.tmp, "swarm-app-pictures"))
 			fmt.Println("  pictures are in", all)
 			newRun(r.tmp).oneChat(all)
+			return
+		}
+		if onlyAsks {
+			all := Must(os.MkdirTemp(r.tmp, "swarm-app-pictures"))
+			fmt.Println("  pictures are in", all)
+			newRun(r.tmp).asksInVoice(all)
 			return
 		}
 		if onlyItself {

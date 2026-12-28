@@ -13,6 +13,7 @@ use crate::computers::Computers;
 use crate::home::sides::{Pull, Side};
 use crate::home::{Form, Goals, KeyForm, Menu, Page, Picker};
 use crate::kit::*;
+use crate::asked::Asked;
 use crate::mode::Mode;
 use crate::over::Over;
 use crate::reading::Reading;
@@ -53,6 +54,8 @@ pub struct App {
     pub talk: Talk,
     /// Voice mode, while it is on in a thread.
     pub mode: Option<Mode>,
+    /// The questions that voice mode asks aloud.
+    pub asked: Asked<Entity<Swarm>>,
     /// What voice mode knew of the room when it was left, and what Swarm said last. It is nowhere but here.
     pub left: Option<(Room, Over)>,
     /// What voice mode looks like, before the thread it is on in.
@@ -115,7 +118,7 @@ impl App {
         let companion = Companion::new(theme, cx);
         // Whatever is different here can be different for it too.
         cx.observe_self(|a, cx| a.show_companion(cx)).detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, goals: Goals::default(), old_threads: false, stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, goals: Goals::default(), old_threads: false, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
         let (ways, changes) = ways.unzip();

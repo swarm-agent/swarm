@@ -12,8 +12,11 @@ use futures::channel::mpsc::unbounded;
 use gpui::prelude::*;
 use gpui::{Context, Div, Entity, Focusable, FontWeight, Hsla, Stateful, Window, canvas, div, px};
 
+use serde_json::json;
+
 use crate::aloud::{aloud, leaves_out};
 use crate::app::App;
+use crate::asked::{Act, Asked, Asking, Moment, Reply, Then};
 use crate::avatar::State;
 use crate::finished::{Answer, Finished, words};
 use crate::heard::word;
@@ -40,6 +43,8 @@ const TAILS: usize = 60;
 const PAUSED: Duration = Duration::from_millis(200);
 /// After the last voice the companion waits for so long before it says something by itself.
 const SILENCE: Duration = Duration::from_millis(1500);
+/// While somebody thinks for longer than this, a question can be asked.
+const LONG: Duration = Duration::from_secs(10);
 /// So many words say where an answer was cut off, and in a language without spaces so many letters.
 const LAST: usize = 8;
 const LETTERS: usize = 80;
@@ -122,6 +127,12 @@ impl Mode {
     fn is_free(&self) -> bool {
         let t = &self.turns;
         t.phase == Phase::Listening && self.hears && !(t.heard() || t.is_held() || t.is_busy() || t.has_rest() || self.typing || self.sending || self.stopping) && self.ear.as_ref().is_some_and(|e| e.voice().is_none_or(|v| v.elapsed() > SILENCE))
+    }
+
+    /// A question can be asked now, also while somebody works on an answer.
+    fn is_calm(&self) -> bool {
+        let t = &self.turns;
+        t.can_ask() && self.hears && !(self.typing || self.sending || self.stopping) && self.ear.as_ref().is_some_and(|e| e.voice().is_none_or(|v| v.elapsed() > SILENCE))
     }
 
     /// What the avatar shows of the talk, or nothing while it pauses.
@@ -343,6 +354,7 @@ impl App {
         let (room, over) = self.left.take().unwrap_or_else(|| (Arc::new(Mutex::new(Ears::new())), Over::default()));
         room.lock().unwrap_or_else(PoisonError::into_inner).again();
         self.mode = Some(Mode { on: on.clone(), id, turns, judge, asked_n: 0, pause: vec![], pause_words: String::new(), n: self.talk.next(), says: 0, room, over, stopped: false, sounds: false, ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, stop: false, stopping: false, skip: String::new(), cut_at: None, cut_sent: None, asks: HashSet::new(), news: VecDeque::new(), why: None, typing: false, asked: String::new(), asked_before: String::new(), saying: String::new(), heard: 0, before, more: HashMap::new() });
+        self.asked.begin(Instant::now());
         self.spoken.update(cx, |s, _| s.begin());
         // Whoever leaves sees all that was said.
         self.reading.follow();
@@ -357,11 +369,15 @@ impl App {
     pub fn leave_voice(&mut self, cx: &mut Context<Self>) {
         let Some(mut m) = self.mode.take() else { return };
         m.falls_silent();
+        let (answer, unsent) = self.asked.end(true);
+        if let Some((of, reply)) = answer {
+            self.reply(of, reply, cx);
+        }
         self.left = Some((m.room.clone(), std::mem::take(&mut m.over).again()));
         m.on.update(cx, |s, _| s.voiced = None);
         self.input.update(cx, |i, cx| {
             i.end_hearing(cx);
-            let away = m.away.0 + &m.away.1;
+            let away = join(&unsent, &(m.away.0 + &m.away.1));
             if !away.trim().is_empty() {
                 i.set_text(join(&i.text(), &away), cx);
             }
@@ -382,6 +398,7 @@ impl App {
 
     /// The person wants to speak now, or goes on after a pause.
     pub fn press_voice(&mut self, cx: &mut Context<Self>) {
+        self.asked.pressed();
         self.turn(cx, |t, now| t.press(now));
     }
 
@@ -411,6 +428,11 @@ impl App {
         // The clock asks often, and most of the time nothing is different.
         let new = !to.is_empty() || was != (m.turns.phase, m.turns.is_held()) || why != m.why.is_some();
         self.do_voice(to, cx);
+        if self.mode.as_ref().is_some_and(|m| m.turns.phase == Phase::Paused)
+            && let (Some((of, reply)), _) = self.asked.end(false)
+        {
+            self.reply(of, reply, cx);
+        }
         if new {
             self.show_voice(cx);
             cx.notify();
@@ -442,6 +464,9 @@ impl App {
                     m.said_all();
                     if m.turns.says().is_some() {
                         m.cut_at = None;
+                    }
+                    if !m.turns.asks() {
+                        self.asked.other(Instant::now());
                     }
                     if m.mouth.is_none() {
                         self.open_mouth(cx);
@@ -526,6 +551,8 @@ impl App {
                 if m.turns.phase == Phase::Listening && !text.trim().is_empty() && let Some(voice) = voice {
                     m.over.took(voice.elapsed());
                 }
+                let after = m.ears().is_after(Instant::now());
+                m.over.answers(after && self.asked.is_asked());
                 let Some(text) = m.persons(&text, last) else { return true };
                 // They are sent soon.
                 if let Some(api) = m.on.read(cx).api() {
@@ -664,7 +691,9 @@ impl App {
             t.voiced(voice);
             t.tick(now)
         });
-        if let Some(m) = self.mode.as_mut().filter(|m| m.is_free())
+        self.ask_aloud(cx);
+        let awaits = self.asked.awaits(Instant::now());
+        if let Some(m) = self.mode.as_mut().filter(|m| m.is_free() && !awaits)
             && let Some(text) = m.news.pop_front()
         {
             self.turn(cx, |t, now| t.say(&text, now));
@@ -789,6 +818,7 @@ impl App {
         }
         let Some(m) = &mut self.mode else { return Manner::default() };
         let spoken = m.turns.heard();
+        self.asked.other(Instant::now());
         m.sending = true;
         let (text, guess) = (self.input.read(cx).text(), self.input.read(cx).guess());
         m.skip = text[guess].to_string();
@@ -811,29 +841,150 @@ impl App {
 
     /// The person has finished.
     fn send_heard(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = &self.mode else { return };
+        let (on, id, went_on) = (m.on.clone(), m.id.clone(), m.turns.went_on());
+        let words = if m.here { self.input.read(cx).text() } else { join(&m.away.0, &m.away.1) };
+        let mut all = words.clone();
+        if went_on {
+            self.asked.other(Instant::now());
+        } else {
+            let open = self.open_questions(cx);
+            match self.asked.hears(&words, &id, open, Instant::now()) {
+                Then::Tell(text) => all = text,
+                Then::Say(line) => return self.took_answer(Some(line), cx),
+                Then::Nothing => return self.took_answer(None, cx),
+            }
+        }
+        let ready = self.can_tell(cx);
         let Some(m) = &mut self.mode else { return };
-        let (on, id) = (m.on.clone(), m.id.clone());
-        let s = on.read(cx);
-        let ready = s.is_up() && s.world().session(&id).map_or(s.is_ready(), |x| !s.model_unavailable(&x.model));
-        if !ready || s.changing_model || s.sending.is_some() {
+        if !ready {
             m.turns.unsent();
+            if all != words {
+                self.keep_words(all, cx);
+            }
             self.fail_voice("What you said could not be sent now. It is still there: Enter sends it".into(), cx);
             return;
         }
         m.sending = true;
+        let text = self.take_words(cx);
+        let text = if all == words { text } else { all };
+        let Some(m) = &mut self.mode else { return };
+        m.asks_for(text.clone());
+        let how = m.manner(true);
+        self.voice_took(cx);
+        on.update(cx, |s, cx| s.send_to(id, text, how, cx));
+    }
+
+    /// Whether a message can go to the thread now.
+    fn can_tell(&self, cx: &Context<Self>) -> bool {
+        let Some(m) = &self.mode else { return false };
+        let s = m.on.read(cx);
+        s.is_up() && s.world().session(&m.id).map_or(s.is_ready(), |x| !s.model_unavailable(&x.model)) && !s.changing_model && s.sending.is_none()
+    }
+
+    /// What was heard, which is not in the box any more then.
+    fn take_words(&mut self, cx: &mut Context<Self>) -> String {
+        let Some(m) = &mut self.mode else { return String::new() };
         // A guess that did not become final in time goes as it is, and comes again.
-        let text = if m.here {
+        if m.here {
             let (text, guess) = (self.input.read(cx).text(), self.input.read(cx).guess());
             m.skip = text[guess].to_string();
             self.input.update(cx, |i, cx| i.take_text(cx))
         } else {
             m.skip = std::mem::take(&mut m.away.1);
             join(&std::mem::take(&mut m.away.0), &m.skip)
-        };
-        m.asks_for(text.clone());
-        let how = m.manner(true);
+        }
+    }
+
+    /// These are there in place of what was heard, for the person to send.
+    fn keep_words(&mut self, text: String, cx: &mut Context<Self>) {
+        let Some(m) = &mut self.mode else { return };
+        if m.here {
+            m.seen = text.clone();
+            self.input.update(cx, |i, cx| i.set_text(text, cx));
+        } else {
+            m.away = (text, String::new());
+        }
+    }
+
+    /// The questions that are with the person, of all computers.
+    fn open_questions(&self, cx: &Context<Self>) -> Vec<Asking<Entity<Swarm>>> {
+        let list = self.all.questions(cx).into_iter().filter(|(on, _)| on.read(cx).example.is_none());
+        list.map(|(on, q)| {
+            let title = if q.title.is_empty() { "A thread" } else { &q.title };
+            let from = self.all.label(on, cx).map_or(title.to_string(), |place| format!("{title} on {place}"));
+            Asking { on: on.clone(), q: q.clone(), from }
+        }).collect()
+    }
+
+    /// Asks the next question once nobody speaks, and does what became of the last one.
+    fn ask_aloud(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = &self.mode else { return };
+        let (now, t) = (Instant::now(), &m.turns);
+        let free = t.phase == Phase::Listening && !t.is_busy() || t.thinks(now) >= LONG;
+        let moment = Moment { now, calm: m.is_calm(), asks: t.asks(), heard: t.heard() };
+        let mut asked = std::mem::replace(&mut self.asked, Asked::new());
+        let is_open = |x: &Asking<Entity<Swarm>>| x.on.read(cx).world().questions.as_ref().is_none_or(|all| all.iter().any(|q| q.id == x.q.id && q.is_theirs()));
+        let act = asked.tick(moment, is_open, || if free { self.open_questions(cx) } else { vec![] });
+        self.asked = asked;
+        match act {
+            None => {}
+            Some(Act::Say(line)) => self.turn(cx, |t, now| t.ask(&line, now)),
+            Some(Act::Answer(of, reply)) => self.reply(of, reply, cx),
+            Some(Act::Tell(words)) => self.tell(words, cx),
+            Some(Act::Hush) => self.press_voice(cx),
+        }
+    }
+
+    /// What was just heard is about a question, and no message.
+    fn took_answer(&mut self, line: Option<String>, cx: &mut Context<Self>) {
+        let text = self.take_words(cx);
+        let Some(m) = &mut self.mode else { return };
+        m.asks_for(text);
+        let on = m.on.clone();
         self.voice_took(cx);
-        on.update(cx, |s, cx| s.send_to(id, text, how, cx));
+        self.turn(cx, |t, now| t.takes(line.as_deref(), now));
+        // Whether somebody still works on an answer to something else.
+        self.voice_changed(&on, cx);
+    }
+
+    /// Words that were heard before and are no answer are a message after all.
+    fn tell(&mut self, words: String, cx: &mut Context<Self>) {
+        if !self.can_tell(cx) {
+            return self.keep_words(words, cx);
+        }
+        let Some(m) = &mut self.mode else { return };
+        m.sending = true;
+        self.turn(cx, |t, now| t.sent(now));
+        let Some(m) = &mut self.mode else { return };
+        m.asks_for(words.clone());
+        let (on, id, how) = (m.on.clone(), m.id.clone(), m.manner(true));
+        self.show_voice(cx);
+        on.update(cx, |s, cx| s.send_to(id, words, how, cx));
+    }
+
+    /// The person's answer goes to who asked. This answers questions only: a risky command is allowed with a click.
+    fn reply(&mut self, of: Asking<Entity<Swarm>>, reply: Reply, cx: &mut Context<Self>) {
+        let body = match reply {
+            Reply::Choice(i) => json!({"choice": i, "spoken": true}),
+            Reply::Words(text) => json!({"text": text, "spoken": true}),
+        };
+        let (app, on, from) = (cx.entity().downgrade(), of.on.clone(), of.from);
+        let then = move |why: Option<String>, cx: &mut Context<Swarm>| {
+            let Some(why) = why else { return };
+            // The computer is still being changed here.
+            cx.defer(move |cx| {
+                let _ = app.update(cx, |a, cx| {
+                    let line = format!("Your answer did not get to {from}: {}", crate::permit::sentence(&why));
+                    if a.mode.is_some() {
+                        a.turn(cx, |t, now| t.say(&line, now));
+                    } else {
+                        on.update(cx, |s, _| s.problem = line);
+                    }
+                });
+            });
+        };
+        of.on.update(cx, |s, cx| s.reply(of.q.id, body, cx, then));
     }
 
     fn open_mouth(&mut self, cx: &mut Context<Self>) {
@@ -860,11 +1011,19 @@ impl App {
                             m.turns.sounds(Instant::now());
                         }
                         Spoke::Ended(Ok(())) => {
+                            if m.turns.asks() {
+                                a.asked.heard_all();
+                            }
                             m.falls_silent();
                             m.mouth = None;
                             a.turn(cx, |t, now| t.spoke(now));
                         }
-                        Spoke::Ended(Err(why)) => a.fail_voice(why, cx),
+                        Spoke::Ended(Err(why)) => {
+                            if m.turns.asks() {
+                                a.asked.takes_back();
+                            }
+                            a.fail_voice(why, cx)
+                        }
                     }
                     true
                 });

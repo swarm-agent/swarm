@@ -65,6 +65,8 @@ struct Saying {
     /// What can be said and is not on its way.
     ready: String,
     whole: bool,
+    /// It is about a question to the person. What they say then is no rest of what they said before, and stops nothing else.
+    asks: bool,
 }
 
 /// An answer that the person talked over, until their next message is sent. They can have the rest of it.
@@ -85,7 +87,7 @@ impl Kept {
         }
         let i = self.sayings.iter().position(|s| s.n == Some(n)).unwrap_or_else(|| {
             let i = (1..self.sayings.len()).find(|i| self.sayings[*i].n.is_some_and(|m| m > n)).unwrap_or(self.sayings.len());
-            self.sayings.insert(i, Saying { n: Some(n), growing: Growing::default(), ready: String::new(), whole: false });
+            self.sayings.insert(i, Saying { n: Some(n), growing: Growing::default(), ready: String::new(), whole: false, asks: false });
             i
         });
         let s = &mut self.sayings[i];
@@ -319,6 +321,11 @@ impl Turns {
         if self.phase != Phase::Speaking {
             return vec![];
         }
+        if self.asks() {
+            self.sayings.pop_front();
+            self.asked = false;
+            return vec![Do::Hush];
+        }
         let answer = self.says().is_some();
         self.drop_answers();
         self.cut = self.busy;
@@ -535,7 +542,7 @@ impl Turns {
             // One that is said now stays the first.
             let from = usize::from(self.phase == Phase::Speaking);
             let i = (from..self.sayings.len()).find(|i| self.sayings[*i].n.is_some_and(|m| m > n)).unwrap_or(self.sayings.len());
-            self.sayings.insert(i, Saying { n: Some(n), growing: Growing::default(), ready: String::new(), whole: false });
+            self.sayings.insert(i, Saying { n: Some(n), growing: Growing::default(), ready: String::new(), whole: false, asks: false });
             i
         });
         let mut to = self.grow(i, text, whole);
@@ -545,8 +552,39 @@ impl Turns {
 
     /// Something else to be said, in between.
     pub fn say(&mut self, text: &str, now: Instant) -> Vec<Do> {
-        self.sayings.push_back(Saying { n: None, growing: Growing::default(), ready: text.to_string(), whole: true });
+        self.sayings.push_back(Saying { n: None, growing: Growing::default(), ready: text.to_string(), whole: true, asks: false });
         self.settle(now)
+    }
+
+    /// Something about a question to the person, before all else. See `can_ask`.
+    pub fn ask(&mut self, text: &str, now: Instant) -> Vec<Do> {
+        self.sayings.push_front(Saying { n: None, growing: Growing::default(), ready: text.to_string(), whole: true, asks: true });
+        self.settle(now)
+    }
+
+    /// That is said now.
+    pub fn asks(&self) -> bool {
+        self.phase == Phase::Speaking && self.sayings.front().is_some_and(|s| s.asks)
+    }
+
+    /// Nothing else is to be said, and what is said now would be heard at once.
+    pub fn can_ask(&self) -> bool {
+        matches!(self.phase, Phase::Listening | Phase::Thinking) && !self.heard && !self.held && !self.unsure && self.kept.is_none() && self.sayings.is_empty()
+    }
+
+    /// For how long somebody has been thinking.
+    pub fn thinks(&self, now: Instant) -> Duration {
+        self.idle.filter(|_| self.phase == Phase::Thinking).map_or(Duration::ZERO, |i| now - i)
+    }
+
+    /// What was just sent was no message but about a question, and this is said to it. What went on before goes on.
+    pub fn takes(&mut self, line: Option<&str>, now: Instant) -> Vec<Do> {
+        self.cut = std::mem::take(&mut self.unsure);
+        (self.asked, self.went_on, self.goes_on) = (false, false, false);
+        match line {
+            Some(line) => self.ask(line, now),
+            None => self.settle(now),
+        }
     }
 
     fn grow(&mut self, i: usize, text: &str, whole: bool) -> Vec<Do> {
@@ -574,6 +612,7 @@ impl Turns {
         if self.phase != Phase::Speaking {
             return vec![];
         }
+        self.asked &= !self.asks();
         if let Some(n) = self.sayings.pop_front().and_then(|s| s.n) {
             (self.past, self.asked) = (self.past.max(n), false);
         }

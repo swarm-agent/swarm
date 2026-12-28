@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use crate::swarm::{Automation, Counts, Goal, Machine, Project, Session, Usage};
+use crate::swarm::{Automation, Counts, Goal, Machine, Project, Question, Session, Usage};
 
 pub const HOUR: i64 = 60 * 60 * 1000;
 /// The companion is called so until the person gives it a name.
@@ -142,6 +142,8 @@ pub struct World {
     pub names: bool,
     /// The open ones, the first one first, and then those that are done, the last one first. None from a Swarm that knows none.
     pub goals: Option<Vec<Goal>>,
+    /// The open ones and some that ended. None from a Swarm that knows none.
+    pub questions: Option<Vec<Question>>,
     /// How busy the computer is, while that is known.
     pub machine: Option<Machine>,
     /// Those that run next come first, those that have ended last.
@@ -252,6 +254,16 @@ impl World {
         all.retain(|o| o.id != g.id);
         all.push(g);
         all.sort_by(|a, b| (a.ended > 0, -a.ended, a.created, &a.id).cmp(&(b.ended > 0, -b.ended, b.created, &b.id)));
+    }
+
+    /// The same for a question.
+    pub fn put_question(&mut self, q: Question) {
+        let all = self.questions.get_or_insert_default();
+        match all.iter_mut().find(|o| o.id == q.id) {
+            Some(o) if o.updated > q.updated => {}
+            Some(o) => *o = q,
+            None => all.push(q),
+        }
     }
 
     pub fn put_automation(&mut self, a: Automation) {

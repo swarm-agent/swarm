@@ -82,6 +82,8 @@ pub struct Over {
     /// Words were not taken, because nobody knows whose they are: when that was counted last, and that of these it was.
     refused: Option<Instant>,
     counted: bool,
+    /// Swarm asked something, and the person spoke after its last sound: they may say again what it said last.
+    answers: bool,
 }
 
 struct Tail {
@@ -369,6 +371,11 @@ impl Over {
         self.late = false;
     }
 
+    /// Whether what is heard now is the answer to a question, with words that were in it. See `Ears::is_after`.
+    pub fn answers(&mut self, answers: bool) {
+        self.answers = answers;
+    }
+
     /// The person's part of what is heard now that it is their turn. `spoke`: there was a voice of theirs since Swarm began to
     /// speak. Without one nothing is theirs, however late it comes. `all`: it lasted, so all that was heard since then is.
     pub fn rest(&mut self, text: &str, last: bool, spoke: bool, all: bool, now: Instant) -> String {
@@ -386,7 +393,7 @@ impl Over {
                 t.known = new.clone();
             }
             let theirs = after(&new, &t.known);
-            let own = if self.late && t.first { from_theirs(&theirs, &t.said) } else if self.late { part(&theirs, &t.said) } else { theirs.clone() };
+            let own = if self.answers { theirs.clone() } else if self.late && t.first { from_theirs(&theirs, &t.said) } else if self.late { part(&theirs, &t.said) } else { theirs.clone() };
             if last {
                 t.known.clear();
             } else {

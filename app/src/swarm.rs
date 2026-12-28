@@ -260,6 +260,33 @@ pub struct GoalThread {
     pub id: String,
 }
 
+/// Something that somebody wants to know, with two choices, see "Questions" in docs/api.md.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Question {
+    pub id: String,
+    /// The thread that it comes from, and what that was called then.
+    pub thread: String,
+    pub title: String,
+    pub text: String,
+    pub choices: Vec<String>,
+    /// What to do next: nobody waits for it.
+    pub offer: bool,
+    /// Who has it now.
+    pub with: String,
+    /// open, answered or withdrawn
+    pub status: String,
+    pub created: i64,
+    pub updated: i64,
+}
+
+impl Question {
+    /// The person has to answer it.
+    pub fn is_theirs(&self) -> bool {
+        self.status == "open" && self.with == "person"
+    }
+}
+
 /// How much goes on. A thread counts as one with all its agents.
 #[derive(Clone, Copy, Default, Deserialize)]
 #[serde(default)]
@@ -501,6 +528,7 @@ pub struct Event {
     pub project: Option<Project>,
     pub automation: Option<Automation>,
     pub goal: Option<Goal>,
+    pub question: Option<Question>,
     pub design: Option<Design>,
     pub gone: Option<Gone>,
     pub counts: Option<Counts>,
@@ -575,6 +603,7 @@ pub struct All {
     /// An older Swarm has none.
     pub now: Option<Now>,
     pub goals: Option<Vec<Goal>>,
+    pub questions: Option<Vec<Question>>,
     pub designs: Option<Designs>,
 }
 
@@ -774,7 +803,7 @@ impl Api {
     /// is read comes with the stream.
     pub fn all(&self) -> Result<All, String> {
         let (sessions, seq) = self.sessions()?;
-        Ok(All { sessions, seq, projects: self.projects()?, settings: self.settings()?, automations: self.automations()?, now: self.now().ok(), goals: self.goals().ok(), designs: self.designs().ok() })
+        Ok(All { sessions, seq, projects: self.projects()?, settings: self.settings()?, automations: self.automations()?, now: self.now().ok(), goals: self.goals().ok(), questions: self.questions().ok(), designs: self.designs().ok() })
     }
 
     pub fn now(&self) -> Result<Now, String> {
@@ -783,6 +812,15 @@ impl Api {
 
     pub fn goals(&self) -> Result<Vec<Goal>, String> {
         self.field("/goals", "goals")
+    }
+
+    pub fn questions(&self) -> Result<Vec<Question>, String> {
+        self.field("/questions", "questions")
+    }
+
+    /// The person's answer: a `choice` or a `text`.
+    pub fn reply(&self, question: &str, body: Value) -> Result<Question, String> {
+        self.call("POST", &format!("/questions/{question}/answer"), Some(body))
     }
 
     /// Changes what is in it, or without an ID makes a new one.

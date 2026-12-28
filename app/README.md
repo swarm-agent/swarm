@@ -198,6 +198,12 @@ you leave it, with Escape while nothing is read aloud. It can only be on in one 
   last new word. If the final words do not come within 2.5 seconds, the guess is sent. If you change the words in the box, they wait for Enter. Nothing is sent when nothing was said.
 - **The answer is read** while it is written, from its first finished sentence on, with the same things left out as with **Read aloud**. So is what the Orchestrator writes
   by itself when agents end. If a command in the thread waits for your OK, the voice says that and in which task. Only a click allows it.
+- **A [question](../docs/api.md#questions) that is with you** is asked aloud, in whatever thread voice mode is on, and of all connected computers: "Shop asks: Which bank? The one you have, or A new one?" It waits until nobody has spoken for a moment and nothing is read or
+  about to be, or until something has been thought about for 10 seconds. Each is asked once, and again only if a noise cut it off or it could not be said. The next one waits 30 seconds for your answer, or 10 after an offer. One that is answered elsewhere is not asked any more.
+  - **Say a choice** or its number, such as "a new one" or "the second". It is said back, and goes to the one who asked if you do not object: "no, the first".
+  - **In your own words** too. Then Swarm asks whether that is your answer, and after a "yes" exactly your words go there. After a "no", or something else, they are a message to the thread as always, and the question stays open. So is a question of yours, if who hears writes a question mark, at once.
+  - No model decides about this, but the rules in `src/asked.rs`. "Yes", "no" and numbers are known in English and German, and a few in other languages.
+  - Once you talk about something else, a choice in its own words still counts, after a "yes". An answer never allows a risky command.
 - **It gets ready early**, because a Swarm on another computer is some tenths of a second away for each way. While you speak, a connection for the message is opened, and
   once that is sent, `/v1/speak`. That costs nothing without a text. If no answer comes it is closed, after a minute too, and if it broke nobody hears of it: the first
   sentence opens another one. The loudspeaker begins with the first 0.08 seconds of sound.
@@ -291,6 +297,7 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app itself      # only Swarm that hears its own voice; it takes two minutes
     go run ./bench/app key         # only the key that works from any program
     go run ./bench/app chats       # only that the companion stays one chat, and chats with 2,500 messages, with pictures
+    go run ./bench/app asks        # only questions that are asked aloud, of two computers; it takes a minute
     go run ./bench/app designs     # only choosing a character, with pictures, and bad designs; it takes two minutes
     go run ./bench/app companion   # only the companion, with pictures, also in a light theme
 
@@ -323,6 +330,7 @@ time of each step says what took long.
   Before that somebody talks over the first answer one second after it began, with words that come 3 seconds later, and says a single "yes": Swarm says nothing in between and answers that. `go run ./bench/app first` does only this window. The microphone has the person and the echo 0.78 seconds late in all windows, as a real one over the network; times are from when the app could hear it. The person's words sound like a voice there. Who hears them takes each louder sound for the next word of the person, so the loudspeaker is softer than that: louder ones are only in `examples/over`.
 - In another window nobody speaks, and Swarm hears its own voice out of a loudspeaker that is overdriven. Who hears there does not listen to the sound: it gives the words that a real one made of Swarm's voice, some of them wrong, right after Swarm
   began and after it stopped for them. None of them may be sent. When that goes on it does not listen any more while it speaks. With headphones words stop it of which nothing is left at the end: it stays quiet, and Space has the rest read from where it was.
+- `go run ./bench/app asks` has questions of this computer and of a server while voice mode is on: one that comes while an answer is read, a choice, own words, something else, one that is answered before it is said, an offer, and a "yes" while a command waits. It is not among the windows of the whole run.
 - In a window of its own nobody says anything for 30 seconds while an agent works, and after that until voice mode pauses: `SWARM_APP_FORGOTTEN` lets it do that after 40 seconds in place of 5 minutes.
 - Another window talks with a Swarm that is far away: 0.2 seconds for each way, and a whole way there and back for a new connection, as with `ssh`. The service and the model take as long as
   real ones did. It says when the message, the first words, the first sentence and the first sound came after the last sound of the person, with Google and both ways of ElevenLabs. It also
@@ -654,6 +662,7 @@ environment for agents that work on Swarm has
 | `src/turns.rs` | voice mode: whose turn it is, and when it goes on. It knows no window, no thread and no sound |
 | `src/finished` | how sure it is that somebody has finished speaking, and whether a sound is a voice |
 | `examples/finished.rs` | asks that for `bench/finished`; not part of the app |
+| `src/asked.rs` | questions in voice mode: which one is asked when, and whether what the person says answers it. It knows no window, no sound and no model |
 | `src/mode.rs` | voice mode in the window: the thread, the box, the microphone and the voice do what `src/turns.rs` says |
 | `src/talk.rs` | the microphone in the box, reading an answer aloud, and what is wrong with them |
 | `src/hotkey.rs` | Ctrl Alt Space from any program, and the one place that decides what it does, `App::key`: `src/hotkey_x11.rs` with X11, `src/hotkey_other.rs` where there is none |

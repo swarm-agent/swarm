@@ -10,7 +10,7 @@ use gpui::{App, Entity};
 use crate::home::Thread;
 use crate::remote::Line;
 use crate::state::Swarm;
-use crate::swarm::{Automation, Counts, Session, Usage};
+use crate::swarm::{Automation, Counts, Question, Session, Usage};
 use crate::world::{Hour, State, World};
 
 pub struct Computers {
@@ -119,6 +119,13 @@ impl Computers {
     pub fn asking<'a>(&'a self, cx: &'a App) -> There<'a, &'a Session> {
         let mut list: Vec<_> = self.live(cx).flat_map(|(on, w)| w.asking().into_iter().map(move |x| (on, x))).collect();
         list.sort_by_key(|(_, x)| x.asks.as_ref().map(|a| a.at));
+        list
+    }
+
+    /// The questions that are with the person, the oldest first, and offers after them.
+    pub fn questions<'a>(&'a self, cx: &'a App) -> There<'a, &'a Question> {
+        let mut list: Vec<_> = self.once(self.live(cx)).flat_map(|(on, w)| w.questions.iter().flatten().filter(|q| q.is_theirs()).map(move |q| (on, q))).collect();
+        list.sort_by_key(|(_, q)| (q.offer, q.created));
         list
     }
 

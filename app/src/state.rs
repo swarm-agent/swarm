@@ -535,11 +535,11 @@ impl Swarm {
 
     fn load(&mut self, cx: &mut Context<Self>) {
         self.ask(cx, |api| api.all(), |s, got, cx| {
-            let Some(All { sessions, seq, projects, settings, automations, now, goals, designs }) = s.fail(got) else { return };
+            let Some(All { sessions, seq, projects, settings, automations, now, goals, questions, designs }) = s.fail(got) else { return };
             s.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
             (s.world.projects, s.world.automations, s.world.sessions) = (projects, automations, sessions);
             s.companion(now, cx);
-            s.world.goals = goals;
+            (s.world.goals, s.world.questions) = (goals, questions);
             s.designs = designs;
             s.look_for_threads(cx);
             s.world.sort_automations();
@@ -711,7 +711,7 @@ impl Swarm {
     }
 
     fn reload(&mut self, got: Result<All, String>, cx: &mut Context<Self>) {
-        let Some(All { sessions, projects, settings, automations, now, goals, designs, .. }) = self.fail(got) else { return };
+        let Some(All { sessions, projects, settings, automations, now, goals, questions, designs, .. }) = self.fail(got) else { return };
         // What went wrong while the way was lost is over.
         self.problem.clear();
         self.refused.clear();
@@ -725,6 +725,9 @@ impl Swarm {
         self.goal_problem.clear();
         if goals.is_some() {
             self.world.goals = goals;
+        }
+        if questions.is_some() {
+            self.world.questions = questions;
         }
         if designs.is_some() {
             self.designs = designs;
@@ -888,6 +891,9 @@ impl Swarm {
             if let Some(g) = e.goal {
                 self.world.put_goal(g);
                 self.look_for_threads(cx);
+            }
+            if let Some(q) = e.question {
+                self.world.put_question(q);
             }
             if let (Some(d), Some(all)) = (e.design, &mut self.designs) {
                 all.put_on(d);
@@ -1508,6 +1514,18 @@ impl Swarm {
                     x.asks = Some(asked);
                 }
             }
+        });
+    }
+
+    /// The person's answer to a question, by voice. None if it arrived, or why not.
+    pub fn reply(&mut self, id: String, mut body: Value, cx: &mut Context<Self>, then: impl FnOnce(Option<String>, &mut Context<Self>) + 'static) {
+        if self.api().is_none() {
+            return then(Some(crate::swarm::SILENT.into()), cx);
+        }
+        body["key"] = json!(format!("app-{}-{}", std::process::id(), now()));
+        self.ask(cx, move |api| api.reply(&id, body), move |s, got, cx| {
+            let why = got.map(|q| s.world.put_question(q)).err();
+            then(why, cx);
         });
     }
 
