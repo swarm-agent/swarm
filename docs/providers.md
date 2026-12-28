@@ -14,8 +14,8 @@ Look first at [what is there](#a-service-with-a-plain-api) for a service with a 
 3. Give `Status` a `Name`, one sentence `About` it, and, when it is not ready, a `Fix`: the
    app shows them to somebody who has never used it. The recommended models come from
    swarm-models with the prices.
-4. Run `go run ./bench/provider NAME/MODEL` until everything is `ok`. It makes
-   about 15 short calls to the real model.
+4. `go run ./bench/provider NAME/MODEL` shows whether all of it works. It makes about 15 short calls to the
+   real model, so an agent runs it only if the person asked for that.
 
 ## The provider in use
 

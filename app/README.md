@@ -255,7 +255,10 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app designs     # only choosing a character, with pictures, and bad designs; it takes two minutes
     go run ./bench/app companion   # only the companion, with pictures, also in a light theme
 
-Starts the app on a screen that nobody sees and does with mouse and keyboard what a person does:
+An agent runs at most the one part that shows its change, if that takes no more than about two minutes: see
+[Rules for changes](../README.md#rules-for-changes).
+
+`bench/app` starts the app on a screen that nobody sees and does with mouse and keyboard what a person does:
 the first start with a wrong key at the last provider, a thread, copying text from it into the box, a task whose work goes in, another model for its agent, a command that
 waits for an OK, another model for an agent that works, stopping it, speaking to Swarm and letting it read aloud, voice mode, the pages, another theme and back, signing in on a page without
 and then with the use of the plan, connecting with a wrong and a right key, using that provider in place of the first, searching for a model and choosing it and its effort, folding both panels with their

@@ -153,9 +153,14 @@ On a Mac, Swarm knows none of this but the lock of the database.
 
 ## Testing
 
-An agent is told to test what it changed once, with the quickest thing that really shows that it works, and to fix the
-cause of what fails instead of getting around it. If Swarm [delivers](delivering.md) the branch that its work goes into, it also gets the
-check command and is told not to run all of it: Swarm does that once, before it pushes.
+An agent is told to build what it changed, to try that one change once in the quickest way that really shows it, and to end. A try
+that takes more than about two minutes it leaves out, and says so. What fails it fixes at the cause, instead of getting around it.
+
+The project's whole tests are not its job, also if the project's README, CLAUDE.md, notes or other files ask for them. That does not count for
+tests that the person asked for in this task. If Swarm [delivers](delivering.md) the branch that its work goes into, it also gets the
+check command, and is told neither to run it nor to wait for it.
+
+Its report says what is not proven, and nobody calls that tested. That a proof is missing keeps no work back: it goes in at once.
 
 ## What it does not do
 

@@ -62,8 +62,10 @@ suggestion is a new call with all of it.
   where the time went: the model thinking, commands, and waiting. It goes on undisturbed, and the
   chat decides: let it go on, narrow it, or stop it. The time of all its turns counts, also while it waits, but not while
   its finished work goes in. A task without a chat, such as a run of an automation, is reported to nobody.
-- Briefs are short, under 1,500 characters: the goal, what counts as done, and what cannot be found in the code. They ask for no repeated
-  whole runs, series of measurements or research of small misses.
+- Briefs are short, under 1,500 characters: the goal, what counts as done, and what cannot be found in the code. They ask for no whole
+  tests, series of measurements or research of small misses, unless the person asked for tests: see [Testing](agents.md#testing).
+- It sends no work back only because a proof is missing, but says what is not proven. It never stops or holds back an agent for a check,
+  an update or a quiet computer.
 - If the person stops a task, its chat finds a note about it, but does not start to work.
 - Finished work goes into the person's branch by itself: see [merging](merging.md).
 - It pushes nothing and has no tool for that. If the person lets Swarm [deliver](delivering.md) a project, its rules and the card say so to the

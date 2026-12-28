@@ -262,11 +262,11 @@ func some(files []string) []string {
 func settle(s wire.Session, c Clash) string {
 	files := "\n- " + strings.Join(some(c.Files), "\n- ")
 	if c.Said == "" {
-		return "Your work is not in " + s.Into + " yet, because these files still have lines that begin with <<<<<<< or >>>>>>>:" + files + "\n\nSettle them, check that everything works, and end again."
+		return "Your work is not in " + s.Into + " yet, because these files still have lines that begin with <<<<<<< or >>>>>>>:" + files + "\n\nSettle them, build it, and end again."
 	}
 	return "Others finished something in the meantime that does not fit with your work, so it is not in " + s.Into + " yet. Your copy now starts from the newest " + s.Into + ", with your work in it. Look at these files again:" + files +
 		"\n\nGit says:\n" + Quote(c.Said) +
-		"\n\nWhere both sides changed the same lines, the file has both: first what is in " + s.Into + " now, from <<<<<<< to =======, then yours, up to >>>>>>>. Make both changes do what they were made for, and undo nothing of the others. Leave none of these lines. Check that it works, also together with what is new, and end with a short report. Your earlier report is kept."
+		"\n\nWhere both sides changed the same lines, the file has both: first what is in " + s.Into + " now, from <<<<<<< to =======, then yours, up to >>>>>>>. Make both changes do what they were made for, and undo nothing of the others. Leave none of these lines. Build it, try once what you settled if that is quick, and end with a short report. Your earlier report is kept."
 }
 
 // freed is closed when an agent has settled its files, or has given up.

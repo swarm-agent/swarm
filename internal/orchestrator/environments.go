@@ -13,7 +13,7 @@ import (
 const envFields = `
 			"about":{"type":"string","description":"one sentence: what it is for"},
 			"setup":{"type":"string","description":"shell script that makes a fresh copy ready, such as npm ci. It has no admin rights, and programs it starts end with it"},
-			"check":{"type":"string","description":"shell command that proves it works"},
+			"check":{"type":"string","description":"short shell command that shows whether the setup works, not the project's whole tests"},
 			"server":{"type":"string","description":"only if it is on another computer: user@host"},`
 
 var environmentTools = []tools.Tool[*bench]{

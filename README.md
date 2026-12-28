@@ -151,22 +151,20 @@ and every benchmark that uses no plan. It ends with a few lines: the commit, **G
 ## Rules for changes
 
 - No unit tests. The benchmark says whether a part works and how fast.
-- Test what you changed, once, with the quickest thing that really shows that it works: try it, or run the one
-  benchmark that covers it, such as `go run ./bench/core`, `./bench/work`, `./bench/chat`, `./bench/merge` or `./bench/usage`.
-  Most take the name of one part, such as `go run ./bench/chat many`. What passed needs no second run.
+- Build what you changed, try that one change once in the quickest way that really shows it, and end. One part of a
+  benchmark can be that, such as `go run ./bench/chat many`. If the try takes more than about two minutes, leave it out
+  and say so. Say plainly what is not proven.
 - If it fails, fix the cause. Never get around a test, weaken it, or write code that only fits the test.
-- The whole `go run ./cmd/check` runs once, at the end: see [Is a commit good?](#is-a-commit-good) Where Swarm
-  [delivers](docs/delivering.md) the project, it does that by itself before it pushes, so do not run it yourself.
-  Otherwise run it once on the commit that you push.
-- After a change to what the app shows or does, the benchmark is `go run ./bench/app`: see
-  [Checking it](app/README.md#checking-it). Several can run at once.
-- After a change to the Orchestrator's rules or tools, run `go run ./bench/orchestrator` once, with `-only` for
-  the cases that it touches. It uses your plan.
-- `go run ./bench/agents -n 50` with `-model` and `-task-model` lets that many real agents
-  work at once. It stops before the computer runs out of memory. It uses your plan.
-- After a change to a provider, run `go run ./bench/provider` with one of its
-  cheap models, which uses a little of your plan. For Claude Code also run
-  `go run ./bench/claudecode`, which is free.
+- An agent does not run `cmd/check`, also not with `-part`, and no whole benchmark, unless the person asked for it in
+  its task. Its work goes in at once. Where Swarm [delivers](docs/delivering.md) the project, it checks by itself.
+- What shows more, for a person or when they ask for it:
+  - `go run ./bench/core`, `./bench/work`, `./bench/chat`, `./bench/merge` or `./bench/usage` for these parts.
+  - `go run ./bench/app` for what the app shows or does: see [Checking it](app/README.md#checking-it). Several can run at once.
+  - `go run ./bench/orchestrator` for the Orchestrator's rules and tools, with `-only` for some cases. It uses your plan.
+  - `go run ./bench/agents -n 50` with `-model` and `-task-model` lets that many real agents
+    work at once. It stops before the computer runs out of memory. It uses your plan.
+  - `go run ./bench/provider` with one of its cheap models for a provider, which uses a little of your plan. For Claude
+    Code also `go run ./bench/claudecode`, which is free.
 - A bug that could come back goes into the benchmark. Do not change a benchmark
   in the same commit as the code it judges.
 - Never change the database outside `Core.write`. Never wait for a model, a
