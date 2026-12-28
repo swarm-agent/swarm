@@ -826,7 +826,11 @@ impl Api {
     /// The sessions come first, with the number to follow from: what changes while the rest
     /// is read comes with the stream.
     pub fn all(&self) -> Result<All, String> {
-        let (sessions, seq) = self.sessions()?;
+        let (mut sessions, seq) = self.sessions()?;
+        // An older Swarm does not know this.
+        let awake: Vec<Session> = self.field("/sessions/awake", "sessions").unwrap_or_default();
+        let more: Vec<_> = awake.into_iter().filter(|x| sessions.iter().all(|s| s.id != x.id)).collect();
+        sessions.extend(more);
         Ok(All { sessions, seq, projects: self.projects()?, settings: self.settings()?, automations: self.automations()?, now: self.now().ok(), goals: self.goals().ok(), questions: self.questions()?, designs: self.designs().ok() })
     }
 

@@ -23,7 +23,7 @@ impl World {
     }
 
     /// The threads that are not old, or in which something works or waits for the person. What an agent does counts for its thread.
-    fn awake(&self) -> HashSet<&str> {
+    pub fn awake(&self) -> HashSet<&str> {
         let since = now() - OLD;
         let own = self.sessions.iter().filter(|s| s.updated >= since || s.runs() || !s.waits.is_empty()).map(|s| if s.is_agent() { &s.chat } else { &s.id });
         let goals = self.goals.iter().flatten().filter(|g| g.is_open() && !g.waits.is_empty()).flat_map(|g| &g.threads).map(|h| &h.id);

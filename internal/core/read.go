@@ -116,21 +116,32 @@ func (c *Core) Sessions(ctx context.Context, limit int, before int64, beforeID s
 	if before > 0 {
 		q, args = q+" and updated<=? and (updated<? or id>?)", append(args, before, before, beforeID)
 	}
-	rows, err := c.r.QueryContext(ctx, q+" order by updated desc,id limit ?", append(args, limit)...)
+	list, err = c.sessions(ctx, q+" order by updated desc,id limit ?", append(args, limit)...)
+	return list, seq, err
+}
+
+// Awake lists all sessions but the companion that work, or whose finished work cannot go in yet. One that waits for the
+// person can be older than all that Sessions lists.
+func (c *Core) Awake(ctx context.Context) ([]wire.Session, error) {
+	return c.sessions(ctx, sessionCols+" where (status='running' or waits<>'') and kind<>'companion' order by updated desc,id")
+}
+
+func (c *Core) sessions(ctx context.Context, q string, args ...any) ([]wire.Session, error) {
+	rows, err := c.r.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	defer rows.Close()
-	list = []wire.Session{}
+	list := []wire.Session{}
 	for rows.Next() {
 		s, err := scanSession(rows)
 		if err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 		s.spend(time.Now().UnixMilli())
 		list = append(list, s.Session)
 	}
-	return list, seq, rows.Err()
+	return list, rows.Err()
 }
 
 func (c *Core) session(ctx context.Context, id string) (sessionRow, error) {

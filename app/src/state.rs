@@ -938,13 +938,14 @@ impl Swarm {
         self.written.iter().chain(self.lives.get(&self.open)).filter(|l| self.example.is_none() && !l.text.trim().is_empty() && !(self.turn.woken && self.is_companion(&self.open)))
     }
 
-    /// A thread that is pinned, has an automation, asks something or is on a goal can be too old to be among those that were loaded.
+    /// A thread that is pinned, has an automation, asks something, is on a goal or has an agent that is not old can be too old
+    /// to be among those that were loaded.
     fn look_for_threads(&mut self, cx: &mut Context<Self>) {
         let goals = self.world.goals.iter().flatten().flat_map(|g| &g.threads).map(|h| h.id.as_str());
         let automations = self.world.automations.iter().filter(|a| a.lives() && !a.chat.is_empty()).map(|a| a.chat.as_str());
         let pinned = self.settings.keys().filter_map(|k| k.strip_prefix(PINNED)).filter(|id| self.is_pinned(id));
         let asks = self.world.for_person().map(|q| q.thread.as_str());
-        let missing: HashSet<String> = goals.chain(asks).chain(automations).chain(pinned).filter(|id| self.world.session(id).is_none()).map(str::to_string).collect();
+        let missing: HashSet<String> = goals.chain(asks).chain(automations).chain(pinned).chain(self.world.awake()).filter(|id| !id.is_empty() && self.world.session(id).is_none()).map(str::to_string).collect();
         if missing.is_empty() {
             return;
         }

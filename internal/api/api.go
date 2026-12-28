@@ -78,6 +78,10 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		list, seq, err := c.Sessions(r.Context(), int(limit), before, r.FormValue("before_id"))
 		return map[string]any{"seq": seq, "sessions": list}, err
 	})
+	on("GET /v1/sessions/awake", func(r *http.Request) (any, error) {
+		list, err := c.Awake(r.Context())
+		return map[string]any{"sessions": list}, err
+	})
 	on("POST /v1/sessions", func(r *http.Request) (any, error) {
 		var in wire.NewSession
 		if err := body(r, &in); err != nil {
