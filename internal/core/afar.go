@@ -256,7 +256,7 @@ func (c *Core) Word(ctx context.Context, computer, name, words string) (a wire.A
 		return a, refuse("you do not work for %s, so nothing is done there", name)
 	}
 	a.Number = n
-	rows, err := c.r.QueryContext(ctx, `select id,role,text,afar from messages where session=?1 and (role='user' or role='update' and ?2) and step<=(select steps from sessions where id=?1) order by n desc limit 100`, c.companion, theirs)
+	rows, err := c.r.QueryContext(ctx, `select id,role,text,afar from messages where session=?1 and (role='user' or role='update' and ?2 and afar<>'beside') and step<=(select steps from sessions where id=?1) order by n desc limit 100`, c.companion, theirs)
 	if err != nil {
 		return a, err
 	}
@@ -289,7 +289,7 @@ func (c *Core) Word(ctx context.Context, computer, name, words string) (a wire.A
 // except of the one that the turn is about. So nothing there can have it do something elsewhere. blank has the numbers of the
 // messages that are left out. What a provider kept of those before forget has them too, or how things were there.
 func (c *Core) apart(ctx context.Context) (blank map[int]bool, forget int, err error) {
-	rows, err := c.r.QueryContext(ctx, "select n,role,afar from messages where session=? and (role<>'tools' or afar<>'') order by n", c.companion)
+	rows, err := c.r.QueryContext(ctx, "select n,role,afar from messages where session=? and (role<>'tools' or afar<>'') and afar<>'beside' order by n", c.companion)
 	if err != nil {
 		return nil, 0, err
 	}

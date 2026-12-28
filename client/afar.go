@@ -53,3 +53,13 @@ func (a Afar) News(ctx context.Context, in wire.NewsAsked) (out wire.AfarNews, e
 func (a Afar) Leave(ctx context.Context, in wire.NewsAsked) error {
 	return a.C.call(ctx, "POST", "/afar/leave", in, nil)
 }
+
+func (a Afar) Answer(ctx context.Context, question string, in wire.AfarAnswer) (q wire.Question, err error) {
+	err = a.C.call(ctx, "POST", "/afar/questions/"+url.PathEscape(question)+"/answer", in, &q)
+	return
+}
+
+func (a Afar) Pass(ctx context.Context, question string, in wire.Afar) (q wire.Question, err error) {
+	err = a.C.call(ctx, "POST", "/afar/questions/"+url.PathEscape(question)+"/pass", in, &q)
+	return
+}

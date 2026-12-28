@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"swarm/internal/core"
 	"swarm/internal/permit"
 	"swarm/internal/provider"
 	"swarm/internal/repo"
@@ -28,6 +29,7 @@ type bench struct {
 	system string
 	env    *wire.Environment // nil without one
 	tools  []tools.Tool[tools.Place]
+	job    core.Job
 	waits  func(bool) // is told when the agent waits for a command that has not begun, and when that is over
 
 	mu   sync.Mutex // the copy is also filled and shrunk beside the agent. No command holds it while it runs
@@ -79,6 +81,15 @@ func (b *bench) Unfinished() bool {
 
 // NotDone is what the tool of that name says.
 func (b *bench) NotDone() { b.unfinished = true }
+
+func (b *bench) Ask(ctx context.Context, question string, choices []string, waits bool) (string, error) {
+	q, err := b.job.Ask(ctx, wire.NewQuestion{Text: question, Choices: choices, Waits: waits})
+	return q.ID, err
+}
+
+func (b *bench) TakeBack(ctx context.Context, question string) error {
+	return b.job.TakeBack(ctx, question)
+}
 
 // Save puts all work on the branch. It says whether there is any.
 func (b *bench) Save(ctx context.Context) (bool, error) {

@@ -241,6 +241,11 @@ func (c *Core) TakeTasks(ctx context.Context, chat string, ids []string) (list [
 				return err
 			}
 			list = append(list, s)
+			if before != chat {
+				if err := t.moves(s, to.Session); err != nil {
+					return err
+				}
+			}
 			if before != "" && before != chat {
 				if _, err := t.hear(before, update, "", fmt.Sprintf("The chat %q took over the task %s, %q. You no longer hear about it.", to.Title, id, s.Title), false); err != nil && err != ErrNotFound {
 					return err
@@ -277,11 +282,16 @@ func (t *Tx) tell(s sessionRow) error {
 		select coalesce((select group_concat(text,char(10,10)) from (select text from last where calls='' or n=(select max(n) from last) order by n)),'')`, s.ID).Scan(&report); err != nil {
 		return err
 	}
-	how := "ended"
+	how, wake := "ended", s.Status != wire.Stopped
 	switch s.Status {
 	case wire.Idle:
 		if s.Unfinished {
 			how = "ended without finishing"
+			if asks, err := t.questionsOf(s.ID); err != nil {
+				return err
+			} else if len(asks) > 0 { // that question was told, and its answer lets the task go on
+				how, wake = "done what it can until its question is answered, and goes on then", false
+			}
 		}
 	case wire.Failed:
 		how = "failed (" + strings.Join(strings.Fields(s.Error), " ") + ")"
@@ -297,10 +307,10 @@ func (t *Tx) tell(s sessionRow) error {
 		}
 		news += "\n\nIts report:\n" + Quote(report)
 	}
-	_, err := t.hear(s.Chat, update, "", news, s.Status != wire.Stopped)
+	_, err := t.hear(s.Chat, update, "", news, wake)
 	if err == ErrNotFound {
 		return nil
-	} else if err != nil || s.Status == wire.Stopped {
+	} else if err != nil || !wake {
 		return err
 	}
 	return t.leadOn(s.ID, s.Chat)
@@ -484,7 +494,7 @@ func (c *Core) StopTask(ctx context.Context, chat, task string) (wire.Session, e
 			return s, err
 		}
 	}
-	if err := c.stop(ctx, task, errDropped, nil); err != nil {
+	if err := errors.Join(c.stop(ctx, task, errDropped, nil), c.takeBack(ctx, nil, "asker=?", task)); err != nil {
 		return s, err
 	}
 	return c.Session(ctx, task)

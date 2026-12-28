@@ -301,6 +301,11 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 			return s.Session, err
 		}
 	}
+	if was == wire.Running && s.Status == wire.Stopped && !talks(s.Kind) {
+		if err = t.quits("asker=?", id); err != nil {
+			return s.Session, err
+		}
+	}
 	if was == wire.Running && s.Status != wire.Running || waits != s.Waits {
 		if err = t.left(s.Session, s.Chat); err != nil {
 			return s.Session, err
@@ -548,7 +553,9 @@ func (c *Core) Send(ctx context.Context, session string, in wire.NewMessage) (m 
 // Stop ends the step that is running and keeps what it wrote so far.
 func (c *Core) Stop(ctx context.Context, session string) error {
 	noted := c.halt(ctx, "id=?", session) // it stops also if the disk refuses this
-	if err := errors.Join(noted, c.stop(ctx, session, errStopped, nil)); err != nil || session != c.companion {
+	// An agent that waits for an answer does not work. What a chat asked stays: a stop there often only cuts off what it says.
+	asked := c.takeBack(ctx, nil, "asker=? and asker in (select id from sessions where kind not in ('chat','companion'))", session)
+	if err := errors.Join(noted, asked, c.stop(ctx, session, errStopped, nil)); err != nil || session != c.companion {
 		return err
 	}
 	return c.rests(ctx)
@@ -566,6 +573,9 @@ func (c *Core) StopAll(ctx context.Context, chat string) (stopped int, err error
 		}
 		if !talks(s.Kind) {
 			return 0, Refused{fmt.Errorf("%s is not a chat", chat)}
+		}
+		if err := c.takeBack(ctx, nil, "thread=?", chat); err != nil {
+			return 0, err
 		}
 		which, args = " and (id=? or chat=?)", append(args, chat, chat)
 	} else {

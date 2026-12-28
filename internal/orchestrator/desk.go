@@ -31,7 +31,7 @@ func New(home string, far *afar.Far) (*Desk, error) {
 }
 
 // all is everything the Orchestrator can do.
-var all = join(projectTools, environmentTools, taskTools, laterTools, lookTools)
+var all = join(projectTools, environmentTools, taskTools, questionTools, laterTools, lookTools)
 
 func join(groups ...[]tools.Tool[*bench]) (list []tools.Tool[*bench]) {
 	for _, g := range groups {

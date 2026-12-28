@@ -198,7 +198,7 @@ func (c *Core) Join(ctx context.Context, in wire.Join) (out wire.Joined, err err
 		}); err != nil {
 			return err
 		}
-		return t.bind(b)
+		return errors.Join(t.bind(b), t.handOver())
 	})
 	if err == nil && out.Number > 0 {
 		err = errors.Join(c.stop(ctx, c.companion, errStopped, nil), c.rests(ctx))
@@ -367,6 +367,9 @@ func (c *Core) alone(ctx context.Context, ends func(*bond) bool) error {
 		}); err != nil {
 			return err
 		}
+		if err := t.handOver(); err != nil {
+			return err
+		}
 		t.happened = true
 		text := "The companion on another computer of the person looked after the threads here until now, and you rested. The person ended that. From now on you do it again: what it began here is yours."
 		if left.Text != "" {
@@ -496,7 +499,7 @@ const mostPacket = 100_000
 // news from another computer did; it is empty for something here. soon counts also what it reads only at its next step.
 func (c *Core) Begun(ctx context.Context, soon bool) (theirs bool, o Origin, err error) {
 	var role, at string
-	err = c.r.QueryRowContext(ctx, `select role,afar from messages where session=?1 and role in ('user','update') and (?2 or step<=(select steps from sessions where id=?1)) order by n desc limit 1`, c.companion, soon).Scan(&role, &at)
+	err = c.r.QueryRowContext(ctx, `select role,afar from messages where session=?1 and role in ('user','update') and afar<>'beside' and (?2 or step<=(select steps from sessions where id=?1)) order by n desc limit 1`, c.companion, soon).Scan(&role, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, o, nil
 	}

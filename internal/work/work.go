@@ -91,7 +91,7 @@ func (w *Workshop) Open(ctx context.Context, job core.Job) (core.Bench, error) {
 	if err := w.room(); err != nil {
 		return nil, err
 	}
-	b := &bench{w: w, title: job.Title, env: job.Environment, waits: job.Waits, tools: tools.Task}
+	b := &bench{w: w, title: job.Title, env: job.Environment, waits: job.Waits, job: job, tools: tools.Task}
 	if job.Into != "" {
 		b.tools = tools.Lands
 	}

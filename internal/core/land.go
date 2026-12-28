@@ -306,8 +306,11 @@ func (c *Core) again() {
 	}
 }
 
-func (c *Core) ids(q string) (list []string, err error) {
-	rows, err := c.r.Query(q)
+func (c *Core) ids(q string) ([]string, error) { return c.texts(q) }
+
+// texts reads one text from each row.
+func (c *Core) texts(q string, args ...any) (list []string, err error) {
+	rows, err := c.r.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}

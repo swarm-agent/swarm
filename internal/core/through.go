@@ -27,16 +27,17 @@ func behindCut(words string) string {
 	return words
 }
 
-// behind is what the person said to the companion in the turn that it works on. It is empty if they did not begin it.
-func (t *Tx) behind() (words string, err error) {
+// behind is what the person said to the companion in the turn that it works on. It is empty if they did not begin it, and also for a
+// thread that asked something in the middle of it: what the companion writes there can be because of that. See tellBeside.
+func (t *Tx) behind(thread string) (words string, err error) {
 	id, err := t.companion()
 	if err != nil {
 		return "", err
 	}
 	// As in Begun: words of a turn that failed do not count for the next one.
 	var role string
-	err = t.row(`select m.role from messages m join sessions s on s.id=m.session where s.id=? and s.status='running'
-		and m.role in ('user','update') and m.step<=s.steps order by m.n desc limit 1`, id).Scan(&role)
+	err = t.row(`select m.role from messages m join sessions s on s.id=m.session where s.id=?1 and s.status='running'
+		and m.role in ('user','update') and (m.afar<>?2 or ?3<>'' and instr(m.text,?3)>0) and m.step<=s.steps order by m.n desc limit 1`, id, midTurn, thread).Scan(&role)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -49,7 +50,7 @@ func (t *Tx) behind() (words string, err error) {
 
 // Behind is the same for a message to a thread on another computer.
 func (c *Core) Behind(ctx context.Context) (words string, err error) {
-	err = c.write(ctx, nil, func(t *Tx) (err error) { words, err = t.behind(); return })
+	err = c.write(ctx, nil, func(t *Tx) (err error) { words, err = t.behind(""); return })
 	return
 }
 

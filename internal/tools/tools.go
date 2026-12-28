@@ -29,6 +29,9 @@ type Place interface {
 	// Wait waits for a command that goes on by itself, or for the first of them if n is 0.
 	// With stop it ends it, or all of them.
 	Wait(ctx context.Context, n int, stop bool) (string, error)
+	// Ask asks a question for the agent and gives its ID. TakeBack takes one of its own back, or without an ID the only one.
+	Ask(ctx context.Context, question string, choices []string, waits bool) (string, error)
+	TakeBack(ctx context.Context, question string) error
 	// NotDone notes that the agent ends without having finished.
 	NotDone()
 }
@@ -56,7 +59,7 @@ type Answer struct {
 }
 
 // Task is what an agent on a task has.
-var Task = []Tool[Place]{Lend(Read, "", reader), Lend(Search, "", reader), edit, write, bash, wait}
+var Task = []Tool[Place]{Lend(Read, "", reader), Lend(Search, "", reader), edit, write, bash, wait, ask, takeBack}
 
 func reader(p Place) Reader { return p }
 

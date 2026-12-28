@@ -203,6 +203,8 @@ built and checked with `go vet`, never run on a Mac. From the code, this is diff
 
 ## Adding a tool
 
+An agent asks with `ask` and takes a question back with `take_back`: see [Questions](api.md#questions).
+
 Write one file in `internal/tools`, make the tool with `New`, and add it to the list
 `Task` in `tools.go`. A tool does nothing by itself: it asks its `Place`, which knows the agent's folders. If it runs something, `Judged` in
 `internal/work` has to say so. Then add a call of it to `bench/work`.

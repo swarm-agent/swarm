@@ -58,6 +58,14 @@ After a kill at either end the same packet comes again with the same number, and
 - **Limits as for what it does by itself on the PC:** five messages to a thread and five new threads on each server until you say something, nothing in a thread that you took over or stopped. The server counts them.
 - What holds it back on the PC holds these news back too: your stop, paused automations, a plan that is used up. They wait on the server.
 
+## Questions
+
+[A question](api.md#questions) stays on the computer where it was asked. The companion gets it with the news from there, and answers it with what you said or passes it on to you, both over there. The app shows it from the server's own list, and your answer goes straight to who asked there. The companion hears of it with the next news.
+
+- **A question is news.** It lets the companion do nothing on any other computer. If something has to be done elsewhere because of it, the companion asks you, and your answer begins a turn of yours.
+- **Nothing hangs on the companion.** What it neither answers nor passes on goes to you when its turn is over. If it does not come to it within two minutes, or your PC is off, the server gives it to you by itself.
+- **Different versions.** If Swarm on the PC is older, its companion has no tools for a question: the news says that it needs a newer Swarm, and the question goes to you. If the server is older, nobody can ask there.
+
 ## Joining and taking off
 
 - **Joining** happens by itself, as soon as there is a connection. The server's companion ends its turn and rests: nothing starts it, also no restart, and its chat can be read, not written to. Its threads and what it had not heard yet go to yours, also news that it was still working on. If you had just asked it something, that ends without an answer. Yours keeps its own chat, name and character.

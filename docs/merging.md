@@ -37,8 +37,8 @@ and ends again. You see nothing of that but a task that takes a little longer.
 
 Its branch, `swarm/...`, keeps it, and a message to the task or `merge_task` brings it in.
 
-- The agent says that it is not finished: it has a question, or could not make it work. It
-  has the tool `not_done` for that.
+- The agent has asked [a question](api.md#questions) that is still open. Its answer lets it go on.
+- The agent says that it could not make it work. It has the tool `not_done` for that.
 - The task failed or was stopped.
 - No branch was open in the folder.
 - The project says so.

@@ -50,6 +50,7 @@ type place struct {
 	news  chan struct{}      // something can have happened there, or the companion is free to hear it
 	old   bool               // no companion can join it
 	words bool               // it takes the words of the person: see wire.Joined
+	told  map[string]bool    // questions there that the companion was told of, since Swarm started here
 	not   string             // why this one does not work for it: see wire.Joined
 }
 
@@ -60,6 +61,7 @@ type seen struct {
 	until    time.Time // when it is not live: it was until then
 	sessions map[string]wire.Session
 	goals    []wire.Goal
+	asks     []wire.Question // the open ones
 	projects []wire.Project
 }
 
@@ -76,7 +78,9 @@ type Computer struct {
 	Tasks    []wire.Session // both with those first that changed last
 	Goals    []wire.Goal
 	Projects []wire.Project
-	there    *client.Client
+	// Questions are the open ones there. A Swarm from before they existed has none.
+	Questions []wire.Question
+	there     *client.Client
 }
 
 // Watch follows all computers of a holder.
@@ -107,7 +111,7 @@ func (f *Far) sync(ctx context.Context, list []holder.Look) {
 	defer f.mu.Unlock()
 	var all []*place
 	for _, l := range list {
-		p := &place{id: l.ID, stop: func() {}, news: make(chan struct{}, 1)}
+		p := &place{id: l.ID, stop: func() {}, news: make(chan struct{}, 1), told: map[string]bool{}}
 		if i := slices.IndexFunc(f.all, func(p *place) bool { return p.look.ID == l.ID }); i >= 0 {
 			p = f.all[i]
 		}
@@ -200,6 +204,9 @@ func (f *Far) once(ctx context.Context, p *place, there *client.Client) error {
 			if x := e.Session; x != nil && (x.Status != wire.Running || x.Asks != nil || x.Late) {
 				p.kick()
 			}
+			if e.Question != nil {
+				p.kick()
+			}
 		}
 		s.last = max(s.last, at)
 		return nil
@@ -220,6 +227,11 @@ func load(ctx context.Context, there *client.Client) (*seen, int64, error) {
 	if s.goals, _, err = there.Goals(ctx); err != nil {
 		return nil, 0, err
 	}
+	asks, _, err := there.Questions(ctx)
+	if no := (*client.Refused)(nil); err != nil && !(errors.As(err, &no) && no.Code == 404) {
+		return nil, 0, err
+	}
+	s.asks = slices.DeleteFunc(asks, func(q wire.Question) bool { return q.Status != wire.QuestionOpen })
 	s.last = seq
 	s.projects, err = there.Projects(ctx)
 	return s, seq, err
@@ -231,6 +243,9 @@ func (s *seen) take(e wire.Event) {
 		s.sessions[e.Session.ID] = *e.Session
 	case e.Goal != nil:
 		s.goals = put(s.goals, *e.Goal, func(g wire.Goal) string { return g.ID })
+	case e.Question != nil:
+		s.asks = put(s.asks, *e.Question, func(q wire.Question) string { return q.ID })
+		s.asks = slices.DeleteFunc(s.asks, func(q wire.Question) bool { return q.Status != wire.QuestionOpen })
 	case e.Project != nil:
 		s.projects = put(s.projects, *e.Project, func(p wire.Project) string { return p.ID })
 	case e.Gone != nil:
@@ -258,7 +273,7 @@ func (f *Far) Computers() (list []Computer) {
 		}
 		c := Computer{ID: p.look.ID, Name: p.look.Name, Old: p.look.Old || p.old, Not: p.not, Words: p.words}
 		if s := p.seen; s != nil && !c.Old && c.Not == "" {
-			c.Answers, c.Since, c.Goals, c.Projects = s.live && p.look.To != nil, s.until, s.goals, s.projects
+			c.Answers, c.Since, c.Goals, c.Projects, c.Questions = s.live && p.look.To != nil, s.until, s.goals, s.projects, s.asks
 			if !c.Answers && s.live { // it is just being noticed
 				c.Since = time.Now()
 			}

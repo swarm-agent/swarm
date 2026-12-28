@@ -287,7 +287,7 @@ func (t *Tx) says(companion, thread, key, text string) (wire.Message, error) {
 	if err != nil {
 		return m, err
 	}
-	words, err := t.behind()
+	words, err := t.behind(thread)
 	if err == nil {
 		err = t.because(m, words)
 	}
@@ -357,6 +357,9 @@ func (c *Core) StopThread(ctx context.Context, id string) (wire.Session, error) 
 
 func (c *Core) stopThread(ctx context.Context, id string, may func(*Tx) error) (wire.Session, error) {
 	_, err := c.stopEach(ctx, " and (id=? or chat=?)", []any{wire.Running, id, id}, errLed, may)
+	if err == nil {
+		err = c.takeBack(ctx, may, "thread=?", id)
+	}
 	if err != nil {
 		return wire.Session{}, err
 	}
@@ -550,7 +553,7 @@ func (t *Tx) saidTo(companion, thread string) (n int, err error) {
 // mayBegin keeps the companion from beginning one thread after the other without the person.
 func (t *Tx) mayBegin(companion string) error {
 	var n int
-	err := t.row(`select count(*) from sessions where lead like '%"started":true%' and lead not like '%"afar":%' and created>=(select min(at) from messages where session=?1 and role='update'
+	err := t.row(`select count(*) from sessions where lead like '%"started":true%' and lead not like '%"afar":%' and created>=(select min(at) from messages where session=?1 and role='update' and afar<>'beside'
 		and n>coalesce((select n from messages where session=?1 and role='user' order by n desc limit 1),0)) and lead<>''`, companion).Scan(&n)
 	if err == nil && n >= mostAlone {
 		return refuse(sayBegun, n)

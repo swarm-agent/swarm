@@ -849,6 +849,13 @@ func (t *Tx) came(a wire.Automation, run wire.Session, said string) error {
 		return t.ended(a, wire.Failed, run.Error)
 	case run.Status == wire.Stopped:
 		return t.ended(a, wire.Stopped, "")
+	}
+	if asks, err := questionRows(t.conn, "ended=0 and (asker=?1 or thread=?1) and data->>'offer' is null order by data->>'created', id", run.ID); err != nil {
+		return err
+	} else if len(asks) > 0 {
+		return t.ended(a, wire.NeedsPerson, asks[0].Text)
+	}
+	switch {
 	case run.Waits != "":
 		return t.ended(a, wire.NeedsPerson, run.Waits)
 	case run.Unfinished:

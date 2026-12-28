@@ -164,3 +164,20 @@ func (f *Far) Lead(ctx context.Context, c Computer, thread string, a wire.Afar) 
 	})
 	return
 }
+
+// Answer has a key in its answer, and to pass a question on twice is to do it once.
+func (f *Far) Answer(ctx context.Context, c Computer, question string, in wire.AfarAnswer) (q wire.Question, err error) {
+	err = f.does(ctx, c, func(ctx context.Context, there *client.Client) error {
+		q, err = client.Afar{C: there}.Answer(ctx, question, in)
+		return err
+	})
+	return
+}
+
+func (f *Far) Pass(ctx context.Context, c Computer, question string, a wire.Afar) (q wire.Question, err error) {
+	err = f.does(ctx, c, func(ctx context.Context, there *client.Client) error {
+		q, err = client.Afar{C: there}.Pass(ctx, question, a)
+		return err
+	})
+	return
+}

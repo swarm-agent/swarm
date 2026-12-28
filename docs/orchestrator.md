@@ -30,6 +30,7 @@ wants remembered. Nothing else is saved from one chat to the next.
 | Projects | read, suggest, add, change, remove; make a new repository |
 | Environments | read, add, change, remove |
 | Tasks | start, list, read, message, stop, take over from another chat, bring in work that stayed out |
+| Questions | ask, answer one of a task with what the person said, pass it on, take one back, offer two next steps |
 | Later | set, list, run and remove automations |
 | Memory | remember and forget something about the person |
 | The computer | find Git folders, read and search files |
@@ -66,6 +67,8 @@ suggestion is a new call with all of it.
   tests, series of measurements or research of small misses, unless the person asked for tests: see [Testing](agents.md#testing).
 - It sends no work back only because a proof is missing, but says what is not proven. It never stops or holds back an agent for a check,
   an update or a quiet computer.
+- What a task asks reaches the chat at once, as [a question](api.md#questions). The chat answers it with words that the person or the companion wrote to it, a goal or what is remembered of them: Swarm looks whether they are there. Else it passes the question on. It asks itself only what
+  decides about the work and what nobody has answered yet.
 - If the person stops a task, its chat finds a note about it, but does not start to work.
 - Finished work goes into the person's branch by itself: see [merging](merging.md).
 - It pushes nothing and has no tool for that. If the person lets Swarm [deliver](delivering.md) a project, its rules and the card say so to the

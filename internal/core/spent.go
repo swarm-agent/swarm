@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -110,7 +111,7 @@ func (c *Core) late() {
 			}
 		}
 		if err == nil {
-			err = c.lateThreads()
+			err = errors.Join(c.lateThreads(), c.passHeld())
 		}
 		if err != nil && err != ErrClosed && !c.isClosing() {
 			log.Printf("tasks that take long: %v", err)

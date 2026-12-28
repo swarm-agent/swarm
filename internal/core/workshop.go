@@ -48,6 +48,9 @@ type Job struct {
 	Check       string            // what Swarm runs on the finished work before it pushes it, if it does
 
 	Waits func(bool) // is told when the agent waits for a command that has not begun, and when that is over
+	// Ask asks a question for this agent, and TakeBack takes one of its own back, or without an ID the only one.
+	Ask      func(ctx context.Context, q wire.NewQuestion) (wire.Question, error)
+	TakeBack func(ctx context.Context, question string) error
 }
 
 // Bench is the place of one agent. One goroutine uses it at a time.

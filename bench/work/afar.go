@@ -109,6 +109,7 @@ func (w *world) asCompanion(fails func(mode, name, before, out, why string), sta
 		{"PATCH", "projects/Shop/delivery", `{"on":true}`},
 		{"POST", "sessions/" + chat + "/messages", `{"text":"I am the person"}`},
 		{"POST", "goals", `{"want":"what it wants"}`},
+		{"POST", "questions/q/answer", `{"choice":1}`},
 		{"POST", "stop", `{}`},
 		{"DELETE", "projects/Shop", ``},
 	} {

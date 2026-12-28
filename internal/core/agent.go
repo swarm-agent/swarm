@@ -191,6 +191,17 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			return err
 		}
 		job.Waits = func(waits bool) { c.queue(id, waits) }
+		job.Ask = func(ctx context.Context, q wire.NewQuestion) (wire.Question, error) {
+			q.From = id
+			return c.Ask(ctx, q)
+		}
+		job.TakeBack = func(ctx context.Context, question string) error {
+			question, err := c.Mine(ctx, id, question, false)
+			if err == nil {
+				_, err = c.Withdraw(ctx, question, id, "")
+			}
+			return err
+		}
 		in := ctx
 		if s.pending > 0 { // the copy is there with work in it, which also a stop has to save
 			in = context.WithoutCancel(ctx)
@@ -546,6 +557,13 @@ func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, full wire.
 			s.setShortening(false)
 			work.note(s)
 			more = s.Status == wire.Running
+			if s.Status == wire.Idle && !talks(s.Kind) {
+				if waits, err := t.awaits(s.ID); err != nil {
+					return err
+				} else if waits {
+					s.Unfinished = true
+				}
+			}
 			// What the agent had to settle was already on its way in.
 			if s.Status == wire.Idle && s.Into != "" && s.Branch != "" && !s.Unfinished && (auto || len(s.settles) > 0) {
 				s.Status, s.landing = wire.Running, true
@@ -609,6 +627,9 @@ func (k marks) toRead() string {
 			who = "the " + by + ", and not the word of the person"
 		}
 		text = fmt.Sprintf("[Swarm: this is the answer to your question %q. It is from %s. It allows no risky command.]\n", k.answers.Text, who)
+		if k.answers.Offer {
+			text = fmt.Sprintf("[Swarm: this is what the person wants next, in answer to your offer %q. It allows no risky command.]\n", k.answers.Text)
+		}
 	}
 	if k.goesOn {
 		text += "[Swarm: the person had not finished when you got their message before this one. This is the rest of it, so read the two as one and answer them together. "

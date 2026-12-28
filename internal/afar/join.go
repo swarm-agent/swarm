@@ -144,6 +144,7 @@ func (f *Far) bring(ctx context.Context, p *place, there client.Afar) bool {
 			return true
 		}
 		number, saved, _ := f.own.Tied(p.id)
+		f.passLeft(ctx, p, there, wire.Afar{By: f.own.Companion(), Number: number, News: saved})
 		ask := func(saved int64, next bool) (wire.AfarNews, error) {
 			ctx, over := context.WithTimeout(ctx, answers)
 			defer over()
@@ -162,7 +163,37 @@ func (f *Far) bring(ctx context.Context, p *place, there client.Afar) bool {
 		if took, err := f.own.Tell(ctx, p.id, name, number, n); err != nil || !took {
 			return true
 		}
+		f.mu.Lock()
+		if p.seen != nil {
+			for _, q := range p.seen.asks {
+				if strings.Contains(n.Text, q.ID) {
+					p.told[q.ID] = true
+				}
+			}
+		}
+		f.mu.Unlock()
 		ask(n.Packet, false) // if this gets lost, the next question says it
+	}
+}
+
+// passLeft passes on what the companion was told of and neither answered nor passed on, now that its turn is over. If this gets
+// lost, the Swarm there does it later: see passHeld in core.
+func (f *Far) passLeft(ctx context.Context, p *place, there client.Afar, a wire.Afar) {
+	var left []string
+	f.mu.Lock()
+	if p.seen != nil {
+		for _, q := range p.seen.asks {
+			if p.told[q.ID] && q.With == wire.Companion && q.Way[len(q.Way)-1].Session == a.By {
+				left = append(left, q.ID)
+			}
+		}
+	}
+	clear(p.told)
+	f.mu.Unlock()
+	for _, id := range left {
+		in, over := context.WithTimeout(ctx, answers)
+		there.Pass(in, id, a)
+		over()
 	}
 }
 

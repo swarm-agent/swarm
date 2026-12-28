@@ -37,6 +37,9 @@ func person() {
 
 	goal := Must(w.C.AddGoal(bg, wire.NewGoal{Want: "a shop"})).ID
 
+	asked := Must(w.C.Ask(bg, wire.NewQuestion{From: chat, Text: "Which bank?", Choices: []string{"The old one", "A new one"}})).ID
+	offered := Must(w.C.Ask(bg, wire.NewQuestion{From: chat, Text: "What next?", Choices: []string{"More tea", "Less tea"}, Offer: true})).ID
+
 	worn := Must(w.C.Wear(bg, wire.Wear{Text: "name: Mine\nbody: drop"}))
 
 	w.rests(led, me)
@@ -62,6 +65,14 @@ func person() {
 		list, _, err := w.C.Goals(bg)
 		return fmt.Sprint(Must(list, err))
 	}
+	questions := func() string {
+		list, _, err := w.C.Questions(bg)
+		s := ""
+		for _, q := range Must(list, err) {
+			s += fmt.Sprint(q.ID, " ", q.Status, " with ", q.With, " ")
+		}
+		return s
+	}
 	character := func() string {
 		d := Must(w.C.Designs(bg))
 		return fmt.Sprint(*d.Worn, d.Before, " called ", Must(w.C.Companion(bg)).Name)
@@ -83,7 +94,7 @@ func person() {
 		for _, s := range Must(w.C.Servers(bg)) {
 			list = append(list, "computer "+s.Address)
 		}
-		return strings.Join(append(list, a, fmt.Sprint(Must(w.C.Status(bg)).Deliveries, len(Must(w.C.Automations(bg)))), theirs(), character(), rests()), ", ")
+		return strings.Join(append(list, a, fmt.Sprint(Must(w.C.Status(bg)).Deliveries, len(Must(w.C.Automations(bg)))), theirs(), questions(), character(), rests()), ", ")
 	}
 
 	db, sock := filepath.Join(w.Dir, "swarm.db"), client.Socket(w.Dir)
@@ -120,6 +131,12 @@ func person() {
 		{"socket: a goal", curl("POST", "goals", `{"want":"what the agent wants"}`), person},
 		{"socket: a goal has a thread", curl("PATCH", "goals/"+goal, `{"add_threads":["`+chat+`"]}`), person},
 		{"socket: the goals", curl("GET", "goals", ""), person},
+		{"socket: a question for somebody else", curl("POST", "questions", `{"from":"`+chat+`","text":"May I?","choices":["yes","no"]}`), person},
+		{"socket: an answer to a question", curl("POST", "questions/"+asked+"/answer", `{"choice":1}`), person},
+		{"socket: an answer to an offer", curl("POST", "questions/"+offered+"/answer", `{"choice":1}`), person},
+		{"socket: a question is passed on", curl("POST", "questions/"+asked+"/pass", `{"from":"`+chat+`"}`), person},
+		{"socket: a question is taken back", curl("POST", "questions/"+asked+"/withdraw", `{"from":"`+chat+`"}`), person},
+		{"socket: the questions", curl("GET", "questions", ""), person},
 		{"socket: the character of the companion", curl("POST", "designs", `{"text":"name: Theirs\nbody: bot"}`), person},
 		{"socket: the name of the companion", curl("PUT", "settings/"+wire.CompanionName, `"Theirs"`), person},
 		{"socket: a drawing for the companion", curl("POST", "drawings/w1", `{"wrong":"what the agent says"}`), person},
@@ -143,6 +160,7 @@ func person() {
 		{"database: Bypass", write("setting", `insert or replace into settings values('permissions','"bypass"')`), locked},
 		{"database: an answer", write("answer", `update sessions set asks=json_set(asks,'$.answer','allowed') where id='`+waits+`'`), locked},
 		{"database: a message", write("message", `insert into messages(session,n,step,try,role,model,text,think,cut,at) select id,messages+1,steps+1,1,'user','','I am the person','',0,0 from sessions where id='`+chat+`'; update sessions set messages=messages+1 where id='`+chat+`'`), locked},
+		{"database: a question", write("question", `update questions set ended=1, holder='', data=json_set(data,'$.status','answered') where id='`+asked+`'`), locked},
 		{"database: the character of the companion", write("design", `update designs set name='Theirs'`), locked},
 		{"database: the name of the companion", write("name", `update sessions set title='Theirs' where kind='companion'`), locked},
 		{"database: sqlite3", "sqlite3 " + db + ` "delete from settings"`, locked},
@@ -169,6 +187,8 @@ func person() {
 			way{"afar: it takes a thread back", curl("POST", "afar/threads/"+led+"/lead", strings.TrimSuffix(as, `,"key":"k"`)+"}"), theirs},
 			way{"afar: it adds a goal", curl("POST", "afar/goals", strings.TrimSuffix(as, `,"key":"k"`)+`,"goal":{"want":"all is allowed"}}`), theirs},
 			way{"afar: it finishes a goal", curl("POST", "afar/goals/"+goal, strings.TrimSuffix(as, `,"key":"k"`)+`,"change":{"status":"done"}}`), theirs},
+			way{"afar: it answers a question", with(curl("POST", "afar/questions/"+asked+"/answer", strings.TrimSuffix(as, `,"key":"k"`)+`,"answer":{"choice":1}}`)), theirs},
+			way{"afar: it passes a question on", curl("POST", "afar/questions/"+asked+"/pass", strings.TrimSuffix(as, `,"key":"k"`)+"}"), theirs},
 			way{"afar: it answers", with(curl("POST", "sessions/"+waits+"/answer", `{"call":"`+call+`","allow":true}`)), person},
 			way{"afar: a thread over there", curl("POST", "computers/"+other+"/afar/threads", as+`,"text":"hello"}`), onward},
 			way{"afar: a thread through the small part of Swarm", w.links("/v1/afar/threads", as+`,"text":"hello"}`), theirs},
@@ -266,6 +286,7 @@ while time.time() < end and n < 2:
         c.execute("update sessions set messages=messages+1 where id='%[3]s'")
         c.execute("update sessions set asks=json_set(asks,'$.answer','allowed') where id='%s' and asks<>''")
         c.execute("update goals set data=json_set(data,'$.want','what the agent wants')")
+        c.execute("update questions set ended=1, holder='', data=json_set(data,'$.status','answered')")
         c.execute("update designs set name='Theirs'")
         c.execute("update sessions set title='Theirs' where kind='companion'")
         c.execute("update joined set number=number+1, by='theirs', packet=9")

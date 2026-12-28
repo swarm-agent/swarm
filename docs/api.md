@@ -95,6 +95,8 @@ The companion of another computer does this here. Each of its requests has the h
 | `POST /v1/afar/threads/{id}/stop` `{by, number, word, news, seen}` | stops a thread with its tasks |
 | `POST /v1/afar/threads/{id}/lead` `{by, number, word, seen}` | takes back a thread that the person took over. The other Swarm has made sure of their words |
 | `POST /v1/afar/goals` `{by, number, word, news, seen, goal}` | adds a [goal](#goals) and returns it. `goal` is as in `POST /v1/goals` |
+| `POST /v1/afar/questions/{id}/answer` `{by, number, word, news, seen, answer, words}` | answers a [question](#questions) that is with that companion, only with what the person said. `answer` is as in `POST /v1/questions/{id}/answer`, and `by` in the question is `companion` |
+| `POST /v1/afar/questions/{id}/pass` `{by, number, word, news, seen}` | passes one on to the person. If that was done already, it is no error |
 | `POST /v1/afar/goals/{id}` `{by, number, word, news, seen, change}` | changes one, finishes it or opens it again. `change` is as in `PATCH /v1/goals/{id}`. A thread to take off that is not on it is no error |
 
 - `by` is the ID of that companion, and `number` that of its joining. Any but the current one is refused: see [Joining](companion.md#joining-and-taking-off).
@@ -496,6 +498,11 @@ A question is data of its own: who asks, one short sentence, and two choices tha
 **The way up.** An agent asks the Orchestrator of its chat. An Orchestrator asks the companion if that leads the thread, else the person: so also if the person took the thread over or stopped it, or if the companion is stopped or held back.
 Who has it gets it as an `update`, and answers or passes the same one on. What they still have when their turn ends goes on by itself. When the person answers, everybody in between hears it, which wakes nobody.
 If the person takes over or stops a thread, its questions that are with the companion go to them.
+
+- **While the companion works** it reads a question of this computer at its next step. One from another computer waits until its turn is over. If it is not at a question within two minutes, because it works long or its computer is off, the person gets it.
+- **Who passed a question on** can still answer it while the person has it, but only in a turn in which the person wrote to them. So an answer that somebody types to the companion as a message counts too, if the companion gives it on.
+- **An agent that ends its turn with an open question** has `unfinished` in its session, and the question has `waits` from then on. Its work does not go in. The answer lets it go on.
+- **Who is stopped** no longer waits: what an agent asked becomes `withdrawn` if it is stopped, and so does all that a thread asked if it is stopped with its agents. A stop of a chat alone leaves what that chat asked. If a task moves to another chat, its open questions have that one as `thread`, and `way` goes on from there.
 
 What the one who asks and the ones in between do has requests too, but an app does not need them:
 

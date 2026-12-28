@@ -81,6 +81,10 @@ func tell(s *strings.Builder, c afar.Computer, mostThreads, mostGoals int) {
 		}
 		s.WriteString("\n")
 	}
+	waits := slices.DeleteFunc(slices.Clone(c.Questions), func(q wire.Question) bool { return q.With != wire.ByPerson || q.Offer })
+	for _, q := range waits[:min(len(waits), mostGoals)] {
+		s.WriteString("- question " + q.ID + " from the thread " + q.Thread + ", not answered by the person yet: " + brief(q.Text, tellWords) + "\n")
+	}
 	list := now(c)
 	told := 0
 	for _, t := range list {
@@ -319,10 +323,14 @@ func (b *bench) astray(ctx context.Context, call provider.Call) error {
 			name = c.Name
 		}
 	}
-	var in struct{ Computer, Thread, Task, Goal string }
+	var in struct{ Computer, Thread, Task, Goal, Question string }
 	json.Unmarshal(call.Input, &in) // what it cannot read is not there
 	there := false
 	switch call.Name {
+	case "ask", "offer_next", "take_back": // these only reach the person, and answer_question and pass_question look themselves
+		there = true
+	case "answer_question", "pass_question":
+		_, _, there, _ = b.asked(ctx, in.Question)
 	case "read_computer", "list_threads", "start_thread", "add_goal":
 		there = strings.EqualFold(strings.TrimSpace(in.Computer), name)
 	case "read_thread", "write_thread", "stop_thread", "lead_thread", "read_task", "change_goal", "finish_goal":
@@ -332,7 +340,7 @@ func (b *bench) astray(ctx context.Context, call provider.Call) error {
 	if there {
 		return nil
 	}
-	return fmt.Errorf("this turn began because of news from %s, so you only see and do what is there now: name it as computer, or give an ID from there. For anything else tell the person what you would do: their answer lets you", name)
+	return fmt.Errorf("this turn began because of news from %s, so you only see and do what is there now: name it as computer, or give an ID from there. For anything else ask the person with ask: their answer lets you", name)
 }
 
 // own says that something is on this computer: the list can have this one again, under another name.

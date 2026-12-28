@@ -87,3 +87,10 @@ type AfarNews struct {
 	Text   string `json:"text,omitempty"`
 	Wake   bool   `json:"wake,omitempty"` // it can have something to do
 }
+
+// AfarAnswer answers a question that is with that companion.
+type AfarAnswer struct {
+	Afar
+	Answer NewAnswer `json:"answer"`
+	Words  string    `json:"words,omitempty"` // as in AfarThread. Each Swarm that takes answers takes them
+}
