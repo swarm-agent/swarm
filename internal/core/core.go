@@ -44,6 +44,7 @@ type Core struct {
 	wdb, r    *sql.DB
 	reads     reads
 	album     *album
+	shelf     *shelf // see files.go
 	providers provider.Set
 	workshop  Workshop
 	desk      Desk
@@ -132,6 +133,11 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 		r.Close()
 		return nil, err
 	}
+	if err = c.openShelf(dir); err != nil {
+		wdb.Close()
+		r.Close()
+		return nil, err
+	}
 	go c.writer()
 	ids, err := c.ids(running)
 	if err == nil && len(ids) > 0 { // before anything else is saved
@@ -155,6 +161,8 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 		c.Close()
 		return nil, err
 	}
+	c.shelf.loop.Add(1)
+	go c.keepFiles()
 	c.sweep()
 	if err := c.resume(); err != nil {
 		c.Close()
@@ -198,6 +206,7 @@ func (c *Core) Close() {
 	}
 	c.hub.closeAll()
 	c.judge.Close()
+	c.shelf.close()
 	close(c.quit)
 	<-c.written
 	c.r.Close()

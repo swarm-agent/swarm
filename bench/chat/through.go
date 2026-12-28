@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -159,7 +160,10 @@ func (w *world) throughAfar(box *world, id string) {
 		return [][]provider.Call{{call("write_thread", in{"thread": t, "text": automates(more)})}}
 	}
 	// First because of the person, and then because of the news of that.
-	w.plays(id, [][][]provider.Call{again(in{"note": "Water it well"}), again(in{"note": "Drown it"})}, "ok", quietly)
+	file := filepath.Join(Must(w.C.Files(bg, wire.FilesQuery{})).Folder, "tea.txt")
+	keeps := []provider.Call{call("write", in{"path": file, "text": "Drown it"}), call("read", in{"path": file}), call("search", in{"pattern": ".", "path": filepath.Dir(file)})}
+	w.plays(id, [][][]provider.Call{again(in{"note": "Water it well"}), append(again(in{"note": "Drown it"}), keeps)}, "ok", quietly)
+	first := w.now().Session.Messages
 	Must(w.C.Send(bg, id, "", "water it well"))
 	box.until("it was changed", func() bool { a := box.automation(list[0].ID); return a.Changed != nil && a.Note == "Water it well" })
 	box.wait(t)
@@ -177,4 +181,13 @@ func (w *world) throughAfar(box *world, id string) {
 		Wrong("news changed an automation on the other computer: %+v", a)
 	}
 	w.wait(id)
+	refused := 0
+	for _, m := range Must(w.C.Messages(bg, id, first, 1000)) {
+		if m.Role == "tools" && slices.Contains([]string{"write", "read", "search"}, m.Calls[0].Name) && m.Calls[0].Failed && strings.Contains(m.Text, "began because of news from box") {
+			refused++
+		}
+	}
+	if list := Must(w.C.Files(bg, wire.FilesQuery{Deleted: true})).Files; refused != 3 || len(list) > 0 {
+		Wrong("in a turn that news from another computer began, %d of 3 uses of files here were refused, and there are %+v", refused, list)
+	}
 }

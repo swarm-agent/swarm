@@ -20,8 +20,7 @@ import (
 
 // Place is where an agent works. Paths are as the agent gives them.
 type Place interface {
-	Reader
-	Write(ctx context.Context, path, text string) error
+	Writer
 	// Command runs a line of shell. It gives what the line wrote, and an error if
 	// the line failed or did not run. If it has to wait or takes long, it says so
 	// instead, and the line goes on by itself.
@@ -46,6 +45,12 @@ type Reader interface {
 	Search(ctx context.Context, pattern, path, files string) ([]string, error)
 }
 
+// Writer is where files can be changed too.
+type Writer interface {
+	Reader
+	Write(ctx context.Context, path, text string) error
+}
+
 // Tool is one thing a model can ask for. P is what the tool works on.
 type Tool[P any] struct {
 	provider.Tool
@@ -60,9 +65,10 @@ type Answer struct {
 }
 
 // Task is what an agent on a task has.
-var Task = []Tool[Place]{Lend(Read, "", reader), Lend(Search, "", reader), edit, write, bash, wait, ask, takeBack}
+var Task = []Tool[Place]{Lend(Read, "", reader), Lend(Search, "", reader), Lend(Edit, "", writer), Lend(Write, "", writer), bash, wait, ask, takeBack}
 
 func reader(p Place) Reader { return p }
+func writer(p Place) Writer { return p }
 
 // Lend gives a tool to an agent whose place is another one. about replaces what
 // the model is told, unless it is empty.

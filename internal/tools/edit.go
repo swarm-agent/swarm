@@ -10,14 +10,14 @@ import (
 // maxFile is the most that an edit makes of a file.
 const maxFile = 32 << 20
 
-var edit = New("edit", "Replace text in a file. `old` has to be in the file exactly once, with the same spaces; add lines around it until it is.",
+var Edit = New("edit", "Replace text in a file. `old` has to be in the file exactly once, with the same spaces; add lines around it until it is.",
 	`{"type":"object","properties":{
 		"path":{"type":"string"},
 		"old":{"type":"string"},
 		"new":{"type":"string"},
 		"all":{"type":"boolean","description":"replace every place it is in"}},
 	"required":["path","old","new"],"additionalProperties":false}`,
-	func(ctx context.Context, at Place, in struct {
+	func(ctx context.Context, at Writer, in struct {
 		Path, Old, New string
 		All            bool
 	}) (string, error) {

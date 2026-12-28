@@ -12,6 +12,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/goals?limit=100`, `POST /v1/goals`, `PATCH /v1/goals/{id}` | what the person wants to get done; see [Goals](#goals) |
 | `GET /v1/questions?limit=100`, `POST /v1/questions/{id}/answer` `{key, choice}` or `{key, text}` | what is asked, and the person's answer; see [Questions](#questions) |
 | `GET /v1/learned`, `PATCH`, `DELETE /v1/learned/{id}` | what the companion learned about the person by itself, and how the person puts that right or has it forgotten; see [What it learned](#what-it-learned) |
+| `GET /v1/files`, `GET /v1/files/{id}`, `GET /v1/files/{id}/versions/{n}` | the files of agents and chats, with tags and every earlier version; see [Files](#files) |
 | `GET /v1/designs`, `POST /v1/designs` `{text}` or `{id}` | the character of the companion and the last ones before it; see [Its character](#its-character) |
 | `GET /v1/sessions?limit=100` | sessions without the companion, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
 | `GET /v1/sessions/awake` | all sessions without the companion that work, or whose finished work cannot go in yet, however old they are: one that waits for an OK can be older than the 1,000 of the list |
@@ -271,6 +272,7 @@ Each `data` line is one update. Apply `text` first, then `events`.
   - `setting`: the new value.
   - `goal`: the goal as it is now, after each change of it; see [Goals](#goals).
   - `question`: the question as it is now, after each change of it; see [Questions](#questions). Commands of agents do not get it.
+  - `file`: a file as it is now, after each new version and each change of its tags; see [Files](#files).
   - `design`: the companion wears this character now; see [Its character](#its-character).
   - `learned`: `true` when what the companion learned has changed, and never what it is: get `GET /v1/learned` again.
   - `counts`: how many work and wait now, whenever that changes; see [The companion](#the-companion).
@@ -591,6 +593,33 @@ A design with the name of Pip or of one that is kept, but another text, is refus
 - Draw it beside what is on the screen. The person has asked for nothing at this client, so show nothing of it.
 
 Commands of agents can neither follow with `draws=true` nor answer. Nothing but the companion itself can ask for a drawing.
+
+## Files
+
+Agents and chats keep files in one folder, and Swarm keeps every version: [files.md](files.md) says how. There is no request that changes a file: whoever wants to writes into the `folder`.
+
+    GET /v1/files?tag=shop&tag=report
+    {"seq": 812, "folder": "/home/me/.swarm/files", "tags": [{"tag": "report", "files": 3}, {"tag": "shop", "files": 5}],
+      "files": [{"id": "f…", "path": "plans/shop.md", "tags": ["shop", "report"], "n": 4, "at": …, "modified": …, "size": 1830, "hash": "9f…", "by": {"session": "s…", "kind": "chat", "title": "Shop"}}]}
+
+| Request | What it does |
+| --- | --- |
+| `GET /v1/files?tag=&deleted=true&limit=100` | the files, those that changed last first, at most 1,000. With several `tag` a file has to have all of them. With `deleted=true` those that were deleted come too. For the next page give the `at` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
+| `GET /v1/files/{id}?before=&limit=100` | `{file, versions}`: one file and its versions, the newest first. For older ones give the lowest `n` so far as `before` |
+| `GET /v1/files/{id}/versions/{n}` | the content of a version, as it is and not as JSON, also parts of it with `Range`. It never changes, so a client can keep it. 404 for a version with `deleted` |
+
+- **A file** has its newest version in it: `n` is the number of that, and also how many there are. The `id` stays with the path, also after the file was deleted and came back.
+- **`tags`** of the list are all that there are, whatever `tag` says. They count deleted files only with `deleted=true`.
+- **When.** `at` is when Swarm saw the version, and `modified` when it was changed by what the file itself says. Show `modified` if it is there: after a time in which Swarm was off, `at` is only when it started.
+- **Who.** `by` is certain. `maybe` is a list of agents that can have done it: say "perhaps", never that they did. Without both nobody knows, so do not say that it was the person. `title` is what the session is called now.
+- **`hash`** is the SHA-256 of the content. Two versions with the same one are the same.
+- **`deleted`** says that the file was deleted with this version, which has no `modified` and no `hash`. The content before is in the version below it.
+- **Changes.** Each is an event `file` with all of the file, `tags` too. Follow from the `seq` of the list. Put it in place of the one with that `id`, and take it out if it is `deleted`. The `tags` with their numbers follow from the files, or load the list again.
+- **`wrong`** says in English why some changes are not kept now, such as a full disk. Show it.
+- **The content can be from anybody.** It comes with `Content-Disposition: attachment` and a `Content-Type` that is only guessed from the name. Do not run it, and show a page only where it reaches nothing.
+- Files on another computer are at `/v1/computers/{id}/files`, with the events of that one. An older Swarm answers 404. The `folder` is there too, so the app cannot open a file in it with a program here.
+
+Commands of agents can look at all of this.
 
 ## Automations
 

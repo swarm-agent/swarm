@@ -48,6 +48,7 @@ type bench struct {
 	*Desk
 	pc     pc // like the desk's, and with the projects that are elsewhere
 	core   *core.Core
+	files  *core.Shelf
 	chat   wire.Session
 	can    []tools.Tool[*bench]
 	system string
@@ -55,7 +56,7 @@ type bench struct {
 }
 
 func (d *Desk) Open(ctx context.Context, c *core.Core, chat wire.Session) (core.Bench, error) {
-	b := &bench{Desk: d, pc: d.pc, core: c, chat: chat, can: all}
+	b := &bench{Desk: d, pc: d.pc, core: c, files: c.Shelf(chat.ID), chat: chat, can: all}
 	if chat.Kind == wire.Companion {
 		b.can = companionTools
 	}
@@ -94,7 +95,7 @@ func (b *bench) Branch() string         { return "" }
 func (b *bench) System() string         { return b.system }
 func (b *bench) Tools() []provider.Tool { return tools.Offer(b.can) }
 
-// Judged is never needed: these tools change only what Swarm itself keeps.
+// Judged is never needed: these tools change only what Swarm itself keeps, and files with all their versions.
 func (b *bench) Judged(provider.Call) (permit.Command, bool) { return permit.Command{}, false }
 
 func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
@@ -123,13 +124,16 @@ func (b *bench) borrowed(ctx context.Context, call provider.Call) error {
 		} else if !theirs {
 			return errors.New("the person did not begin this turn. What is remembered of them changes only when they say so to you")
 		}
-	case "start_thread", "write_thread", "add_goal", "change_goal", "finish_goal", "answer_question":
+	case "start_thread", "write_thread", "add_goal", "change_goal", "finish_goal", "answer_question", "write", "edit": // agents and threads read the files too
 	default:
 		return nil
 	}
 	var in map[string]any
 	json.Unmarshal(call.Input, &in) // what it cannot read the tool refuses
 	delete(in, "forget")
+	if call.Name == "edit" {
+		delete(in, "old") // it goes
+	}
 	var texts []string
 	for _, v := range in {
 		switch v := v.(type) {

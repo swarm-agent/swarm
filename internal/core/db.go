@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	_ "modernc.org/sqlite"
 )
@@ -373,6 +374,26 @@ create table learned(
 	body text not null -- all of it, as JSON
 );
 insert into learned values(1,'{}');
+`, `
+-- The files that agents and chats made, and every version of them: see files.go. The contents are in the folder versions.
+create table files(
+	id text primary key,
+	path text not null unique, -- in the folder
+	n integer not null,        -- the newest version
+	stamp text not null,       -- how the file on the disk was then
+	tags text not null         -- of a file that has the tags of another one: these, as JSON
+) without rowid;
+create table versions(
+	file text not null,
+	n integer not null,
+	at integer not null,       -- when Swarm saw it
+	modified integer not null, -- what the file itself said
+	size integer not null,
+	hash text not null,        -- of the content; empty: it was deleted
+	by text not null,          -- the session that wrote it; empty: that is not known
+	maybe text not null,       -- sessions that can have done it, as JSON
+	primary key(file, n)
+) without rowid;
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
@@ -465,5 +486,9 @@ func Check(dir string) ([]string, error) {
 		return nil, err
 	}
 	more, err := checkPictures(filepath.Join(dir, "pictures"), r)
-	return append(bad, more...), err
+	if err != nil {
+		return nil, err
+	}
+	kept, err := checkFiles(dir, r)
+	return slices.Concat(bad, more, kept), err
 }

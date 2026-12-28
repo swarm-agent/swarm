@@ -57,6 +57,13 @@ Nothing is set up yet, and the person may see Swarm for the first time. They wan
 - If they want something else first, do that. If they ask what Swarm is, answer in two or three sentences.
 `
 
+// shelf is about the folder for files, for chats and the companion.
+const shelf = `
+Files
+- What is to last beyond a chat, such as a report, a plan or a page for the person, can be a file below %s. It is the one place where you write files yourself, with write and edit, and agents know it too. They are ordinary files, and Swarm keeps every version by itself.
+- Tag plan.md with words in the file plan.md.tags beside it, such as: shop report. Never write a password, key or token there.
+`
+
 // prompt is what a chat knows from the start: the rules, every card, and what the
 // person wants remembered. It changes only when one of these does.
 func (b *bench) prompt(ctx context.Context) (string, error) {
@@ -94,6 +101,7 @@ func (b *bench) prompt(ctx context.Context) (string, error) {
 	if !leads && slices.ContainsFunc(projects, func(p wire.Project) bool { return goesOn(p, delivered) != "" }) {
 		s.WriteString(delivers)
 	}
+	fmt.Fprintf(&s, shelf, b.files.Dir())
 	if len(envs) > 0 {
 		s.WriteString("\nEnvironments\n")
 	}

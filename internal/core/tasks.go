@@ -360,7 +360,7 @@ func (c *Core) Report(ctx context.Context, id string) (text string, err error) {
 
 // about gathers what an agent has to know about its project and environment.
 func (c *Core) about(ctx context.Context, s sessionRow) (Job, error) {
-	j := Job{Session: s.ID, Title: s.Title, Repo: s.Repo, Base: s.base, Into: s.Into}
+	j := Job{Session: s.ID, Title: s.Title, Repo: s.Repo, Base: s.base, Into: s.Into, Files: c.Shelf(s.ID)}
 	if s.Project != "" {
 		all, err := c.Projects(ctx)
 		if err != nil {

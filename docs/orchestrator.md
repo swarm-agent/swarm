@@ -33,9 +33,9 @@ wants remembered. Nothing else is saved from one chat to the next. What [the com
 | Questions | ask, answer one of a task with what the person said, pass it on, take one back, offer two next steps |
 | Later | set, list, run and remove automations |
 | Memory | remember and forget something about the person |
-| The computer | find Git folders, read and search files, look at a PNG or JPEG |
+| The computer | find Git folders, read and search files, look at a PNG or JPEG, write and change files in [the folder for them](files.md) |
 
-It has no shell and changes no file of a project. It reads below the person's home
+It has no shell and changes no file of a project. It writes only in [the folder for files](files.md). It reads below the person's home
 folder and in their projects, but no hidden files and none whose name says that they
 hold keys, such as `prod.env` or `secrets.yaml`.
 

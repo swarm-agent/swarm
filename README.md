@@ -40,6 +40,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `cmd/swarm` | the command: starts the daemon |
 | `cmd/check` | says whether one commit is good |
 | `internal/core` | storage, pictures, live text, running agents, telling clients |
+| `internal/files` | the folder for files of agents and chats, on the disk: what changed there, and the content of every version |
 | `internal/orchestrator` | the rules and tools of the chat that starts the others |
 | `internal/work` | gives each agent its place, and shares out turns and disk space |
 | `internal/repo` | an agent's own copy of a repository |
@@ -74,6 +75,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `bench/claudecode` | breaks the connection of Claude Code on purpose, and looks at what the companion still knows after its conversation got too long, and that it forgets other computers when news began the turn (`apart`); free |
 | `docs/api.md` | the API for client authors |
 | `docs/companion.md` | one companion for all computers: how Swarm holds the connections to servers, what the companion sees and does there, what it learns about you by itself, its goals and name there, joining and news, and what is left open |
+| `docs/files.md` | files that agents and chats make: where they are, tags, versions, and what can be missed |
 | `docs/avatar.md` | how to write a character for the companion, and what is checked |
 | `docs/merging.md` | how finished work gets into your branch, and when it does not |
 | `docs/delivering.md` | how checked work gets to a remote, and what an agent could still do |

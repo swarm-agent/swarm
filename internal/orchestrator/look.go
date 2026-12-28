@@ -12,12 +12,16 @@ import (
 	"strings"
 	"time"
 
+	"swarm/internal/core"
 	"swarm/internal/repo"
 	"swarm/internal/tools"
 	"swarm/wire"
 )
 
-func computer(b *bench) tools.Reader { return b.pc }
+func computer(b *bench) tools.Reader { return reach{b.pc, b.files} }
+
+// kept is the same for what can change files too: only those in the folder for files.
+func kept(b *bench) tools.Writer { return reach{b.pc, b.files} }
 
 var lookTools = []tools.Tool[*bench]{
 	tools.New("find_folders", "Find repositories and folders on this computer by a part of their name. Without a name it gives the repositories used last.",
@@ -27,6 +31,55 @@ var lookTools = []tools.Tool[*bench]{
 		}),
 	tools.Lend(tools.Read, "Read a file or list a folder of the person, by its full path or ~/path. What Swarm's agents changed is not there: see read_task."+tools.Pictures, computer),
 	tools.Lend(tools.Search, "Search a repository, or a folder in it, for a regular expression. path is required.", computer),
+	tools.Lend(tools.Write, "Make a new file in the folder for files, or replace a whole one, by its full path. Folders are made too. Nothing can be written elsewhere.", kept),
+	tools.Lend(tools.Edit, "Replace text in a file in the folder for files. `old` has to be in it exactly once, with the same spaces; add lines around it until it is.", kept),
+}
+
+// reach is what a chat gets to: the folder for files, and all else only to look at.
+type reach struct {
+	pc
+	files *core.Shelf
+}
+
+func (r reach) kept(p string) (string, bool) {
+	p, err := r.full(p)
+	return p, err == nil && r.files.Has(p)
+}
+
+func (r reach) Read(ctx context.Context, p string) (string, error) {
+	if f, ok := r.kept(p); ok {
+		return r.files.Read(f)
+	}
+	return r.pc.Read(ctx, p)
+}
+
+func (r reach) IsDir(ctx context.Context, p string) bool {
+	if f, ok := r.kept(p); ok {
+		return r.files.IsDir(f)
+	}
+	return r.pc.IsDir(ctx, p)
+}
+
+func (r reach) List(ctx context.Context, p string) ([]string, error) {
+	if f, ok := r.kept(p); ok {
+		return r.files.List(f)
+	}
+	return r.pc.List(ctx, p)
+}
+
+func (r reach) Search(ctx context.Context, pattern, p, files string) ([]string, error) {
+	if f, ok := r.kept(p); ok {
+		return r.files.Search(ctx, pattern, f, files)
+	}
+	return r.pc.Search(ctx, pattern, p, files)
+}
+
+func (r reach) Write(_ context.Context, p, text string) error {
+	f, ok := r.kept(p)
+	if !ok {
+		return fmt.Errorf("you can only write files below %s, by their full path", r.files.Dir())
+	}
+	return r.files.Write(f, text)
 }
 
 // pc is the person's computer, only to look at. Whatever is read goes to a model,

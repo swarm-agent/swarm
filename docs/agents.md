@@ -45,13 +45,13 @@ choice, made at the first start and in the app's settings, as the setting `permi
 With Auto, `internal/permit` decides in this order:
 
 1. **Rules**, in no time: commands that only look, or that change only the agent's copy
-   and its scratch folder, and the usual ones that build and test. Only what is
+   and its scratch folder, or [the folder for files](files.md), and the usual ones that build and test. Only what is
    understood completely counts; everything else goes on to the next step.
 2. **A model**: the one for tasks, or else the one that the [provider in use](providers.md#the-provider-in-use) recommends, on its lowest thinking level. It gets the command, the task's title and
    the folders, and answers `low`, or `high` with the reason. This takes one to two seconds and is
    counted in the usage of the agent, with the result `check`. A command that was
    found harmless is not asked about again. The setting `checks`, a `{model, effort}`, names another model.
-3. **The person**, if it is risky: something outside the copy is deleted or changed, something leaves
+3. **The person**, if it is risky: something outside the copy and the folder for files is deleted or changed, something leaves
    this computer, such as a push or an upload, keys are read, money is spent, or
    the computer itself is changed. The app shows the command and why, with Allow and Don't allow;
    `swarm allow` and `swarm refuse` do the same.
@@ -76,8 +76,8 @@ does not work, the person decides. Choosing Bypass lets everything run that wait
   that it left behind still has the output open. The answer names what was left behind. A shell that itself waits for such a program has not
   ended: `(app &) | tail`, `$(app &)` and `app & wait` go on until the app ends or the time is over, and then the answer names what still ran.
 - `$TMPDIR` is a scratch folder of the agent, deleted when it ends.
-- Reading, searching and changing files with the other tools stays inside the copy and
-  that folder, also through links.
+- Reading, searching and changing files with the other tools stays inside the copy, that folder and
+  [the one for files](files.md), `$SWARM_FILES`, also through links.
 - `read` shows a PNG or JPEG as a picture, so an agent can look at its own screenshot: see [Pictures](providers.md#pictures).
 
 Git runs programs that settings in a repository can name. Swarm turns these off

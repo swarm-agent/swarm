@@ -46,7 +46,7 @@ removed, without you asking. You [see it](api.md#what-it-learned), each entry wi
 - **From what.** Only your own messages, in all threads and to the companion, on this computer and on those that it works for. Not what a thread, an agent, a tool, a file or news said, and not a choice that you
   took, as its words are of who asked. What you write straight to an agent is left out too: its thread writes there the same way, and Swarm keeps no difference. Text that you paste is in your message, and only the model is told to leave it out.
 - **It is not your word.** It is kept apart from what you had it remember, and learning never changes that. If newer words of yours go against one of those notes, the companion is told and asks you. What it learned
-  counts as no answer to a question and as no permission. Swarm refuses it in a message to a thread, a goal, an answer and `remember` if it stands there word for word and you never said it to the companion. Put in other words Swarm
+  counts as no answer to a question and as no permission. Swarm refuses it in a message to a thread, a goal, an answer, a [file](files.md) and `remember` if it stands there word for word and you never said it to the companion. Put in other words Swarm
   cannot know it, and only the companion's rules forbid it. `remember` works for the companion only in a turn that you began.
 - **Who gets it.** Only the companion here, with the first step of each turn. No other computer, no thread, no event and no command of an agent. In a turn that [news](#news) began, what came from another computer than the one
   that these are about is left out.
@@ -78,7 +78,7 @@ Its name stands as the tag on its threads on every computer. The PC tells the se
 
 After a kill at either end the same packet comes again with the same number, and is not taken twice. The live stream only says "ask now", so a gap in it loses nothing; without a sign the PC asks every 30 seconds. While a server is gone, the companion says so and since when, and works on elsewhere.
 
-- **A packet is a turn of its own**, so news from two computers never go into one. In such a turn Swarm lets the companion see and do only what is on that server. It starts or stops nothing on the PC or another server, reads no file and no thread of the PC, and changes no goal, note, name or character there. It can tell you, and your answer begins a turn of yours.
+- **A packet is a turn of its own**, so news from two computers never go into one. In such a turn Swarm lets the companion see and do only what is on that server. It starts or stops nothing on the PC or another server, reads no file and no thread of the PC, writes no [file](files.md), and changes no goal, note, name or character there. It can tell you, and your answer begins a turn of yours.
 - **Limits as for what it does by itself on the PC:** five messages to a thread and five new threads on each server until you say something, nothing in a thread that you took over or stopped. The server counts them.
 - What holds it back on the PC holds these news back too: your stop, paused automations, a plan that is used up. They wait on the server.
 
@@ -125,7 +125,7 @@ After a kill at either end the same packet comes again with the same number, and
 - It can read how your `ssh` names a server: in your `ssh` settings, in the list, and in the list of programs that run.
 - It can change your `ssh` settings, or Swarm's files, such as the list, before Swarm starts. On a server it can do that to Swarm there, and send false news.
 - Where programs may look into each other's memory (not on Ubuntu as it comes), it can take over the connection. On a Mac, Swarm does not recognise commands.
-- **Words.** What a thread on a server says can lead the companion to start work on the PC in a turn that you began. And its own words stay: what it told you about a server, what it wrote itself into a goal, a note or a thread on the PC, and its notes when the conversation became too long. They can carry on something that a thread there said, so news on the PC can still have it start or write something on the PC because of that. On another computer it cannot. This is the one indirect way from a server to your PC.
+- **Words.** What a thread on a server says can lead the companion to start work on the PC in a turn that you began. And its own words stay: what it told you about a server, what it wrote itself into a goal, a note, a [file](files.md) or a thread on the PC, and its notes when the conversation became too long. They can carry on something that a thread there said, so news on the PC can still have it start or write something on the PC because of that. On another computer it cannot. This is the one indirect way from a server to your PC.
 
 ## What is left open
 

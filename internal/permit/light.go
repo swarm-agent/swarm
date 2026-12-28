@@ -9,7 +9,7 @@ import (
 // from the computer and needs nothing that is built. Like Harmless it does not know much, and
 // what it does not know is not light. It says nothing about harm: that is judged as ever.
 func Light(line string) bool {
-	parts, ok := split(line, map[string]string{"SWARM_BASE": "HEAD", "TMPDIR": "tmp", "HOME": "home", "PWD": ".", "?": "0"})
+	parts, ok := split(line, map[string]string{"SWARM_BASE": "HEAD", "TMPDIR": "tmp", "SWARM_FILES": "files", "HOME": "home", "PWD": ".", "?": "0"})
 	if !ok || len(parts) == 0 {
 		return false
 	}
@@ -26,7 +26,7 @@ func Light(line string) bool {
 
 // Reads says that a line is light and changes no file at all.
 func Reads(line string) bool {
-	parts, ok := split(line, map[string]string{"SWARM_BASE": "HEAD", "TMPDIR": "tmp", "HOME": "home", "PWD": ".", "?": "0"})
+	parts, ok := split(line, map[string]string{"SWARM_BASE": "HEAD", "TMPDIR": "tmp", "SWARM_FILES": "files", "HOME": "home", "PWD": ".", "?": "0"})
 	if !ok || len(parts) == 0 {
 		return false
 	}

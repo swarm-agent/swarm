@@ -217,6 +217,7 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	questions(c, on, byAgent)
 	afar(c, on)
 	designs(c, on)
+	files(c, m, on)
 	on("GET /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) { return deliver.Get(r.Context(), r.PathValue("ref")) })
 	on("PATCH /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) {
 		var in wire.DeliveryChange

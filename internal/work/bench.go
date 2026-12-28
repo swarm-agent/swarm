@@ -58,7 +58,7 @@ func (b *bench) Judged(call provider.Call) (permit.Command, bool) {
 }
 
 func (b *bench) judged(line string) permit.Command {
-	return permit.Command{Line: line, Title: b.title, Repo: b.copy.Repo.Root, Copy: b.copy.Dir, Tmp: b.copy.Tmp}
+	return permit.Command{Line: line, Title: b.title, Repo: b.copy.Repo.Root, Copy: b.copy.Dir, Tmp: b.copy.Tmp, Files: b.job.Files.Dir()}
 }
 
 func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
@@ -158,6 +158,9 @@ func (b *bench) inCopy(p string) (string, error) {
 }
 
 func (b *bench) Read(ctx context.Context, p string) (string, error) {
+	if b.job.Files.Has(p) {
+		return b.job.Files.Read(p)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if name, ok := b.inTmp(p); ok {
@@ -179,6 +182,9 @@ func (b *bench) Write(ctx context.Context, p, text string) error {
 	if err := b.mayChange(); err != nil {
 		return err
 	}
+	if b.job.Files.Has(p) {
+		return b.job.Files.Write(p, text)
+	}
 	p, err := b.inCopy(p)
 	if err != nil {
 		return err
@@ -189,6 +195,9 @@ func (b *bench) Write(ctx context.Context, p, text string) error {
 }
 
 func (b *bench) IsDir(ctx context.Context, p string) bool {
+	if b.job.Files.Has(p) {
+		return b.job.Files.IsDir(p)
+	}
 	p, err := b.inCopy(p)
 	if err != nil {
 		return false
@@ -199,6 +208,9 @@ func (b *bench) IsDir(ctx context.Context, p string) bool {
 }
 
 func (b *bench) List(ctx context.Context, p string) ([]string, error) {
+	if b.job.Files.Has(p) {
+		return b.job.Files.List(p)
+	}
 	p, err := b.inCopy(p)
 	if err != nil {
 		return nil, err
@@ -209,6 +221,9 @@ func (b *bench) List(ctx context.Context, p string) ([]string, error) {
 }
 
 func (b *bench) Search(ctx context.Context, pattern, p, files string) ([]string, error) {
+	if b.job.Files.Has(p) {
+		return b.job.Files.Search(ctx, pattern, p, files)
+	}
 	p, err := b.inCopy(p)
 	if err != nil {
 		return nil, err
@@ -225,6 +240,9 @@ func (b *bench) Search(ctx context.Context, pattern, p, files string) ([]string,
 
 // shell runs lines in a copy that is open, and shows in p how far they are.
 func (b *bench) shell(ctx context.Context, line string, limit time.Duration, p *progress) (string, error) {
+	if b.job.Files.Named(line) {
+		defer b.job.Files.Uses()()
+	}
 	out, err := newOutput(b.copy.Tmp, outName(b.nextOut()))
 	if err != nil {
 		return "", err
@@ -237,7 +255,7 @@ func (b *bench) shell(ctx context.Context, line string, limit time.Duration, p *
 	b.cmu.Unlock()
 	in, cancel := context.WithTimeoutCause(ctx, limit, errTime)
 	defer cancel()
-	env := []string{"TMPDIR=" + b.copy.Tmp, "NO_COLOR=1", "PAGER=cat", "GIT_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "DEBIAN_FRONTEND=noninteractive", "SWARM_BASE=" + b.copy.Base}
+	env := []string{"TMPDIR=" + b.copy.Tmp, "NO_COLOR=1", "PAGER=cat", "GIT_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "DEBIAN_FRONTEND=noninteractive", "SWARM_BASE=" + b.copy.Base, "SWARM_FILES=" + b.job.Files.Dir()}
 	if b.env != nil {
 		for k, v := range b.env.Variables {
 			env = append(env, k+"="+v)

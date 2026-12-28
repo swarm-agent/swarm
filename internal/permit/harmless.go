@@ -13,7 +13,7 @@ import (
 // builds and tests what is there. It knows few commands and little of the shell on
 // purpose: what it does not know is not harmful, somebody else has to look at it.
 func Harmless(c Command) bool {
-	parts, ok := split(c.Line, map[string]string{"SWARM_BASE": "HEAD", "TMPDIR": c.Tmp, "?": "0"})
+	parts, ok := split(c.Line, map[string]string{"SWARM_BASE": "HEAD", "TMPDIR": c.Tmp, "SWARM_FILES": c.Files, "?": "0"})
 	if !ok || len(parts) == 0 {
 		return false
 	}
@@ -43,7 +43,8 @@ func Harmless(c Command) bool {
 	return true
 }
 
-// own says whether a path is in the agent's copy or its scratch folder.
+// own says whether a path is in the agent's copy, its scratch folder or the folder for files. What is changed or deleted in that
+// one stays there as a version.
 func (c Command) own(p string) bool {
 	if p == "" || strings.HasPrefix(p, "~") || slices.Contains(strings.Split(p, "/"), "..") || slices.Contains(strings.Split(p, "/"), ".git") {
 		return false
@@ -52,7 +53,7 @@ func (c Command) own(p string) bool {
 		return true
 	}
 	p = path.Clean(p)
-	return p == c.Copy || strings.HasPrefix(p, c.Copy+"/") || strings.HasPrefix(p, c.Tmp+"/")
+	return p == c.Copy || strings.HasPrefix(p, c.Copy+"/") || strings.HasPrefix(p, c.Tmp+"/") || c.Files != "" && (p == c.Files || strings.HasPrefix(p, c.Files+"/"))
 }
 
 // stays is own for a word that can also be something else, such as an option.
@@ -68,11 +69,15 @@ func (c Command) stays(word string) bool {
 
 var word = regexp.MustCompile(`[A-Za-z0-9_.-]+`)
 
-// keys says that a line names the folder of Swarm, outside the agent's own part of it, and
+// keys says that a line names the folder of Swarm, outside the agent's own part of it and the folder for files, and
 // the keys in there. No model has to be asked about that. A line can hide it: then the
 // model has to see it, as with everything else.
 func (c Command) keys(home string) bool {
-	line := strings.NewReplacer(c.Copy, "", c.Tmp, "", "'", "", `"`, "", `\`, "").Replace(c.Line)
+	line := strings.NewReplacer("'", "", `"`, "", `\`, "", "${SWARM_FILES}", "$SWARM_FILES").Replace(c.Line)
+	if c.Files != "" {
+		line = strings.NewReplacer("$SWARM_FILES/..", " .swarm ", c.Files+"/..", " .swarm ", "$SWARM_FILES", "", c.Files, "").Replace(line)
+	}
+	line = strings.NewReplacer(c.Copy, "", c.Tmp, "").Replace(line)
 	swarm, secret := false, false
 	for _, w := range word.FindAllString(line, -1) {
 		swarm = swarm || w == path.Base(home) || w == ".swarm"

@@ -13,6 +13,7 @@ type Command struct {
 	Repo  string // the person's folder that the agent has a copy of
 	Copy  string // the agent's own folder, where the line starts
 	Tmp   string // the agent's folder for scratch files
+	Files string // the folder for files that agents and chats make, where every version is kept; $SWARM_FILES
 }
 
 // Risk is what a judge says about a command.
