@@ -203,7 +203,14 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	on("/", func(r *http.Request) (any, error) {
 		return nil, fmt.Errorf("%s %s: %w", r.Method, r.URL.Path, core.ErrNotFound)
 	})
-	m.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) { events(c, w, r) })
+	m.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
+		draws := r.FormValue("draws") == "true"
+		if draws && byAgent(r.Context()) {
+			reply(w, nil, core.Refuse("%s, not a command of an agent", ownDrawings))
+			return
+		}
+		events(c, w, r, draws)
+	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Agents have tools for what they do. Their commands can look, and nothing else.
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && byAgent(r.Context()) {
@@ -213,6 +220,8 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		m.ServeHTTP(w, r)
 	})
 }
+
+const ownDrawings = "only the person's own app draws for the companion"
 
 // whose says who does what is asked for.
 func whose(r *http.Request) string {
@@ -234,6 +243,8 @@ func whose(r *http.Request) string {
 		return ownGoals
 	case "designs":
 		return "only the person chooses the character of the companion"
+	case "drawings":
+		return ownDrawings
 	case "settings":
 		switch rest {
 		case wire.InUse:
@@ -301,7 +312,7 @@ func reply(w http.ResponseWriter, v any, err error) {
 
 // events is the live stream: first what the client missed, then the
 // half-written text, then every update as it happens.
-func events(c *core.Core, w http.ResponseWriter, r *http.Request) {
+func events(c *core.Core, w http.ResponseWriter, r *http.Request, draws bool) {
 	from := r.Header.Get("Last-Event-ID") // browsers send this by themselves
 	if from == "" {
 		from = r.FormValue("after")
@@ -320,7 +331,7 @@ func events(c *core.Core, w http.ResponseWriter, r *http.Request) {
 	if text != "" && text != "all" && text != "none" {
 		only = strings.Split(text, ",")
 	}
-	sub, head, live := c.Subscribe(text == "" || text == "all", only)
+	sub, head, live := c.Subscribe(text == "" || text == "all", only, draws)
 	defer c.Unsubscribe(sub)
 
 	w.Header().Set("Content-Type", "text/event-stream")

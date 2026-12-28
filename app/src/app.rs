@@ -133,12 +133,16 @@ impl App {
     fn watch(&self, on: &Entity<Swarm>, cx: &mut Context<Self>) {
         cx.observe(on, |a, on, cx| a.changed(&on, cx)).detach();
         cx.subscribe(on, |a, on, told, cx| {
+            if let Told::Draw(d) = told {
+                a.draw(&on, d.clone(), cx);
+                return;
+            }
             a.voice_told(&on, told, cx);
             if on != a.swarm {
                 return;
             }
             match told {
-                Told::Sent { .. } | Told::Writes { .. } | Told::News(_) | Told::Stopped(_) => {}
+                Told::Sent { .. } | Told::Writes { .. } | Told::News(_) | Told::Stopped(_) | Told::Draw(_) => {}
                 Told::End => a.reading.follow(),
                 Told::Added if !a.inside => a.enter(cx),
                 Told::Added => {}

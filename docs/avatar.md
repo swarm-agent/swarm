@@ -3,6 +3,7 @@
 The companion has a body, and what makes it that body is one text. Swarm brings the rest: the nine states, the face, the light and how it moves work with every shape.
 The characters of Swarm are in `app/src/looks`. An AI can write one from this page alone.
 The one that is worn and the last ten before it are kept with the companion: see [api.md](api.md#its-character).
+The companion reads this page too, before it changes its character for the person.
 
     name: Octo
     color: #7a4dff

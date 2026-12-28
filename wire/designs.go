@@ -21,3 +21,15 @@ type Wear struct {
 	ID   string `json:"id,omitempty"`
 	Text string `json:"text,omitempty"`
 }
+
+// Drawing is a design that one client is asked to draw. It answers with Drawn.
+type Drawing struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+// Drawn has a picture of the nine states of a design, or what is wrong with it.
+type Drawn struct {
+	PNG   []byte `json:"png,omitempty"`
+	Wrong string `json:"wrong,omitempty"`
+}

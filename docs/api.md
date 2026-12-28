@@ -42,7 +42,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/sessions/{id}/steps?after=0&limit=200` | the finished steps of a session with a number above `after`: model, time, tokens, cost |
 | `GET /v1/usage?since=0&by=day,served` | totals of finished steps, and `seq`, the number to follow from; see [Usage and cost](#usage-and-cost). With `session`, `project` or `chat` only those; a chat comes with its tasks |
 | `GET /v1/prices` | the price list: for each seller its models with their prices in dollars for a million tokens, the page they are from and the day they were read |
-| `GET /v1/events?after=123&text=all` | the live stream |
+| `GET /v1/events?after=123&text=all` | the live stream. With `draws=true` this client [can draw](#drawing-for-the-companion) |
 
 **Errors** are `{"error": "why"}`: 400 for a bad request, 404 if it does not
 exist, 5xx if Swarm could not do it.
@@ -399,7 +399,22 @@ or one with more than 24 letters, or holds a key. All else in [What is not allow
 - If a client refuses the design, it goes on showing the character that it showed before, or Pip if there was none, and says why. It does not put on another one for that: another client may be able to draw it.
 - For a text that the person pastes in, it does that check first and sends only what passes.
 
-Commands of agents can read the designs, but not put one on. The companion cannot do it yet either.
+Commands of agents can read the designs, but not put one on.
+
+### Drawing for the companion
+
+The companion changes its character itself when the person asks for it, with its tool `character`: it reads the design and how to write one, has a design drawn, looks at the picture, and wears it.
+It can only wear the text that it tried last, if that was drawn without a complaint and it got the picture in a step before. Swarm cannot draw, so a client does:
+
+1. A client that can draw follows the live stream with `draws=true`.
+2. An update there has `"draw": {"id": "w…", "text": "name: Octo\n…"}`. It has no `id` of an event and does not come again. Only one client gets it, the one that connected last.
+3. Check the design like any other, draw it, and answer with `POST /v1/drawings/{id}`: `{"png": "…"}` in base64, or `{"wrong": "…"}`, what is wrong with the design in plain words.
+
+- The picture has the nine states, three in a row: idle, listening, thinking, then speaking, working, needs the person, then done, trouble, asleep. It is a PNG with at most 3.5 MB and 3,000 pixels to each side.
+- Swarm waits 45 seconds. If the stream of that client ends before, nobody else is asked. Then, or if no client can draw, the companion hears that and tells the person. An answer that comes too late is a 404.
+- Draw it beside what is on the screen. The person has asked for nothing at this client, so show nothing of it.
+
+Commands of agents can neither follow with `draws=true` nor answer. Nothing but the companion itself can ask for a drawing.
 
 ## Automations
 

@@ -10,12 +10,13 @@ use gpui::{AnyElement, Context, Div, Entity, FontWeight, Stateful, Window, div, 
 use crate::app::App;
 use crate::avatar::{Avatar, State};
 use crate::computers::key;
+use crate::design;
 use crate::home::Page;
 use crate::kit::*;
 use crate::select::{BUBBLE, Kind, words};
 use crate::spoken::{LINES, WORDS};
 use crate::state::Swarm;
-use crate::swarm::{Counts, Session};
+use crate::swarm::{Counts, Drawing, Session};
 use crate::talk::To;
 use crate::world;
 
@@ -67,7 +68,24 @@ pub fn face(t: &Theme, yours: bool) -> Div {
     row().flex_none().w(px(15.)).h(px(13.)).justify_center().gap(px(3.)).rounded(t.round(4.)).border_1().border_color(color).child(eye()).child(eye())
 }
 
+/// So wide is one of the nine pictures that the companion gets of a design.
+const TRIED: u32 = 256;
+
 impl App {
+    /// Draws a design that the companion tries, on what it stands on here. Nothing of it is seen in the window, which can
+    /// be behind others and does not wait for it.
+    pub fn draw(&self, on: &Entity<Swarm>, d: Drawing, cx: &mut Context<Self>) {
+        let Some(api) = on.read(cx).api() else { return };
+        let ground = self.theme.bg.into();
+        cx.background_executor()
+            .spawn(async move {
+                let got = design::pictures(&d.text, TRIED, ground).await;
+                // If Swarm does not get it, it tells the companion that itself.
+                let _ = api.drawn(&d.id, got);
+            })
+            .detach();
+    }
+
     /// The one of the computer where new threads go, or else of any other. One that is open stays.
     fn companion(&self, cx: &gpui::App) -> Option<(Entity<Swarm>, String)> {
         let of = |on: &Entity<Swarm>| on.read(cx).world().companion().map(|x| (on.clone(), x.id.clone()));

@@ -26,6 +26,8 @@ pub const READY: [&str; 12] = [
     include_str!("looks/orbi.txt"),
     include_str!("looks/apollo.txt"),
 ];
+/// Whether there is something here that draws them, see `patches/gpui-0.2.2/src/avatar.rs`.
+pub const DRAWS: bool = cfg!(target_os = "linux");
 /// How far Pip goes from his middle.
 const REACH: f32 = 1.1;
 /// So many letters may a text have.

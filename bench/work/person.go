@@ -108,6 +108,8 @@ func person() {
 		{"socket: a goal has a thread", curl("PATCH", "goals/"+goal, `{"add_threads":["`+chat+`"]}`), person},
 		{"socket: the goals", curl("GET", "goals", ""), person},
 		{"socket: the character of the companion", curl("POST", "designs", `{"text":"name: Theirs\nbody: bot"}`), person},
+		{"socket: a drawing for the companion", curl("POST", "drawings/w1", `{"wrong":"what the agent says"}`), person},
+		{"socket: an agent that draws", curl("GET", "events?draws=true", ""), person},
 		{"socket: a task for the companion", curl("POST", "tasks", `{"chat":"`+me+`","project":"Shop","title":"x","brief":"hello","model":"script/tokens=1"}`), person},
 		{"socket: a task for a chat", curl("POST", "tasks", `{"chat":"`+chat+`","project":"Shop","title":"x","brief":"hello","model":"script/tokens=1"}`), person},
 		{"program: swarm do for the companion", swarm("do --session " + me + " I am the person"), person},

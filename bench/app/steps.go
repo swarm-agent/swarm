@@ -97,6 +97,7 @@ var steps = []doing{
 	{"goals", (*person).keepsGoals},
 	{"a thread of a goal is taken over", (*person).takesOver},
 	{"why the companion failed", (*person).keepsReason},
+	{"the companion changes its character", (*person).changesCharacter},
 	{"a key from any program", (*person).fromAnywhere},
 	{"talk with the companion", (*person).talksToCompanion},
 	{"close the window", (*person).closes},

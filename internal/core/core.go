@@ -70,6 +70,7 @@ type Core struct {
 	held    chan struct{}     // while no agent may begin; see hold.go
 	set     map[string]string // the settings; see own.go
 	designs []wire.Design     // the one that the companion wears, then those before it; only the writer changes them
+	tried   tried             // see draw.go
 	later   map[string]*Live  // who begins after that
 	quiet   map[string]bool   // agents that only wait
 	called  map[string]bool   // and those of them that are about to go on
@@ -106,7 +107,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	}
 	c.judge = c.newJudge()
 	c.judge.Home = dir
-	c.hub = hub{c: c, subs: map[*Sub]struct{}{}, lives: map[string]*Live{}}
+	c.hub = hub{c: c, subs: map[*Sub]struct{}{}, drawings: map[string]drawing{}, lives: map[string]*Live{}}
 	if c.hub.head, err = head(r); err != nil {
 		wdb.Close()
 		r.Close()

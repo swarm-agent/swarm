@@ -356,10 +356,11 @@ type Delta struct {
 
 // Frame is one update on the event stream. Apply Text first, then Events.
 type Frame struct {
-	Reset  bool    `json:"reset,omitempty"` // the client is too far behind: load everything again
-	At     int64   `json:"at,omitempty"`    // when the oldest text in it was made, in microseconds
-	Text   []Delta `json:"text,omitempty"`
-	Events []Event `json:"events,omitempty"`
+	Reset  bool     `json:"reset,omitempty"` // the client is too far behind: load everything again
+	At     int64    `json:"at,omitempty"`    // when the oldest text in it was made, in microseconds
+	Text   []Delta  `json:"text,omitempty"`
+	Events []Event  `json:"events,omitempty"`
+	Draw   *Drawing `json:"draw,omitempty"` // only for a client that said it can draw
 }
 
 // How a step is paid for.

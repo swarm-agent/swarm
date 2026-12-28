@@ -246,6 +246,8 @@ pub enum Told {
     Writes { step: i64, text: String, whole: bool },
     /// The companion says this by itself, in voice mode.
     News(String),
+    /// The companion wants to see this design.
+    Draw(Drawing),
 }
 
 impl EventEmitter<Told> for Swarm {}
@@ -646,7 +648,7 @@ impl Swarm {
         let (to, mut news) = unbounded();
         let stop = self.stop.clone();
         let same = stop.clone();
-        std::thread::spawn(move || api.follow(seq, stop, to));
+        std::thread::spawn(move || api.follow(seq, crate::design::DRAWS, stop, to));
         cx.spawn(async move |this, cx| {
             while let Some(n) = news.next().await {
                 let go_on = this.update(cx, |s, cx| {
@@ -781,6 +783,9 @@ impl Swarm {
     }
 
     fn apply(&mut self, f: Frame, cx: &mut Context<Self>) {
+        if let Some(d) = f.draw {
+            cx.emit(Told::Draw(d));
+        }
         let mut voiced = false;
         for d in f.text {
             if d.think {

@@ -27,6 +27,7 @@ var withCompanion = []doing{
 	{"a thread of a goal is taken over", (*person).takesOver},
 	{"many goals", (*person).manyGoals},
 	{"why the companion failed", (*person).keepsReason},
+	{"the companion changes its character", (*person).changesCharacter},
 	{"a key from any program", (*person).fromAnywhere},
 	{"talk with the companion", (*person).talksToCompanion},
 	{"the companion in a light theme", (*person).lightCompanion},

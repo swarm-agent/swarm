@@ -38,14 +38,14 @@ func (c *Core) Designs(ctx context.Context) (wire.Designs, error) {
 	return d, ctx.Err()
 }
 
-// Wear puts on a design for every client. The person does it with a request. This is also the place for a tool of the
-// companion, once there is one that lets a client draw and check the design first: nothing here does.
+// Wear puts on a design for every client. The person does it with a request, and the companion with WearTried, after a
+// client drew and checked the design: nothing here does.
 func (c *Core) Wear(ctx context.Context, in wire.Wear) (d wire.Design, err error) {
 	if (in.ID == "") == (in.Text == "") {
 		return d, refuse("give the text of a design, or the id of one from before")
 	}
 	if in.ID == "" {
-		d.Text = strings.TrimSpace(strings.ReplaceAll(in.Text, "\r\n", "\n"))
+		d.Text = plainDesign(in.Text)
 		if d.Name, err = checkDesign(d.Text); err != nil {
 			return d, err
 		}
@@ -81,6 +81,11 @@ func (c *Core) Wear(ctx context.Context, in wire.Wear) (d wire.Design, err error
 		return t.event(wire.Event{Design: &d})
 	})
 	return d, err
+}
+
+// plainDesign is a text as it is kept, wherever it was pasted from.
+func plainDesign(text string) string {
+	return strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
 }
 
 // checkDesign gives the name in a design, or says what is wrong with the text.

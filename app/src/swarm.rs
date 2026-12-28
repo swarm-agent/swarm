@@ -417,6 +417,15 @@ pub struct Frame {
     pub reset: bool,
     pub text: Vec<Delta>,
     pub events: Vec<Event>,
+    pub draw: Option<Drawing>,
+}
+
+/// A design of the companion that this app is asked to draw.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Drawing {
+    pub id: String,
+    pub text: String,
 }
 
 #[derive(Default, Deserialize)]
@@ -753,11 +762,20 @@ impl Api {
         self.call("POST", "/projects", Some(json!({"name": name, "about": about, "folders": folders, "nicknames": nicknames})))
     }
 
-    /// Follows everything that changes until `stop` is set.
-    pub fn follow(self, mut seq: i64, stop: Arc<AtomicBool>, to: UnboundedSender<News>) {
+    /// A picture of a design, or what is wrong with it.
+    pub fn drawn(&self, id: &str, got: Result<Vec<u8>, String>) -> Result<(), String> {
+        let body = match got {
+            Ok(png) => json!({"png": base64(&png)}),
+            Err(why) => json!({"wrong": why}),
+        };
+        self.call::<Value>("POST", &format!("/drawings/{id}"), Some(body)).map(|_| ())
+    }
+
+    /// Follows everything that changes until `stop` is set. With `draws`, Swarm can ask for drawings.
+    pub fn follow(self, mut seq: i64, draws: bool, stop: Arc<AtomicBool>, to: UnboundedSender<News>) {
         let mut missed = 0;
         while !stop.load(Ordering::Relaxed) {
-            if let Ok((200, r)) = self.ask("GET", &format!("/events?after={seq}&text=all"), None) {
+            if let Ok((200, r)) = self.ask("GET", &format!("/events?after={seq}&text=all&draws={draws}"), None) {
                 // All is read here, while the stream waits: an answer that comes beside it could be older
                 // than what the stream has told, and would stay.
                 if std::mem::take(&mut missed) > 0 && to.unbounded_send(News::Reload(self.all())).is_err() {
@@ -787,6 +805,18 @@ impl Api {
             std::thread::sleep(Duration::from_millis(300 * missed.min(7)));
         }
     }
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for three in bytes.chunks(3) {
+        let held = (0..3).fold(0, |held, i| held << 8 | three.get(i).map_or(0, |b| *b as usize));
+        for i in 0..4 {
+            text.push(if i <= three.len() { LETTERS[held >> (18 - 6 * i) & 63] as char } else { '=' });
+        }
+    }
+    text
 }
 
 /// Something that must not outlast the app: a Swarm to try things out, or the way to a server.

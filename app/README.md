@@ -489,6 +489,7 @@ The companion has a body that moves. The app only shows Pip so far; there are el
   Without a graphics card a small one also gets only 4 pictures a second while something lasts, such as work.
 - A character is one text, see [docs/avatar.md](../docs/avatar.md); those of Swarm are in `src/looks`. `src/design.rs` reads it. `Avatar::wear(text, cx)` puts it on: a thread beside the one that draws checks it and makes the pipeline,
   until then the character before stays, and the answer says why if it does. `design::pictures(text, side, ground)` gives its nine states as a PNG.
+  The companion tries a design with these: Swarm asks the app over the live stream, and `App::draw` in `src/companion.rs` answers, also while the window is behind others. The character that is worn is not shown yet.
   `avatar_check.rs` beside `avatar.wgsl` reads the shape before any graphics see it, and `blade_avatar.rs` tries it on a device of its own.
   Pip is only compiled there and not judged: when he was, and 24 windows began at once without a graphics card, he was too slow for every one of them and never came. Now he came to all, after 70 seconds.
 - `cargo run --release --example designs` gives Pip 22 bad designs, such as an endless loop, a binding and what is far too slow. Each was refused with its reason, and Pip stayed. The slowest answer took 2.7 seconds, and the window never waited longer than 29 ms; alone it was 16.

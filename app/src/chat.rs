@@ -104,6 +104,11 @@ pub fn did(calls: &[Call], done: bool) -> Vec<String> {
             "change_goal" if c.input["reopen"] == true => lines.push(say("Opened a goal again", "Opening a goal again")),
             "change_goal" => lines.push(say("Changed a goal", "Changing a goal")),
             "finish_goal" => lines.push(say("Finished a goal", "Finishing a goal")),
+            "character" => lines.push(match field(c, "do").as_str() {
+                "try" => say("Tried a character", "Trying a character"),
+                "wear" => say("Put on a character", "Putting on a character"),
+                _ => say("Looked at its character", "Looking at its character"),
+            }),
             "read_thread" | "list_threads" => lines.push(say("Looked at your threads", "Looking at your threads")),
             "read_task" | "list_tasks" => lines.push(say("Looked at your agents", "Looking at your agents")),
             "edit" => lines.push(format!("{} {}", say("Changed", "Changing"), file(&field(c, "path")))),

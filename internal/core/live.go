@@ -38,12 +38,14 @@ type Live struct {
 
 // hub sends live text and saved changes to every client.
 type hub struct {
-	c       *Core
-	mu      sync.Mutex // held while an update is put together, so all clients see one order
-	subs    map[*Sub]struct{}
-	head    int64 // newest event that was sent
-	dropped int64
-	lives   map[string]*Live
+	c        *Core
+	mu       sync.Mutex // held while an update is put together, so all clients see one order
+	subs     map[*Sub]struct{}
+	head     int64 // newest event that was sent
+	dropped  int64
+	came     int                // clients so far
+	drawings map[string]drawing // that clients make now; see draw.go
+	lives    map[string]*Live
 
 	dirtyMu         sync.Mutex
 	show, save      []*Live
@@ -55,9 +57,11 @@ type hub struct {
 
 // Sub is one connected client.
 type Sub struct {
-	C    chan []byte
-	all  bool
-	only []string
+	C     chan []byte
+	all   bool
+	only  []string
+	draws bool // it can draw a design
+	n     int  // a later one has a higher one
 }
 
 func (s *Sub) wants(session string) bool { return s.all || slices.Contains(s.only, session) }
@@ -193,7 +197,7 @@ func (h *hub) send(f wire.Frame) { // h.mu is held
 		case s.C <- b:
 		default:
 			h.dropped++
-			delete(h.subs, s)
+			h.leave(s)
 			close(s.C)
 		}
 	}
@@ -214,12 +218,15 @@ func Encode(f wire.Frame) []byte {
 }
 
 // Subscribe adds a client. It returns the newest event the client will not get
-// from the queue, and the half-written text so far. Nothing falls between them.
-func (c *Core) Subscribe(all bool, only []string) (*Sub, int64, wire.Frame) {
+// from the queue, and the half-written text so far. Nothing falls between them. One that draws
+// is asked for that too.
+func (c *Core) Subscribe(all bool, only []string, draws bool) (*Sub, int64, wire.Frame) {
 	h := &c.hub
-	s := &Sub{C: make(chan []byte, queueLen), all: all, only: only}
+	s := &Sub{C: make(chan []byte, queueLen), all: all, only: only, draws: draws}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.came++
+	s.n = h.came
 	h.subs[s] = struct{}{}
 	var f wire.Frame
 	for _, l := range h.lives {
@@ -239,14 +246,14 @@ func (c *Core) Subscribe(all bool, only []string) (*Sub, int64, wire.Frame) {
 
 func (c *Core) Unsubscribe(s *Sub) {
 	c.hub.mu.Lock()
-	delete(c.hub.subs, s)
+	c.hub.leave(s)
 	c.hub.mu.Unlock()
 }
 
 func (h *hub) closeAll() {
 	h.mu.Lock()
 	for s := range h.subs {
-		delete(h.subs, s)
+		h.leave(s)
 		close(s.C)
 	}
 	h.mu.Unlock()

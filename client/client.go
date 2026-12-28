@@ -312,7 +312,10 @@ func (c *Client) voice(ctx context.Context, path string, in io.Reader, f func(wi
 // session IDs with commas. To go on after an error, follow from the last event
 // f was given.
 func (c *Client) Follow(ctx context.Context, after int64, text string, f func(wire.Frame, int64) error) error {
-	q := url.Values{"text": {text}}
+	return c.follow(ctx, after, url.Values{"text": {text}}, f)
+}
+
+func (c *Client) follow(ctx context.Context, after int64, q url.Values, f func(wire.Frame, int64) error) error {
 	if after >= 0 {
 		q.Set("after", strconv.FormatInt(after, 10))
 	}
