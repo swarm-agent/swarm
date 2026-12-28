@@ -68,6 +68,8 @@ pub struct TextInput {
     secret: bool,
     /// Never wraps (a name).
     one_line: bool,
+    /// So many letters fit.
+    most: usize,
     line_height: f32,
     /// How wide it was the last time it was drawn.
     drawn: Pixels,
@@ -97,6 +99,7 @@ impl TextInput {
             read_only: false,
             secret: false,
             one_line: false,
+            most: usize::MAX,
             line_height: 20.,
             drawn: px(0.),
             content: "".into(),
@@ -241,6 +244,17 @@ impl TextInput {
     pub fn one_line(mut self) -> Self {
         self.one_line = true;
         self
+    }
+
+    /// A field that takes no more letters than these.
+    pub fn at_most(mut self, letters: usize) -> Self {
+        self.most = letters;
+        self
+    }
+
+    pub fn choose_all(&mut self, cx: &mut Context<Self>) {
+        self.selected_range = 0..self.content.len();
+        cx.notify();
     }
 
     /// A field whose text is drawn as asterisks: what is typed never shows.
@@ -585,6 +599,9 @@ impl EntityInputHandler for TextInput {
             .map(|range_utf16| self.range_from_utf16(range_utf16))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
+        let there = self.content[..range.start].chars().count() + self.content[range.end..].chars().count();
+        let end = new_text.char_indices().nth(self.most.saturating_sub(there)).map_or(new_text.len(), |(at, _)| at);
+        let new_text = &new_text[..end];
 
         self.typed(&range, new_text.len());
         self.content =

@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, Entity, FontWeight, Stateful, Window, div, px};
+use gpui::{AnyElement, ClickEvent, Context, Div, Entity, Focusable, FontWeight, Stateful, Subscription, Window, div, px};
 
-use crate::app::App;
+use crate::app::{App, Send};
 use crate::avatar::{Avatar, State};
 use crate::computers::key;
 use crate::design;
@@ -18,17 +18,36 @@ use crate::spoken::{LINES, WORDS};
 use crate::state::Swarm;
 use crate::swarm::{Counts, Drawing, Session};
 use crate::talk::To;
+use crate::text_input::TextInput;
 use crate::world;
 
 /// It is glad for so long after everything has ended.
 const GLAD: Duration = Duration::from_secs(4);
 /// If nothing happens for so long it falls asleep. Then it does not move, and costs nothing.
 const NAP: Duration = Duration::from_secs(5 * 60);
+/// Swarm takes no more letters in its name.
+pub const NAMED: usize = 20;
 /// In the talk it is between the line at the top and the words, whose lines are at most so high.
 const ABOVE: f32 = 56.;
 const LINE: f32 = 58.;
 
+/// Where its name stands and can be changed.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Place {
+    Side,
+    Head,
+}
+
+/// Its name while the person changes it.
+pub struct Naming {
+    at: Place,
+    on: Entity<Swarm>,
+    field: Entity<TextInput>,
+    _left: Subscription,
+}
+
 pub struct Companion {
+    pub naming: Option<Naming>,
     /// How it is now.
     state: State,
     /// One picture for each place: beside its line, in voice mode, and where nothing was said yet.
@@ -51,7 +70,7 @@ pub struct Companion {
 impl Companion {
     pub fn new(t: Theme, cx: &mut Context<App>) -> Companion {
         let [small, large, greets] = [(t.panel, false), (t.bg, true), (t.bg, true)].map(|(ground, fades)| cx.new(|_| Avatar::new(ground, fades).is_given()));
-        Companion { state: State::Asleep, small, large, greets, worked: false, done: None, goals: (0, Instant::now()), awake: Instant::now(), drafts: HashMap::new(), says: std::env::var_os("SWARM_APP_SAYS_KEY").is_some() }
+        Companion { naming: None, state: State::Asleep, small, large, greets, worked: false, done: None, goals: (0, Instant::now()), awake: Instant::now(), drafts: HashMap::new(), says: std::env::var_os("SWARM_APP_SAYS_KEY").is_some() }
     }
 
     pub fn avatars(&self) -> [&Entity<Avatar>; 3] {
@@ -66,22 +85,21 @@ impl Companion {
     }
 }
 
-/// Its sign where there is no room for a picture. It is drawn here as the mark is. In a thread that is the person's now
-/// it has no color, and its eyes are closed. They are those of the character: tall, big, pixel, visor, one eye.
-fn face(t: &Theme, yours: bool, eyes: u8) -> Div {
-    let color = if yours { t.faint } else { t.accent };
+/// Its sign where there is no room for a picture. It is drawn here as the mark is. Its eyes are those of the character:
+/// tall, big, pixel, visor, one eye.
+fn face(t: &Theme, eyes: u8) -> Div {
     let (n, w, h) = [(2, 2., 4.), (2, 4., 4.), (2, 3., 3.), (1, 9., 3.), (1, 5., 5.)][eyes.min(4) as usize];
-    let (w, h) = if yours { (f32::max(w, 3.), 1.) } else { (w, h) };
     let round = if eyes == 2 { px(0.) } else { t.round(if w == 2. { 1. } else { 2.5 }) };
-    let eye = || div().flex_none().w(px(w)).h(px(h)).rounded(round).bg(color);
-    row().flex_none().w(px(15.)).h(px(13.)).justify_center().gap(px(if w == 4. { 2. } else { 3. })).rounded(t.round(4.)).border_1().border_color(color).children((0..n).map(|_| eye()))
+    let eye = || div().flex_none().w(px(w)).h(px(h)).rounded(round).bg(t.accent);
+    row().flex_none().w(px(15.)).h(px(13.)).justify_center().gap(px(if w == 4. { 2. } else { 3. })).rounded(t.round(4.)).border_1().border_color(t.accent).children((0..n).map(|_| eye()))
 }
 
-fn whose(x: &Session) -> &'static str {
+/// companion is what it is called inside a sentence.
+fn whose(x: &Session, companion: &str) -> String {
     match (x.taken().is_some(), x.is_held()) {
-        (true, false) => "This thread is yours now.",
-        (true, true) => "After your stop, this thread is still yours.",
-        _ => "After your stop, your companion does nothing here until you say so.",
+        (true, false) => "This thread is yours now.".into(),
+        (true, true) => "After your stop, this thread is still yours.".into(),
+        _ => format!("After your stop, {companion} does nothing here until you say so."),
     }
 }
 
@@ -103,8 +121,8 @@ impl App {
             .detach();
     }
 
-    pub fn face(&self, yours: bool) -> Div {
-        face(&self.theme, yours, self.character.eyes())
+    pub fn face(&self) -> Div {
+        face(&self.theme, self.character.eyes())
     }
 
     /// The one of the computer where new threads go, or else of any other. One that is open stays.
@@ -315,6 +333,7 @@ impl App {
     pub fn companion_row(&self, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let (line, needs) = self.companion_line(cx);
+        let on = self.companions(cx);
         row()
             .id("companion")
             .px(px(8.))
@@ -325,21 +344,116 @@ impl App {
             .hover(move |s| s.bg(t.hover))
             .when(self.in_companion(cx), |d| d.bg(t.pick))
             .child(div().flex_none().size(px(40.)).child(self.companion.small.clone()))
-            .child(col().flex_1().min_w_0().child(row().child(cut(14.5, "Companion").font_weight(FontWeight::BOLD)).when(self.has_news(cx), |d| d.child(div().flex_none().size(px(8.)).rounded_full().bg(t.accent)))).child(row().child(cut(13., line).text_color(if needs { t.accent } else { t.faint }))))
+            .child(col().flex_1().min_w_0().child(row().h(px(20.)).gap(px(6.)).child(self.companion_title(Place::Side, &on, 14.5, cx)).when(self.has_news(cx), |d| d.child(div().flex_none().size(px(8.)).rounded_full().bg(t.accent)))).child(row().child(cut(13., line).text_color(if needs { t.accent } else { t.faint }))))
             .on_click(cx.listener(|a, _, window, cx| a.open_companion(window, cx)))
+    }
+
+    /// Whose companion is shown at the left.
+    fn companions(&self, cx: &gpui::App) -> Entity<Swarm> {
+        self.companion(cx).map_or(self.swarm.clone(), |(on, _)| on)
+    }
+
+    /// Its name. A double click makes it a field.
+    pub fn companion_title(&self, at: Place, on: &Entity<Swarm>, size: f32, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let all = row().flex_1().min_w_0();
+        if let Some(n) = self.companion.naming.as_ref().filter(|n| n.at == at && n.on == *on) {
+            let field = div()
+                .id("companion-field")
+                .flex_1()
+                .min_w_0()
+                .max_w(px(240.))
+                .mx(px(-5.))
+                .px(px(4.))
+                .rounded(t.round(5.))
+                .bg(t.bg)
+                .border_1()
+                .border_color(t.accent)
+                .text_size(px(size))
+                .key_context("Composer")
+                .on_action(cx.listener(|a, _: &Send, window, cx| a.keep_name(window, cx)))
+                .on_mouse_down_out(cx.listener(|a, _, window, cx| a.end_naming(window, cx)))
+                // Its row opens the conversation.
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(n.field.clone());
+            return all.child(field);
+        }
+        let name = on.read(cx).world().companion_name();
+        let on = on.clone();
+        let wide = wide_bold(&t, size, &name, cx) + px(1.);
+        let name = cut(size, name)
+            .id(("companion-name", at as usize))
+            .max_w(wide)
+            .font_weight(FontWeight::BOLD)
+            // The first click of the two has opened the conversation already.
+            .on_click(cx.listener(move |a, e: &ClickEvent, window, cx| {
+                if e.click_count() == 2 && a.ask_name(at, &on, window, cx) {
+                    cx.stop_propagation();
+                }
+            }));
+        all.child(name)
+    }
+
+    /// Whether it can get another name there now.
+    fn ask_name(&mut self, at: Place, on: &Entity<Swarm>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let s = on.read(cx);
+        if !s.is_up() || !s.world().names || s.example.is_some() {
+            return false;
+        }
+        let (name, colors) = (s.world().companion_name(), self.theme.input());
+        let field = cx.new(|cx| {
+            let mut field = TextInput::new("", colors, cx).one_line().at_most(NAMED);
+            field.set_text(name, cx);
+            field.choose_all(cx);
+            field
+        });
+        let focus = field.focus_handle(cx);
+        window.focus(&focus);
+        let left = cx.on_blur(&focus, window, |a, _, cx| {
+            a.companion.naming = None;
+            cx.notify();
+        });
+        self.companion.naming = Some(Naming { at, on: on.clone(), field, _left: left });
+        cx.notify();
+        true
+    }
+
+    fn keep_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(n) = &self.companion.naming else { return };
+        let (on, name) = (n.on.clone(), n.field.read(cx).text());
+        if self.call_companion_so(&on, &name, cx) {
+            self.end_naming(window, cx);
+        }
+    }
+
+    /// Nothing is no name, and is not taken.
+    pub fn call_companion_so(&self, on: &Entity<Swarm>, name: &str, cx: &mut Context<Self>) -> bool {
+        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !name.is_empty() && name != on.read(cx).world().companion_name() {
+            on.update(cx, |s, cx| s.name_companion(name.clone(), cx));
+        }
+        !name.is_empty()
+    }
+
+    /// The name stays as it is.
+    pub fn end_naming(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.companion.naming = None;
+        window.focus(&if self.page == Page::Thread { self.input.focus_handle(cx) } else { self.focus.clone() });
+        cx.notify();
     }
 
     /// While the threads are folded away.
     pub fn companion_small(&self, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let (line, _) = self.companion_line(cx);
+        let name = self.companions(cx).read(cx).world().companion_name();
         div()
             .id("strip-companion")
             .flex_none()
             .size(px(34.))
             .cursor_pointer()
             .child(self.companion.small.clone())
-            .tooltip(move |_, cx| cx.new(|_| crate::home::Tip(t, vec!["Companion".into(), line.clone().into()])).into())
+            .tooltip(move |_, cx| cx.new(|_| crate::home::Tip(t, vec![name.clone().into(), line.clone().into()])).into())
             .on_click(cx.listener(|a, _, window, cx| a.open_companion(window, cx)))
     }
 
@@ -370,8 +484,9 @@ impl App {
     }
 
     /// Before anything was said to it.
-    pub fn companion_greets(&self) -> Div {
+    pub fn companion_greets(&self, cx: &Context<Self>) -> Div {
         let t = self.theme;
+        let name = Some(self.swarm.read(cx).world().companion_name()).filter(|n| n != world::UNNAMED);
         col()
             .w_full()
             .items_center()
@@ -379,34 +494,35 @@ impl App {
             .px(px(28.))
             .py(px(20.))
             .child(div().flex_none().size(px(150.)).child(self.companion.greets.clone()))
-            .child(title(&t, "Your companion").text_size(px(24.)))
+            .child(title(&t, name.unwrap_or("Your companion".into())).text_size(px(24.)))
             .child(body(&t, "One conversation that is always here."))
     }
 
     /// Whose a thread is, below the message with which the person took it over, or at the end after they stopped it.
     pub fn whose_line(&self, x: &Session, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        row().gap(px(4.)).justify_end().child(small_words(&t, whose(x)).min_w_0()).children(self.gives_back("give-back", x, cx))
+        row().gap(px(4.)).justify_end().child(small_words(&t, whose(x, &self.swarm.read(cx).world().companion_called())).min_w_0()).children(self.gives_back("give-back", x, cx))
     }
 
     /// The same at the side, where it is in sight however far the conversation is scrolled.
     pub fn whose_side(&self, x: &Session, cx: &Context<Self>) -> Option<Div> {
         let t = self.theme;
         let back = self.gives_back("side-give-back", x, cx).map(|d| d.mx(px(-8.)));
-        (x.taken().is_some() || x.is_held()).then(|| col().items_start().pt(px(6.)).child(small(&t, whose(x)).w_full()).children(back))
+        (x.taken().is_some() || x.is_held()).then(|| col().items_start().pt(px(6.)).child(small(&t, whose(x, &self.swarm.read(cx).world().companion_called())).w_full()).children(back))
     }
 
     fn gives_back(&self, id: &'static str, x: &Session, cx: &Context<Self>) -> Option<Stateful<Div>> {
         let t = self.theme;
         let thread = x.id.clone();
-        let back = link(&t, id, "Give it back").text_color(t.accent).tooltip(self.tip("Then your companion goes on here"));
+        let back = link(&t, id, "Give it back").text_color(t.accent).tooltip(self.tip(&format!("Then {} goes on here", self.swarm.read(cx).world().companion_called())));
         self.swarm.read(cx).is_up().then(|| back.on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.give_back(&thread, cx)))))
     }
 
     /// In a thread: what the companion wrote there, and not the person.
-    pub fn from_companion(&self, text: &str) -> AnyElement {
+    pub fn from_companion(&self, text: &str, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
+        let name = self.swarm.read(cx).world().companion_name();
         let text = div().min_w_0().max_w(px(460.)).px(px(BUBBLE)).py(px(10.)).rounded(t.round(14.)).border_1().border_color(t.accent.opacity(0.5)).text_size(px(15.)).line_height(px(23.)).text_color(t.text).child(words(text.trim().to_string()).kind(Kind::Bubble));
-        col().items_end().gap(px(5.)).child(row().gap(px(7.)).child(self.face(false)).child(small(&t, "Companion").text_color(t.accent))).child(text).into_any_element()
+        col().items_end().gap(px(5.)).child(row().gap(px(7.)).child(self.face()).child(small(&t, name).text_color(t.accent))).child(text).into_any_element()
     }
 }

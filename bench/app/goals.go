@@ -298,18 +298,11 @@ func (p *person) takesOver() {
 	p.until("a click on its thread did not open it", func() bool { return !p.companionOpen() })
 	p.still()
 
-	color := func() uint32 { // of the mark of this thread, which is open
-		s := p.look()
-		at, ok := s.faceIn(image.Rect(12, companionRow.Max.Y, 30, height-180))
-		if !ok {
-			return 0
-		}
-		return s.at(at.X, at.Y)
-	}
+	tagged := func() bool { return p.look().tagIn(headLine) } // at the top of this thread, which is open
 	taken := func() int { return need(p.C.Session(bg, t.ID)).Lead.Taken }
 	before := p.look().accents(middle)
-	if far(color(), accent) {
-		fail("the thread of the companion does not have its mark")
+	if !tagged() {
+		fail("the thread of the companion does not have its tag")
 	}
 	line := func() bool { return p.look().accents(middle) > before+40 }
 	side := func() bool { return p.look().accents(threadTop) > 40 }
@@ -322,13 +315,13 @@ func (p *person) takesOver() {
 	p.rest()
 	p.until("nothing in the thread says that it is theirs", line)
 	p.until("the right side does not say that the thread is theirs", side)
-	p.until("its mark does not show whose it is", func() bool { c := color(); return c != 0 && far(c, accent) })
+	p.until("it still has the tag of the companion", func() bool { return !tagged() })
 	p.still()
 	p.modelPicture("a thread that is theirs now")
 	at, _ := p.look().lowestAccent(middle)
 	p.click(at)
 	p.until("the thread was not given back", func() bool { return taken() == 0 })
-	p.until("the thread still says that it is theirs", func() bool { return !line() && !side() && !far(color(), accent) })
+	p.until("the thread still says that it is theirs", func() bool { return !line() && !side() && tagged() })
 	p.rest()
 	p.modelPicture("a thread that was given back")
 
@@ -337,7 +330,7 @@ func (p *person) takesOver() {
 	p.key("Return")
 	p.until("the thread is not the person's again", func() bool { return taken() > 0 && line() && side() })
 	need(p.C.GiveBack(bg, t.ID))
-	p.until("the thread still says that it is theirs after another client gave it back", func() bool { return !line() && !side() && !far(color(), accent) })
+	p.until("the thread still says that it is theirs after another client gave it back", func() bool { return !line() && !side() && tagged() })
 	p.rest()
 
 	// A stop, first while it is the companion's and then while it is the person's: one line each time, and one place to click.

@@ -38,7 +38,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `POST /v1/chats/{id}/take` `{tasks}` | gives tasks to this chat |
 | `GET /v1/automations`, `POST /v1/automations` `{name, note, chat, same, project, folder, environment, after, wait, at, every, days, until, most}`, `PATCH /v1/automations/{id}`, `DELETE /v1/automations/{id}` | work that starts by itself; `every` is in milliseconds, 0 means once, and `days` are such as `mon`. With `after` it starts after work went into a project; see [Automations](#automations) and `wire.Automation` |
 | `POST /v1/automations/{id}/run`, `GET /v1/automations/{id}/runs` | start a run now; the newest 50 runs, as sessions |
-| `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value. `orchestrator` and `tasks` are `{model, effort}` for new chats and new tasks, `{}` leaves the choice to Swarm; `provider` is the name of the [provider in use](providers.md#the-provider-in-use): a `PUT` empties `orchestrator`, `tasks` and `checks`, and says no if that one is not ready or a command of an agent asks; `remembered` is the list of what every chat knows; `permissions` is `"auto"` or `"bypass"`, and `checks` is the model that looks at commands, see [agents.md](agents.md); `dev` is [dev mode](#dev-mode); `hear` and `speak` are for [voice](#hearing-and-speaking). A client may keep its own under its name |
+| `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value. `orchestrator` and `tasks` are `{model, effort}` for new chats and new tasks, `{}` leaves the choice to Swarm; `provider` is the name of the [provider in use](providers.md#the-provider-in-use): a `PUT` empties `orchestrator`, `tasks` and `checks`, and says no if that one is not ready or a command of an agent asks; `remembered` is the list of what every chat knows; `permissions` is `"auto"` or `"bypass"`, and `checks` is the model that looks at commands, see [agents.md](agents.md); `dev` is [dev mode](#dev-mode); `hear` and `speak` are for [voice](#hearing-and-speaking); `companion_name` is [what the companion is called](#the-companion). A client may keep its own under its name |
 | `GET /v1/sessions/{id}/steps?after=0&limit=200` | the finished steps of a session with a number above `after`: model, time, tokens, cost |
 | `GET /v1/usage?since=0&by=day,served` | totals of finished steps, and `seq`, the number to follow from; see [Usage and cost](#usage-and-cost). With `session`, `project` or `chat` only those; a chat comes with its tasks |
 | `GET /v1/prices` | the price list: for each seller its models with their prices in dollars for a million tokens, the page they are from and the day they were read |
@@ -281,7 +281,7 @@ them, writes to its own, and is woken when something happens there. A thread in 
 
     GET /v1/companion
     {"seq": 812, "session": {"id": "s…", "kind": "companion", "title": "Companion", "status": "idle", …},
-     "follows": true, "working": 2, "waits": 1}
+     "name": "Companion", "follows": true, "working": 2, "waits": 1}
 
 **Its session** is like that of a chat: use its `id` for messages, also [spoken ones](#messages-that-are-spoken), the live text, steps, cost, `stop` and `model`.
 It is not in `GET /v1/sessions`, but its `session` events come like all others, so keep it apart by its `kind`. The ID never changes.
@@ -293,6 +293,14 @@ It is not in `GET /v1/sessions`, but its `session` events come like all others, 
   message of the person lets it go on; what Swarm writes to it waits until then. `POST /v1/stop` with its ID as `chat` stops its tasks too.
 - **Tasks.** It can be the `chat` of a task or an automation, and hears of them like a chat.
 - **Cost.** `cost_nanos` of its session, or `GET /v1/usage` by `kind` (`companion`) or by `chat` (its ID, with its tasks). It is in every total. A thread that it began counts as a chat.
+
+**Its name** is the setting `companion_name`, one text such as `"Max"`: `PUT /v1/settings/companion_name`. Until the person gives it one it is "Companion".
+
+- The `title` of its session is always the same, so a client shows that, and hears of another name with the `session` event like of any title.
+- It has at most 20 letters. Spaces around it and line ends go. One in which nothing can be seen, that is longer or that holds a key is refused, and the old one stays.
+- It is not the name of a [design](#its-character): another character does not change it, and it changes no design.
+- The companion is told its name, and changes it with its tool `character` when the person says so, such as "you are Max now". Commands of agents are refused.
+- `name` in `GET /v1/companion` is the same. A Swarm from before has no `name` there: then do not offer to change it, as it would keep the setting and do nothing with it.
 
 **How things are.** `working` is how much works and `waits` how much waits for the person to allow a risky command. A thread counts with all its tasks as
 one, and only in `waits` if anything in it waits. A run of an automation, an agent without a chat and each task of the companion count one by one. The companion counts only
@@ -324,8 +332,8 @@ Such a message never answers a risky command: only `POST /v1/sessions/{id}/answe
 the thread, and sees how it is, but nothing in it wakes it, unless it is on an open [goal](#goals): then the companion hears when it ends, fails or asks for an OK, to look at the goal. It stays the person's all the same.
 
 - **What the app shows.** While `lead` has `taken`, one quiet line below the message with that number says that the thread is theirs now, with "Give it back". While it has `stopped`, the line is at the
-  end and says that the companion does nothing there after their stop, or with both that the thread is still theirs. The mark of a thread that the companion began goes by `started`, which stays, and
-  looks different while there is `taken`.
+  end and says that the companion does nothing there after their stop, or with both that the thread is still theirs. A thread with `started` and without `taken` has a tag with the name
+  of the companion, in the list and at its top. So the tag goes when the person takes the thread over, and comes back when they give it back.
 - **Give it back** is `POST /v1/sessions/{id}/give_back`. Then `taken` is gone, so the line goes too. If the thread is the companion's already and not `stopped`, as another client was first, nothing
   changes and the answer is the session. In a chat that the companion did not begin it is refused.
 - **Telling the companion** to go on with it does the same, and the app has nothing to call: the event comes when the companion takes it back. Swarm lets it do that only with words that
@@ -404,7 +412,7 @@ Commands of agents can read the designs, but not put one on.
 
 ### Drawing for the companion
 
-The companion changes its character itself when the person asks for it, with its tool `character`: it reads the design and how to write one, has a design drawn, looks at the picture, and wears it.
+The companion changes its character itself when the person asks for it, with its tool `character`, which also changes [its name](#the-companion): it reads the design and how to write one, has a design drawn, looks at the picture, and wears it.
 It can only wear the text that it tried last, if that was drawn without a complaint and it got the picture in a step before. Swarm cannot draw, so a client does:
 
 1. A client that can draw follows the live stream with `draws=true`.

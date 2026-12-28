@@ -2,7 +2,7 @@
 //! and its threads. Swarm keeps the goals, see docs/api.md.
 
 use gpui::prelude::*;
-use gpui::{ClickEvent, Context, Div, Entity, Focusable, FontWeight, Pixels, ScrollHandle, Size, Stateful, Window, div, font, px};
+use gpui::{ClickEvent, Context, Div, Entity, Focusable, FontWeight, Pixels, ScrollHandle, Size, Stateful, Window, div, font, px, relative};
 use serde_json::{Value, json};
 
 use super::parts::{heading, sign};
@@ -249,7 +249,7 @@ impl App {
             state => state,
         };
         let (state, word) = if s.is_up() { (state, state.word()) } else { (State::Stopped, "Not known now") };
-        self.line(("goal-thread", i), &self.swarm, x, cx).py(px(4.)).child(sign(&t, state)).children(self.led(i, x)).child(cut(13.5, x.name())).child(small(&t, word).flex_none())
+        self.line(("goal-thread", i), &self.swarm, x, cx).py(px(4.)).child(sign(&t, state)).child(cut(13.5, x.name())).children(self.led(i, &self.swarm, x, cx).map(|d| d.max_w(relative(0.35)))).child(small(&t, word).flex_none())
     }
 
     fn goal_form(&self, form: &GoalForm, cx: &Context<Self>) -> Stateful<Div> {

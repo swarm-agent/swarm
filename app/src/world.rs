@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use crate::swarm::{Automation, Counts, Goal, Machine, Project, Session, Usage};
 
 pub const HOUR: i64 = 60 * 60 * 1000;
+/// The companion is called so until the person gives it a name.
+pub const UNNAMED: &str = "Companion";
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum State {
@@ -73,6 +75,11 @@ impl Session {
         self.lead.as_ref().is_some_and(|l| l.started)
     }
 
+    /// The companion began it, and the person did not take it over.
+    pub fn is_companions(&self) -> bool {
+        self.is_led() && self.taken().is_none()
+    }
+
     /// The number of the message with which the person took it over from the companion.
     pub fn taken(&self) -> Option<i64> {
         self.lead.as_ref().map(|l| l.taken).filter(|n| *n > 0)
@@ -126,6 +133,8 @@ pub struct World {
     pub counts: Counts,
     /// Why the companion is not told now what happened in its threads. Empty if it is.
     pub held: String,
+    /// The companion can get another name here.
+    pub names: bool,
     /// The open ones, the first one first, and then those that are done, the last one first. None from a Swarm that knows none.
     pub goals: Option<Vec<Goal>>,
     /// How busy the computer is, while that is known.
@@ -153,6 +162,16 @@ impl World {
 
     pub fn companion(&self) -> Option<&Session> {
         self.sessions.iter().find(|s| s.is_companion())
+    }
+
+    /// What the companion is called.
+    pub fn companion_name(&self) -> String {
+        self.companion().map(|x| x.title.clone()).filter(|n| !n.is_empty()).unwrap_or(UNNAMED.into())
+    }
+
+    /// The same inside a sentence: "your companion" until it has a name.
+    pub fn companion_called(&self) -> String {
+        Some(self.companion_name()).filter(|n| n != UNNAMED).unwrap_or("your companion".into())
     }
 
     /// The conversations with the Orchestrator, last changed first.

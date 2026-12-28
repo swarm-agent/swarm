@@ -23,6 +23,7 @@ var withCompanion = []doing{
 	{"marks stay with their words", (*person).marksStay},
 	{"command waits for an OK", (*person).asks},
 	{"the companion", (*person).companion},
+	{"what the companion is called", (*person).callsIt},
 	{"the companion has it done", (*person).wholePath},
 	{"goals", (*person).keepsGoals},
 	{"a thread of a goal is taken over", (*person).takesOver},
@@ -33,6 +34,7 @@ var withCompanion = []doing{
 	{"a key from any program", (*person).fromAnywhere},
 	{"talk with the companion", (*person).talksToCompanion},
 	{"the companion in a light theme", (*person).lightCompanion},
+	{"its name in all themes", (*person).calledInAll},
 	{"where the light of the companion ends", (*person).lightEnds},
 	{"close the window", (*person).closes},
 }
@@ -274,7 +276,7 @@ func (p *picture) face() int {
 	return at.Y
 }
 
-// faceIn finds the first mark of the companion. That is a frame 15 wide, before the name: its sides are
+// faceIn finds the first mark of the companion. That is a frame 15 wide, in its tag before its name: its sides are
 // of one color for some dots, and beside them is what is behind it.
 func (p *picture) faceIn(in image.Rectangle) (image.Point, bool) {
 	for y := in.Min.Y; y < in.Max.Y; y++ {

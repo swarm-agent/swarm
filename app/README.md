@@ -21,7 +21,11 @@ Ctrl. How the window looks is the same for all computers.
 
 **The companion** stands above the threads, always, with one line that says how much works and how much waits for you, over all computers. A click
 opens its conversation, which never ends and is not in the list of threads. It is that of the computer where a new thread goes. A thread that it
-began has its sign, a small face, and what it wrote there has its name. Its model is chosen in its own box and changes nothing for threads.
+began has a tag with its small face and its name, in the list and at the top of the thread, and what it wrote there has its name too. Its model is chosen in its own box and changes nothing for threads.
+
+**A double click on its name**, at the left or above its conversation, makes that a field. Enter keeps the new name, which can have 20 letters, and Escape or a click elsewhere leaves the old one. Nothing is no name: the field stays.
+One click opens the conversation at once, as before. Swarm keeps the name, so every client has it, and the companion knows it: "you are Max now" does the same. Each Swarm has its own companion, and a tag has the name of the one on the computer
+of the thread. Until it has a name it is called Companion, and so it stays on a Swarm that is too old for this.
 
 Pip beside the line shows how it is: he listens, thinks and speaks with it, works while something works, waves when something waits for you, is
 glad for a moment when all has ended well, and has trouble if it failed or its Swarm does not answer. After 5 minutes in which nothing happens, or after a stop, he sleeps.
@@ -33,14 +37,14 @@ The companion also begins by itself when one of its threads ends or needs someth
 and its line has a mark until you have seen it. In voice mode with it, that is read aloud once nobody has spoken for 1.5 seconds and nothing is being thought about. After a stop it begins nothing by itself until you
 write to it. If that or something else holds it back, the reason stands above its box. A risky command that waits in one of its threads can be allowed or refused from its conversation too.
 
-**What it looks like** you choose in the settings, under "Companion": one of twelve, or your own with another body, colors, finish, eyes, headwear, hands and name. "Describe one" asks the companion for one.
+**What it looks like** you choose in the settings, under "Companion": one of twelve, or your own with another body, colors, finish, eyes, headwear and hands. Its name is there too, and is not part of what it looks like: Enter keeps it, as after a double click. "Describe one" asks the companion for one.
 Copy gives its text to share, and Paste puts on one that you got. The last ten are kept, to go back.
 
 **Goals** are what you want to get done. The open ones stand above the conversation of the companion: where each stands, what waits for you, and its threads, which a click opens.
 A click on the line above them, such as **1 open goal**, folds them to that line, which then says what waits for you, and another one unfolds them. They stay as you left them, also after a restart. Until you click it, they are folded while nothing waits for you.
 A long text stops after two lines. **More** shows all of it and what counts as done, and there you can change a goal, finish it, or open it again. **Add a goal** and **Done goals** are at the top. Without a goal nothing else is there. The goals are kept by Swarm, so every client has the same.
 
-As soon as you write in a thread that the companion began, it is yours: a quiet line there says so, with **Give it back**. Both are also under **This thread** at the right, in sight however far you have scrolled, but not while that side is folded away. Its small face at the left has no color and closed eyes then. After you stopped a thread that it began, the line says
+As soon as you write in a thread that the companion began, it is yours: a quiet line there says so, with **Give it back**. Both are also under **This thread** at the right, in sight however far you have scrolled, but not while that side is folded away. The tag with the name of the companion goes until you give the thread back. After you stopped a thread that it began, the line says
 that the companion does nothing there until you say so. Why a turn of the companion failed stays in its conversation.
 
 **Ctrl Alt Space** works from any program while the app runs, also when its window is hidden or on another workspace. It brings the
@@ -293,8 +297,9 @@ time of each step says what took long.
   then has to arrive at the companion, and none of it in the other window. Held down it counts as pressed once. While i3 has the key the app starts without it, and gets it when i3 gives it back.
   While nobody presses it, the thread that waits for it must not wake up. `SWARM_APP_SAYS_KEY` has the app write down when the key goes down and up.
 - The companion has a window of its own, with its goals and its character. Its whole way, with the scripted model: the person writes, it begins a thread, the thread ends, it wakes, and what it says stands in its conversation, while Pip thinks, works and is idle again.
+  It gets other names with a double click, at the left and above its conversation, and from another client. Escape, a click elsewhere and an empty field must leave the old one, and one click must only open the conversation. The tag of a thread has to go when it is taken over and come back.
   A turn with nothing to report must not show, and in voice mode its news must not come while it speaks.
-- In a small window, once that of what voice mode looks like is closed, the person chooses a character: a ready one, another finish and colors, a slider that Swarm hears of only when it is let go, a name, copying, pasting a good and a bad one,
+- In a small window, once that of what voice mode looks like is closed, the person chooses a character: a ready one, another finish and colors, a slider that Swarm hears of only when it is let go, the name of the companion, which must not change the character, copying, pasting a good and a bad one,
   another body for one with a shape of its own, and back to the last one. Another client puts one on, and one that cannot be drawn. It is there in voice mode, after a restart of the app, and without Swarm, where nothing can be chosen.
   "Describe one" has to arrive at the companion. The colors on the screen say whether it is the right one.
 - A small window has Pip alone, once that of voice mode is closed, from `examples/designs.rs`, and gives him 22 bad designs one after the other. Each has to be refused with its reason. While each is tried and after it the screen
@@ -633,7 +638,7 @@ environment for agents that work on Swarm has
 | `libs.sh` | the libraries for a fresh copy, already built |
 | `src/avatar.rs` | the avatar of the companion: its states and how it moves |
 | `src/character.rs` | the character that is worn: choosing, changing, copying and pasting it, and keeping it in Swarm |
-| `src/companion.rs` | the companion: its line, its conversation, its state and how loud each voice is |
+| `src/companion.rs` | the companion: its line, its conversation, its state, its name and how loud each voice is |
 | `examples/over` | measures `src/ears.rs`, `src/over.rs` and `src/reel.rs`; not part of the app |
 | `src/design.rs`, `src/looks` | reads a character, has it checked and made, and draws pictures of it; the twelve of Swarm |
 | `examples/designs.rs` | tries bad designs, measures the characters and makes pictures of them; not part of the app |

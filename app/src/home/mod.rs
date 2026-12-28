@@ -17,12 +17,13 @@ mod usage;
 mod voice;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, FontWeight, Pixels, Size, Window, div, px};
+use gpui::{AnyElement, Context, Div, FontWeight, Pixels, Size, Window, div, px, relative};
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
+use crate::companion::Place;
 use crate::kit::*;
-use crate::world::dollars;
+use crate::world::{UNNAMED, dollars};
 pub use computers::Menu;
 pub use deliver::Form;
 pub use goals::Goals;
@@ -53,10 +54,11 @@ impl App {
         let hint = match s.world().session(&s.open) {
             _ if s.example.is_some() => "This is an example. Turn it off to talk to your Orchestrator",
             Some(x) if x.is_agent() => "Say something to this agent",
-            Some(x) if x.is_companion() => "Say something to your companion",
+            Some(x) if x.is_companion() => &format!("Say something to {}", s.world().companion_called()),
             Some(_) => "Reply, or ask for more",
             None => "Say what you want done, in any project",
         };
+        let hint = hint.to_string();
         self.input.update(cx, |i, _| i.set_placeholder(hint));
         let cx = &*cx;
         let s = self.swarm.read(cx);
@@ -92,6 +94,7 @@ impl App {
     /// Above the middle: what is open.
     fn head(&self, cx: &Context<Self>) -> Div {
         let t = self.theme;
+        let named = Some(self.character_on(cx).read(cx).world().companion_name()).filter(|n| n != UNNAMED);
         let about = |d: Div| match self.page {
             Page::Thread => self.thread_head(d, cx),
             p => d
@@ -99,9 +102,9 @@ impl App {
                     Page::Settings => "Settings",
                     Page::Automations => "Automations",
                     Page::Now => "Running now",
-                    Page::Character => "Your companion",
+                    Page::Character => named.as_deref().unwrap_or("Your companion"),
                     _ => "Usage",
-                }).font_weight(FontWeight::BOLD))
+                }.to_string()).font_weight(FontWeight::BOLD))
                 .child(link(&t, "close", if p == Page::Character { "Back to the settings" } else { "Close" }).on_click(cx.listener(move |a, _, window, cx| a.show(if p == Page::Character { Page::Settings } else { Page::Thread }, window, cx)))),
         };
         about(row().flex_none().h(px(52.)).px(px(28.)).gap(px(10.)).border_b_1().border_color(t.edge))
@@ -157,7 +160,7 @@ impl App {
         col()
             .size_full()
             .children(self.goals(space, cx))
-            .child(div().id("start").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll).flex().flex_col().justify_center().child(self.companion_greets()))
+            .child(div().id("start").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll).flex().flex_col().justify_center().child(self.companion_greets(cx)))
             .child(self.foot(space, cx))
             .into_any_element()
     }
@@ -226,10 +229,11 @@ impl App {
         let s = self.swarm.read(cx);
         let w = s.world();
         let Some(x) = w.session(&s.open) else { return head.child(div().flex_1()) };
-        let name = cut(15., x.name()).font_weight(FontWeight::BOLD);
+        let name = if x.is_companion() { self.companion_title(Place::Head, &self.swarm, 15., cx) } else { cut(15., x.name()).font_weight(FontWeight::BOLD) };
         let on = self.swarm.clone();
         let computer = self.tag(&on, cx);
         if !x.is_agent() {
+            let on_it = on.clone();
             let (all, on) = (w.agents(|a| a.chat == x.id).len(), w.working(|a| a.chat == x.id));
             let about = match (all, on) {
                 (0, _) => String::new(),
@@ -238,7 +242,7 @@ impl App {
                 (n, on) => format!("{on} of {} working", count(n, "agent")),
             };
             // The right side says it too, when it is there.
-            return head.child(name).children(computer).when(self.look().no_right, |d| d.child(small(&t, about).flex_none())).children(self.goal_links(cx));
+            return head.child(name).children(self.led(0, &on_it, x, cx).map(|d| d.max_w(relative(0.4)))).children(computer).when(self.look().no_right, |d| d.child(small(&t, about).flex_none())).children(self.goal_links(cx));
         }
         let back = w.session(&x.chat).map(|c| (c.id.clone(), c.name()));
         head.when_some(back, |d, (id, title)| {

@@ -1,7 +1,7 @@
 //! The small parts of the main screen.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, Entity, FontWeight, Pixels, SharedString, Size, Stateful, div, px};
+use gpui::{AnyElement, Context, Div, Entity, FontWeight, Pixels, SharedString, Size, Stateful, div, px, relative};
 
 use super::Page;
 use crate::app::App;
@@ -10,7 +10,7 @@ use crate::computers::key;
 use crate::kit::*;
 use crate::state::{Swarm, now};
 use crate::swarm::{Session, Usage};
-use crate::world::{State, World, clock, dollars};
+use crate::world::{State, UNNAMED, World, clock, dollars};
 
 /// A dot says that an agent works; the others have a sign, so nothing is told by color
 /// alone.
@@ -99,10 +99,17 @@ impl App {
             .on_click(cx.listener(|a, _, window, cx| a.new_thread(window, cx)))
     }
 
-    /// Beside the name of a thread: the companion began it, and whose it is now.
-    pub fn led(&self, i: usize, x: &Session) -> Option<Stateful<Div>> {
-        let (yours, tip) = if x.taken().is_some() { (true, "Your companion began this, and it is yours now") } else { (false, "Your companion began this") };
-        x.is_led().then(|| div().id(("led", i)).flex_none().child(self.face(yours)).tooltip(self.tip(tip)))
+    /// With a thread that the companion began: its name, until the person takes the thread over. It is as wide as that
+    /// needs, and gets narrower where there is less room.
+    pub fn led(&self, i: usize, on: &Entity<Swarm>, x: &Session, cx: &Context<Self>) -> Option<Stateful<Div>> {
+        let t = self.theme;
+        let w = on.read(cx).world();
+        x.is_companions().then(|| {
+            let name = w.companion_name();
+            let wide = wide(&t, 12., &name, cx) + px(15. + 5. + 2. * 6.);
+            let tip = if name == UNNAMED { "Your companion began this".to_string() } else { format!("{name} began this") };
+            row().id(("led", i)).h(px(19.)).w(wide).min_w(px(44.)).flex_shrink().px(px(6.)).gap(px(5.)).rounded(t.round(6.)).bg(t.accent.opacity(0.13)).text_color(t.accent).child(self.face()).child(cut(12., name)).tooltip(self.tip(&tip))
+        })
     }
 
     pub fn line(&self, id: (&'static str, usize), on: &Entity<Swarm>, session: &Session, cx: &Context<Self>) -> Stateful<Div> {
@@ -136,7 +143,12 @@ impl App {
             _ if runs > 0 => sign(&t, State::Working),
             _ => small(&t, brief(x.updated)).flex_none(),
         };
-        let line = |left: String, right: AnyElement| row().h(px(21.)).gap(px(8.)).child(cut(13., left).text_color(t.faint)).child(right);
+        let line = |tag: Option<Stateful<Div>>, left: String, right: AnyElement| {
+            // What is said beside it keeps some room.
+            let tag = tag.map(|d| d.when(!left.is_empty(), |d| d.max_w(relative(0.6))));
+            row().h(px(21.)).gap(px(8.)).children(tag).child(cut(13., left).text_color(t.faint)).child(right)
+        };
+        let tag = self.led(i, on, x, cx);
         let cost = small(&t, cost).flex_none().into_any_element();
         let label = self.all.label(on, cx);
         let agents = match &label {
@@ -144,13 +156,14 @@ impl App {
             Some(c) if runs > 0 && about.working > 0 => format!("{c} · {} of {}", about.working, about.agents),
             Some(c) => format!("{c} · {}", count(about.agents, "agent")),
             None if runs > 0 => about.agents(),
+            None if about.agents == 0 => String::new(),
             None => count(about.agents, "agent"),
         };
         self.line(("thread", i), on, x, cx).when(!up, |d| d.opacity(0.55)).child(
-            col().flex_1().min_w_0().child(row().gap(px(10.)).children(self.led(i, x)).children(self.voice_mark(on, &x.id)).child(cut(14.5, x.name())).child(end)).map(|d| match (runs, about.agents) {
-                (0, 0) if label.is_none() => d,
-                (0, _) => d.child(line(agents, cost)),
-                _ => d.child(line(agents, self.stop("row", Some(on), &x.id, runs, cx).into_any_element())).child(line(about.lead().into(), cost)),
+            col().flex_1().min_w_0().child(row().gap(px(10.)).children(self.voice_mark(on, &x.id)).child(cut(14.5, x.name())).child(end)).map(|d| match (runs, about.agents) {
+                (0, 0) if label.is_none() && tag.is_none() => d,
+                (0, _) => d.child(line(tag, agents, cost)),
+                _ => d.child(line(tag, agents, self.stop("row", Some(on), &x.id, runs, cx).into_any_element())).child(line(None, about.lead().into(), cost)),
             }),
         )
     }

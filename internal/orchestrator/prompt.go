@@ -75,7 +75,7 @@ func (b *bench) prompt(ctx context.Context) (string, error) {
 	}
 	leads := b.chat.Kind == wire.Companion
 	if leads {
-		s.WriteString(companionRules + "\nProjects\n")
+		fmt.Fprintf(&s, "Your name is %q, as the person calls you.\n\n%s\nProjects\n", b.chat.Title, companionRules)
 	} else {
 		s.WriteString(rules + "\nProjects\n")
 	}

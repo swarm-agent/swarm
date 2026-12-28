@@ -424,7 +424,11 @@ func (t *Tx) saidBy(s *sessionRow, m *wire.Message, failed error) error {
 	var by string
 	err := t.row("select coalesce((select role from messages where session=? and role in ('user','update') order by n desc limit 1),'')", s.ID).Scan(&by)
 	if err == nil && by == update {
-		t.tellings = append(t.tellings, telling{"The companion", middle(said, 600)})
+		who := s.Title
+		if who == unnamed {
+			who = "The companion"
+		}
+		t.tellings = append(t.tellings, telling{who, middle(said, 600)})
 	}
 	return err
 }

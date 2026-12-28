@@ -241,6 +241,8 @@ pub struct Counts {
 #[serde(default)]
 pub struct Now {
     pub session: Session,
+    /// What the companion is called, which is the title of its session too. None from a Swarm where it has no name of its own.
+    pub name: Option<String>,
     /// Why it is not told now what happened in its threads.
     pub held: String,
     #[serde(flatten)]

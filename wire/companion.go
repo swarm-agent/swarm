@@ -11,6 +11,7 @@ type Counts struct {
 type Now struct {
 	Seq     int64   `json:"seq"`            // follow from here
 	Session Session `json:"session"`        // the companion itself
+	Name    string  `json:"name"`           // as the person calls it: see CompanionName
 	Follows bool    `json:"follows"`        // it uses the model of the setting "orchestrator"
 	Held    string  `json:"held,omitempty"` // why it is not told now what happened in its threads
 	Counts

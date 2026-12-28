@@ -77,6 +77,15 @@ func (c *Core) undo(t *Tx) error {
 			return err
 		}
 	}
+	name := unnamed
+	if v, ok := set[wire.CompanionName]; ok {
+		if err := json.Unmarshal([]byte(v), &name); err != nil {
+			return err
+		}
+	}
+	if _, err := t.exec("update sessions set title=? where kind='companion'", name); err != nil {
+		return err
+	}
 	if err := c.returnGoals(t); err != nil {
 		return err
 	}

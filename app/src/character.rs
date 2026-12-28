@@ -138,6 +138,7 @@ impl App {
     pub fn character_changed(&mut self, cx: &mut Context<Self>) {
         self.send_character(cx);
         self.wear_kept(cx);
+        self.fill_name(cx);
         if matches!(self.page, Page::Character | Page::Settings) {
             self.draw_stills(cx);
         }
@@ -347,6 +348,7 @@ impl App {
         if page == Page::Character {
             self.character.fields = Some(Fields::new(self.theme, cx));
             self.fill_fields(cx);
+            self.fill_name(cx);
         }
         self.page = page;
         if matches!(page, Page::Character | Page::Settings) {

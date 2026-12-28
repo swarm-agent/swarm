@@ -316,6 +316,9 @@ const (
 // checks of commands use.
 const InUse = "provider"
 
+// CompanionName is the setting with the name of the companion, one text. The title of its session is always the same.
+const CompanionName = "companion_name"
+
 type Setting struct {
 	Key   string          `json:"key"`
 	Value json.RawMessage `json:"value"`

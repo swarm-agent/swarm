@@ -4,10 +4,11 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Bounds, Context, Div, Empty, Entity, FontWeight, MouseButton, Pixels, SharedString, Size, Stateful, canvas, div, img, px, relative, rgb};
+use gpui::{AnyElement, Bounds, Context, Div, Empty, Entity, FontWeight, MouseButton, Pixels, SharedString, Size, Stateful, Window, canvas, div, img, px, relative, rgb};
 
 use super::Page;
 use crate::app::{App, Send};
+use crate::companion::NAMED;
 use crate::design::{self, BODIES, Design, EYES, FINISHES, HANDS, HEADWEAR, READY};
 use crate::kit::*;
 use crate::text_input::TextInput;
@@ -18,7 +19,9 @@ const COLORS: [[u32; 8]; 2] = [[0xe8263c, 0xff7a59, 0xffb300, 0x1fbf6b, 0x19c8a6
 
 /// What the person can write or pull there.
 pub struct Fields {
-    pub name: Entity<TextInput>,
+    /// What the companion is called, which is no part of the character, and the name that was there last.
+    name: Entity<TextInput>,
+    named: String,
     pub describe: Entity<TextInput>,
     colors: [Entity<TextInput>; 2],
     /// Where the sliders are on the screen.
@@ -33,20 +36,14 @@ const COLOR_KEYS: [&str; 2] = ["color", "light"];
 
 impl Fields {
     pub fn new(t: Theme, cx: &mut Context<App>) -> Fields {
+        let name = cx.new(|cx| TextInput::new("Its name", t.input(), cx).one_line().at_most(NAMED));
         let mut field = |hint: &'static str, line: bool| {
             cx.new(|cx| {
                 let f = TextInput::new(hint, t.input(), cx);
                 if line { f.one_line() } else { f }
             })
         };
-        let fields = Fields { name: field("Its name", true), describe: field("a grumpy cactus with a small hat", false), colors: [field("#2f7bff", true), field("#a8f0ff", true)], energy: Default::default(), glow: Default::default() };
-        cx.observe(&fields.name, |a, f, cx| {
-            let name = f.read(cx).text().trim().to_string();
-            if a.character.fields.is_some() && a.character_now().is_some_and(|d| d.name != name) {
-                a.change_character("name", &name, true, cx);
-            }
-        })
-        .detach();
+        let fields = Fields { name, named: String::new(), describe: field("a grumpy cactus with a small hat", false), colors: [field("#2f7bff", true), field("#a8f0ff", true)], energy: Default::default(), glow: Default::default() };
         for (key, field) in COLOR_KEYS.into_iter().zip(&fields.colors) {
             cx.observe(field, move |a, f, cx| {
                 let text = f.read(cx).text().trim().to_lowercase();
@@ -81,12 +78,40 @@ impl App {
     /// The fields say what is worn now.
     pub fn fill_fields(&mut self, cx: &mut Context<Self>) {
         let (Some(d), Some(f)) = (self.character_now(), &self.character.fields) else { return };
-        for (field, text) in [(&f.name, d.name), (&f.colors[0], hex(d.color)), (&f.colors[1], hex(d.light))] {
+        for (field, text) in [(&f.colors[0], hex(d.color)), (&f.colors[1], hex(d.light))] {
             field.update(cx, |f, cx| {
                 if f.text().trim() != text {
                     f.set_text(text, cx);
                 }
             });
+        }
+    }
+
+    /// The name in its field is that of the companion, also after another client changed it. What is half written stays
+    /// until then.
+    pub fn fill_name(&mut self, cx: &mut Context<Self>) {
+        let name = self.character_on(cx).read(cx).world().companion_name();
+        if let Some(f) = self.character.fields.as_mut().filter(|f| f.named != name) {
+            f.named = name.clone();
+            f.name.update(cx, |f, cx| f.set_text(name, cx));
+        }
+    }
+
+    /// The person did not press Enter, so the old one stays.
+    fn leave_name(&mut self, cx: &mut Context<Self>) {
+        if let Some(f) = self.character.fields.as_mut() {
+            f.named.clear();
+        }
+        self.fill_name(cx);
+    }
+
+    fn keep_name_there(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(f) = &self.character.fields else { return };
+        let name = f.name.read(cx).text();
+        let on = self.character_on(cx);
+        if self.call_companion_so(&on, &name, cx) {
+            self.leave_name(cx);
+            window.focus(&self.focus);
         }
     }
 
@@ -157,9 +182,17 @@ impl App {
 
     fn character_name(&self, side: f32, can: bool, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        match self.character.fields.as_ref().filter(|_| can) {
-            Some(f) => self.character_field(&f.name).w(px(side)).text_size(px(16.)).key_context("Composer").on_action(cx.listener(|a, _: &Send, _, cx| a.keep_character_now(cx))),
-            None => div().text_center().text_size(px(16.)).text_color(t.text).child(self.character_now().map_or(String::new(), |d| d.name)),
+        let on = self.character_on(cx);
+        let w = on.read(cx).world();
+        match self.character.fields.as_ref().filter(|_| can && w.names) {
+            Some(f) => self
+                .character_field(&f.name)
+                .w(px(side))
+                .text_size(px(16.))
+                .key_context("Composer")
+                .on_action(cx.listener(|a, _: &Send, window, cx| a.keep_name_there(window, cx)))
+                .on_mouse_down_out(cx.listener(|a, _, _, cx| a.leave_name(cx))),
+            None => div().text_center().text_size(px(16.)).text_color(t.text).child(w.companion_name()),
         }
     }
 
@@ -196,6 +229,7 @@ impl App {
             wrap().children(list.iter().enumerate().map(|(i, v)| self.choice((key, i), label(v), is as usize == i).on_click(cx.listener(move |a, _, _, cx| a.change_character(key, v, false, cx)))))
         };
         let own = now.shape.body == 4;
+        let called = self.character_on(cx).read(cx).world().companion_called();
         // A shape of its own is no body to choose: it is only there while the character has it.
         let bodies = BODIES[..4].iter().enumerate().map(|(i, v)| {
             let name = if *v == "swarm" { "Cubes".into() } else { label(v) };
@@ -219,9 +253,9 @@ impl App {
                 part("Character", col().gap(px(4.)).child(self.slider("energy", "Energy", &f.energy, now.energy, cx)).child(self.slider("glow", "Glow", &f.glow, now.glow, cx)))
             }))
             .children(self.character.fields.as_ref().map(|f| {
-                let ask = link(&t, "describe", "Ask your companion").text_color(t.accent).on_click(cx.listener(|a, _, window, cx| a.describe_character(window, cx)));
+                let ask = link(&t, "describe", format!("Ask {called}")).text_color(t.accent).on_click(cx.listener(|a, _, window, cx| a.describe_character(window, cx)));
                 let field = self.character_field(&f.describe).w_full().key_context("Composer").on_action(cx.listener(|a, _: &Send, window, cx| a.describe_character(window, cx)));
-                part("Describe one", col().gap(px(6.)).child(small(&t, "It goes to your companion as a message, and your conversation opens.")).child(field).child(row().ml(px(-8.)).child(ask)))
+                part("Describe one", col().gap(px(6.)).child(small(&t, format!("It goes to {called} as a message, and your conversation opens."))).child(field).child(row().ml(px(-8.)).child(ask)))
             }))
     }
 

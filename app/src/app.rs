@@ -420,7 +420,9 @@ impl Render for App {
                 }
             }))
             .on_action(cx.listener(|a, _: &Back, window, cx| {
-                if a.menu != Menu::Closed {
+                if a.companion.naming.is_some() {
+                    a.end_naming(window, cx);
+                } else if a.menu != Menu::Closed {
                     a.close_menu(window, cx);
                 } else if a.keying.is_some() {
                     a.close_key(window, cx);

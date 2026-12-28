@@ -53,7 +53,7 @@ fn ended(text: &str) -> Option<(&str, End)> {
 }
 
 /// Swarm tells the companion what happened in its threads, in words for it. This is what of it a person needs.
-fn happened(text: &str) -> Vec<String> {
+fn happened(text: &str, companion: &str) -> Vec<String> {
     let line = |l: &str| {
         let (title, how) = l.strip_prefix("- The thread ")?.split_once(", \"")?.1.split_once("\", ")?;
         let how = match how {
@@ -61,7 +61,7 @@ fn happened(text: &str) -> Vec<String> {
             h if h.starts_with("has failed") => "has failed",
             h if h.starts_with("waits") => "waits for you",
             h if h.starts_with("is the person's") => "is yours now",
-            h if h.starts_with("is yours again") => "is the companion's again",
+            h if h.starts_with("is yours again") => return Some(format!("“{}” is {companion}'s again", title.replace("\\\"", "\""))),
             _ => "takes longer than was meant",
         };
         Some(format!("“{}” {how}", title.replace("\\\"", "\"")))
@@ -200,6 +200,7 @@ impl App {
         let mut show = None;
         let mut stopped = 0; // many can be stopped at once, and that is one line
         let hidden = s.hidden();
+        let called = s.world().companion_called();
         for (i, m) in s.messages.iter().enumerate().filter(|(_, m)| !hidden.contains(&m.n)) {
             // What was said while this is being written comes after it.
             while let Some(l) = lives.next_if(|l| l.step < m.step) {
@@ -212,7 +213,7 @@ impl App {
                         parts.push((Part::Whose, self.whose_line(x, cx).into_any_element()));
                     }
                 }
-                "companion" => parts.push((Part::Message(m.n), self.from_companion(&m.text))),
+                "companion" => parts.push((Part::Message(m.n), self.from_companion(&m.text, cx))),
                 "update" if matches!(ended(&m.text), Some((_, End::Stopped))) => {
                     stopped += 1;
                     let next = s.messages.get(i + 1).is_some_and(|m| m.role == "update" && matches!(ended(&m.text), Some((_, End::Stopped))));
@@ -222,7 +223,7 @@ impl App {
                         stopped = 0;
                     }
                 }
-                "update" if !happened(&m.text).is_empty() => parts.push((Part::Message(m.n), col().gap(px(4.)).children(happened(&m.text).into_iter().map(|l| small_words(&t, l))).into_any_element())),
+                "update" if !happened(&m.text, &called).is_empty() => parts.push((Part::Message(m.n), col().gap(px(4.)).children(happened(&m.text, &called).into_iter().map(|l| small_words(&t, l))).into_any_element())),
                 "update" => parts.push((Part::Message(m.n), match ended(&m.text) {
                     Some((title, End::Done)) => done_line(&t, format!("Finished: {title}")).into_any_element(),
                     Some((title, End::Waits)) => small_words(&t, format!("Finished, but not in yet: {title}")).into_any_element(),

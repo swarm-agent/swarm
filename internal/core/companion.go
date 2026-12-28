@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"swarm/internal/provider"
 	"swarm/wire"
@@ -36,7 +37,11 @@ const (
 	mostSaid     = 5
 	mostAlone    = 5
 	mostTogether = 60 // minutes for a thread with its tasks, if nobody says another number
+	mostNamed    = 20 // letters of its name
 )
+
+// unnamed is what the companion is called until the person gives it a name.
+const unnamed = "Companion"
 
 // talks says whether the person has a conversation with this kind of session.
 func talks(kind string) bool { return kind == wire.Chat || kind == wire.Companion }
@@ -48,13 +53,61 @@ func (t *Tx) makeCompanion() (id string, err error) {
 		return id, err
 	}
 	id = newID("s")
-	if err := t.newSession(wire.Session{ID: id, Kind: wire.Companion, Title: "Companion"}, "", ""); err != nil {
+	if err := t.newSession(wire.Session{ID: id, Kind: wire.Companion, Title: unnamed}, "", ""); err != nil {
 		return "", err
 	}
 	if _, err := t.exec("update sessions set follows=1 where id=?", id); err != nil {
 		return "", err
 	}
 	return id, t.follow()
+}
+
+// plainName is a name for the companion as it is kept, or says what is wrong with it.
+func plainName(name string) (string, error) {
+	name = strings.Join(strings.Fields(name), " ")
+	if !strings.ContainsFunc(name, func(r rune) bool {
+		return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsSymbol(r) || unicode.IsPunct(r)
+	}) {
+		return "", refuse("the companion needs a name that can be seen")
+	}
+	if n := utf8.RuneCountInString(name); n > mostNamed {
+		return "", refuse("the name of the companion is too long: %d letters, and %d is the most", n, mostNamed)
+	}
+	// These turn the words around it the other way. What is no UTF-8 arrives as utf8.RuneError.
+	if strings.ContainsFunc(name, func(r rune) bool {
+		return r == utf8.RuneError || unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)
+	}) {
+		return "", refuse("the name of the companion is only letters, and this has something else in it")
+	}
+	return name, noSecret(name)
+}
+
+// Name calls the companion something else, for every client. The person does it with the setting, and the companion with
+// its tool when they say so.
+func (c *Core) Name(ctx context.Context, name string) (string, error) {
+	name, err := plainName(name)
+	if err != nil {
+		return "", err
+	}
+	b, err := json.Marshal(name)
+	if err != nil {
+		return "", err
+	}
+	return name, c.write(ctx, nil, func(t *Tx) error { return t.setting(wire.Setting{Key: wire.CompanionName, Value: b}) })
+}
+
+// named gives its session the name in the setting, so that clients get it like any title.
+func (t *Tx) named(value []byte) error {
+	name := unnamed
+	if err := json.Unmarshal(value, &name); err != nil {
+		return err
+	}
+	id, err := t.companion()
+	if err != nil || id == "" {
+		return err
+	}
+	_, err = t.change(id, func(s *sessionRow) error { s.Title = name; return nil })
+	return err
 }
 
 func (t *Tx) companion() (id string, err error) {
@@ -469,7 +522,7 @@ func (c *Core) Now(ctx context.Context) (o wire.Now, err error) {
 			return err
 		}
 		s.spend(t.now)
-		o.Session, o.Follows = s.Session, s.follows
+		o.Session, o.Name, o.Follows = s.Session, s.Title, s.follows
 		if o.Counts, err = t.counts(); err == nil {
 			o.Held, err = t.held(s)
 		}

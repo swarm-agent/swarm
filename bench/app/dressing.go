@@ -126,11 +126,34 @@ func (p *person) altersCharacter() {
 		fail("a slider that was pulled left %d before, and not 2", n)
 	}
 
-	p.click(itsName)
-	p.key("ctrl+a")
-	p.write("Rudi")
+	// Its name is no part of the character. Without Enter the old one stays.
+	was = p.kept().Worn.Text
+	name := image.Rect(itsName.X-160, itsName.Y-12, itsName.X+160, itsName.Y+12)
+	p.still2("the page")
+	old := p.look()
+	types := func(text string) {
+		p.click(itsName)
+		p.key("ctrl+a")
+		p.write(text)
+	}
+	types("Bob")
+	p.click(image.Pt(stage.Min.X+10, stage.Min.Y+10))
+	p.as("the name that was not kept is still there", name, old)
+	if p.called() != "Companion" {
+		fail("a click elsewhere made the name %q", p.called())
+	}
+	left := p.look()
+	types("Rudi")
 	p.key("Return")
-	p.wears("the name", func(d wire.Design) bool { return d.Name == "Rudi" })
+	p.until("the companion did not get its name", func() bool { return p.called() == "Rudi" })
+	p.changes("the name at the left", nameLeft, left)
+	mine := p.look()
+	p.set(wire.CompanionName, "Zoe from elsewhere")
+	p.changes("the name from another client in the field", name, mine)
+	p.set(wire.CompanionName, "Rudi")
+	if time.Sleep(4 * time.Second); p.kept().Worn.Text != was { // what is written is kept after three
+		fail("a new name changed the character: %s", p.kept().Worn.Text)
+	}
 	p.modelPicture("character, changed, graphite")
 }
 
@@ -140,7 +163,7 @@ func (p *person) pastesCharacter() {
 	p.xdo("mousemove", "900", "300", "click", "--repeat", "40", "--delay", "10", "4")
 	time.Sleep(300 * time.Millisecond)
 	p.click(ready(1))
-	p.wears("Ember", func(d wire.Design) bool { return d.Name == "Ember" })
+	p.wears("Ember", func(d wire.Design) bool { return d.Text == looks("ember") })
 	p.red("Ember")
 	p.click(pasteIt)
 	p.wears("what was pasted", func(d wire.Design) bool { return d.Text == was.Text && d.ID == was.ID })

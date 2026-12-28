@@ -111,6 +111,7 @@ var accompanied = []doing{
 	{"new thread", (*person).newThread},
 	{"command waits for an OK", (*person).asks},
 	{"the companion", (*person).companion},
+	{"what the companion is called", (*person).callsIt},
 	{"the companion has it done", (*person).wholePath},
 	{"goals", (*person).keepsGoals},
 	{"a thread of a goal is taken over", (*person).takesOver},

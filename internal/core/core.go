@@ -619,6 +619,14 @@ func (c *Core) stop(ctx context.Context, session string, why error, may func(*Tx
 }
 
 func (c *Core) SetSetting(ctx context.Context, s wire.Setting) error {
+	if s.Key == wire.CompanionName {
+		var name string
+		if err := json.Unmarshal(s.Value, &name); err != nil {
+			return refuse("the setting %q cannot have this value: %v", s.Key, err)
+		}
+		_, err := c.Name(ctx, name)
+		return err
+	}
 	if err := c.checkSetting(ctx, s); err != nil {
 		return err
 	}
@@ -765,8 +773,14 @@ func (t *Tx) setting(s wire.Setting) error {
 	}
 	t.set = append(t.set, s)
 	t.rouse = t.rouse || s.Key == Pause
-	if err := t.event(wire.Event{Setting: &s}); err != nil || s.Key != "orchestrator" && s.Key != wire.InUse {
+	if err := t.event(wire.Event{Setting: &s}); err != nil {
 		return err
+	}
+	if s.Key == wire.CompanionName {
+		return t.named(s.Value)
+	}
+	if s.Key != "orchestrator" && s.Key != wire.InUse {
+		return nil
 	}
 	return t.follow()
 }

@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Corner, Div, Entity, Focusable, FontWeight, MouseButton, MouseDownEvent, Pixels, Stateful, UniformListScrollHandle, Window, anchored, deferred, div, point, px, uniform_list};
+use gpui::{AnyElement, Context, Corner, Div, ElementId, Entity, Focusable, FontWeight, MouseButton, MouseDownEvent, Pixels, SharedString, Stateful, UniformListScrollHandle, Window, anchored, deferred, div, point, px, uniform_list};
 
 use super::Menu;
 use super::parts::Tip;
@@ -179,7 +179,7 @@ impl App {
         // In a line of its own a button is as wide as its words.
         let one = |b: Stateful<Div>| if narrow { row().w_full().min_w_0().child(b).into_any_element() } else { b.into_any_element() };
         if matches!(target, ModelFor::Companion(_)) {
-            return bar.child(one(self.model_button("Companion", target, false, cx)));
+            return bar.child(one(self.model_button(s.world().companion_name(), target, false, cx)));
         }
         if matches!(target, ModelFor::Agent(_)) {
             return bar.child(one(self.model_button("Agent", target, width >= px(500.), cx)));
@@ -189,23 +189,24 @@ impl App {
         bar.child(one(self.model_button("Orchestrator", target, false, cx))).when(warn, |d| d.child(one(self.model_button("Agents", next, false, cx))))
     }
 
-    fn model_button(&self, role: &'static str, target: ModelFor, show_role: bool, cx: &Context<Self>) -> Stateful<Div> {
+    fn model_button(&self, role: impl Into<SharedString>, target: ModelFor, show_role: bool, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
+        let role: SharedString = role.into();
         let on = self.swarm.clone();
         let s = on.read(cx);
         let (mut label, lost) = s.model_label(&target);
         // The button of a thread opened the list for agents too.
         let open = self.picking.as_ref().is_some_and(|p| p.on == on && (p.target == target || matches!(target, ModelFor::Lead(_)) && p.target == ModelFor::NextAgents(s.open.clone())));
-        let tip = vec![role.into(), label.clone().into()];
+        let tip = vec![role.clone(), label.clone().into()];
         if matches!(target, ModelFor::NextAgents(_)) {
             label = "Agents not ready".into();
         }
         let arrow = if open { "▴" } else { "▾" };
-        let [a, b, c] = [&label, arrow, role].map(|text| wide(&t, 13., text, cx));
+        let [a, b, c] = [&label, arrow, &role].map(|text| wide(&t, 13., text, cx));
         let all = a + b + px(5. + 2. * 6.) + if show_role { c + px(5.) } else { px(0.) };
         let (to, choose) = (on.clone(), target.clone());
         row()
-            .id(role)
+            .id(ElementId::Name(role.clone()))
             // Both get the same room, and what one does not need goes to the other.
             .flex_1()
             .min_w_0()

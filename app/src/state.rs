@@ -709,8 +709,8 @@ impl Swarm {
     }
 
     fn companion(&mut self, now: Option<Now>, cx: &mut Context<Self>) {
-        let Some(Now { session, held, counts }) = now else { return };
-        (self.world.counts, self.world.held) = (counts, held);
+        let Some(Now { session, name, held, counts }) = now else { return };
+        (self.world.counts, self.world.held, self.world.names) = (counts, held, name.is_some());
         self.turn = Turn::NONE;
         if session.runs() {
             // Who began this turn is in its last messages.
@@ -940,6 +940,21 @@ impl Swarm {
             Err(why) if s.is_up() => s.problem = why,
             Err(_) => {}
         });
+    }
+
+    /// Calls the companion something else, here at once and with the stream in every client.
+    pub fn name_companion(&mut self, name: String, cx: &mut Context<Self>) {
+        let Some(x) = self.world.sessions.iter_mut().find(|x| x.is_companion()) else { return };
+        let old = std::mem::replace(&mut x.title, name.clone());
+        self.ask(cx, move |api| api.set("companion_name", json!(name)), move |s, got, _| {
+            if let Err(why) = got {
+                if let Some(x) = s.world.sessions.iter_mut().find(|x| x.is_companion()) {
+                    x.title = old;
+                }
+                s.problem = why;
+            }
+        });
+        cx.notify();
     }
 
     /// Shows the runs of an automation, or hides them if they are shown.

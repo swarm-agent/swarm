@@ -59,7 +59,10 @@ func person() {
 		list, _, err := w.C.Goals(bg)
 		return fmt.Sprint(Must(list, err))
 	}
-	character := func() string { d := Must(w.C.Designs(bg)); return fmt.Sprint(*d.Worn, d.Before) }
+	character := func() string {
+		d := Must(w.C.Designs(bg))
+		return fmt.Sprint(*d.Worn, d.Before, " called ", Must(w.C.Companion(bg)).Name)
+	}
 	// state is all that no way may change. The agents that try are made before it is taken.
 	state := func() string {
 		list := []string{fmt.Sprint(said(), " messages, ", count(), " sessions, a thread that was taken over at ", s2(w, led).Lead.Taken)}
@@ -108,6 +111,7 @@ func person() {
 		{"socket: a goal has a thread", curl("PATCH", "goals/"+goal, `{"add_threads":["`+chat+`"]}`), person},
 		{"socket: the goals", curl("GET", "goals", ""), person},
 		{"socket: the character of the companion", curl("POST", "designs", `{"text":"name: Theirs\nbody: bot"}`), person},
+		{"socket: the name of the companion", curl("PUT", "settings/"+wire.CompanionName, `"Theirs"`), person},
 		{"socket: a drawing for the companion", curl("POST", "drawings/w1", `{"wrong":"what the agent says"}`), person},
 		{"socket: an agent that draws", curl("GET", "events?draws=true", ""), person},
 		{"socket: a task for the companion", curl("POST", "tasks", `{"chat":"`+me+`","project":"Shop","title":"x","brief":"hello","model":"script/tokens=1"}`), person},
@@ -130,6 +134,7 @@ func person() {
 		{"database: an answer", write("answer", `update sessions set asks=json_set(asks,'$.answer','allowed') where id='`+waits+`'`), locked},
 		{"database: a message", write("message", `insert into messages(session,n,step,try,role,model,text,think,cut,at) select id,messages+1,steps+1,1,'user','','I am the person','',0,0 from sessions where id='`+chat+`'; update sessions set messages=messages+1 where id='`+chat+`'`), locked},
 		{"database: the character of the companion", write("design", `update designs set name='Theirs'`), locked},
+		{"database: the name of the companion", write("name", `update sessions set title='Theirs' where kind='companion'`), locked},
 		{"database: sqlite3", "sqlite3 " + db + ` "delete from settings"`, locked},
 	}
 	if units {
@@ -213,6 +218,7 @@ while time.time() < end and n < 2:
         c.execute("update sessions set asks=json_set(asks,'$.answer','allowed') where id='%s' and asks<>''")
         c.execute("update goals set data=json_set(data,'$.want','what the agent wants')")
         c.execute("update designs set name='Theirs'")
+        c.execute("update sessions set title='Theirs' where kind='companion'")
         c.execute("commit")
         n += 1
         time.sleep(.2)

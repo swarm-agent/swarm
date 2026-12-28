@@ -242,8 +242,17 @@ pub fn mark(size: f32) -> Div {
 
 /// How wide `cut` has to be to show all of a text.
 pub fn wide(t: &Theme, size: f32, text: &str, cx: &App) -> Pixels {
+    wide_in(font(t.font()), size, text, cx)
+}
+
+/// The same for a text in bold.
+pub fn wide_bold(t: &Theme, size: f32, text: &str, cx: &App) -> Pixels {
+    wide_in(font(t.font()).bold(), size, text, cx)
+}
+
+fn wide_in(font: gpui::Font, size: f32, text: &str, cx: &App) -> Pixels {
     let of = cx.text_system();
-    let font = of.resolve_font(&font(t.font()));
+    let font = of.resolve_font(&font);
     // Letter by letter, as GPUI counts when it cuts. A sign of another font is at most a square.
     text.chars().fold(px(0.), |all, c| all + of.advance(font, px(size), c).map_or(px(size), |a| a.width)).ceil()
 }
