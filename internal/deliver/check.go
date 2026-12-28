@@ -63,8 +63,12 @@ func (j *job) check(ctx context.Context, there string) (time.Duration, error) {
 	if err != nil {
 		return 0, err
 	}
-	a, err := j.try(ctx, there)
-	done()
+	defer done()
+	err = j.note(ctx, nil, func(p *core.Delivery) { p.State, p.Commit, p.Why = wire.DeliverChecks, j.tip, "" })
+	if err != nil {
+		return 0, err
+	}
+	a, err := j.try(ctx, j.tip, there)
 	if err != nil {
 		return 0, err
 	}
@@ -73,6 +77,15 @@ func (j *job) check(ctx context.Context, there string) (time.Duration, error) {
 
 // judge saves what came out.
 func (j *job) judge(ctx context.Context, a answer) (time.Duration, error) {
+	if j.p.Search != nil {
+		if err := j.note(ctx, nil, func(p *core.Delivery) {
+			if p.Search != nil {
+				p.Search.Turn = true
+			}
+		}); err != nil {
+			return 0, err
+		}
+	}
 	switch a.kind {
 	case good:
 		return 0, j.note(ctx, nil, func(p *core.Delivery) {
@@ -102,36 +115,29 @@ func (j *job) judge(ctx context.Context, a answer) (time.Duration, error) {
 
 // failed notes a commit that is not good. What is done about it is in mend.go.
 func (j *job) failed(ctx context.Context, a answer) error {
-	work, by := "", ""
-	if from := j.p.Checked; j.p.Failed == 0 && from != "" && j.repo.Holds(ctx, j.tip, from) {
-		list, err := j.repo.Arrivals(ctx, from, j.tip)
+	first, work, by := j.p.First, j.p.Broke, j.p.BrokeBy
+	if j.p.Failed == 0 && (first == "" || !j.repo.Holds(ctx, j.tip, first)) {
+		first, work, by = j.tip, "", ""
+		list, err := j.between(ctx, first)
 		if err != nil {
 			return err
 		}
-		if len(list) == 1 { // the last one was good without it, so this work broke it
-			if by, err = j.core.Made(ctx, list[0].Commit, list[0].Title); err != nil {
+		if len(list) == 1 { // its task can put in more until the repairs are over
+			if work, by, err = j.breaks(ctx, list[0]); err != nil {
 				return err
-			}
-			if by != "" {
-				work = list[0].Commit
 			}
 		}
 	}
 	return j.note(ctx, nil, func(p *core.Delivery) {
-		if p.Failed++; p.Failed == 1 {
-			p.Broke, p.BrokeBy = work, by
-		}
+		p.Failed++
+		p.First, p.Broke, p.BrokeBy = first, work, by
 		p.State, p.Why, p.Said, p.Settled, p.Cause = wire.DeliverBad, a.why, a.said, j.tip, a.why
 		p.Tries, p.Tried, p.Again = 0, "", 0
 	})
 }
 
-// try runs the check command once, in a new folder. An error is about Swarm itself, or ctx ended.
-func (j *job) try(ctx context.Context, there string) (a answer, err error) {
-	err = j.note(ctx, nil, func(p *core.Delivery) { p.State, p.Commit, p.Why = wire.DeliverChecks, j.tip, "" })
-	if err != nil {
-		return a, err
-	}
+// try runs the check command once on a commit, in a new folder. An error is about Swarm itself, or ctx ended.
+func (j *job) try(ctx context.Context, commit, there string) (a answer, err error) {
 	place := filepath.Join(j.dir, j.p.Project)
 	defer repo.Delete(place)
 	dir, tmp, says := filepath.Join(place, filepath.Base(j.repo.Root)), filepath.Join(place, "tmp"), filepath.Join(place, "not-checked")
@@ -146,7 +152,7 @@ func (j *job) try(ctx context.Context, there string) (a answer, err error) {
 	}
 	err = os.MkdirAll(tmp, 0o700)
 	if err == nil {
-		err = j.repo.Place(ctx, j.runner, dir, j.p.From, j.tip, j.to, there)
+		err = j.repo.Place(ctx, j.runner, dir, j.p.From, commit, j.to, there)
 	}
 	if ctx.Err() != nil {
 		return a, context.Cause(ctx)

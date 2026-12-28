@@ -22,7 +22,8 @@ app's settings under **Projects** or with
 What you leave out stays as it was. Each Swarm has its own setting, so turn it on in one computer only for
 the same branch. While it is off everywhere, there is no process, no folder and no request to the network.
 
-`internal/deliver` does it: `step.go` decides what comes next, `check.go` finds out whether a commit is good, `mend.go` has a bad one repaired.
+`internal/deliver` does it: `step.go` decides what comes next, `check.go` finds out whether a commit is good, `mend.go` has a bad one repaired,
+`search.go` finds the one that broke it.
 `internal/repo/remote.go` is all that talks to a remote.
 
 ## What happens
@@ -71,9 +72,20 @@ to no chat, and neither you nor a chat has anything to do. `internal/deliver/men
   copy again. Its chat finds a line but does not start to work, and you get one notification. After the third time for the same
   task its agent does not go on by itself.
 
-**Which work broke it** is known only if it was the only new commit since the last one that the check found good, and a task made it. Nothing is guessed. If several
-pieces were new at once, or the commit is yours, nothing is taken out. The same goes if it cannot be undone cleanly, because newer work changed
-the same lines, or if it is a merge of what the remote has. Then you get one notification, nothing is pushed, and Swarm goes on with the next
+**Which work broke it** is clear if it was the only new commit since the last one that the check found good. If several were new, Swarm
+searches once both repairs did not help: it runs the check on the commit in the middle, then in the middle of the half that is left, until a bad
+commit stands right on a good one. That takes 2 checks for 4 commits and 5 for 32. Only that work is taken out, all other stays.
+
+- **The newest commit goes on being checked.** The search and the newest commit take turns at the one check, so a newer commit waits for one
+  check of the search at most, and for those of other projects as always. If it is good, it is pushed and the search is over.
+- **A commit between without an answer is not called bad.** It is tried three times, as above. After that, or if it is out of time, the search
+  ends without an answer.
+- **It finds one.** If two pieces of work broke the check, each for itself, it takes out one of them. If the check is still bad then, two repairs
+  begin again, but Swarm does not search a second time before a commit was good.
+
+**Nothing is guessed.** Nothing is taken out if the search came to no answer, if no commit was found good before, or if the commit that was found is yours, or
+its task has put in more work since. The same goes if it cannot be undone cleanly, because newer work changed the same lines, or if it is a merge of what the
+remote has. Then you get one notification, with the commit if one was found, nothing is pushed, and Swarm goes on with the next
 commit: if that is bad too, two repairs begin again. **Try again** in the app, or `swarm deliver on`, does the same at once.
 
 If files that you have not committed are in the way of taking it out, you get a notification, and Swarm tries again every 30 seconds.
@@ -116,6 +128,7 @@ is made again. An update by [dev mode](dev.md) does not wait for either. **Stop 
 
 A repair is saved together with the note that it began, so there is never a second one for the same, and it goes on like every task.
 The commit that takes work out is noted before the branch moves; the next Swarm looks whether it is there, and only then gives the work back, once.
+Each answer of a search is saved too, so the search goes on from there, and only the check that was cut off is made again.
 
 ## Who can change it
 
@@ -137,6 +150,6 @@ If that matters, protect the branch on the server, and use a key that can write 
 
 - It delivers one branch to one branch for a project, and opens no pull requests.
 - It does not take back what was pushed.
-- It checks the newest commit, not each one. What is pushed was checked; commits below it may have been bad.
+- It checks the newest commit, and others only to find the one that broke it. What is pushed was checked; commits below it may have been bad.
 - If somebody moves the branch of the remote back, the next good commit brings all of it there again.
 - On a Mac, Swarm cannot tell whose command wants to change the setting.

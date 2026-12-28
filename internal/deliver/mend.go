@@ -13,7 +13,7 @@ import (
 )
 
 // A commit that is not good is repaired by a task, one at a time for a project. If it is still not good
-// with the second one, the work that broke it is taken out again. Meanwhile step goes on
+// with the second one, the work that broke it is taken out again; search.go finds it among several. Meanwhile step goes on
 // with newer commits. All that is decided here goes by what is saved, so it is the same after a kill.
 
 const (
@@ -131,6 +131,28 @@ func (j *job) repair(ctx context.Context, last wire.Session, repaired []string) 
 // that is, or others built on it, it stays.
 func (j *job) undo(ctx context.Context, repaired []string) (time.Duration, error) {
 	why := "it is not known which work broke it"
+	if j.p.Broke == "" {
+		list, err := j.between(ctx, j.p.First)
+		if err != nil {
+			return 0, err
+		}
+		switch s := j.p.Search; {
+		case s != nil && s.Unclear != "":
+			why = "the search for the work that broke it came to no answer: " + s.Unclear
+		case len(list) > 1:
+			return j.look(ctx, list)
+		case len(list) == 1:
+			work, by, err := j.breaks(ctx, list[0])
+			if err != nil {
+				return 0, err
+			}
+			if why = fmt.Sprintf("%.9s, which broke it, is the work of no task, or its task put in more since, so it stays", list[0].Commit); work != "" {
+				if err := j.note(ctx, nil, func(p *core.Delivery) { p.Broke, p.BrokeBy = work, by }); err != nil {
+					return 0, err
+				}
+			}
+		}
+	}
 	if j.p.Broke != "" {
 		works := append([]string{j.p.Broke}, repaired...)
 		slices.Reverse(works)
@@ -158,6 +180,7 @@ func (j *job) undo(ctx context.Context, repaired []string) (time.Duration, error
 	return lookEvery, j.note(ctx, news, func(p *core.Delivery) {
 		p.Why = p.Cause + ". Two repairs did not help, and " + why
 		p.Repair, p.Repairs, p.Repaired, p.Halted, p.GaveUp = "", 0, repaired, false, j.tip
+		p.Search = nil
 	})
 }
 

@@ -54,6 +54,11 @@ func (d *Deliverer) step(ctx context.Context, p core.Delivery) (time.Duration, e
 			return 0, err
 		}
 	}
+	if p.Undo == nil && p.Search != nil && p.Search.Turn {
+		if wait, did, err := j.goOn(ctx); did || err != nil {
+			return wait, err
+		}
+	}
 	if p.Undo != nil || j.tip == p.Settled && (p.State == wire.DeliverBad || p.State == stopped) {
 		if err := d.core.May(ctx); err != nil {
 			return 0, err
@@ -63,10 +68,17 @@ func (d *Deliverer) step(ctx context.Context, p core.Delivery) (time.Duration, e
 		}
 		return j.mend(ctx)
 	}
+	left := time.Until(time.UnixMilli(p.Again))
+	waits := left > 0 && (p.Tried == "" || p.Tried == j.tip)
+	if j.tip == p.Settled || waits {
+		if wait, did, err := j.goOn(ctx); did || err != nil {
+			return wait, err
+		}
+	}
 	if j.tip == p.Settled {
 		return lookEvery, nil
 	}
-	if left := time.Until(time.UnixMilli(p.Again)); left > 0 && (p.Tried == "" || p.Tried == j.tip) {
+	if waits {
 		return min(left, lookEvery), nil
 	}
 	if p.Key != "" {

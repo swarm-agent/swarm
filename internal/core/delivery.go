@@ -34,9 +34,11 @@ type Delivery struct {
 // Mending is what is known of commits that are not good, since the last one that was; see
 // mend.go in package deliver.
 type Mending struct {
-	Checked  string         `json:"checked,omitempty"`  // the last commit that was good
+	Checked  string         `json:"checked,omitempty"`  // the last commit that was good, as far as a search found out
+	First    string         `json:"first,omitempty"`    // the first one after it that was not, as far as a search found out
+	Search   *Search        `json:"search,omitempty"`   // for the work that broke it, between these two
 	Cause    string         `json:"cause,omitempty"`    // how the last check ended that was not good
-	Broke    string         `json:"broke,omitempty"`    // the work that broke it, if it was the only new one then
+	Broke    string         `json:"broke,omitempty"`    // the work that broke it, if that is known
 	BrokeBy  string         `json:"broke_by,omitempty"` // its task
 	Repair   string         `json:"repair,omitempty"`   // the task that repairs now, or did last
 	Repairs  int            `json:"repairs,omitempty"`  // how many began, up to the one in Repair
@@ -50,6 +52,14 @@ type Mending struct {
 // Calm is for when a commit is good, or is on the remote. A repair that still works stays the only one.
 func (m *Mending) Calm() {
 	*m = Mending{Checked: m.Checked, Repair: m.Repair, Back: m.Back}
+}
+
+// Search is for the first bad one of several commits. What it found out is in Checked and First.
+type Search struct {
+	Turn    bool   `json:"turn,omitempty"`    // the newest commit had its check, so the next one is of a commit between
+	Tries   int    `json:"tries,omitempty"`   // how often the check of the same one came to no answer
+	Again   int64  `json:"again,omitempty"`   // not before then
+	Unclear string `json:"unclear,omitempty"` // why it came to no end
 }
 
 // Undo is a commit that takes out work.
@@ -136,7 +146,7 @@ func (c *Core) SetDelivery(ctx context.Context, project string, set func(*Delive
 			}
 		}
 		// Who sets it again without a change only wants it to go on.
-		d.Settled, d.Seen, d.Tried, d.Told, d.GaveUp, d.Before = "", "", "", "", "", nil
+		d.Settled, d.Seen, d.Tried, d.Told, d.GaveUp, d.Before, d.Search = "", "", "", "", "", nil, nil
 		if d.Check != was.Check || d.Folder != was.Folder || d.From != was.From { // what was good says nothing now
 			d.Mending = Mending{Repair: d.Repair, Undo: d.Undo, Back: d.Back}
 		}

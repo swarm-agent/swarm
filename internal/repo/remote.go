@@ -179,6 +179,12 @@ func (r Repo) Has(ctx context.Context, commit string) bool {
 // Holds says whether a commit is the other one, or came after it.
 func (r Repo) Holds(ctx context.Context, all, one string) bool { return r.holds(ctx, all, one) }
 
+// Follows says whether a commit was made right on top of the other one.
+func (r Repo) Follows(ctx context.Context, commit, before string) bool {
+	at, err := r.commit(ctx, commit+"^")
+	return err == nil && at == before
+}
+
 // Push puts exactly this commit on the branch of a remote, if that only goes forward. It is
 // the only thing that Swarm does in a repository of the person with their hooks on.
 func (r Repo) Push(ctx context.Context, f *run.Runner, to Remote, commit string) error {
