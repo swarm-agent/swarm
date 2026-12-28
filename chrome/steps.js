@@ -244,10 +244,11 @@ async function travel(job) {
   else if (needs.length) await person(job, { kind: 'step', ...item });
   still(job);
   // Only now, as already the question for a name goes out to others.
-  if (!t.pc && !back) {
-    const here = await leads(url);
+  if (!back) {
+    await leads(url);
     still(job);
-    if (here) throw new No(away(here));
+    const here = barred(t, url);
+    if (here) await reach(job, here, { text: url, tab: tab?.id });
   }
   last[t.key] = `opens ${back ? 'the page before' : new URL(url).host}`;
   if (opens) {
