@@ -15,6 +15,7 @@ import (
 
 	"swarm/internal/afar"
 	"swarm/internal/core"
+	"swarm/internal/mcp"
 	"swarm/internal/permit"
 	"swarm/internal/provider"
 	"swarm/internal/tools"
@@ -23,15 +24,16 @@ import (
 
 // Desk is where all chats work.
 type Desk struct {
-	pc  pc
-	far *afar.Far
+	pc      pc
+	far     *afar.Far
+	servers *mcp.Servers
 }
 
 // New makes the desk. home is the folder below which the person keeps projects, and far what the companion sees of
-// other computers.
-func New(home string, far *afar.Far) (*Desk, error) {
+// other computers. servers have tools for threads.
+func New(home string, far *afar.Far, servers *mcp.Servers) (*Desk, error) {
 	p, err := newPC(home)
-	return &Desk{p, far}, err
+	return &Desk{p, far, servers}, err
 }
 
 // all is everything the Orchestrator can do.
@@ -52,6 +54,7 @@ type bench struct {
 	files  *core.Shelf
 	chat   wire.Session
 	can    []tools.Tool[*bench]
+	use    *mcp.Use // nil for the companion
 	system string
 	afield bool // the call that runs had something from another computer
 }
@@ -60,6 +63,9 @@ func (d *Desk) Open(ctx context.Context, c *core.Core, chat wire.Session) (core.
 	b := &bench{Desk: d, pc: d.pc, core: c, files: c.Shelf(chat.ID), chat: chat, can: all}
 	if chat.Kind == wire.Companion {
 		b.can = companionTools
+	} else {
+		b.use = mcp.NewUse(d.servers)
+		b.can = append(all[:len(all):len(all)], mcp.Offer[*bench](b.use)...)
 	}
 	b.pc.elsewhere = func(ctx context.Context) (folders []string) {
 		list, _ := c.Projects(ctx) // without them, less can be read
@@ -104,8 +110,15 @@ func (b *bench) Branch() string         { return "" }
 func (b *bench) System() string         { return b.system }
 func (b *bench) Tools() []provider.Tool { return tools.Offer(b.can) }
 
-// Judged is never needed: these tools change only what Swarm itself keeps, and files with all their versions.
-func (b *bench) Judged(provider.Call) (permit.Command, bool) { return permit.Command{}, false }
+// Judged is only needed for tools of MCP servers: the others change only what Swarm itself keeps, and files with all their versions.
+func (b *bench) Judged(ctx context.Context, call provider.Call) (permit.Command, bool) {
+	if b.use == nil {
+		return permit.Command{}, false
+	}
+	cmd, ok := b.use.Judged(ctx, call)
+	cmd.Title = b.chat.Title
+	return cmd, ok
+}
 
 func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
 	b.afield = false

@@ -50,6 +50,7 @@ type Core struct {
 	desk      Desk
 	judge     *permit.Judge
 	steps     *permit.Judge // of what is done in the person's Chrome
+	calls     *permit.Judge // of tools of MCP servers
 	chromes   chromes       // see browser.go
 	place     string
 	tell      func(title, text string) // shows the person something outside the app
@@ -118,9 +119,9 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	if held {
 		c.held = make(chan struct{})
 	}
-	c.judge, c.steps = c.newJudge(permit.NewJudge), c.newJudge(permit.NewStepJudge)
+	c.judge, c.steps, c.calls = c.newJudge(permit.NewJudge), c.newJudge(permit.NewStepJudge), c.newJudge(permit.NewCallJudge)
 	c.chromes = chromes{on: map[string]*Chrome{}, steps: map[string]*browserStep{}, tabs: map[string]int64{}, sites: map[string]string{}, change: make(chan struct{})}
-	c.judge.Home = dir
+	c.judge.Home, c.calls.Home = dir, dir
 	c.hub = hub{c: c, subs: map[*Sub]struct{}{}, drawings: map[string]drawing{}, lives: map[string]*Live{}}
 	if c.hub.head, err = head(r); err != nil {
 		wdb.Close()
@@ -213,6 +214,7 @@ func (c *Core) Close() {
 	c.hub.closeAll()
 	c.judge.Close()
 	c.steps.Close()
+	c.calls.Close()
 	c.shelf.close()
 	close(c.quit)
 	<-c.written
@@ -747,6 +749,7 @@ func (c *Core) SetSetting(ctx context.Context, s wire.Setting) error {
 	if s.Key == "checks" || s.Key == "tasks" || s.Key == wire.InUse {
 		c.judge.Forget()
 		c.steps.Forget()
+		c.calls.Forget()
 	}
 	return err
 }

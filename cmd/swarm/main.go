@@ -225,6 +225,7 @@ func daemon(dir, home string, scripted, notify bool, standIn string, playedVoice
 		return err
 	}
 	defer tooling.Close()
+	shop.Servers = tooling
 	far, err := holder.Open(holder.Options{File: servers(dir)})
 	if err != nil {
 		return err
@@ -232,7 +233,7 @@ func daemon(dir, home string, scripted, notify bool, standIn string, playedVoice
 	defer far.Close()
 	seen := afar.Watch(far)
 	defer seen.Close()
-	desk, err := orchestrator.New(home, seen)
+	desk, err := orchestrator.New(home, seen, tooling)
 	if err != nil {
 		return err
 	}

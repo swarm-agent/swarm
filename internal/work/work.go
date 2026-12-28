@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"swarm/internal/core"
+	"swarm/internal/mcp"
 	"swarm/internal/repo"
 	"swarm/internal/run"
 	"swarm/internal/tools"
@@ -33,6 +34,8 @@ type Workshop struct {
 	dir    string
 	runner *run.Runner
 	turns  *turns
+
+	Servers *mcp.Servers // whose tools agents can use; set before the first Open
 
 	mu    sync.Mutex
 	full  []*bench      // copies with every file on the disk, or soon, the last used at the end
@@ -95,6 +98,8 @@ func (w *Workshop) Open(ctx context.Context, job core.Job) (core.Bench, error) {
 	if job.Into != "" {
 		b.tools = tools.Lands
 	}
+	b.use = mcp.NewUse(w.Servers)
+	b.tools = append(b.tools[:len(b.tools):len(b.tools)], mcp.Offer[tools.Place](b.use)...)
 	if b.copy, err = r.Open(ctx, w.runner, filepath.Join(w.dir, "copies", job.Session), branch(job), job.Base); err != nil {
 		return nil, fmt.Errorf("make a copy of %s: %w", r.Root, err)
 	}

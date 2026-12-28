@@ -322,7 +322,8 @@ type Call struct {
 	Pictures []Picture `json:"pictures,omitempty"`
 }
 
-// Ask is a command that is risky, so the person decides.
+// Ask is a command that is risky, so the person decides. It can also be a tool of an MCP server: then Command says in
+// words which server, which tool and with what.
 type Ask struct {
 	Call    string `json:"call"` // its ID
 	Command string `json:"command"`

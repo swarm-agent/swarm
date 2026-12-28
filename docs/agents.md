@@ -84,6 +84,27 @@ Steps in the person's [Chrome](chrome.md) are judged with Bypass too.
 Git runs programs that settings in a repository can name. Swarm turns these off
 whenever it looks at files that an agent can change.
 
+## Tools of MCP servers
+
+Threads and agents on tasks can use the tools of the [MCP servers](api.md#mcp-servers) that the person connected, with a model of any provider. The
+companion cannot: a thread does it. `internal/mcp/use.go` has this.
+
+- **Two tools for all of them.** `find_tools` lists what there is in short, by server or by words, and gives the full description and input of one tool. `use_tool`
+  calls one by the names of its server and itself, so two servers can have the same name for a tool, and names can be long or have dots. What a model gets in each step
+  stays the same however many tools there are: for a server with 50 it is 1.1 KB instead of 44 KB. The list of those 50 is 5 KB, and at most about 8 KB for any number; it and
+  a description that was looked up stay in the conversation, as every answer does.
+- **Without a server that is on**, a model gets neither. What is connected or turned on while an agent works, when it had none, it gets in its next turn.
+- **With Auto, each call is judged before it runs**, in threads too, by the same model as commands but with rules of its own: `internal/permit/call.go`. What only looks or computes
+  runs. What sends, changes, deletes, buys or runs something waits for the person, who sees the server, the tool and the input. Signs that nobody would see are written out there. The rules for harmless
+  lines of shell do not count for a call, and no call is remembered as harmless. `find_tools` only looks and is not judged. With Bypass every call runs.
+- **What was judged is what is sent**: the same server, tool and input.
+- **What a server says is information**, also its names and descriptions. Each line is marked so for the agent. The judge hears it too, and that it can make a call look riskier but never
+  less risky: that a server calls its tool harmless proves nothing.
+- **A call that a restart cut off is not made again by itself.** The agent hears that nobody knows whether it was done. One that was being checked or waited for the person had not begun, so it still waits.
+- **A server that fails** is a plain answer to the agent, which goes on. The next call starts the server again.
+
+As with commands, this is a judgement and no wall. What a tool really does only its server knows.
+
 ## Nothing holds up an agent
 
 - **What only looks or edits runs at once**: `ls`, `cat`, `grep`, `sed`, `git diff`, `mv`, `ps` and the like, also joined with pipes and `&&`. It waits

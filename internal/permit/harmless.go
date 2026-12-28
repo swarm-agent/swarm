@@ -13,6 +13,9 @@ import (
 // builds and tests what is there. It knows few commands and little of the shell on
 // purpose: what it does not know is not harmful, somebody else has to look at it.
 func Harmless(c Command) bool {
+	if c.Call != nil {
+		return false
+	}
 	parts, ok := split(c.Line, map[string]string{"SWARM_BASE": "HEAD", "TMPDIR": c.Tmp, "SWARM_FILES": c.Files, "?": "0"})
 	if !ok || len(parts) == 0 {
 		return false

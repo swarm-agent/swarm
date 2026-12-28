@@ -63,9 +63,9 @@ type Bench interface {
 	Branch() string // where the work goes
 	System() string // what the agent has to know about the place
 	Tools() []provider.Tool
-	// Judged gives the command that a call would run, if it is one that can do harm
-	// outside of the place.
-	Judged(call provider.Call) (permit.Command, bool)
+	// Judged gives the command that a call would run, or its use of a tool of an MCP server, if it is one that can do
+	// harm outside of the place. It comes before each Run.
+	Judged(ctx context.Context, call provider.Call) (permit.Command, bool)
 	// Setup gives what makes the place ready, if that can begin now beside the agent. It
 	// does so once. Whoever finds that it may run calls Begin, from any goroutine.
 	Setup() (permit.Command, bool)

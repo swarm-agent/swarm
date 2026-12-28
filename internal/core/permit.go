@@ -15,6 +15,7 @@ import (
 // Commands of agents run as the person. With the setting "permissions" on Auto, one that
 // is clearly harmless runs at once, a model looks at the others for a moment, and what it
 // finds risky waits until the person says yes or no. With Bypass nothing is looked at.
+// The same goes for calls of tools of MCP servers, in threads too.
 
 const hangUpAfter = 5 * time.Minute // an agent that waits longer gives up its connection to the model
 
@@ -36,7 +37,7 @@ const (
 	checked = "checked" // it is being checked, so it has not begun
 )
 
-const notAllowed = "The person did not allow this command. Do not do the same in another way. Go on without it if you can. Otherwise end, and say what you need and why."
+const notAllowed = "The person did not allow this. Do not do the same in another way. Go on without it if you can. Otherwise end, and say what you need and why."
 
 // bill is what questions about commands have used and is not saved yet.
 type bill []func(*Tx) error
@@ -67,7 +68,7 @@ func (c *Core) light(ctx context.Context) (wire.Agent, error) {
 	return a, err
 }
 
-// newJudge makes the judge of commands, or that of steps in the person's Chrome.
+// newJudge makes the judge of commands, of steps in the person's Chrome, or of tools of MCP servers.
 func (c *Core) newJudge(of func(func(string) (provider.Chat, string, error)) *permit.Judge) *permit.Judge {
 	return of(func(system string) (provider.Chat, string, error) {
 		ctx := context.Background()
@@ -97,7 +98,10 @@ func (c *Core) bypass(ctx context.Context) (bool, error) {
 // permitted says whether a call can run. If it cannot, no says why, for the agent. idle is
 // called when the answer takes long. When ctx ends it says no with no reason.
 func (c *Core) permitted(ctx context.Context, id string, call provider.Call, bench Bench, idle func()) (yes bool, no string, owes bill, err error) {
-	cmd, ok := bench.Judged(call)
+	cmd, ok := bench.Judged(ctx, call)
+	if ctx.Err() != nil {
+		return false, "", nil, nil
+	}
 	s, err := c.session(ctx, id)
 	if err != nil {
 		return false, "", nil, err
@@ -215,11 +219,15 @@ func (c *Core) prepare(ctx context.Context, id string, bench Bench) {
 
 // look judges a command. If the model has no room now, it waits like the agent itself.
 func (c *Core) look(ctx context.Context, s *sessionRow, cmd permit.Command, idle func()) (risk permit.Risk, owes bill, err error) {
+	judge := c.judge
+	if cmd.Call != nil {
+		judge = c.calls
+	}
 	for rests := 0; ; rests++ {
 		if free, err := c.bypass(ctx); err != nil || free {
 			return permit.Risk{}, owes, err
 		}
-		risk, asked, failed := c.judge.Look(ctx, cmd)
+		risk, asked, failed := judge.Look(ctx, cmd)
 		if asked.Reply.Usage != (provider.Usage{}) {
 			owes = append(owes, func(t *Tx) error { return t.countBeside(s.ID, c.place, "check", asked) })
 		}

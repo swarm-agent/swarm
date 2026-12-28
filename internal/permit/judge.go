@@ -54,11 +54,18 @@ type Asked struct {
 
 // Look judges a command. An error means that the model could not be asked.
 func (j *Judge) Look(ctx context.Context, c Command) (Risk, Asked, error) {
-	if len(c.Line) > mostLine {
-		return Risk{true, fmt.Sprintf("it is %d KB long, too much to check", len(c.Line)>>10)}, Asked{}, nil
+	size := len(c.Line)
+	if c.Call != nil {
+		size = max(size, len(c.Call.Input))
+	}
+	if size > mostLine {
+		return Risk{true, fmt.Sprintf("it is %d KB long, too much to check", size>>10)}, Asked{}, nil
 	}
 	if c.keys(j.Home) {
 		return Risk{true, "it could read the keys of your AI services"}, Asked{}, nil
+	}
+	if c.Call != nil {
+		return j.judge(ctx, c.Call.question(c.Title))
 	}
 	key := c.Copy + "\x00" + c.Line
 	j.mu.Lock()

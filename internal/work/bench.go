@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"swarm/internal/core"
+	"swarm/internal/mcp"
 	"swarm/internal/permit"
 	"swarm/internal/provider"
 	"swarm/internal/repo"
@@ -29,6 +30,7 @@ type bench struct {
 	system string
 	env    *wire.Environment // nil without one
 	tools  []tools.Tool[tools.Place]
+	use    *mcp.Use
 	job    core.Job
 	waits  func(bool) // is told when the agent waits for a command that has not begun, and when that is over
 
@@ -45,8 +47,12 @@ func (b *bench) Branch() string         { return b.copy.Branch }
 func (b *bench) System() string         { return b.system }
 func (b *bench) Tools() []provider.Tool { return tools.Offer(b.tools) }
 
-// Judged gives the command of a call, with the setup if that begins because of it.
-func (b *bench) Judged(call provider.Call) (permit.Command, bool) {
+// Judged gives the command of a call, with the setup if that begins because of it, or the use of a tool of an MCP server.
+func (b *bench) Judged(ctx context.Context, call provider.Call) (permit.Command, bool) {
+	if cmd, ok := b.use.Judged(ctx, call); ok {
+		cmd.Title = b.title
+		return cmd, true
+	}
 	line, _, ok := tools.Line(call)
 	if !ok {
 		return permit.Command{}, false
@@ -71,7 +77,7 @@ func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
 	return r
 }
 
-func (b *bench) Repeats(call provider.Call) bool { return tools.Looks(call) }
+func (b *bench) Repeats(call provider.Call) bool { return tools.Looks(call) || mcp.Looks(call) }
 
 func (b *bench) Unfinished() bool {
 	was := b.unfinished
