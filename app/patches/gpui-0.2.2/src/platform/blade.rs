@@ -1,6 +1,7 @@
 #[cfg(target_os = "macos")]
 mod apple_compat;
 mod blade_atlas;
+mod avatar_check;
 mod blade_avatar;
 mod blade_context;
 mod blade_renderer;

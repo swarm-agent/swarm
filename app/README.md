@@ -468,7 +468,7 @@ every second sentence of its answer is that one, whole or without its first two 
 
 ## The avatar
 
-The companion has a body that moves. So far there is one, Pip. `src/companion.rs` places him and is the one place that says his state and how loud each voice is; `cargo run --release --example avatar` shows him alone.
+The companion has a body that moves. The app only shows Pip so far; there are eleven more, and nobody can choose one yet. `src/companion.rs` places him and is the one place that says his state and how loud each voice is; `cargo run --release --example avatar` shows him alone.
 
 - `src/avatar.rs` has the nine states, and how it glides from one to the next. A place for it is a view of its own in a box of a fixed size:
   `cx.new(|_| Avatar::new(color_behind_it, false))`. His light ends round and softly before the edge of that box, whatever its size, so nothing of the box is to be seen. `is(state, agents, cx)` says what it does and how many cubes go
@@ -477,7 +477,11 @@ The companion has a body that moves. So far there is one, Pip. `src/companion.rs
 - Each picture puts the whole window on the screen again. In the real one, 1180 by 800 on software graphics, the small Pip took 47 % of one core while he
   only stood there with 12 pictures a second. So a small one now only moves to blink, and that is not to be told from one that sleeps, about 3 %.
   Without a graphics card a small one also gets only 4 pictures a second while something lasts, such as work.
-- A thread beside the one that draws makes the pipeline, when the first avatar has a place. Until then that place is empty, and the app goes on.
+- A character is one text, see [docs/avatar.md](../docs/avatar.md); those of Swarm are in `src/looks`. `src/design.rs` reads it. `Avatar::wear(text, cx)` puts it on: a thread beside the one that draws checks it and makes the pipeline,
+  until then the character before stays, and the answer says why if it does. `design::pictures(text, side, ground)` gives its nine states as a PNG.
+  `avatar_check.rs` beside `avatar.wgsl` reads the shape before any graphics see it, and `blade_avatar.rs` tries it on a device of its own.
+- `cargo run --release --example designs` gives Pip 22 bad designs, such as an endless loop, a binding and what is far too slow. Each was refused with its reason, and Pip stayed. The slowest answer took 2.7 seconds, and the window never waited longer than 29 ms; alone it was 16.
+- With `-- times` it says how long a picture takes. On software graphics with 8 very busy cores that was 0.6 to 1.3 ms at 40 dots and 12 to 32 at 260, Pip being the slowest.
 - It moves without any view being built again, but the window is put on the screen anew. Its picture is drawn again only when it has changed, not when something else moves.
 - About 30 pictures a second while it does something, 12 when a large one is idle or while nobody speaks, a few for each blink of a small idle one, none asleep, in a hidden window or without a place. The graphics are tried
   first with a small picture, and get fewer if drawing would take them more than a quarter of the time.
@@ -582,6 +586,8 @@ environment for agents that work on Swarm has
 | `src/avatar.rs` | the avatar of the companion: its states and how it moves |
 | `src/companion.rs` | the companion: its line, its conversation, its state and how loud each voice is |
 | `examples/over` | measures `src/ears.rs`, `src/over.rs` and `src/reel.rs`; not part of the app |
+| `src/design.rs`, `src/looks` | reads a character, has it checked and made, and draws pictures of it; the twelve of Swarm |
+| `examples/designs.rs` | tries bad designs, measures the characters and makes pictures of them; not part of the app |
 | `examples/avatar.rs` | shows `src/avatar.rs` in all states, and measures it; not part of the app |
 | `examples/echo.rs`, `examples/own.rs` | measure `src/echo.rs` and `src/own.rs`; not part of the app |
 | `patches` | GPUI 0.2.2 and two libraries of it, with a small fix each, and in GPUI the drawing of the avatar; see `Cargo.toml` |

@@ -41,7 +41,10 @@ fn check_wgsl_shaders() {
         let shader_path = PathBuf::from(format!("./src/platform/blade/{name}.wgsl"));
         println!("cargo:rerun-if-changed={}", &shader_path.display());
 
-        let shader_source = std::fs::read_to_string(&shader_path).unwrap();
+        let shader_source = std::fs::read_to_string(&shader_path).unwrap()
+            // What every character adds to avatar.wgsl.
+            .replace("//NUMBERS", "const BODY = 3; const FINISH = 0; const EYES = 0; const HEADWEAR = 0; const BLOCKS = true; const TOP = 1.0; const FACE = vec3<f32>(1.0); const FACE_KIND = 0;")
+            .replace("//SHAPE", "fn shape(q: vec3<f32>) -> f32 { return 1.0; }");
 
         match naga::front::wgsl::parse_str(&shader_source) {
             Ok(_) => {

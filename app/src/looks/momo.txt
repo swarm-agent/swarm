@@ -1,0 +1,10 @@
+name: Momo
+color: #ff4f9a
+light: #ffc4a3
+body: drop
+finish: jelly
+eyes: big
+headwear: cat ears
+hands: round
+energy: 1
+glow: 0.6

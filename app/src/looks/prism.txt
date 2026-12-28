@@ -1,0 +1,10 @@
+name: Prism
+color: #7a5cff
+light: #5df2ff
+body: drop
+finish: hologram
+eyes: tall
+headwear: halo
+hands: round
+energy: 1
+glow: 0.6

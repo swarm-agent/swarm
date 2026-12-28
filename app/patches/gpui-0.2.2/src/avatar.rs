@@ -3,9 +3,10 @@
 
 use crate::{Bounds, ContentMask, Corners, DrawOrder, Pixels, Primitive, ScaledPixels, Window};
 use std::{
-    cell::Cell,
+    any::Any,
+    cell::{Cell, RefCell},
     rc::Rc,
-    sync::atomic::{AtomicU32, Ordering},
+    sync::{Arc, OnceLock},
     time::Duration,
 };
 
@@ -78,20 +79,114 @@ impl Default for AvatarPicture {
     }
 }
 
+/// What makes one character different from another, beside the numbers of its picture.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AvatarShape {
+    /// One of those that avatar.wgsl has: drop, bot, flame, swarm. 4 is `code`.
+    pub body: u8,
+    /// WGSL, with `fn shape(q: vec3<f32>) -> f32`. Whatever stands here is checked before it is drawn.
+    pub code: String,
+    /// Glossy, metal, jelly, clay, hologram.
+    pub finish: u8,
+    /// Tall, big, pixel, visor, one eye.
+    pub eyes: u8,
+    /// Nothing, ears of a cat, horns, antenna, halo, headphones, crown.
+    pub headwear: u8,
+    /// Its hands are blocks, not balls.
+    pub blocks: bool,
+    /// Where the headwear sits.
+    pub top: f32,
+    /// Where the face is, x and y, and how large.
+    pub face: [f32; 3],
+    /// Painted, glowing, behind a visor.
+    pub face_kind: u8,
+}
+
+/// A character that the graphics can draw. A copy is the same one.
+#[derive(Clone)]
+pub struct AvatarLook(pub(crate) Arc<Look>);
+
+pub(crate) struct Look {
+    pub took: Duration,
+    pub reach: f32,
+    /// Only who made it knows what this is.
+    #[allow(dead_code)] // not every platform draws it
+    pub made: Box<dyn Any + Send + Sync>,
+}
+
+impl AvatarLook {
+    /// So long the graphics take for 100 by 100 dots.
+    pub fn took(&self) -> Duration {
+        self.0.took
+    }
+
+    /// How far from its middle it goes, without hands. The body of Pip is 1.
+    pub fn reach(&self) -> f32 {
+        self.0.reach
+    }
+}
+
+/// Whoever can draw avatars here.
+pub(crate) trait AvatarMaker: Send + Sync {
+    fn make(&self, shape: &AvatarShape, known: Option<f32>) -> Result<AvatarLook, String>;
+    fn pictures(&self, shape: &AvatarShape, pictures: &[AvatarPicture]) -> Result<Vec<(Duration, Vec<u8>)>, String>;
+}
+
+static MAKER: OnceLock<Box<dyn AvatarMaker>> = OnceLock::new();
+
+#[allow(dead_code)] // not every platform draws it
+pub(crate) fn set_avatar_maker(maker: impl AvatarMaker + 'static) {
+    let _ = MAKER.set(Box::new(maker));
+}
+
+/// So much room on the stack a thread needs that calls one of the two below: a shape can be long.
+pub const AVATAR_STACK: usize = 64 << 20;
+
+/// Lets the graphics get ready for this one. That can take seconds, so call it from a thread of its own. First the
+/// shape is checked, and tried on a device of its own, where it can do no harm; if anything is wrong with it, the error
+/// says what, for whoever made it. Only for a shape that belongs to the program `known` says its reach, and it is not tried.
+pub fn make_avatar(shape: &AvatarShape, known: Option<f32>) -> Result<AvatarLook, String> {
+    MAKER.get().ok_or(NOBODY)?.make(shape, known)
+}
+
+/// Draws these on no screen: for each how long it took and the dots, 4 bytes from red to alpha, line by line. It checks and tries the shape
+/// first, as [`make_avatar`] does, and takes as long.
+pub fn avatar_pictures(shape: &AvatarShape, pictures: &[AvatarPicture]) -> Result<Vec<(Duration, Vec<u8>)>, String> {
+    MAKER.get().ok_or(NOBODY)?.pictures(shape, pictures)
+}
+
+const NOBODY: &str = "Nothing here can draw it.";
+
+#[derive(Default)]
+struct Shown {
+    picture: Cell<AvatarPicture>,
+    look: RefCell<Option<AvatarLook>>,
+}
+
 /// The picture that is on the screen. Who holds it can change it and then ask only for
 /// [`Window::present_again`]: no view is built for that.
 #[derive(Clone, Default)]
-pub struct AvatarHandle(Rc<Cell<AvatarPicture>>);
+pub struct AvatarHandle(Rc<Shown>);
 
 impl AvatarHandle {
     /// From the next picture of the window on.
     pub fn set(&self, picture: AvatarPicture) {
-        self.0.set(picture);
+        self.0.picture.set(picture);
     }
 
     /// As it was set last.
     pub fn get(&self) -> AvatarPicture {
-        self.0.get()
+        self.0.picture.get()
+    }
+
+    /// From the next picture on it is this character. Before the first one its place is empty.
+    pub fn wear(&self, look: AvatarLook) {
+        self.0.look.replace(Some(look));
+    }
+
+    #[allow(dead_code)] // not every platform draws it
+    pub(crate) fn look(&self) -> Option<AvatarLook> {
+        self.0.look.borrow().clone()
     }
 
     /// Whether the window has a place for it now.
@@ -120,39 +215,6 @@ impl From<PaintAvatar> for Primitive {
     fn from(avatar: PaintAvatar) -> Self {
         Primitive::Avatar(avatar)
     }
-}
-
-const MAKING: u32 = 0;
-const FAILED: u32 = u32::MAX;
-/// Or how many nanoseconds 100 dots of a picture take.
-static STATE: AtomicU32 = AtomicU32::new(MAKING);
-
-/// Whether the graphics can draw it. The first place for it lets them get ready, beside the thread that
-/// draws; until then the place stays empty.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum AvatarState {
-    /// Not yet.
-    Making,
-    /// Yes, and a picture of 100 by 100 dots takes the graphics so long.
-    Ready(Duration),
-    /// They cannot. The log says why.
-    Failed,
-}
-
-/// See [`AvatarState`].
-pub fn avatar_state() -> AvatarState {
-    match STATE.load(Ordering::Acquire) {
-        MAKING => AvatarState::Making,
-        FAILED => AvatarState::Failed,
-        n => AvatarState::Ready(Duration::from_nanos(n as u64 * 100)),
-    }
-}
-
-/// With how long 100 by 100 dots took, or nothing if it cannot be drawn.
-#[allow(dead_code)] // not every platform draws it
-pub(crate) fn set_avatar_state(took: Option<Duration>) {
-    let n = took.map_or(FAILED, |t| (t.as_nanos() / 100).clamp(1, FAILED as u128 - 1) as u32);
-    STATE.store(n, Ordering::Release);
 }
 
 impl Window {

@@ -1,0 +1,32 @@
+name: Orbi
+about: a planet with rings and a small moon
+color: #ff7a59
+light: #ffd9a8
+body: shape
+finish: clay
+eyes: one eye
+headwear: nothing
+hands: none
+top: 0.95
+face: 0 0.02 0.95 painted
+energy: 1
+glow: 0.6
+shape:
+fn shape(q: vec3<f32>) -> f32 {
+    let ball = length(q) - 0.86 - 0.03 * voice;
+    let xy = rot(-0.34) * q.xy;
+    let yz = rot(0.3) * vec2<f32>(xy.y, q.z);
+    let r = length(vec2<f32>(xy.x, yz.y));
+    let ring = max(max(abs(yz.x) - 0.018, abs(r - 1.42) - 0.27), 0.016 - abs(r - 1.4));
+    let g = time * (0.9 + 1.5 * work);
+    let moon = length(q - vec3<f32>(cos(g) * 1.62, 0.62 + 0.12 * sin(g * 2.0), sin(g) * 1.2)) - 0.15;
+    let d = min(ball, min(ring, moon));
+    front = ball <= d;
+    paint = vec3<f32>(0.8, 0.8, 0.86);
+    if (front) {
+        paint = mix(color, light, 0.5 + 0.45 * sin(q.y * 6.0 + 0.5 * sin(q.x * 3.0 + time * 0.6) + 0.3 * sin(q.z * 5.0)));
+    } else if (ring <= d) {
+        paint = mix(light, color, 0.5 + 0.5 * sin(r * 34.0));
+    }
+    return d * 0.85;
+}

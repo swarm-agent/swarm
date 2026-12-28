@@ -5336,6 +5336,7 @@ dependencies = [
  "earshot",
  "futures",
  "gpui",
+ "image",
  "libc",
  "rten",
  "rten-tensor",

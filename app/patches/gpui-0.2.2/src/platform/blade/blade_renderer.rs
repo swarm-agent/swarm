@@ -421,7 +421,7 @@ impl BladeRenderer {
             instance_belt,
             atlas,
             atlas_sampler,
-            avatars: BladeAvatars::new(context.avatar.clone()),
+            avatars: BladeAvatars::new(),
             #[cfg(target_os = "macos")]
             core_video_texture_cache,
             path_intermediate_texture,

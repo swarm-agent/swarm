@@ -1,0 +1,10 @@
+name: Ember
+color: #ff5a36
+light: #ffd23f
+body: flame
+finish: glossy
+eyes: big
+headwear: nothing
+hands: round
+energy: 1
+glow: 0.6

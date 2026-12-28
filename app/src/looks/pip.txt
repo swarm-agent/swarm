@@ -1,0 +1,10 @@
+name: Pip
+color: #2f7bff
+light: #a8f0ff
+body: swarm
+finish: glossy
+eyes: tall
+headwear: nothing
+hands: blocks
+energy: 1
+glow: 0.6

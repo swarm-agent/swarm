@@ -7,6 +7,9 @@ mod chat;
 mod companion;
 mod computers;
 mod deep;
+// Nobody chooses a character yet, so only Pip is used.
+#[allow(dead_code)]
+mod design;
 mod ears;
 mod echo;
 mod example;

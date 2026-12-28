@@ -6,7 +6,6 @@ use util::ResultExt;
 #[cfg_attr(target_os = "macos", derive(Clone))]
 pub struct BladeContext {
     pub(super) gpu: Arc<gpu::Context>,
-    pub(super) avatar: Arc<super::blade_avatar::AvatarPipeline>,
 }
 
 impl BladeContext {
@@ -33,10 +32,8 @@ impl BladeContext {
             }
             .map_err(|e| anyhow::anyhow!("{e:?}"))?,
         );
-        Ok(Self {
-            gpu,
-            avatar: Default::default(),
-        })
+        crate::set_avatar_maker(super::blade_avatar::BladeAvatarMaker::new(gpu.clone()));
+        Ok(Self { gpu })
     }
 }
 

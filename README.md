@@ -71,6 +71,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `bench/finished` | how often the app is wrong about whether somebody has finished speaking and whether a sound is a voice, and how long that takes, with made speech |
 | `bench/claudecode` | breaks the connection of Claude Code on purpose; free |
 | `docs/api.md` | the API for client authors |
+| `docs/avatar.md` | how to write a character for the companion, and what is checked |
 | `docs/merging.md` | how finished work gets into your branch, and when it does not |
 | `docs/delivering.md` | how checked work gets to a remote, and what an agent could still do |
 | `docs/orchestrator.md` | projects, environments, tasks, automations |

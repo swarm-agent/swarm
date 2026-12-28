@@ -352,6 +352,10 @@ optional = true
 version = "1"
 optional = true
 
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.naga]
+version = "25.0"
+features = ["wgsl-in"]
+
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.calloop]
 version = "0.13.0"
 

@@ -6,19 +6,22 @@
 //!
 //! With `on fdf6e3` at the end it is on that color.
 //!
-//! It prints when the graphics are ready, how long one picture of 100 by 100 dots takes them, and the longest
+//! It prints when the graphics are ready, and the longest
 //! time that the window did not answer until then. Every 5 seconds it prints how much of a processor
 //! it used, with all threads: on software graphics that is the drawing too.
 
 #[allow(dead_code)] // not everything is shown
 #[path = "../src/avatar.rs"]
 mod avatar;
+#[allow(dead_code)]
+#[path = "../src/design.rs"]
+mod design;
 
 use std::time::{Duration, Instant};
 
 use avatar::{Avatar, State};
 use gpui::prelude::*;
-use gpui::{App, Application, AvatarState, Bounds, Entity, Window, WindowBounds, WindowOptions, avatar_state, div, px, rgb, size};
+use gpui::{App, Application, Bounds, Entity, Window, WindowBounds, WindowOptions, div, px, rgb, size};
 
 const STATES: [(&str, State); 9] = [
     ("idle", State::Idle),
@@ -87,9 +90,9 @@ fn main() {
                 cx.background_executor().timer(Duration::from_millis(if ready { 50 } else { 5 })).await;
                 longest = longest.max(last.elapsed());
                 last = Instant::now();
-                if !ready && avatar_state() != AvatarState::Making {
+                if !ready && cx.update(|cx| all[0].0.read(cx).worn().is_some()).unwrap_or(true) {
                     ready = true;
-                    println!("{:?} after {:?}, the window waited at most {longest:?}", avatar_state(), began.elapsed());
+                    println!("ready after {:?}, the window waited at most {longest:?}", began.elapsed());
                 }
                 if gone && began.elapsed() > Duration::from_secs(7) {
                     gone = false;

@@ -23,6 +23,9 @@ earshot = "=1.2.2"
 # For the key from any program. GPUI has it already.
 x11rb = { version = "0.13.2", features = ["xkb"] }
 
+# Writes the pictures of a character; gpui brings it anyway.
+image = { version = "0.25", default-features = false, features = ["png"] }
+
 [dev-dependencies]
 # Reads the clips of bench/finished, and recorded speech for examples/echo.rs.
 claxon = "0.4"

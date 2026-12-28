@@ -1,11 +1,12 @@
 //! Not in GPUI: draws the avatars of src/avatar.rs with avatar.wgsl. Each gets a texture of its own, which is
 //! drawn again only when its picture has changed. Whatever else moves in the window costs it nothing.
 
-use crate::{AvatarPicture, PaintAvatar, set_avatar_state};
+use crate::{AvatarLook, AvatarMaker, AvatarPicture, AvatarShape, Look, PaintAvatar};
 use blade_graphics as gpu;
 use gpu::ShaderData as _;
 use std::{
-    sync::{Arc, OnceLock},
+    panic::{AssertUnwindSafe, catch_unwind},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -24,89 +25,274 @@ struct ShaderAvatarData {
     avatar: AvatarPicture,
 }
 
-/// The pipeline, one for all windows. It takes up to seconds, so a thread of its own makes it.
-#[derive(Default)]
-pub(super) struct AvatarPipeline {
-    begun: OnceLock<()>,
-    made: OnceLock<gpu::RenderPipeline>,
+const ENGINE: &str = include_str!("avatar.wgsl");
+
+/// Makes characters, one after the other. All windows share them.
+pub(super) struct BladeAvatarMaker {
+    gpu: Arc<gpu::Context>,
+    /// How long the first one took that belongs to the program: the others are measured by that.
+    usual: Mutex<Option<Duration>>,
 }
 
-impl AvatarPipeline {
-    fn get(self: &Arc<Self>, gpu: &Arc<gpu::Context>) -> Option<&gpu::RenderPipeline> {
-        self.begun.get_or_init(|| {
-            let (this, gpu) = (self.clone(), gpu.clone());
-            let thread = std::thread::Builder::new().name("avatar".into()).spawn(move || this.make(&gpu));
-            if let Err(err) = thread {
-                log::error!("no thread for the avatar: {err}");
-                set_avatar_state(None);
-            }
-        });
-        self.made.get()
-    }
+/// A stranger's one may take so many times as long, or this long for 100 by 100 dots.
+const SLOWER: u32 = 8;
+const QUICK: Duration = Duration::from_millis(4);
+/// While it is tried: so long a picture of any size may take, and the picture has so many dots at first.
+const PATIENCE: Duration = Duration::from_millis(1500);
+const TINY: u32 = 12;
+/// Farther out it would be cut: the rays look no farther.
+const FAR: f32 = 2.14;
+/// Of 40 by 40 dots.
+const LEAST_SEEN: usize = 40;
 
-    fn make(&self, gpu: &gpu::Context) {
-        if gpu.device_information().is_software_emulated {
-            // Mesa compiles it at the first use, in the one queue where the window would wait behind it. So
-            // this is done on a device of its own, and then found in Mesa's cache.
-            let desc = gpu::ContextDesc { presentation: false, ..Default::default() };
-            if let Ok(own) = unsafe { gpu::Context::init(desc) }
-                && let Some(mut pipeline) = build(&own)
-            {
-                try_out(&own, &pipeline);
-                own.destroy_render_pipeline(&mut pipeline);
-            }
-        }
-        let took = build(gpu).and_then(|pipeline| {
-            let took = try_out(gpu, &pipeline)?;
-            let _ = self.made.set(pipeline);
-            Some(took)
-        });
-        if took.is_none() {
-            log::error!("the avatar cannot be drawn");
-        }
-        set_avatar_state(took);
+struct Pipelines {
+    draw: gpu::RenderPipeline,
+    look: Option<gpu::RenderPipeline>,
+}
+
+struct Made {
+    gpu: Arc<gpu::Context>,
+    pipeline: Option<gpu::RenderPipeline>,
+}
+
+/// Pipelines that nobody wears any more. A frame that is being drawn can still use them.
+static OLD: Mutex<Vec<gpu::RenderPipeline>> = Mutex::new(Vec::new());
+
+impl Drop for Made {
+    fn drop(&mut self) {
+        OLD.lock().unwrap_or_else(|e| e.into_inner()).extend(self.pipeline.take());
     }
 }
 
-fn build(gpu: &gpu::Context) -> Option<gpu::RenderPipeline> {
-    let shader = gpu.try_create_shader(gpu::ShaderDesc { source: include_str!("avatar.wgsl") }).ok()?; // it has said why
+impl BladeAvatarMaker {
+    pub fn new(gpu: Arc<gpu::Context>) -> Self {
+        Self { gpu, usual: Mutex::new(None) }
+    }
+
+    /// On a device of its own: what goes wrong there does not reach the window, and nothing in the window waits for it. Mesa's
+    /// drivers keep what they compiled, so the same is quick on the device of the window afterwards. Gives how far it
+    /// reaches, and these pictures.
+    fn try_out(&self, shape: &AvatarShape, usual: Option<Duration>, pictures: &[AvatarPicture]) -> Result<(f32, Vec<(Duration, Vec<u8>)>), String> {
+        let source = source(shape)?;
+        let own = own_device()?;
+        let run = AssertUnwindSafe(|| {
+            let mut pipelines = build(&own, &source, true).ok_or("The graphics cannot compile it.")?;
+            let good = self.try_drawing(&own, &pipelines, shape, usual, pictures);
+            if !matches!(good, Err(Stopped::Stuck)) {
+                own.destroy_render_pipeline(&mut pipelines.draw);
+                pipelines.look.iter_mut().for_each(|p| own.destroy_render_pipeline(p));
+            }
+            good
+        });
+        match catch_unwind(run) {
+            Ok(Ok(good)) => Ok(good),
+            Ok(Err(Stopped::Bad(why))) => Err(why),
+            // Its device is still busy, or broken, so it is left alone.
+            Ok(Err(Stopped::Stuck)) => {
+                std::mem::forget(own);
+                Err("It is far too slow: the graphics did not end with a small picture of it.".into())
+            }
+            Err(_) => {
+                std::mem::forget(own);
+                Err("The graphics cannot draw it.".into())
+            }
+        }
+    }
+
+    fn try_drawing(&self, own: &gpu::Context, pipelines: &Pipelines, shape: &AvatarShape, usual: Option<Duration>, pictures: &[AvatarPicture]) -> Result<(f32, Vec<(Duration, Vec<u8>)>), Stopped> {
+        let look = pipelines.look.as_ref().ok_or("Nothing looks at it.")?;
+        let mut slowest = Duration::ZERO;
+        for side in [TINY, 40, TRIED] {
+            let picture = AvatarPicture { size: [side as f32; 2], hands: 0., ..Default::default() };
+            // The first use can compile it, which is not what it takes.
+            let took = |times| draw_alone(own, &pipelines.draw, picture, times);
+            let first = if side == TINY { took(1).map(|_| ()).and_then(|_| took(1)) } else { took(1) };
+            let Some((mut one, dots)) = first else {
+                return Err(Stopped::Stuck);
+            };
+            if one > PATIENCE {
+                return Err(Stopped::Bad(format!("It is far too slow: a picture of {side} by {side} dots took {} ms.", one.as_millis())));
+            }
+            if side == 40 && dots.chunks(4).filter(|d| d[3] > 200).count() < LEAST_SEEN {
+                let found = survey(own, look)?;
+                return Err(Stopped::Bad(if found.solid { "Almost nothing of it can be seen: it is too small, or the distance that it gives is wrong." } else { "It is empty: the distance is below 0 nowhere." }.into()));
+            }
+            if side == TRIED {
+                one = one.min(took(4).ok_or(Stopped::Stuck)?.0);
+                slowest = one.mul_f32(10_000. / (side * side) as f32);
+            } else if side == TINY {
+                let found = survey(own, look)?;
+                if found.wrong {
+                    return Err(Stopped::Bad("In some places its distance or its color is not a number. Look for a division by 0, or a root or a logarithm of what is below 0.".into()));
+                }
+            }
+        }
+        if let Some(usual) = usual
+            && slowest > QUICK.max(usual * SLOWER)
+        {
+            let times = slowest.as_secs_f32() / usual.as_secs_f32();
+            return Err(Stopped::Bad(format!("It is too slow: a picture takes {times:.0} times as long as one of Pip, and {SLOWER} times is the most.")));
+        }
+        let found = survey(own, look)?;
+        if shape.body == OWN && found.reach > FAR {
+            return Err(Stopped::Bad(format!("It is too large: it reaches {:.1} from its middle, and {FAR} is the most. A body of about 1 is right.", found.reach)));
+        }
+        let drawn = pictures.iter().map(|p| draw_alone(own, &pipelines.draw, *p, 1)).collect::<Option<Vec<_>>>().ok_or(Stopped::Stuck)?;
+        Ok((found.reach, drawn))
+    }
+}
+
+enum Stopped {
+    Bad(String),
+    Stuck,
+}
+
+impl From<&str> for Stopped {
+    fn from(why: &str) -> Self {
+        Stopped::Bad(why.into())
+    }
+}
+
+impl AvatarMaker for BladeAvatarMaker {
+    fn make(&self, shape: &AvatarShape, known: Option<f32>) -> Result<AvatarLook, String> {
+        let mut usual = self.usual.lock().unwrap_or_else(|e| e.into_inner());
+        let reach = match known {
+            // Mesa's software graphics compile it at the first use, in the one queue where the window would wait
+            // behind it. After this it is in their cache.
+            Some(reach) if self.gpu.device_information().is_software_emulated => self.try_out(shape, None, &[]).map(|_| reach)?,
+            Some(reach) => reach,
+            None => self.try_out(shape, *usual, &[])?.0,
+        };
+        let source = source(shape)?;
+        clear(&self.gpu);
+        let run = AssertUnwindSafe(|| {
+            let pipeline = build(&self.gpu, &source, false)?.draw;
+            let (took, _) = draw_alone(&self.gpu, &pipeline, AvatarPicture { size: [TRIED as f32; 2], ..Default::default() }, 4)?;
+            Some((pipeline, took.mul_f32(10_000. / (TRIED * TRIED) as f32)))
+        });
+        let (pipeline, took) = catch_unwind(run).ok().flatten().ok_or("The graphics cannot draw it.")?;
+        if known.is_some() && usual.is_none() {
+            *usual = Some(took);
+        }
+        let made = Box::new(Made { gpu: self.gpu.clone(), pipeline: Some(pipeline) });
+        Ok(AvatarLook(Arc::new(Look { took, reach, made })))
+    }
+
+    fn pictures(&self, shape: &AvatarShape, pictures: &[AvatarPicture]) -> Result<Vec<(Duration, Vec<u8>)>, String> {
+        let usual = *self.usual.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(self.try_out(shape, usual, pictures)?.1)
+    }
+}
+
+const OWN: u8 = 4;
+
+/// The whole shader. A shape is only in it after it was checked.
+fn source(shape: &AvatarShape) -> Result<String, String> {
+    let [x, y, size] = shape.face;
+    if ![x, y, size, shape.top].iter().all(|n| n.is_finite() && n.abs() < 100.) || size < 0.05 {
+        return Err("The numbers of its face are wrong.".into());
+    }
+    let numbers = format!(
+        "const BODY: i32 = {};\nconst FINISH: i32 = {};\nconst EYES: i32 = {};\nconst HEADWEAR: i32 = {};\nconst BLOCKS: bool = {};\nconst TOP: f32 = {:?};\nconst FACE: vec3<f32> = vec3<f32>({x:?}, {y:?}, {size:?});\nconst FACE_KIND: i32 = {};\n",
+        shape.body, shape.finish, shape.eyes, shape.headwear, shape.blocks, shape.top, shape.face_kind
+    );
+    let engine = ENGINE.replace("//NUMBERS", &numbers);
+    let code = match shape.body {
+        OWN => super::avatar_check::check(&shape.code, &engine, "//SHAPE")?,
+        _ => "fn shape(q: vec3<f32>) -> f32 { return length(q); }".into(),
+    };
+    Ok(engine.replace("//SHAPE", &code))
+}
+
+fn own_device() -> Result<gpu::Context, String> {
+    let desc = gpu::ContextDesc { presentation: false, ..Default::default() };
+    unsafe { gpu::Context::init(desc) }.map_err(|e| format!("The graphics cannot try it: {e:?}"))
+}
+
+fn build(gpu: &gpu::Context, source: &str, looks: bool) -> Option<Pipelines> {
+    let shader = gpu.try_create_shader(gpu::ShaderDesc { source }).ok()?; // the log has why
     shader.check_struct_size::<AvatarPicture>();
-    Some(gpu.create_render_pipeline(gpu::RenderPipelineDesc {
-        name: "avatar",
-        data_layouts: &[&ShaderAvatarData::layout()],
-        vertex: shader.at("vs_avatar"),
-        vertex_fetches: &[],
-        primitive: gpu::PrimitiveState::default(),
-        depth_stencil: None,
-        fragment: Some(shader.at("fs_avatar")),
-        color_targets: &[FORMAT.into()],
-        multisample_state: gpu::MultisampleState::default(),
-    }))
+    let one = |fragment| {
+        gpu.create_render_pipeline(gpu::RenderPipelineDesc {
+            name: "avatar",
+            data_layouts: &[&ShaderAvatarData::layout()],
+            vertex: shader.at("vs_avatar"),
+            vertex_fetches: &[],
+            primitive: gpu::PrimitiveState::default(),
+            depth_stencil: None,
+            fragment: Some(shader.at(fragment)),
+            color_targets: &[FORMAT.into()],
+            multisample_state: gpu::MultisampleState::default(),
+        })
+    };
+    Some(Pipelines { draw: one("fs_avatar"), look: looks.then(|| one("fs_try")) })
 }
 
-/// Some drivers only finish a pipeline when it is used, so it is used here first. Says how long 100 by 100
-/// dots take, or nothing if the graphics did not end.
-fn try_out(gpu: &gpu::Context, pipeline: &gpu::RenderPipeline) -> Option<Duration> {
+struct Found {
+    wrong: bool,
+    solid: bool,
+    reach: f32,
+}
+
+fn survey(gpu: &gpu::Context, look: &gpu::RenderPipeline) -> Result<Found, Stopped> {
+    let plain = AvatarPicture { size: [128., 112.], hands: 0., look: [0.; 4], ..Default::default() };
+    let (_, dots) = draw_alone(gpu, look, plain, 1).ok_or(Stopped::Stuck)?;
+    let most = |n: usize| dots.chunks(4).map(|d| d[n]).max().unwrap_or(0);
+    Ok(Found { wrong: most(0) > 0, solid: most(1) > 0, reach: most(2) as f32 / 255. * 4. })
+}
+
+/// The best time of so many, and what it looks like. Nothing if the graphics do not end; then what they use is left to them.
+fn draw_alone(gpu: &gpu::Context, pipeline: &gpu::RenderPipeline, avatar: AvatarPicture, times: usize) -> Option<(Duration, Vec<u8>)> {
+    let size = avatar.size.map(|n| n as u32);
     let mut encoder = gpu.create_command_encoder(gpu::CommandEncoderDesc { name: "avatar", buffer_count: 1 });
-    let kept = Kept::new(gpu, [TRIED; 2]);
-    let mut best = None;
-    for n in 0..4 {
+    let kept = Kept::new(gpu, size);
+    // Some graphics want the lines of a copy to begin at certain places.
+    let line = (size[0] * 4).next_multiple_of(256);
+    let bytes = (line * size[1]) as usize;
+    let buffer = gpu.create_buffer(gpu::BufferDesc { name: "avatar", size: bytes as u64, memory: gpu::Memory::Shared });
+    let mut best = Duration::MAX;
+    for n in 0..=times {
         encoder.start();
         if n == 0 {
             encoder.init_texture(kept.texture);
         }
-        kept.draw(&mut encoder, pipeline, AvatarPicture { size: [TRIED as f32; 2], ..Default::default() });
+        if n < times {
+            kept.draw(&mut encoder, pipeline, avatar);
+        } else {
+            encoder.transfer("avatar").copy_texture_to_buffer(kept.texture.into(), buffer.into(), line, gpu::Extent { width: size[0], height: size[1], depth: 1 });
+        }
         let began = Instant::now();
         let done = gpu.submit(&mut encoder);
-        if !gpu.wait_for(&done, 20_000) {
-            return None; // what is still in use cannot be given back
+        if !gpu.wait_for(&done, 10_000) {
+            return None;
         }
-        let took = began.elapsed().mul_f32(10_000. / (TRIED * TRIED) as f32);
-        best = Some(best.map_or(took, |b: Duration| b.min(took)));
+        if n < times {
+            best = best.min(began.elapsed());
+        }
     }
+    let all = unsafe { std::slice::from_raw_parts(buffer.data(), bytes) };
+    let dots = all.chunks(line as usize).flat_map(|l| &l[..size[0] as usize * 4]).copied().collect();
+    gpu.destroy_buffer(buffer);
     kept.destroy(gpu);
     gpu.destroy_command_encoder(&mut encoder);
-    best
+    Some((best, dots))
+}
+
+/// Gives back the old pipelines, once all that was asked of the graphics before is done.
+fn clear(gpu: &gpu::Context) {
+    let old = std::mem::take(&mut *OLD.lock().unwrap_or_else(|e| e.into_inner()));
+    if old.is_empty() {
+        return;
+    }
+    let mut encoder = gpu.create_command_encoder(gpu::CommandEncoderDesc { name: "avatar", buffer_count: 1 });
+    encoder.start();
+    let done = gpu.submit(&mut encoder);
+    if gpu.wait_for(&done, 10_000) {
+        for mut pipeline in old {
+            gpu.destroy_render_pipeline(&mut pipeline);
+        }
+        gpu.destroy_command_encoder(&mut encoder);
+    }
 }
 
 /// A picture that was drawn.
@@ -114,7 +300,7 @@ struct Kept {
     texture: gpu::Texture,
     view: gpu::TextureView,
     size: [u32; 2],
-    shows: Option<AvatarPicture>,
+    shows: Option<(AvatarPicture, AvatarLook)>,
 }
 
 impl Kept {
@@ -127,7 +313,7 @@ impl Kept {
             mip_level_count: 1,
             sample_count: 1,
             dimension: gpu::TextureDimension::D2,
-            usage: gpu::TextureUsage::RESOURCE | gpu::TextureUsage::TARGET,
+            usage: gpu::TextureUsage::COPY | gpu::TextureUsage::RESOURCE | gpu::TextureUsage::TARGET,
             external: None,
         });
         let view = gpu.create_texture_view(
@@ -153,13 +339,12 @@ impl Kept {
 
 /// The avatars of one window.
 pub(super) struct BladeAvatars {
-    pipeline: Arc<AvatarPipeline>,
     kept: Vec<Kept>, // in the order of the scene
 }
 
 impl BladeAvatars {
-    pub fn new(pipeline: Arc<AvatarPipeline>) -> Self {
-        Self { pipeline, kept: Vec::new() }
+    pub fn new() -> Self {
+        Self { kept: Vec::new() }
     }
 
     /// Whether `prepare` will give back a texture, which the last frame must not use any more.
@@ -172,10 +357,6 @@ impl BladeAvatars {
         for old in self.kept.drain(avatars.len().min(self.kept.len())..) {
             old.destroy(gpu);
         }
-        if avatars.is_empty() {
-            return;
-        }
-        let Some(pipeline) = self.pipeline.get(gpu) else { return };
         for (i, a) in avatars.iter().enumerate() {
             let size = dots(a);
             if self.kept.get(i).is_none_or(|k| k.size != size) {
@@ -189,16 +370,22 @@ impl BladeAvatars {
             }
             let kept = &mut self.kept[i];
             let picture = AvatarPicture { size: size.map(|n| n as f32), ..a.handle.get() };
-            if kept.shows != Some(picture) {
+            let Some(look) = a.handle.look() else { continue };
+            if kept.shows.as_ref().is_some_and(|(p, l)| *p == picture && Arc::ptr_eq(&l.0, &look.0)) {
+                continue;
+            }
+            // Only the graphics that made a pipeline can use it.
+            let made = look.0.made.downcast_ref::<Made>().filter(|m| Arc::ptr_eq(&m.gpu, gpu));
+            if let Some(pipeline) = made.and_then(|m| m.pipeline.as_ref()) {
                 kept.draw(encoder, pipeline, picture);
-                kept.shows = Some(picture);
+                kept.shows = Some((picture, look));
             }
         }
     }
 
-    /// The picture of this one of the scene, and its size. Nothing until the pipeline is ready.
+    /// The picture of this one of the scene, and its size. Nothing before it is somebody.
     pub fn picture(&self, i: usize) -> Option<(gpu::TextureView, [u32; 2])> {
-        self.kept.get(i).map(|k| (k.view, k.size))
+        self.kept.get(i).filter(|k| k.shows.is_some()).map(|k| (k.view, k.size))
     }
 
     pub fn destroy(&mut self, gpu: &gpu::Context) {

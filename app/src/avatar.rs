@@ -6,11 +6,13 @@
 //! for each place, give it a box of a fixed size, and tell it what is new.
 
 use std::f32::consts::PI;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
-use gpui::{App, AvatarHandle, AvatarPicture, AvatarState, Bounds, Context, Corners, Hsla, Pixels, Rgba, WeakEntity, Window, avatar_state, canvas};
+use gpui::{App, AvatarHandle, AvatarPicture, Bounds, Context, Corners, Hsla, Pixels, Rgba, Task, WeakEntity, Window, canvas};
+
+use crate::design::{self, Design, Worn};
 
 /// Between two pictures: about 30 in a second while it does something, and 12 while a large one only stands there.
 const FRAME: Duration = Duration::from_millis(33);
@@ -24,8 +26,6 @@ const SPARING: Duration = Duration::from_millis(250);
 const BEGUN: f32 = 0.7;
 /// It begins so many seconds before the lids move.
 const BLINKS: f32 = 0.04;
-/// It looks so often whether the graphics are ready.
-const LOOKS: Duration = Duration::from_millis(100);
 /// The graphics draw it at most this part of the time, so slow ones get fewer pictures.
 const SHARE: u32 = 4;
 /// After so many seconds in a state it has arrived there, or a silence is one.
@@ -88,18 +88,8 @@ fn pose(state: State) -> Pose {
     }
 }
 
-/// How it is made. So far there is one, and only its colors are its own.
-struct Design {
-    color: u32,
-    light: u32,
-    energy: f32,
-    glow: f32,
-}
-
-const PIP: Design = Design { color: 0x2f7bff, light: 0xa8f0ff, energy: 1., glow: 0.6 };
-
 /// One body in motion.
-struct Life {
+pub struct Life {
     time: f32,
     since: f32,
     manner: Manner,
@@ -175,6 +165,9 @@ impl Life {
         let quick = soon(if matches!(state, State::Working | State::Needs) { 18. } else { 8. });
         for (i, (hand, mut to)) in self.hands.iter_mut().zip(to.hands).enumerate() {
             let (n, side) = (i as f32, if i == 0 { -1. } else { 1. });
+            if design.is_wide() && to[0].abs() > 0.9 {
+                to[0] *= WIDER;
+            }
             to[1] += (t * 1.9 + n).sin() * 0.05 * energy;
             match state {
                 State::Listening if i == 1 => to[0] += (t * 5.).sin() * 0.02,
@@ -200,6 +193,7 @@ impl Life {
             time: t,
             glow: design.glow * (1. - 0.7 * v.dim),
             agents: agents as f32,
+            hands: f32::from(design.hands),
             tinted: v.tinted * (0.75 + 0.25 * (t * 5.).sin()),
             squash: self.squash,
             ring: v.ring,
@@ -223,11 +217,48 @@ impl Life {
             ..Default::default()
         }
     }
+
+    /// How near it is, so that nothing of it is cut in a place whose shorter side has so many pixels, and dots.
+    fn zoom(&self, design: &Design, reach: f32, side: [f32; 2], cubes: f32) -> f32 {
+        let near = if side[0] <= 200. { 1.2 } else { 1.02 };
+        // The cubes go round farther out than a small place shows, and a hand that waves reaches there too.
+        let busy = cubes.max(self.manner.wave).max(self.manner.jump);
+        let hands = mix(near, near.min(1.), busy) / if design.is_wide() && design.hands { WIDER } else { 1. };
+        // The farthest that it can be seen from its middle: it breathes, and it jumps.
+        let far = ((reach + 0.08 + 0.3 * self.manner.jump) / 6.2).min(0.9);
+        let edge = 0.95 - 3.2 / side[1].max(8.);
+        hands.min(edge * 0.38 * (1. - far * far).sqrt() / far)
+    }
+
+    #[allow(dead_code)] // see `mod design` in main.rs
+    /// What it looks like some seconds after it went over to this state, with a voice where one belongs.
+    pub fn shows(design: &Design, reach: f32, state: State, side: u32, ground: Rgba) -> AvatarPicture {
+        let mut life = Life { chance: 1, ..Life::new() };
+        let mut picture = AvatarPicture::default();
+        for n in 0..75 {
+            life.blink = 1.; // the eyes are open
+            life.glance = [0.; 2];
+            let loud = if matches!(state, State::Listening | State::Speaking) { 0.45 + 0.35 * (n as f32 * 0.7).sin() } else { 0. };
+            picture = life.step(1. / 30., state, loud, 4, design);
+        }
+        let side = side as f32;
+        picture.zoom = life.zoom(design, reach, [side; 2], picture.cubes);
+        AvatarPicture { size: [side; 2], ground: linear_of(ground), ..picture }
+    }
 }
+
+/// Hands beside a wide body are so much farther out.
+const WIDER: f32 = 1.13;
 
 /// The view. It fills the box that it is in.
 pub struct Avatar {
     life: Life,
+    /// Who it is. Nobody until the graphics are ready for the first one.
+    worn: Option<Arc<Worn>>,
+    /// Tells the one that was asked for last from those before.
+    asked: usize,
+    /// Not even the first one could be made, so nobody asks again.
+    failed: bool,
     state: State,
     agents: usize,
     heard: f32,
@@ -253,7 +284,53 @@ impl Avatar {
     /// so there is no card to be seen, however large it is: the second value changes nothing any more.
     pub fn new(ground: impl Into<Hsla>, _large: bool) -> Self {
         let now = Instant::now();
-        Self { life: Life::new(), state: State::Idle, agents: 0, heard: 0., said: 0., voice: now, ground: linear_of(ground.into().into()), handle: AvatarHandle::default(), side: [0.; 2], stepped: now, runs: false, rests: false, soft: false, turns: 0 }
+        Self { life: Life::new(), worn: None, asked: 0, failed: false, state: State::Idle, agents: 0, heard: 0., said: 0., voice: now, ground: linear_of(ground.into().into()), handle: AvatarHandle::default(), side: [0.; 2], stepped: now, runs: false, rests: false, soft: false, turns: 0 }
+    }
+
+    /// It becomes this character: the text of a design, as docs/avatar.md has it. That takes up to some seconds, and
+    /// until then, or if something is wrong with the text, it stays who it is. The answer says what is wrong.
+    pub fn wear(&mut self, text: &str, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        self.asked += 1;
+        let (asked, made) = (self.asked, design::make(text));
+        cx.spawn(async move |this, cx| {
+            let worn = match made.await {
+                Ok(worn) => worn,
+                Err(why) => {
+                    // Nobody was there before it: then Pip is.
+                    let _ = this.update(cx, |a, cx| {
+                        if a.asked == asked && a.worn.is_none() && !a.failed {
+                            a.failed = true;
+                            a.wear(design::READY[0], cx).detach_and_log_err(cx);
+                        }
+                    });
+                    return Err(why);
+                }
+            };
+            let _ = this.update(cx, |a, cx| {
+                if a.asked == asked {
+                    a.handle.wear(worn.look.clone());
+                    a.worn = Some(worn);
+                    a.life.since = 0.;
+                    a.rouse();
+                    a.step();
+                    cx.notify();
+                }
+            });
+            Ok(())
+        })
+    }
+
+    /// Who it is now.
+    #[allow(dead_code)] // see `mod design` in main.rs
+    pub fn worn(&self) -> Option<&Design> {
+        self.worn.as_ref().map(|w| &w.design)
+    }
+
+    /// It can rest just now, and then the next picture is far away.
+    fn rouse(&mut self) {
+        if std::mem::take(&mut self.rests) {
+            (self.runs, self.turns) = (false, self.turns + 1);
+        }
     }
 
     /// The theme is another one.
@@ -269,10 +346,7 @@ impl Avatar {
             self.state = state;
             self.life.since = 0.;
             self.life.squash = 0.9;
-            // It can rest just now, and then the next picture is far away.
-            if std::mem::take(&mut self.rests) {
-                (self.runs, self.turns) = (false, self.turns + 1);
-            }
+            self.rouse();
             cx.notify();
         }
         self.agents = agents;
@@ -289,6 +363,7 @@ impl Avatar {
     }
 
     fn step(&mut self) {
+        let Some(worn) = self.worn.clone() else { return };
         let dt = self.stepped.elapsed().as_secs_f32().min(0.25);
         self.stepped = Instant::now();
         if std::mem::take(&mut self.rests) {
@@ -304,24 +379,15 @@ impl Avatar {
         }
         // Who listens moves less than who speaks.
         let loud = if self.state == State::Listening { loud * 0.5 } else { loud };
-        let mut picture = self.life.step(dt, self.state, loud, self.agents, &PIP);
-        let near = match self.side[0] {
-            s if s <= 200. => 1.2,
-            _ => 1.02,
-        };
-        // The cubes go round farther out than a small place shows, and a hand that waves reaches there too.
-        picture.zoom = mix(near, near.min(1.), picture.cubes.max(self.life.manner.wave).max(self.life.manner.jump));
+        let mut picture = self.life.step(dt, self.state, loud, self.agents, &worn.design);
+        picture.zoom = self.life.zoom(&worn.design, worn.look.reach(), self.side, picture.cubes);
         picture.ground = self.ground;
         self.handle.set(picture);
     }
 
     /// How long until the next picture, or nothing while it stands still.
     fn pace(&mut self) -> Option<Duration> {
-        let took = match avatar_state() {
-            AvatarState::Making => return Some(LOOKS),
-            AvatarState::Failed => return None,
-            AvatarState::Ready(took) => took.mul_f32(self.side[1] * self.side[1] / 10_000.),
-        };
+        let took = self.worn.as_ref()?.look.took().mul_f32(self.side[1] * self.side[1] / 10_000.);
         let arrived = self.life.since > ARRIVED;
         let wait = match self.state {
             State::Asleep if arrived => return None,
@@ -341,7 +407,10 @@ impl Avatar {
         let side = place.size.width.min(place.size.height);
         self.side = [f32::from(side), f32::from(side) * window.scale_factor()];
         window.paint_avatar(place, Corners::default(), &self.handle);
-        if !self.runs {
+        if self.asked == 0 {
+            self.wear(design::READY[0], cx).detach_and_log_err(cx);
+        }
+        if !self.runs && self.worn.is_some() {
             self.runs = true;
             self.soft = window.gpu_specs().is_some_and(|g| g.is_software_emulated);
             next(cx.weak_entity(), self.turns, window);
