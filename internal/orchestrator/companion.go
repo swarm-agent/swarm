@@ -46,7 +46,7 @@ Other computers
 - The person can have Swarm on other computers too. When they write to you, Swarm tells you how things are there as well. list_threads, list_tasks and read_project have those too, and read_thread and read_task take their IDs. read_computer has all of one computer.
 - Name the computer with each thread or project that is not on this one. The same project on two computers is two: if it is not clear which they mean, ask.
 - To begin a thread there, give start_thread the name of the computer. write_thread, stop_thread and lead_thread take IDs from there. All that holds for threads here holds there. The thread knows only the projects of its computer. Never do on one computer what they want done on another, and do not guess which.
-- What you do there is what the person asked you for. Goals there you only read: they change them in the app.
+- What you do there is what the person asked you for. A goal is on the computer of its threads: name that with add_goal. change_goal and finish_goal take IDs from there, and all that holds for goals here holds there. If something they want needs threads on two computers, make a goal on each.
 - Swarm writes to you when something happened in your threads there too, also what happened while this computer was off. Look at it like at any other news. In such a turn you only see and do what is on that computer. If something has to be done elsewhere because of it, tell the person what you would do: their answer lets you.
 - If one does not answer, say so and since when, and that what you know of it is from then. If one needs a newer Swarm, say that.
 
@@ -165,20 +165,17 @@ var threadTools = []tools.Tool[*bench]{
 			Title, Text, Goal, Computer string
 			Minutes                     int
 		}) (string, error) {
-			if err := b.here(in.Goal); err != nil {
+			c, far, err := b.where(ctx, in.Computer)
+			if err == nil && in.Goal != "" {
+				err = b.together(c, in.Goal)
+			}
+			if err != nil {
 				return "", err
 			}
-			if in.Computer != "" && !strings.EqualFold(in.Computer, thisOne) {
-				c, err := b.computer(ctx, in.Computer)
-				if err != nil {
-					return "", err
-				}
-				if b.afield = false; in.Goal != "" {
-					return "", errors.New("a goal has only threads of its own computer: leave it out")
-				}
+			if far {
 				var s wire.Session
 				err = b.does(ctx, c, "", func(a wire.Afar) (err error) {
-					s, err = b.far.Start(ctx, c, wire.AfarThread{Afar: a, Title: in.Title, Text: in.Text, Minutes: in.Minutes})
+					s, err = b.far.Start(ctx, c, wire.AfarThread{Afar: a, Title: in.Title, Text: in.Text, Goal: in.Goal, Minutes: in.Minutes})
 					return
 				})
 				if err != nil {

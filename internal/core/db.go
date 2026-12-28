@@ -328,6 +328,8 @@ create table joins(
 	number integer not null,   -- of the joining; 0: there is none, -1: that is not known yet
 	packet integer not null    -- the number of the last news from there that are saved here
 ) without rowid;
+`, `
+alter table joined add column name text not null default ''; -- what the person calls that companion
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

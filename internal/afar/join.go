@@ -25,6 +25,7 @@ const asked = -1
 // Companion is the one of this computer, with what is saved of its part on the others.
 type Companion interface {
 	Companion() string
+	Called() string
 	Resting() bool
 	Tied(computer string) (number, packet int64, is bool)
 	Tie(ctx context.Context, computer string, number, packet int64) error
@@ -65,9 +66,12 @@ func (f *Far) work(ctx context.Context, p *place, there *client.Client) {
 	case <-ctx.Done():
 		return
 	}
-	joined := false
+	joined, called := false, ""
 	for {
 		wait := askAgain
+		if name := f.own.Called(); name != called { // it joins again, only to say that
+			joined, called = false, name
+		}
 		if !joined {
 			joined = f.join(ctx, p, client.Afar{C: there})
 			if !joined && f.own.Resting() { // both can have joined each other in the same moment: not again so
@@ -83,10 +87,14 @@ func (f *Far) work(ctx context.Context, p *place, there *client.Client) {
 		}
 		select {
 		case <-news:
-			select {
-			case <-time.After(gather):
-			case <-ctx.Done():
-				return
+			for over := time.After(gather); over != nil && f.own.Called() == called; {
+				select {
+				case <-over:
+					over = nil
+				case <-p.news: // the name, or more of them
+				case <-ctx.Done():
+					return
+				}
 			}
 		case <-time.After(wait):
 		case <-ctx.Done():
@@ -108,7 +116,7 @@ func (f *Far) join(ctx context.Context, p *place, there client.Afar) bool {
 			return false
 		}
 	}
-	j, err := there.Join(ctx, wire.Join{By: f.own.Companion(), Number: max(number, 0), New: number == asked})
+	j, err := there.Join(ctx, wire.Join{By: f.own.Companion(), Name: f.own.Called(), Number: max(number, 0), New: number == asked})
 	no := (*client.Refused)(nil)
 	old := errors.As(err, &no) && no.Code == 404
 	if err != nil && !old {

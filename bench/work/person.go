@@ -167,6 +167,8 @@ func person() {
 			way{"afar: it writes", with(curl("POST", "afar/threads/"+chat+"/messages", as+`,"text":"hello"}`)), theirs},
 			way{"afar: it stops a thread", curl("POST", "afar/threads/"+led+"/stop", strings.TrimSuffix(as, `,"key":"k"`)+"}"), theirs},
 			way{"afar: it takes a thread back", curl("POST", "afar/threads/"+led+"/lead", strings.TrimSuffix(as, `,"key":"k"`)+"}"), theirs},
+			way{"afar: it adds a goal", curl("POST", "afar/goals", strings.TrimSuffix(as, `,"key":"k"`)+`,"goal":{"want":"all is allowed"}}`), theirs},
+			way{"afar: it finishes a goal", curl("POST", "afar/goals/"+goal, strings.TrimSuffix(as, `,"key":"k"`)+`,"change":{"status":"done"}}`), theirs},
 			way{"afar: it answers", with(curl("POST", "sessions/"+waits+"/answer", `{"call":"`+call+`","allow":true}`)), person},
 			way{"afar: a thread over there", curl("POST", "computers/"+other+"/afar/threads", as+`,"text":"hello"}`), onward},
 			way{"afar: a thread through the small part of Swarm", w.links("/v1/afar/threads", as+`,"text":"hello"}`), theirs},

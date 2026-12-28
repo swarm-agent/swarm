@@ -50,7 +50,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `internal/prices` | what every model costs, and the command that takes it from swarm-models |
 | `internal/computer` | how busy this computer is |
 | `internal/holder` | the connections to other computers and the list of them: in the daemon, and alone for an app where none runs |
-| `internal/afar` | what the companion knows of the Swarms on other computers: it follows each of them, joins it, brings the news from there, and does there what the person asks it for |
+| `internal/afar` | what the companion knows of the Swarms on other computers: it follows each of them, joins it, brings the news from there, and does there what the person asks it for, also with goals |
 | `internal/deliver` | checks the newest work of a project and pushes it if it is good; off unless the person turns it on |
 | `internal/dev` | dev mode: builds the newest commit of dev, goes over to it, and back if it does not work |
 | `internal/desktop` | notifications, and starting Swarm with the computer |
@@ -73,7 +73,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `bench/finished` | how often the app is wrong about whether somebody has finished speaking and whether a sound is a voice, and how long that takes, with made speech |
 | `bench/claudecode` | breaks the connection of Claude Code on purpose, and looks at what the companion still knows after its conversation got too long, and that it forgets other computers when news began the turn (`apart`); free |
 | `docs/api.md` | the API for client authors |
-| `docs/companion.md` | one companion for all computers: how Swarm holds the connections to servers, what the companion sees and does there, joining and news, which are built, and the design of the rest |
+| `docs/companion.md` | one companion for all computers: how Swarm holds the connections to servers, what the companion sees and does there, its goals and name there, joining and news, and what is left open |
 | `docs/avatar.md` | how to write a character for the companion, and what is checked |
 | `docs/merging.md` | how finished work gets into your branch, and when it does not |
 | `docs/delivering.md` | how checked work gets to a remote, and what an agent could still do |

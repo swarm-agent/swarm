@@ -119,8 +119,20 @@ func (t *Tx) named(value []byte) error {
 	if err != nil || id == "" {
 		return err
 	}
+	t.happened = true // the other computers that it works for show it too
 	_, err = t.change(id, func(s *sessionRow) error { s.Title = name; return nil })
 	return err
+}
+
+// Called is what the person calls the companion.
+func (c *Core) Called() (name string) {
+	name = unnamed
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if v, ok := c.set[wire.CompanionName]; ok {
+		json.Unmarshal([]byte(v), &name)
+	}
+	return
 }
 
 func (t *Tx) companion() (id string, err error) {

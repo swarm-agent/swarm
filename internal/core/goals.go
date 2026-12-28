@@ -64,8 +64,25 @@ func (t *Tx) goal(where, is string) (g goalRow, err error) {
 	return g, err
 }
 
+// wants is who works on a goal: an error if it may not do that, or not with this thread, which is the person's. Without a
+// thread it is about the goal itself.
+type wants func(t *Tx, thread string) error
+
+func whoWants(person bool) wants {
+	return func(t *Tx, thread string) error {
+		if person || thread == "" {
+			return nil
+		}
+		return t.onlySpoken(thread)
+	}
+}
+
 // AddGoal makes a goal, for the person or for the companion.
-func (c *Core) AddGoal(ctx context.Context, in wire.NewGoal, person bool) (g wire.Goal, err error) {
+func (c *Core) AddGoal(ctx context.Context, in wire.NewGoal, person bool) (wire.Goal, error) {
+	return c.addGoal(ctx, in, whoWants(person))
+}
+
+func (c *Core) addGoal(ctx context.Context, in wire.NewGoal, who wants) (g wire.Goal, err error) {
 	err = c.write(ctx, nil, func(t *Tx) error {
 		if in.Key != "" {
 			old, err := t.goal("key", in.Key)
@@ -74,12 +91,12 @@ func (c *Core) AddGoal(ctx context.Context, in wire.NewGoal, person bool) (g wir
 				return err
 			}
 		}
-		if err := t.roomForGoal(); err != nil {
+		if err := cmp.Or(who(t, ""), t.roomForGoal()); err != nil {
 			return err
 		}
 		row := goalRow{wire.Goal{ID: newID("g"), Want: in.Want, DoneWhen: in.DoneWhen, Stands: in.Stands, Waits: in.Waits, Threads: []wire.GoalThread{}, Status: wire.GoalOpen, Created: t.now}, in.Key}
 		for _, id := range in.Threads {
-			if err := t.putOn(&row, id, person); err != nil {
+			if err := t.putOn(&row, id, who); err != nil {
 				return err
 			}
 		}
@@ -90,8 +107,16 @@ func (c *Core) AddGoal(ctx context.Context, in wire.NewGoal, person bool) (g wir
 }
 
 // ChangeGoal changes a goal, finishes it or opens it again. All of the change is done, or none.
-func (c *Core) ChangeGoal(ctx context.Context, id string, ch wire.GoalChange, person bool) (g wire.Goal, err error) {
+func (c *Core) ChangeGoal(ctx context.Context, id string, ch wire.GoalChange, person bool) (wire.Goal, error) {
+	return c.changeGoal(ctx, id, ch, whoWants(person), false)
+}
+
+// changeGoal can be asked the same again if the answer was lost.
+func (c *Core) changeGoal(ctx context.Context, id string, ch wire.GoalChange, who wants, again bool) (g wire.Goal, err error) {
 	err = c.write(ctx, nil, func(t *Tx) error {
+		if err := who(t, ""); err != nil {
+			return err
+		}
 		row, err := t.goal("id", strings.TrimSpace(id))
 		if err != nil {
 			return err
@@ -102,13 +127,15 @@ func (c *Core) ChangeGoal(ctx context.Context, id string, ch wire.GoalChange, pe
 		set(&row.Waits, ch.Waits)
 		for _, id := range ch.RemoveThreads {
 			i := slices.IndexFunc(row.Threads, func(h wire.GoalThread) bool { return h.ID == id })
-			if i < 0 {
+			if i < 0 && again {
+				continue
+			} else if i < 0 {
 				return refuse("the thread %s is not on this goal", id)
 			}
 			row.Threads = slices.Delete(row.Threads, i, i+1)
 		}
 		for _, id := range ch.AddThreads {
-			if err := t.putOn(&row, id, person); err != nil {
+			if err := t.putOn(&row, id, who); err != nil {
 				return err
 			}
 		}
@@ -124,8 +151,8 @@ func (c *Core) ChangeGoal(ctx context.Context, id string, ch wire.GoalChange, pe
 					return err
 				}
 				for _, h := range row.Threads { // it may write there again
-					if h.Own && !person {
-						if err := t.onlySpoken(h.ID); err != nil {
+					if h.Own {
+						if err := who(t, h.ID); err != nil {
 							return err
 						}
 					}
@@ -151,7 +178,7 @@ func (t *Tx) roomForGoal() error {
 }
 
 // putOn puts a thread on a goal.
-func (t *Tx) putOn(g *goalRow, id string, person bool) error {
+func (t *Tx) putOn(g *goalRow, id string, who wants) error {
 	if slices.ContainsFunc(g.Threads, func(h wire.GoalThread) bool { return h.ID == id }) {
 		return nil
 	}
@@ -160,8 +187,8 @@ func (t *Tx) putOn(g *goalRow, id string, person bool) error {
 		return err
 	}
 	own := s.Lead == nil || !s.Lead.Started
-	if (own || s.Lead.Taken > 0) && !person { // one that they took over is theirs too, but a goal gives nothing there
-		if err := t.onlySpoken(id); err != nil {
+	if own || s.Lead.Taken > 0 { // one that they took over is theirs too, but a goal gives nothing there
+		if err := who(t, id); err != nil {
 			return err
 		}
 	}
@@ -172,6 +199,8 @@ func (t *Tx) putOn(g *goalRow, id string, person bool) error {
 	return nil
 }
 
+const sayNotWanted = "the thread %s is the person's, so only they can want it on a goal, and they did not speak to you in this turn since they last did something there"
+
 func (t *Tx) onlySpoken(thread string) error {
 	s, err := t.thread(thread)
 	if err != nil {
@@ -179,7 +208,7 @@ func (t *Tx) onlySpoken(thread string) error {
 	}
 	said, err := t.saidSince(s) // or a goal would be a way around mayLead
 	if err == nil && said == "" {
-		return refuse("the thread %s is the person's, so only they can want it on a goal, and they did not speak to you in this turn since they last did something there", thread)
+		return refuse(sayNotWanted, thread)
 	}
 	return err
 }
@@ -193,7 +222,7 @@ func (t *Tx) beginsFor(goal, thread string) error {
 	if g.Status != wire.GoalOpen {
 		return refuse("the goal %s is done. Open it again first, if the person wants more of it", g.ID)
 	}
-	if err := t.putOn(&g, thread, false); err != nil {
+	if err := t.putOn(&g, thread, whoWants(false)); err != nil {
 		return err
 	}
 	_, err = t.saveGoal(g)

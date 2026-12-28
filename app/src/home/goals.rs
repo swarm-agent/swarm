@@ -1,5 +1,5 @@
 //! What the person wants to get done, above the conversation of the companion: where it stands, what waits for them,
-//! and its threads. Swarm keeps the goals, see docs/api.md.
+//! and its threads. Those of all computers are together. Swarm keeps each on the computer of its threads, see docs/api.md.
 
 use gpui::prelude::*;
 use gpui::{ClickEvent, Context, Div, Entity, Focusable, FontWeight, Pixels, ScrollHandle, Size, Stateful, Window, div, font, px, relative};
@@ -36,6 +36,9 @@ pub struct Goals {
 
 /// A goal that is being changed, or a new one.
 pub struct GoalForm {
+    /// The conversation that it stands above.
+    above: Entity<Swarm>,
+    /// Where the goal is, or will be.
     on: Entity<Swarm>,
     id: Option<String>,
     /// With what each was when the form was opened: only what is different goes to Swarm.
@@ -62,17 +65,42 @@ impl Goal {
 }
 
 impl App {
+    /// The computers whose goals stand above the open conversation: all of them, unless it is a companion that rests or
+    /// works for nobody else.
+    fn goals_of<'a>(&'a self, cx: &'a Context<Self>) -> Vec<&'a Entity<Swarm>> {
+        match () {
+            _ if !self.in_companion(cx) => vec![],
+            _ if self.swarm == *self.companion_on(cx) && self.swarm.read(cx).example.is_none() => self.all.with_goals(cx),
+            _ => Some(&self.swarm).filter(|on| on.read(cx).world().goals.is_some()).into_iter().collect(),
+        }
+    }
+
+    /// Where one can be added now, this conversation's computer first.
+    fn goal_places(&self, cx: &Context<Self>) -> Vec<Entity<Swarm>> {
+        let mut list: Vec<_> = self.goals_of(cx).into_iter().filter(|on| on.read(cx).is_up() && on.read(cx).example.is_none()).cloned().collect();
+        list.sort_by_key(|on| *on != self.swarm);
+        list
+    }
+
+    /// The computer of a goal, if there is more than one.
+    fn goal_place(&self, on: &Entity<Swarm>, cx: &Context<Self>) -> Option<String> {
+        (self.goals_of(cx).len() > 1).then(|| self.all.there(on, cx))
+    }
+
     /// In the head of the conversation, also while there is no goal.
     pub fn goal_links(&self, cx: &Context<Self>) -> Option<Div> {
         let t = self.theme;
-        let s = self.swarm.read(cx);
-        let goals = s.world().goals.as_ref().filter(|_| self.in_companion(cx))?;
+        let of = self.goals_of(cx);
+        if of.is_empty() {
+            return None;
+        }
+        let mut goals = of.iter().flat_map(|on| on.read(cx).world().goals.iter().flatten());
         let shown = self.goals.done;
-        let adds = s.is_up() && s.example.is_none() && self.goals.form.is_none();
+        let adds = !self.goal_places(cx).is_empty() && self.goals.form.is_none();
         Some(
             row()
                 .flex_none()
-                .when(goals.iter().any(|g| !g.is_open()), |d| {
+                .when(goals.any(|g| !g.is_open()), |d| {
                     d.child(link(&t, "goals-done", if shown { "Hide done goals" } else { "Done goals" }).on_click(cx.listener(|a, _, _, cx| {
                         a.goals.done = !a.goals.done;
                         cx.notify();
@@ -85,12 +113,16 @@ impl App {
     /// Nothing, if there is nothing to show.
     pub fn goals(&self, space: Size<Pixels>, cx: &Context<Self>) -> Option<Div> {
         let t = self.theme;
-        let s = self.swarm.read(cx);
-        let all = s.world().goals.as_ref().filter(|_| self.in_companion(cx))?;
-        let form = self.goals.form.as_ref().filter(|f| f.on == self.swarm);
-        let open: Vec<_> = all.iter().filter(|g| g.is_open()).collect();
-        let done: Vec<_> = all.iter().filter(|g| !g.is_open() && self.goals.done).collect();
-        let problem = Some(&s.goal_problem).filter(|p| !p.is_empty() && form.is_none());
+        let of = self.goals_of(cx);
+        if of.is_empty() {
+            return None;
+        }
+        let form = self.goals.form.as_ref().filter(|f| f.above == self.swarm);
+        let all = || of.iter().flat_map(|on| on.read(cx).world().goals.iter().flatten().map(move |g| (*on, g)));
+        let open: Vec<_> = all().filter(|(_, g)| g.is_open()).collect();
+        let mut done: Vec<_> = all().filter(|(_, g)| !g.is_open() && self.goals.done).collect();
+        done.sort_by_key(|(_, g)| -g.ended);
+        let problem = of.iter().map(|on| &on.read(cx).goal_problem).find(|p| !p.is_empty() && form.is_none());
         if open.is_empty() && done.is_empty() && form.is_none() && problem.is_none() {
             return None;
         }
@@ -99,12 +131,12 @@ impl App {
             // Alone, so that its buttons are always in sight.
             Some(f) => (Some(col().child(self.goal_form(f, cx))), &f.scroll),
             None => {
-                let mut parts: Vec<_> = if folded { vec![] } else { open.iter().map(|g| self.goal(g, space, cx)).collect() };
+                let mut parts: Vec<_> = if folded { vec![] } else { open.iter().map(|(on, g)| self.goal(on, g, space, cx)).collect() };
                 if !done.is_empty() {
                     parts.push(div().id("goals-ended").pt(px(10.)).child(heading(&t, "Done")));
                 }
                 let (lines, any) = (parts.len(), !parts.is_empty());
-                parts.extend(done.iter().map(|g| self.goal(g, space, cx)));
+                parts.extend(done.iter().map(|(on, g)| self.goal(on, g, space, cx)));
                 let line = |(i, d): (usize, Stateful<Div>)| if i == 0 || i >= lines { d } else { d.border_t_1().border_color(t.line) };
                 (Some(col().px(px(14.)).children(parts.into_iter().enumerate().map(line))).filter(|_| any), &self.goals.scroll)
             }
@@ -145,16 +177,16 @@ impl App {
     }
 
     /// As the person left it. Before they said anything it is folded while nothing waits for them.
-    fn goals_folded(&self, open: &[&Goal], cx: &Context<Self>) -> bool {
+    fn goals_folded(&self, open: &[(&Entity<Swarm>, &Goal)], cx: &Context<Self>) -> bool {
         let on = self.swarm.read(cx).place.server.as_deref().unwrap_or("");
-        self.known.goals_folded.get(on).copied().unwrap_or_else(|| open.iter().all(|g| g.waits.is_empty()))
+        self.known.goals_folded.get(on).copied().unwrap_or_else(|| open.iter().all(|(_, g)| g.waits.is_empty()))
     }
 
     /// How many there are and, while they are folded, what matters most. A click folds or unfolds them.
-    fn goals_line(&self, open: &[&Goal], folded: bool, cx: &Context<Self>) -> Stateful<Div> {
+    fn goals_line(&self, open: &[(&Entity<Swarm>, &Goal)], folded: bool, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let on = self.swarm.read(cx).place.server.clone().unwrap_or_default();
-        let waiting: Vec<_> = open.iter().filter(|g| !g.waits.is_empty()).collect();
+        let waiting: Vec<_> = open.iter().map(|(_, g)| g).filter(|g| !g.waits.is_empty()).collect();
         let waits = waiting.first().filter(|_| folded).map(|g| match waiting.len() {
             1 => format!("· waits for you: {}", g.waits),
             n => format!("· {n} wait for you: {}", g.waits),
@@ -176,10 +208,12 @@ impl App {
             }))
     }
 
-    fn goal(&self, g: &Goal, space: Size<Pixels>, cx: &Context<Self>) -> Stateful<Div> {
+    fn goal(&self, on: &Entity<Swarm>, g: &Goal, space: Size<Pixels>, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
-        let s = self.swarm.read(cx);
-        let of = key(&self.swarm, &g.id);
+        let s = on.read(cx);
+        let of = key(on, &g.id);
+        let place = self.goal_place(on, cx);
+        let beside = place.as_ref().map_or(px(0.), |p| (wide(&t, 12., p, cx) + px(2.)).min(px(110.)) + px(10.));
         let more = self.goals.open.as_ref() == Some(&of);
         let threads: Vec<_> = g.threads.iter().filter_map(|h| s.world().session(&h.id)).collect();
         let to = of.clone();
@@ -198,7 +232,8 @@ impl App {
             .items_start()
             .gap(px(10.))
             .cursor_pointer()
-            .child(div().flex_1().min_w_0().child(text(14.5, &g.want, true, 46.).font_weight(FontWeight::BOLD).when(!g.is_open(), |d| d.text_color(t.muted))))
+            .child(div().flex_1().min_w_0().child(text(14.5, &g.want, true, 46. + f32::from(beside)).font_weight(FontWeight::BOLD).when(!g.is_open(), |d| d.text_color(t.muted))))
+            .children(place.map(|p| small(&t, p).text_size(px(12.)).flex_none().max_w(px(110.)).truncate()))
             .child(small(&t, if more { "Less" } else { "More" }).flex_none().w(px(36.)).text_right())
             .hover(move |s| s.text_color(t.accent))
             .on_click(toggle);
@@ -215,21 +250,21 @@ impl App {
             .when(!g.waits.is_empty(), |d| {
                 d.child(row().items_start().gap(px(8.)).child(sign(&t, State::Asks).mt(px(3.))).child(div().flex_1().min_w_0().child(text(13.5, &format!("Waits for you: {}", g.waits), false, 22.).text_color(t.accent))))
             })
-            .when(!threads.is_empty(), |d| d.child(col().mx(px(-10.)).children(threads.into_iter().enumerate().map(|(i, x)| self.goal_thread(i, x, cx)))))
-            .when(more, |d| d.child(self.goal_more(g, cx)))
+            .when(!threads.is_empty(), |d| d.child(col().mx(px(-10.)).children(threads.into_iter().enumerate().map(|(i, x)| self.goal_thread(i, on, x, cx)))))
+            .when(more, |d| d.child(self.goal_more(on, g, cx)))
     }
 
     /// What is one click away.
-    fn goal_more(&self, g: &Goal, cx: &Context<Self>) -> Div {
+    fn goal_more(&self, on: &Entity<Swarm>, g: &Goal, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        let s = self.swarm.read(cx);
+        let s = on.read(cx);
         let counts = if g.done_when.is_empty() { "Nobody said what counts as done.".to_string() } else { format!("Done when: {}", g.done_when) };
         let turn = |id: &'static str, label: &'static str, to: &'static str| {
-            let goal = g.id.clone();
-            link(&t, id, label).text_color(t.accent).on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.set_goal(Some(goal.clone()), json!({ "status": to }), cx).detach())))
+            let (on, goal) = (on.clone(), g.id.clone());
+            link(&t, id, label).text_color(t.accent).on_click(cx.listener(move |_, _, _, cx| on.update(cx, |s, cx| s.set_goal(Some(goal.clone()), json!({ "status": to }), cx).detach())))
         };
-        let goal = g.clone();
-        let change = link(&t, "change", "Change").on_click(cx.listener(move |a, _, window, cx| a.ask_goal(Some(&goal), window, cx)));
+        let goal = (on.clone(), g.clone());
+        let change = link(&t, "change", "Change").on_click(cx.listener(move |a, _, window, cx| a.ask_goal(Some((&goal.0, &goal.1)), window, cx)));
         col()
             .gap(px(4.))
             .child(whole(13.5, &counts).text_color(t.muted))
@@ -239,9 +274,9 @@ impl App {
             })
     }
 
-    fn goal_thread(&self, i: usize, x: &Session, cx: &Context<Self>) -> Stateful<Div> {
+    fn goal_thread(&self, i: usize, on: &Entity<Swarm>, x: &Session, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
-        let s = self.swarm.read(cx);
+        let s = on.read(cx);
         let about = s.world().thread(x);
         let state = match x.state() {
             _ if about.asks > 0 => State::Asks,
@@ -249,7 +284,7 @@ impl App {
             state => state,
         };
         let (state, word) = if s.is_up() { (state, state.word()) } else { (State::Stopped, "Not known now") };
-        self.line(("goal-thread", i), &self.swarm, x, cx).py(px(4.)).child(sign(&t, state)).child(cut(13.5, x.name())).children(self.led(i, &self.swarm, x, cx).map(|d| d.max_w(relative(0.35)))).child(small(&t, word).flex_none())
+        self.line(("goal-thread", i), on, x, cx).py(px(4.)).child(sign(&t, state)).child(cut(13.5, x.name())).children(self.led(i, on, x, cx).map(|d| d.max_w(relative(0.35)))).child(small(&t, word).flex_none())
     }
 
     fn goal_form(&self, form: &GoalForm, cx: &Context<Self>) -> Stateful<Div> {
@@ -266,12 +301,30 @@ impl App {
             .children(form.fields.iter().map(|(_, about, field, _)| {
                 col().gap(px(3.)).child(small(&t, *about)).child(div().px(px(10.)).py(px(5.)).rounded(t.round(8.)).bg(t.bg).border_1().border_color(t.frame).text_size(px(14.)).child(field.clone()))
             }))
+            .children(self.goal_wheres(form, cx))
+    }
+
+    /// A new goal is for threads of one computer. Nothing, if there is only one.
+    fn goal_wheres(&self, form: &GoalForm, cx: &Context<Self>) -> Option<Div> {
+        let t = self.theme;
+        let places = self.goal_places(cx);
+        (form.id.is_none() && places.len() > 1).then(|| {
+            col().gap(px(3.)).child(small(&t, "Where will it be worked on?")).child(row().ml(px(-8.)).flex_wrap().children(places.into_iter().enumerate().map(|(i, on)| {
+                let picked = on == form.on;
+                link(&t, ("goal-where", i), self.all.there(&on, cx)).when(picked, |d| d.text_color(t.accent)).on_click(cx.listener(move |a, _, _, cx| {
+                    if let Some(form) = a.goals.form.as_mut().filter(|f| !f.waits) {
+                        form.on = on.clone();
+                    }
+                    cx.notify();
+                }))
+            })))
+        })
     }
 
     /// Below the fields. It does not scroll with them.
     fn goal_foot(&self, form: &GoalForm, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        let refused = self.swarm.read(cx).goal_problem.clone();
+        let refused = form.on.read(cx).goal_problem.clone();
         col()
             .px(px(14.))
             .py(px(4.))
@@ -285,7 +338,9 @@ impl App {
             )
     }
 
-    fn ask_goal(&mut self, goal: Option<&Goal>, window: &mut Window, cx: &mut Context<Self>) {
+    fn ask_goal(&mut self, goal: Option<(&Entity<Swarm>, &Goal)>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(on) = goal.map(|(on, _)| on.clone()).or_else(|| self.goal_places(cx).into_iter().next()) else { return };
+        let goal = goal.map(|(_, g)| g);
         let colors = self.theme.input();
         let asks = if goal.is_some() { &ASKS[..] } else { &ASKS[..2] };
         let fields: Vec<_> = asks
@@ -298,8 +353,8 @@ impl App {
             })
             .collect();
         window.focus(&fields[0].2.focus_handle(cx));
-        self.goals.form = Some(GoalForm { on: self.swarm.clone(), id: goal.map(|g| g.id.clone()), fields, sent: None, waits: false, scroll: ScrollHandle::new() });
-        self.swarm.update(cx, |s, _| s.goal_problem.clear());
+        self.goals.form = Some(GoalForm { above: self.swarm.clone(), on: on.clone(), id: goal.map(|g| g.id.clone()), fields, sent: None, waits: false, scroll: ScrollHandle::new() });
+        on.update(cx, |s, _| s.goal_problem.clear());
         cx.notify();
     }
 

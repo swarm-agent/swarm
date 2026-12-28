@@ -57,7 +57,7 @@ func (t *Tx) since(thread string, a wire.Afar) (yes bool, err error) {
 
 // StartAfar is StartThread for the companion of another computer.
 func (c *Core) StartAfar(ctx context.Context, in wire.AfarThread) (wire.Session, error) {
-	return c.startThread(ctx, wire.NewThread{Key: in.Key, Title: in.Title, Text: in.Text, Minutes: in.Minutes}, &wire.Lead{Started: true, Afar: in.By}, func(t *Tx, id string) error {
+	return c.startThread(ctx, wire.NewThread{Key: in.Key, Title: in.Title, Text: in.Text, Goal: in.Goal, Minutes: in.Minutes}, &wire.Lead{Started: true, Afar: in.By}, func(t *Tx, id string) error {
 		if err := t.may(in.Afar); err != nil {
 			return err
 		}
@@ -209,6 +209,27 @@ func (c *Core) LeadAfar(ctx context.Context, id string, a wire.Afar) (wire.Sessi
 		return wire.Session{}, err
 	}
 	return c.Session(ctx, id)
+}
+
+// AddGoalAfar and ChangeGoalAfar are AddGoal and ChangeGoal for it.
+func (c *Core) AddGoalAfar(ctx context.Context, in wire.AfarGoal) (wire.Goal, error) {
+	return c.addGoal(ctx, in.Goal, whoAfar(in.Afar))
+}
+
+func (c *Core) ChangeGoalAfar(ctx context.Context, id string, in wire.AfarGoalChange) (wire.Goal, error) {
+	return c.changeGoal(ctx, id, in.Change, whoAfar(in.Afar), true)
+}
+
+func whoAfar(a wire.Afar) wants {
+	return func(t *Tx, thread string) error {
+		if thread == "" {
+			return t.may(a)
+		}
+		if yes, err := t.since(thread, a); err != nil || yes {
+			return err
+		}
+		return refuse(sayNotWanted, thread)
+	}
 }
 
 // Word is the reason for which the companion of this computer does something on another one: what the person said last to it in the

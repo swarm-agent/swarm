@@ -179,6 +179,18 @@ impl World {
         Some(self.companion_name()).filter(|n| n != UNNAMED).unwrap_or("your companion".into())
     }
 
+    /// What the companion is called that works for this Swarm: the one of another computer while the own one rests. The threads
+    /// that a companion began have this name.
+    pub fn leader_name(&self) -> String {
+        let other = self.companion().filter(|x| x.rests_for().is_some()).and_then(|x| x.lead.as_ref()).map(|l| l.name.clone());
+        other.filter(|n| !n.is_empty()).unwrap_or_else(|| self.companion_name())
+    }
+
+    /// The same inside a sentence.
+    pub fn leader_called(&self) -> String {
+        Some(self.leader_name()).filter(|n| n != UNNAMED).unwrap_or("your companion".into())
+    }
+
     /// The conversations with the Orchestrator, last changed first.
     /// What the person began. The runs of automations are on their page.
     pub fn threads(&self) -> Vec<&Session> {

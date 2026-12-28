@@ -26,6 +26,7 @@ type AfarThread struct {
 	Key     string `json:"key"`
 	Title   string `json:"title,omitempty"`
 	Text    string `json:"text"`
+	Goal    string `json:"goal,omitempty"` // on that computer
 	Minutes int    `json:"minutes,omitempty"`
 }
 
@@ -35,9 +36,21 @@ type AfarMessage struct {
 	Text string `json:"text"`
 }
 
+// AfarGoal adds a goal, and AfarGoalChange changes one, finishes it or opens it again.
+type AfarGoal struct {
+	Afar
+	Goal NewGoal `json:"goal"`
+}
+
+type AfarGoalChange struct {
+	Afar
+	Change GoalChange `json:"change"`
+}
+
 // Join is the companion of another computer asking to work for this Swarm, in place of the one here.
 type Join struct {
 	By     string `json:"by"`
+	Name   string `json:"name,omitempty"`   // what the person calls it. It asks again when they change that
 	Number int64  `json:"number,omitempty"` // of the joining that it knows of; 0: of none
 	New    bool   `json:"new,omitempty"`    // it never asked here before, since the person put this Swarm on their list
 }

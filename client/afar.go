@@ -30,6 +30,16 @@ func (a Afar) Lead(ctx context.Context, thread string, in wire.Afar) (s wire.Ses
 	return
 }
 
+func (a Afar) AddGoal(ctx context.Context, in wire.AfarGoal) (g wire.Goal, err error) {
+	err = a.C.call(ctx, "POST", "/afar/goals", in, &g)
+	return
+}
+
+func (a Afar) ChangeGoal(ctx context.Context, id string, in wire.AfarGoalChange) (g wire.Goal, err error) {
+	err = a.C.call(ctx, "POST", "/afar/goals/"+url.PathEscape(id), in, &g)
+	return
+}
+
 func (a Afar) Join(ctx context.Context, in wire.Join) (out wire.Joined, err error) {
 	err = a.C.call(ctx, "POST", "/afar/join", in, &out)
 	return

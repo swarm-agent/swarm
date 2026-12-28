@@ -24,6 +24,20 @@ func afar(c *core.Core, on func(pattern string, f func(r *http.Request) (any, er
 		}
 		return c.WriteAfar(r.Context(), r.PathValue("id"), in)
 	})
+	on("POST /v1/afar/goals", func(r *http.Request) (any, error) {
+		var in wire.AfarGoal
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		return c.AddGoalAfar(r.Context(), in)
+	})
+	on("POST /v1/afar/goals/{id}", func(r *http.Request) (any, error) {
+		var in wire.AfarGoalChange
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		return c.ChangeGoalAfar(r.Context(), r.PathValue("id"), in)
+	})
 	on("POST /v1/afar/join", func(r *http.Request) (any, error) {
 		var in wire.Join
 		if err := body(r, &in); err != nil {

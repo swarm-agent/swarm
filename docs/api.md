@@ -76,7 +76,7 @@ this is refused for commands of agents, also `GET`.
 - `address` and `why` are for the person alone: they are in no event and no log, and no model may read them.
 - If there is no connection the answer is 503, and nothing was asked. If it is lost before the answer, this connection ends without one: then nobody knows whether it was done.
 - `id` belongs to one list. `/v1/computers` of a server cannot be reached through this one.
-- The companion looks at these computers too, and does there what is [below](#from-another-computer). It is told their names and never an `address`: see [What the companion sees](companion.md#what-the-companion-sees-built).
+- The companion looks at these computers too, and does there what is [below](#from-another-computer). It is told their names and never an `address`: see [What the companion sees](companion.md#what-the-companion-sees).
 - A Swarm from before answers 404. Then the app starts `swarm hold`, which has only these requests, on a socket that answers nobody but the program that started it.
 
 ### From another computer
@@ -85,20 +85,22 @@ The companion of another computer does this here. Each of its requests has the h
 
 | Request | What it does |
 | --- | --- |
-| `POST /v1/afar/join` `{by, number, new}` | works for this Swarm from now on, and returns `{number, packet}`, or `{why}` if it does not: `other`, `ended` or `own`. Asked again it changes nothing. `number` is that of the joining it knows of, and `new` says that it never asked before |
+| `POST /v1/afar/join` `{by, name, number, new}` | works for this Swarm from now on, and returns `{number, packet}`, or `{why}` if it does not: `other`, `ended` or `own`. `name` is what the person calls it. Asked again it changes only that. `number` is that of the joining it knows of, and `new` says that it never asked before |
 | `POST /v1/afar/news` `{by, number, saved, next}` | drops the news up to `saved`, and with `next` returns what happened since: `{packet, text, wake}`, or `{}`. Until they are saved the same come again |
 | `POST /v1/afar/leave` `{by, number, saved}` | no longer works for this Swarm: the own companion does again |
-| `POST /v1/afar/threads` `{by, number, word, news, seen, key, title, text, minutes}` | begins a thread, and returns its session |
+| `POST /v1/afar/threads` `{by, number, word, news, seen, key, title, text, goal, minutes}` | begins a thread, and returns its session. `goal` is the ID of an open goal here |
 | `POST /v1/afar/threads/{id}/messages` `{by, number, word, news, seen, key, text}` | writes to a thread |
 | `POST /v1/afar/threads/{id}/stop` `{by, number, word, news, seen}` | stops a thread with its tasks |
 | `POST /v1/afar/threads/{id}/lead` `{by, number, word, seen}` | takes back a thread that the person took over. The other Swarm has made sure of their words |
+| `POST /v1/afar/goals` `{by, number, word, news, seen, goal}` | adds a [goal](#goals) and returns it. `goal` is as in `POST /v1/goals` |
+| `POST /v1/afar/goals/{id}` `{by, number, word, news, seen, change}` | changes one, finishes it or opens it again. `change` is as in `PATCH /v1/goals/{id}`. A thread to take off that is not on it is no error |
 
-- `by` is the ID of that companion, and `number` that of its joining. Any but the current one is refused: see [Joining](companion.md#joining-and-taking-off-built).
+- `by` is the ID of that companion, and `number` that of its joining. Any but the current one is refused: see [Joining](companion.md#joining-and-taking-off).
 - `word` is the number of the person's message to it for which it does this. In a turn that news from here began, `news` is the number of that packet, and `word` what they said last before it. Without either nothing is done.
-- `seen` is the `seq` of the last event from here that it had when the person said that. If the person wrote in the thread or stopped it later, they did not speak of that yet, and it is refused as for [the companion](#the-companion) here. A thread that it began itself needs that only after a stop, or to take it back.
+- `seen` is the `seq` of the last event from here that it had when the person said that. If the person wrote in the thread or stopped it later, they did not speak of that yet, and it is refused as for [the companion](#the-companion) here. A thread that it began itself needs that only after a stop, or to take it back. A goal needs it to get a thread of the person's own, or to be opened again with one.
 - At most five messages go to a thread for one `word`, and because of `news` it begins at most five threads for one. The same `key` does it once.
 - A thread that it began, or that the companion here did before it joined, has its ID as `afar` in `lead`, beside `started`. Its messages have the role `companion`.
-- While it works here, the session of the companion here is `stopped` and has that ID as `lead.afar`. A message to it is refused. `POST /v1/companion/work_again` ends that and returns the same as `GET /v1/companion`; only the person's app does it.
+- While it works here, the session of the companion here is `stopped` and has that ID as `lead.afar`, and what the person calls that one as `lead.name`, which changes with a `session` event. Threads with `afar` in `lead` have that name; it is missing if the other Swarm is too old to say it. A message to the companion here is refused. `POST /v1/companion/work_again` ends that and returns the same as `GET /v1/companion`; only the person's app does it.
 
 ## Connecting a provider
 
@@ -429,6 +431,8 @@ five messages as everywhere, and it hears when that thread has ended, failed or 
 which they spoke to it after they last wrote in that thread. The same holds for a thread that they took over. Its own threads it puts on a goal at any time. One that it began is never `own`, so a goal does not give it back after the person stopped or [took it over](#the-companion): only what is said there does.
 While such a thread is on an open goal, the companion hears when it ends, fails or asks for an OK, and then finishes the goal or says what is missing. It cannot write there or stop it.
 What the person stopped rests until they say otherwise. A goal never allows a risky command.
+
+A goal has only threads of its own Swarm. The companion of another computer has [requests of its own](#from-another-computer) for them, with the same limits.
 
 Commands of agents can neither read nor change goals with these requests.
 

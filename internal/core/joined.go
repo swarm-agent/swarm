@@ -31,6 +31,7 @@ const (
 type bond struct {
 	number int64
 	by     string
+	name   string // what the person calls it
 	alone  bool
 	packet int64
 	news   string // JSON of wire.AfarNews
@@ -46,12 +47,12 @@ type bonds struct {
 }
 
 func (t *Tx) joined() (b bond, err error) {
-	err = t.row("select number,by,alone,packet,news from joined").Scan(&b.number, &b.by, &b.alone, &b.packet, &b.news)
+	err = t.row("select number,by,alone,packet,news,name from joined").Scan(&b.number, &b.by, &b.alone, &b.packet, &b.news, &b.name)
 	return
 }
 
 func (t *Tx) bind(b bond) error {
-	if _, err := t.exec("update joined set number=?,by=?,alone=?,packet=?,news=?", b.number, b.by, b.alone, b.packet, b.news); err != nil {
+	if _, err := t.exec("update joined set number=?,by=?,alone=?,packet=?,news=?,name=?", b.number, b.by, b.alone, b.packet, b.news, b.name); err != nil {
 		return err
 	}
 	return t.bound()
@@ -66,7 +67,7 @@ func (t *Tx) bound() (err error) {
 
 func readBonds(q lister) (b bonds, err error) {
 	b.ties = map[string]tie{}
-	rows, err := q.QueryContext(context.Background(), "select '',number,by,alone,packet,news from joined union all select computer,number,'',0,packet,'' from joins")
+	rows, err := q.QueryContext(context.Background(), "select '',number,by,alone,packet,news,name from joined union all select computer,number,'',0,packet,'','' from joins")
 	if err != nil {
 		return b, err
 	}
@@ -74,7 +75,7 @@ func readBonds(q lister) (b bonds, err error) {
 	for rows.Next() {
 		var id string
 		var o bond
-		if err := rows.Scan(&id, &o.number, &o.by, &o.alone, &o.packet, &o.news); err != nil {
+		if err := rows.Scan(&id, &o.number, &o.by, &o.alone, &o.packet, &o.news, &o.name); err != nil {
 			return b, err
 		}
 		if id == "" {
@@ -96,7 +97,7 @@ func (c *Core) returnBonds(t *Tx) error {
 	b := c.bonds
 	c.mu.Unlock()
 	o := b.own
-	if _, err := t.exec("insert or replace into joined values(1,?,?,?,?,?)", o.number, o.by, o.alone, o.packet, o.news); err != nil {
+	if _, err := t.exec("insert or replace into joined values(1,?,?,?,?,?,?)", o.number, o.by, o.alone, o.packet, o.news, o.name); err != nil {
 		return err
 	}
 	if _, err := t.exec("delete from joins"); err != nil {
@@ -107,9 +108,16 @@ func (c *Core) returnBonds(t *Tx) error {
 			return err
 		}
 	}
-	_, err := t.exec("update sessions set lead=case ?1 when '' then '' else json_object('afar',?1) end where kind='companion'", o.by)
+	lead := ""
+	if o.by != "" {
+		lead = asJSON(o.lead())
+	}
+	_, err := t.exec("update sessions set lead=? where kind='companion'", lead)
 	return err
 }
+
+// lead stands in the session of the own companion while it rests.
+func (b bond) lead() *wire.Lead { return &wire.Lead{Afar: b.by, Name: b.name} }
 
 // Resting says whether the companion of another computer works for this Swarm, so that the own one works nowhere.
 func (c *Core) Resting() bool {
@@ -118,11 +126,16 @@ func (c *Core) Resting() bool {
 	return c.bonds.own.by != ""
 }
 
-// Join lets the companion of another computer work for this Swarm from now on. Asked again it changes nothing. When it has
-// answered, the own companion does nothing any more.
+// Join lets the companion of another computer work for this Swarm from now on. Asked again it changes nothing but the name of
+// that one. When it has answered, the own companion does nothing any more.
 func (c *Core) Join(ctx context.Context, in wire.Join) (out wire.Joined, err error) {
 	if in.By == "" || len(in.By) > 64 {
 		return out, refuse(sayNoSuch)
+	}
+	if in.Name != "" { // an older Swarm says none
+		if in.Name, err = plainName(in.Name); err != nil {
+			in.Name = unnamed
+		}
 	}
 	err = c.write(ctx, nil, func(t *Tx) error {
 		out = wire.Joined{}
@@ -140,7 +153,14 @@ func (c *Core) Join(ctx context.Context, in wire.Join) (out wire.Joined, err err
 			if b.news != "" {
 				out.Packet--
 			}
-			return nil
+			if b.name == in.Name {
+				return nil
+			}
+			b.name = in.Name
+			if _, err := t.change(c.companion, func(s *sessionRow) error { s.Lead = b.lead(); return nil }); err != nil {
+				return err
+			}
+			return t.bind(b)
 		case in.By == c.companion:
 			out.Why = wire.JoinedOwn
 			return nil
@@ -151,7 +171,7 @@ func (c *Core) Join(ctx context.Context, in wire.Join) (out wire.Joined, err err
 			out.Why = wire.JoinedNot
 			return nil
 		}
-		b.number, b.by, b.alone, b.news = b.number+1, in.By, false, ""
+		b.number, b.by, b.name, b.alone, b.news = b.number+1, in.By, in.Name, false, ""
 		cut, err := t.unanswered()
 		if err != nil {
 			return err
@@ -168,7 +188,7 @@ func (c *Core) Join(ctx context.Context, in wire.Join) (out wire.Joined, err err
 		}
 		// Its own chat says whose it is now.
 		if _, err := t.change(c.companion, func(s *sessionRow) error {
-			if s.Lead = (&wire.Lead{Afar: in.By}); s.Status != wire.Running {
+			if s.Lead = b.lead(); s.Status != wire.Running {
 				s.Status, s.Error = wire.Stopped, ""
 			}
 			return nil
@@ -332,7 +352,7 @@ func (c *Core) alone(ctx context.Context, ends func(*bond) bool) error {
 				return err
 			}
 		}
-		b.by, b.news = "", ""
+		b.by, b.name, b.news = "", "", ""
 		if err := t.bind(b); err != nil {
 			return err
 		}

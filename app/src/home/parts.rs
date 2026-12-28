@@ -105,7 +105,7 @@ impl App {
         let t = self.theme;
         let w = on.read(cx).world();
         x.is_companions().then(|| {
-            let name = w.companion_name();
+            let name = w.leader_name();
             let wide = wide(&t, 12., &name, cx) + px(15. + 5. + 2. * 6.);
             let tip = if name == UNNAMED { "Your companion began this".to_string() } else { format!("{name} began this") };
             row().id(("led", i)).h(px(19.)).w(wide).min_w(px(44.)).flex_shrink().px(px(6.)).gap(px(5.)).rounded(t.round(6.)).bg(t.accent.opacity(0.13)).text_color(t.accent).child(self.face()).child(cut(12., name)).tooltip(self.tip(&tip))

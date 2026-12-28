@@ -3,6 +3,7 @@
 //! is on: an ID says nothing without it.
 
 use std::cmp::Reverse;
+use std::collections::HashSet;
 
 use gpui::{App, Entity};
 
@@ -96,6 +97,17 @@ impl Computers {
         self.worlds(cx).filter(|(on, _)| on.read(cx).is_up())
     }
 
+    /// The same, but a Swarm that is in the list twice only once.
+    fn once<'a>(&'a self, list: impl Iterator<Item = (&'a Entity<Swarm>, &'a World)>) -> impl Iterator<Item = (&'a Entity<Swarm>, &'a World)> {
+        let mut seen = HashSet::new();
+        list.filter(move |(_, w)| w.companion().is_none_or(|x| seen.insert(x.id.as_str())))
+    }
+
+    /// Those that keep goals, also while they do not answer.
+    pub fn with_goals<'a>(&'a self, cx: &'a App) -> Vec<&'a Entity<Swarm>> {
+        self.once(self.worlds(cx)).filter(|(_, w)| w.goals.is_some()).map(|(on, _)| on).collect()
+    }
+
     /// Last changed first.
     pub fn threads<'a>(&'a self, cx: &'a App) -> There<'a, &'a Session> {
         let mut list: Vec<_> = self.worlds(cx).flat_map(|(on, w)| w.threads().into_iter().map(move |x| (on, x))).collect();
@@ -149,16 +161,16 @@ impl Computers {
 
     /// How much works and waits, as each Swarm counts it.
     pub fn counts(&self, cx: &App) -> Counts {
-        self.live(cx).fold(Counts::default(), |all, (_, w)| Counts { working: all.working + w.counts.working, waits: all.waits + w.counts.waits })
+        self.once(self.live(cx)).fold(Counts::default(), |all, (_, w)| Counts { working: all.working + w.counts.working, waits: all.waits + w.counts.waits })
     }
 
     /// In how many threads of a companion something works.
     pub fn led(&self, cx: &App) -> usize {
-        self.live(cx).map(|(_, w)| w.led()).sum()
+        self.once(self.live(cx)).map(|(_, w)| w.led()).sum()
     }
 
     pub fn goals_waiting(&self, cx: &App) -> usize {
-        self.live(cx).map(|(_, w)| w.goals_waiting()).sum()
+        self.once(self.live(cx)).map(|(_, w)| w.goals_waiting()).sum()
     }
 
     /// How many work, wait for the person or lead others. The companion only counts when it waits.

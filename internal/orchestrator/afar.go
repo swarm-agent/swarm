@@ -75,7 +75,7 @@ func tell(s *strings.Builder, c afar.Computer, mostThreads, mostGoals int) {
 	s.WriteString("\n")
 	goals := open(c)
 	for _, g := range goals[:min(len(goals), mostGoals)] {
-		s.WriteString("- goal " + brief(g.Want, tellWords) + ", stands: " + brief(g.Stands, tellWords))
+		s.WriteString("- goal " + g.ID + " " + brief(g.Want, tellWords) + ", stands: " + brief(g.Stands, tellWords))
 		if g.Waits != "" {
 			s.WriteString(", waits on the person: " + brief(g.Waits, tellWords))
 		}
@@ -253,12 +253,14 @@ func (b *bench) computer(ctx context.Context, name string) (afar.Computer, error
 	return afar.Computer{}, cmp.Or(err, fmt.Errorf("there is no other computer %q. There are: %s", name, cmp.Or(strings.Join(names, ", "), "none")))
 }
 
-// here refuses goals and threads for them that are on another computer.
-func (b *bench) here(ids ...string) error {
-	if c, id, yes := b.there(ids...); yes {
-		return fmt.Errorf("%s is on %s. Goals there, and what is on them, only the person changes, in the app", id, c.Name)
+// where finds the computer on which something is to be made. far is false for this one.
+func (b *bench) where(ctx context.Context, name string) (c afar.Computer, far bool, err error) {
+	if name == "" || strings.EqualFold(name, thisOne) {
+		return c, false, nil
 	}
-	return nil
+	c, err = b.computer(ctx, name)
+	b.afield = false // the answer has nothing from there
+	return c, true, err
 }
 
 // there finds the first of these IDs that is on another computer, also in a turn in which nothing can be done there.
@@ -307,14 +309,14 @@ func (b *bench) astray(ctx context.Context, call provider.Call) error {
 			name = c.Name
 		}
 	}
-	var in struct{ Computer, Thread, Task string }
+	var in struct{ Computer, Thread, Task, Goal string }
 	json.Unmarshal(call.Input, &in) // what it cannot read is not there
 	there := false
 	switch call.Name {
-	case "read_computer", "list_threads", "start_thread":
+	case "read_computer", "list_threads", "start_thread", "add_goal":
 		there = strings.EqualFold(strings.TrimSpace(in.Computer), name)
-	case "read_thread", "write_thread", "stop_thread", "lead_thread", "read_task":
-		c, _, yes := b.there(cmp.Or(in.Thread, in.Task))
+	case "read_thread", "write_thread", "stop_thread", "lead_thread", "read_task", "change_goal", "finish_goal":
+		c, _, yes := b.there(cmp.Or(in.Thread, in.Task, in.Goal))
 		there = yes && c.ID == news.From
 	}
 	if there {
@@ -357,7 +359,7 @@ func (b *bench) all(c afar.Computer) string {
 	on := map[string]bool{}
 	s += "\nOpen goals:"
 	for _, g := range open(c) {
-		s += fmt.Sprintf("\n- %q\n  It counts as done when: %q\n  Where it stands: %q", g.Want, g.DoneWhen, g.Stands)
+		s += fmt.Sprintf("\n- %s %q\n  It counts as done when: %q\n  Where it stands: %q", g.ID, g.Want, g.DoneWhen, g.Stands)
 		if g.Waits != "" {
 			s += fmt.Sprintf("\n  Waits on the person: %q", g.Waits)
 		}

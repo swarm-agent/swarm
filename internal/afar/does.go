@@ -108,6 +108,39 @@ func (f *Far) Start(ctx context.Context, c Computer, in wire.AfarThread) (s wire
 	return
 }
 
+func (f *Far) AddGoal(ctx context.Context, c Computer, in wire.AfarGoal) (g wire.Goal, err error) {
+	in.Goal.Key = rand.Text()
+	if err = f.does(ctx, c, func(ctx context.Context, there *client.Client) error {
+		g, err = client.Afar{C: there}.AddGoal(ctx, in)
+		return err
+	}); err == nil {
+		f.wanted(c, g)
+	}
+	return
+}
+
+// ChangeGoal needs no key: the same change twice is that change.
+func (f *Far) ChangeGoal(ctx context.Context, c Computer, id string, in wire.AfarGoalChange) (g wire.Goal, err error) {
+	if err = f.does(ctx, c, func(ctx context.Context, there *client.Client) error {
+		g, err = client.Afar{C: there}.ChangeGoal(ctx, id, in)
+		return err
+	}); err == nil {
+		f.wanted(c, g)
+	}
+	return
+}
+
+// wanted is knows for a goal.
+func (f *Far) wanted(c Computer, g wire.Goal) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, p := range f.all {
+		if p.look.ID == c.ID && p.seen != nil && !slices.ContainsFunc(p.seen.goals, func(o wire.Goal) bool { return o.ID == g.ID && o.Updated > g.Updated }) {
+			p.seen.take(wire.Event{Goal: &g})
+		}
+	}
+}
+
 func (f *Far) Write(ctx context.Context, c Computer, thread string, in wire.AfarMessage) error {
 	in.Key = rand.Text()
 	return f.does(ctx, c, func(ctx context.Context, there *client.Client) error {

@@ -24,14 +24,13 @@ opens its conversation, which never ends and is not in the list of threads. A th
 began has a tag with its small face and its name, in the list and at the top of the thread, and what it wrote there has its name too. Its model is chosen in its own box and changes nothing for threads.
 
 **A double click on its name**, at the left or above its conversation, makes that a field. Enter keeps the new name, which can have 20 letters, and Escape or a click elsewhere leaves the old one. Nothing is no name: the field stays.
-One click opens the conversation at once, as before. Swarm keeps the name, so every client has it, and the companion knows it: "you are Max now" does the same. A tag has the name of the one on the computer
-of the thread. Until it has a name it is called Companion, and so it stays on a Swarm that is too old for this.
+One click opens the conversation at once, as before. Swarm keeps the name, so every client has it, and the companion knows it: "you are Max now" does the same. The tag has this name on every computer that it works for; on one whose own companion works it has the name of that one. Until it has a name it is called Companion, and so it stays on a Swarm that is too old for this.
 
-**It is one conversation.** The app keeps whose companion you last wrote to, and until you did it is the one of this PC. The line, the key and voice mode all go to that one. If that one [rests](../docs/companion.md#joining-and-taking-off-built), because another one works in its place, they go to that one from then on. No connection that comes or goes changes it, and neither does
+**It is one conversation.** The app keeps whose companion you last wrote to, and until you did it is the one of this PC. The line, the key and voice mode all go to that one. If that one [rests](../docs/companion.md#joining-and-taking-off), because another one works in its place, they go to that one from then on. No connection that comes or goes changes it, and neither does
 where new threads go. If its computer does not answer, its line and its conversation say so, and what was said is there as far as this window had it open; no other companion takes its place. If nothing is known of it yet, it opens as soon as its computer answers.
 If you remove that server from the list, it is the one of this PC again. The conversation of any other companion opens with **Its companion**, which stands on the line of its computer at the bottom right while the mouse is there. If it rests, a line in place of the box says who works there, with **Let this one work again**. Without a Swarm on this PC, **Start** above the box starts one. The first choice is `first_companion` in `src/companion.rs` alone.
 
-In **3 threads working** a thread counts if its Orchestrator or one of its agents works. Only those count that a companion began and that you did not take over. While it thinks itself, **Thinking** stands before that.
+In **3 threads working** a thread counts if its Orchestrator or one of its agents works. Only those count that a companion began and that you did not take over, on all computers, each once. While it thinks itself, **Thinking** stands before that.
 
 Pip beside the line shows how it is: he listens, thinks and speaks with it, works while something works, waves when something waits for you, is
 glad for a moment when all has ended well, and has trouble if it failed or its Swarm does not answer. After 5 minutes in which nothing happens, or after a stop, he sleeps.
@@ -49,6 +48,7 @@ Copy gives its text to share, and Paste puts on one that you got. The last ten a
 **Goals** are what you want to get done. The open ones stand above the conversation of the companion: where each stands, what waits for you, and its threads, which a click opens.
 A click on the line above them, such as **1 open goal**, folds them to that line, which then says what waits for you, and another one unfolds them. They stay as you left them, also after a restart. Until you click it, they are folded while nothing waits for you.
 A long text stops after two lines. **More** shows all of it and what counts as done, and there you can change a goal, finish it, or open it again. **Add a goal** and **Done goals** are at the top. Without a goal nothing else is there. The goals are kept by Swarm, so every client has the same.
+With servers, the goals of all computers are there, first those of this PC, each with its computer beside **More**. A goal stays on the computer of its threads, so for a new one the form asks where it will be worked on. While a server does not answer, its goals cannot be changed.
 
 As soon as you write in a thread that the companion began, it is yours: a quiet line there says so, with **Give it back**. Both are also under **This thread** at the right, in sight however far you have scrolled, but not while that side is folded away. The tag with the name of the companion goes until you give the thread back. After you stopped a thread that it began, the line says
 that the companion does nothing there until you say so. Why a turn of the companion failed stays in its conversation.
@@ -651,7 +651,7 @@ environment for agents that work on Swarm has
 | `src/home/providers.rs` | the list of providers, and the field for a key |
 | `src/home/models.rs` | choosing a model and its effort, with a search: in the settings, and from the box to write in |
 | `src/home/character.rs` | the page where you choose what the companion looks like |
-| `src/home/goals.rs` | the goals above the conversation of the companion, and the form for one |
+| `src/home/goals.rs` | the goals of all computers above the conversation of the companion, and the form for one |
 | `src/home/voice.rs` | who hears and who speaks, in the settings |
 | `src/home/sides.rs` | the panels beside the middle: folding, moving, widening |
 | `src/world.rs` | projects, threads, agents and what was used, on one computer |

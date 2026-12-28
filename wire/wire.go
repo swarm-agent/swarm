@@ -75,6 +75,7 @@ type Lead struct {
 	// Afar is the companion of another computer that has the chat, by its ID. In the companion's own session it works for this
 	// Swarm, and the one here rests.
 	Afar string `json:"afar,omitempty"`
+	Name string `json:"name,omitempty"` // only there: what the person calls that one. A thread with Afar has this name too
 }
 
 // Spent is the time that a session was running, in milliseconds. Together the parts are all

@@ -200,7 +200,7 @@ impl App {
         let mut show = None;
         let mut stopped = 0; // many can be stopped at once, and that is one line
         let hidden = s.hidden();
-        let called = s.world().companion_called();
+        let called = s.world().leader_called();
         let begins = s.begins();
         if let Some(first) = begins {
             parts.push((Part::Passing, small(&t, "Older messages come when you scroll up").into_any_element()));

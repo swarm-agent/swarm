@@ -156,7 +156,7 @@ impl App {
         let on = self.swarm.read(cx);
         let by = on.world().companion().and_then(|x| x.rests_for()).unwrap_or_default();
         let is = |o: &&Entity<Swarm>| o.read(cx).world().companion().is_some_and(|x| x.id == by);
-        let who = self.all.iter().find(is).map_or("your companion on another computer".to_string(), |o| format!("{} on {}", o.read(cx).world().companion_called(), self.all.there(o, cx)));
+        let who = self.all.iter().find(is).map_or_else(|| format!("{} on another computer", on.world().leader_called()), |o| format!("{} on {}", o.read(cx).world().companion_called(), self.all.there(o, cx)));
         let again = link(&t, "work-again", "Let this one work again").text_color(t.accent).tooltip(self.tip("For when that computer is gone for good. Until you remove this one there and add it again, that companion does nothing here"));
         col()
             .w_full()
@@ -588,27 +588,27 @@ impl App {
     /// Whose a thread is, below the message with which the person took it over, or at the end after they stopped it.
     pub fn whose_line(&self, x: &Session, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        row().gap(px(4.)).justify_end().child(small_words(&t, whose(x, &self.swarm.read(cx).world().companion_called())).min_w_0()).children(self.gives_back("give-back", x, cx))
+        row().gap(px(4.)).justify_end().child(small_words(&t, whose(x, &self.swarm.read(cx).world().leader_called())).min_w_0()).children(self.gives_back("give-back", x, cx))
     }
 
     /// The same at the side, where it is in sight however far the conversation is scrolled.
     pub fn whose_side(&self, x: &Session, cx: &Context<Self>) -> Option<Div> {
         let t = self.theme;
         let back = self.gives_back("side-give-back", x, cx).map(|d| d.mx(px(-8.)));
-        (x.taken().is_some() || x.is_held()).then(|| col().items_start().pt(px(6.)).child(small(&t, whose(x, &self.swarm.read(cx).world().companion_called())).w_full()).children(back))
+        (x.taken().is_some() || x.is_held()).then(|| col().items_start().pt(px(6.)).child(small(&t, whose(x, &self.swarm.read(cx).world().leader_called())).w_full()).children(back))
     }
 
     fn gives_back(&self, id: &'static str, x: &Session, cx: &Context<Self>) -> Option<Stateful<Div>> {
         let t = self.theme;
         let thread = x.id.clone();
-        let back = link(&t, id, "Give it back").text_color(t.accent).tooltip(self.tip(&format!("Then {} goes on here", self.swarm.read(cx).world().companion_called())));
+        let back = link(&t, id, "Give it back").text_color(t.accent).tooltip(self.tip(&format!("Then {} goes on here", self.swarm.read(cx).world().leader_called())));
         self.swarm.read(cx).is_up().then(|| back.on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.give_back(&thread, cx)))))
     }
 
     /// In a thread: what the companion wrote there, and not the person.
     pub fn from_companion(&self, text: &str, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
-        let name = self.swarm.read(cx).world().companion_name();
+        let name = self.swarm.read(cx).world().leader_name();
         let text = div().min_w_0().max_w(px(460.)).px(px(BUBBLE)).py(px(10.)).rounded(t.round(14.)).border_1().border_color(t.accent.opacity(0.5)).text_size(px(15.)).line_height(px(23.)).text_color(t.text).child(words(text.trim().to_string()).kind(Kind::Bubble));
         col().items_end().gap(px(5.)).child(row().gap(px(7.)).child(self.face()).child(small(&t, name).text_color(t.accent))).child(text).into_any_element()
     }

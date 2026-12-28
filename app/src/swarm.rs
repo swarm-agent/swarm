@@ -202,6 +202,8 @@ pub struct Lead {
     pub stopped: bool,
     /// The companion of another computer that has it. In the companion itself: that one works for this Swarm, and it rests.
     pub afar: String,
+    /// Only there: what the person calls that one.
+    pub name: String,
 }
 
 /// Something that the person wants to get done.
