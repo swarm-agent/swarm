@@ -17,8 +17,9 @@ var (
 	addGoal   = image.Pt(right.Min.X-67, 26)
 	doneGoals = image.Pt(right.Min.X-146, 26)
 	goalList  = image.Rect(left.Max.X+28, 56, right.Min.X-28, 340)
-	foldLine  = image.Pt(left.Max.X+60, 74)   // how many there are
-	moreGoal  = image.Pt(right.Min.X-60, 111) // of the first one
+	foldLine  = image.Pt(left.Max.X+60, 74)                         // how many there are
+	moreGoal  = image.Pt(right.Min.X-60, 111)                       // of the first one
+	threadTop = image.Rect(right.Min.X+10, 52, right.Max.X-10, 200) // what is said of the open thread at the right
 )
 
 // lowestAccent is the middle of the lowest words that have the color of what can be clicked.
@@ -311,27 +312,32 @@ func (p *person) takesOver() {
 		fail("the thread of the companion does not have its mark")
 	}
 	line := func() bool { return p.look().accents(middle) > before+40 }
+	side := func() bool { return p.look().accents(threadTop) > 40 }
+	if side() {
+		fail("the right side has something to click for a thread that is the companion's")
+	}
 	p.write("I like the small one")
 	p.key("Return")
 	p.until("the thread is not the person's", func() bool { return taken() > 0 })
 	p.rest()
 	p.until("nothing in the thread says that it is theirs", line)
+	p.until("the right side does not say that the thread is theirs", side)
 	p.until("its mark does not show whose it is", func() bool { c := color(); return c != 0 && far(c, accent) })
 	p.still()
 	p.modelPicture("a thread that is theirs now")
 	at, _ := p.look().lowestAccent(middle)
 	p.click(at)
 	p.until("the thread was not given back", func() bool { return taken() == 0 })
-	p.until("the thread still says that it is theirs", func() bool { return !line() && !far(color(), accent) })
+	p.until("the thread still says that it is theirs", func() bool { return !line() && !side() && !far(color(), accent) })
 	p.rest()
 	p.modelPicture("a thread that was given back")
 
 	// Another client gives it back.
 	p.write("The red one")
 	p.key("Return")
-	p.until("the thread is not the person's again", func() bool { return taken() > 0 && line() })
+	p.until("the thread is not the person's again", func() bool { return taken() > 0 && line() && side() })
 	need(p.C.GiveBack(bg, t.ID))
-	p.until("the thread still says that it is theirs after another client gave it back", func() bool { return !line() && !far(color(), accent) })
+	p.until("the thread still says that it is theirs after another client gave it back", func() bool { return !line() && !side() && !far(color(), accent) })
 	p.rest()
 
 	// A stop, first while it is the companion's and then while it is the person's: one line each time, and one place to click.
@@ -345,9 +351,11 @@ func (p *person) takesOver() {
 	need(p.C.SetModel(bg, t.ID, thinks(5*time.Second)))
 	need(me.Write(bg, t.ID, "", "Look at the blue one too."))
 	p.until("the thread does not work for the companion", works)
+	p.saysWaits(true, "while a thread works and a goal waits")
 	need(p.C.Stop(bg, t.ID))
 	p.until("the stop was not noted", stopped)
 	p.until("nothing at the end says that the person stopped the thread", atEnd)
+	p.until("the right side does not say that the person stopped the thread", side)
 	p.still()
 	p.modelPicture("a thread that they stopped")
 	at, _ = p.look().lowestAccent(middle)
@@ -366,9 +374,69 @@ func (p *person) takesOver() {
 	at, _ = p.look().lowestAccent(middle)
 	p.click(at)
 	p.until("the thread that they stopped was not given back", func() bool { return taken() == 0 && !stopped() })
-	p.until("the thread still says that they stopped it", func() bool { return !atEnd() })
+	p.until("the thread still says that they stopped it", func() bool { return !atEnd() && !side() })
+
+	// After much more was said, the line in the conversation is far above.
+	need(p.C.SetModel(bg, t.ID, plays(strings.TrimSpace(strings.Repeat("One more tea for the shop.\n\n", 40)))))
+	p.write("Say all of them")
+	p.key("Return")
+	p.until("the thread is not the person's after a long answer", func() bool { return taken() > 0 && !works() })
+	p.still()
+	p.modelPicture("a thread that is theirs, far down")
+	if n := p.look().accents(middle); n > 40 {
+		fail("the line in the conversation is still in sight, so this shows nothing: %d", n)
+	}
+	at, ok = p.look().lowestAccent(threadTop)
+	if !ok {
+		fail("far down in the thread nothing in sight gives it back")
+	}
+	p.click(at)
+	p.until("the thread was not given back from the right side", func() bool { return taken() == 0 && !side() })
 	need(p.C.SetModel(bg, t.ID, plays("Here is a tea.")))
 	p.rest()
+}
+
+// saysWaits: the line of the companion says that something waits for the person, or it does not.
+func (p *person) saysWaits(is bool, when string) {
+	p.until(fmt.Sprintf("the line of the companion says that something waits: %v, and not %v, %s", !is, is, when), func() bool { return p.look().accents(companionLine) > 40 == is })
+}
+
+// goalWaits: what waits in a goal is in the line of the companion and in its face, also beside a command that waits,
+// and goes when nothing waits.
+func (p *person) goalWaits() {
+	face := func(is bool, when string) {
+		p.until(fmt.Sprintf("Pip does not show %s whether something waits", when), func() bool { s := p.states(0); return s[len(s)-1] == "Needs" == is })
+	}
+	p.rest()
+	id := p.goals(wire.GoalOpen)[0].ID
+	p.saysWaits(true, "while a goal waits")
+	face(true, "while a goal waits")
+	p.modelPicture("companion, a goal waits")
+	p.key("ctrl+b")
+	p.until("the threads were not folded away", func() bool { return p.looks().NoLeft })
+	p.xdo("mousemove", "23", "69")
+	time.Sleep(time.Second)
+	p.modelPicture("companion, a goal waits, folded")
+	p.key("ctrl+b")
+	p.until("the threads are not there again", func() bool { return !p.looks().NoLeft })
+	p.saysWaits(true, "after the threads were folded")
+
+	one := p.look()
+	chat := p.starts("Open the till", "Open the till", plays("It is open.", call("bash", in{"command": "touch " + p.path("till") + " # RISKY"})))
+	t := p.agentOf(chat.ID, "does not wait for an OK", func(t wire.Session) bool { return t.Asks != nil })
+	p.until("a command that waits does not count beside the goal", func() bool { s := p.look(); return s.accents(companionLine) > 40 && s.changed(one, companionLine) > 20 })
+	p.modelPicture("companion, a goal and a command wait")
+	none, bank := "", "choose a bank"
+	need(p.C.ChangeGoal(bg, id, wire.GoalChange{Waits: &none}))
+	p.until("the goal still counts beside the command", func() bool { s := p.look(); return s.accents(companionLine) > 40 && s.changed(one, companionLine) < 5 })
+	need(p.C.Answer(bg, t.ID, t.Asks.Call, true))
+	p.rest()
+	p.saysWaits(false, "when nothing waits any more")
+	face(false, "when nothing waits any more")
+	p.modelPicture("companion, nothing waits")
+	need(p.C.ChangeGoal(bg, id, wire.GoalChange{Waits: &bank}))
+	p.saysWaits(true, "when the goal waits again")
+	p.still()
 }
 
 // manyGoals: as many as there can be, a long one, and Swarm goes and comes back.

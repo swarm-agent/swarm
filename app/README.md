@@ -19,12 +19,15 @@ head to put it on the other side. The settings have five themes to choose from. 
 begins a thread, Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd instead of
 Ctrl. How the window looks is the same for all computers.
 
-**The companion** stands above the threads, always, with one line that says how much works and what waits for you, over all computers. A click
+**The companion** stands above the threads, always, with one line that says how much works and how much waits for you, over all computers. A click
 opens its conversation, which never ends and is not in the list of threads. It is that of the computer where a new thread goes. A thread that it
 began has its sign, a small face, and what it wrote there has its name. Its model is chosen in its own box and changes nothing for threads.
 
 Pip beside the line shows how it is: he listens, thinks and speaks with it, works while something works, waves when something waits for you, is
 glad for a moment when all has ended well, and has trouble if it failed or its Swarm does not answer. After 5 minutes in which nothing happens, or after a stop, he sleeps.
+
+What waits for you is each command that needs your OK and each open goal that says so; a goal with such a command in one of its threads counts once. While there is any, the line never says that nothing needs you or that all is done.
+For a goal he waves for 5 minutes, and not while the companion works or answers you. After that he stands there awake, and the line still says it.
 
 The companion also begins by itself when one of its threads ends or needs something. If there is nothing to report, you see only that it worked. Otherwise what it says stands in its conversation,
 and its line has a mark until you have seen it. In voice mode with it, that is read aloud once nobody has spoken for 1.5 seconds and nothing is being thought about. After a stop it begins nothing by itself until you
@@ -34,7 +37,7 @@ write to it. If that or something else holds it back, the reason stands above it
 A click on the line above them, such as **1 open goal**, folds them to that line, which then says what waits for you, and another one unfolds them. They stay as you left them, also after a restart. Until you click it, they are folded while nothing waits for you.
 A long text stops after two lines. **More** shows all of it and what counts as done, and there you can change a goal, finish it, or open it again. **Add a goal** and **Done goals** are at the top. Without a goal nothing else is there. The goals are kept by Swarm, so every client has the same.
 
-As soon as you write in a thread that the companion began, it is yours: a quiet line there says so, with **Give it back**, and its small face at the left has no color and closed eyes. After you stopped a thread that it began, the line says
+As soon as you write in a thread that the companion began, it is yours: a quiet line there says so, with **Give it back**. Both are also under **This thread** at the right, in sight however far you have scrolled, but not while that side is folded away. Its small face at the left has no color and closed eyes then. After you stopped a thread that it began, the line says
 that the companion does nothing there until you say so. Why a turn of the companion failed stays in its conversation.
 
 **Ctrl Alt Space** works from any program while the app runs, also when its window is hidden or on another workspace. It brings the
@@ -110,6 +113,8 @@ name of one belongs into its code.
   other, each row is a list with the heads of the columns beside the cells.
 - While an answer is being written, half a link or half a table looks like a whole one already. That link opens once all of its address is there.
 - In code nothing of this counts.
+- **No line begins with a mark** that belongs to the word before it, such as ? or a closing bracket or quote, also if that word is bold, code or a link, and none ends with an opening one. That is so for every text that wraps in the app,
+  because it is in `patches`: `Marks` in `line_wrapper.rs` of GPUI, which took such a mark for a word of its own. Only where not even one word fits, or for a long row of nothing but marks, a line can still begin with one.
 - **Copy** at an answer gives it as it was written, with all its signs. What is selected with the mouse is copied as it is shown, a table with its lines.
 
 ## Speaking and hearing
@@ -287,6 +292,9 @@ time of each step says what took long.
   has to show Pip, and he has to move. All bad ones are red, and at the end so is a good one that he does put on: that shows that the screen would tell.
 - After a FAIL the screen before the step and at its end are kept, with the logs, and it says where.
 - Nothing goes on running afterwards, also when it is interrupted or killed. Several can run at once.
+- A thread that is the person's is given back from the conversation, by another client, and from the right side after an answer so long that the line in the conversation is out of sight. While a goal waits, alone, beside work and beside a command,
+  the line of the companion has to say that something waits, and Pip has to wave; when nothing waits both have to stop.
+- An answer whose lines all end with a mark is looked at in 25 widths of the window, 5 apart: no line may be only a mark.
 - Main buttons are found by their color, and panels by theirs, in the usual theme: when `src/theme.rs`
   gives it or Sand other colors, they change in `bench/app` too. The other places it clicks are at the top of
   `bench/app/steps.go`: when something moves in the window, they move too, in a commit of their own.

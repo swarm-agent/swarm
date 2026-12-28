@@ -42,13 +42,17 @@ impl LineWrapper {
         let mut last_candidate_width = px(0.);
         let mut last_wrap_ix = 0;
         let mut prev_c = '\0';
+        let mut marks = Marks::default();
+        // For a word that is wider than the line.
+        let mut last_apart_ix = 0;
+        let mut last_apart_width = px(0.);
         let mut index = 0;
         let mut candidates = fragments
             .iter()
             .flat_map(move |fragment| fragment.wrap_boundary_candidates())
             .peekable();
         iter::from_fn(move || {
-            for candidate in candidates.by_ref() {
+            while let Some(candidate) = candidates.next() {
                 let ix = index;
                 index += candidate.len_utf8();
                 let mut new_prev_c = prev_c;
@@ -58,14 +62,18 @@ impl LineWrapper {
                             continue;
                         }
 
-                        if Self::is_word_char(c) {
-                            if prev_c == ' ' && c != ' ' && first_non_whitespace_ix.is_some() {
-                                last_candidate_ix = ix;
-                                last_candidate_width = width;
-                            }
-                        } else {
+                        let next = candidates.peek().map(|next| match next {
+                            WrapBoundaryCandidate::Char { character } => *character,
+                            WrapBoundaryCandidate::Element { .. } => '\u{FFFC}',
+                        });
+                        if marks.may_part(c, next) {
+                            last_apart_ix = ix;
+                            last_apart_width = width;
                             // CJK may not be space separated, e.g.: `Hello world你好世界`
-                            if c != ' ' && first_non_whitespace_ix.is_some() {
+                            if c != ' '
+                                && (prev_c == ' ' || !Self::is_word_char(c))
+                                && first_non_whitespace_ix.is_some()
+                            {
                                 last_candidate_ix = ix;
                                 last_candidate_width = width;
                             }
@@ -105,10 +113,14 @@ impl LineWrapper {
                         );
                     }
 
+                    let old_width = width;
                     if last_candidate_ix > 0 {
                         last_wrap_ix = last_candidate_ix;
                         width -= last_candidate_width;
                         last_candidate_ix = 0;
+                    } else if last_apart_ix > last_wrap_ix {
+                        last_wrap_ix = last_apart_ix;
+                        width -= last_apart_width;
                     } else {
                         last_wrap_ix = ix;
                         width = item_width;
@@ -117,6 +129,7 @@ impl LineWrapper {
                     if let Some(indent) = indent {
                         width += self.width_for_char(' ') * indent as f32;
                     }
+                    last_apart_width += width - old_width;
 
                     return Some(Boundary::new(last_wrap_ix, indent.unwrap_or(0)));
                 }
@@ -221,6 +234,56 @@ impl LineWrapper {
                 }],
             )
             .width
+    }
+}
+
+/// Says for one character after the other whether a line may end before it. A mark such as `?` stays with
+/// the word before it and an opening bracket or quote with the one after it, whatever the font of each is.
+/// Marks are no word characters for `is_word_char`, so without this a line could begin with them.
+#[derive(Default)]
+pub(crate) struct Marks {
+    before: char,
+    /// What opened stays with what comes next, also after a space as in `« mot »`.
+    opened: bool,
+}
+
+impl Marks {
+    pub(crate) fn may_part(&mut self, c: char, next: Option<char>) -> bool {
+        let before = std::mem::replace(&mut self.before, c);
+        if c == ' ' {
+            return true;
+        }
+        let starts = self.opened || matches!(before, '\0' | ' ' | '-' | '–' | '—' | '/' | '=');
+        let alone = next.is_none_or(|n| n == ' ');
+        // After a space a mark can begin a word, as in `.gitignore`, or stand alone, as in `mot ?`.
+        let ends = alone || next.is_some_and(|n| Self::is_mark(n) || Self::is_quote(n));
+        let opens = match c {
+            '(' | '[' | '{' | '„' | '‚' | '¿' | '¡' => true,
+            '（' | '［' | '｛' | '〈' | '《' | '「' | '『' | '【' | '〔' | '〖' => true,
+            '«' | '‹' => starts,
+            '»' | '›' => starts && !ends,
+            // These two close in German, after a letter, and open in Chinese without a space.
+            '“' | '‘' => starts && !alone || next.is_some_and(char::is_alphanumeric),
+            _ => Self::is_quote(c) && starts && !alone,
+        };
+        let closes = match c {
+            '?' | '!' | '.' | ',' | ':' | ';' | '…' => !starts || ends,
+            _ => Self::is_mark(c) || Self::is_quote(c) && !opens,
+        };
+        let is_fixed = |c| matches!(c, '\u{A0}' | '\u{202F}');
+        let stays = self.opened || closes || is_fixed(c) || is_fixed(before);
+        self.opened = opens;
+        !stays
+    }
+
+    fn is_mark(c: char) -> bool {
+        matches!(c, '?' | '!' | '.' | ',' | ':' | ';' | '…' | ')' | ']' | '}')
+            || matches!(c, '？' | '！' | '。' | '．' | '，' | '、' | '：' | '；' | '）' | '］' | '｝')
+            || matches!(c, '〉' | '》' | '」' | '』' | '】' | '〕' | '〗')
+    }
+
+    fn is_quote(c: char) -> bool {
+        matches!(c, '"' | '\'' | '“' | '”' | '„' | '‘' | '’' | '‚' | '«' | '»' | '‹' | '›')
     }
 }
 

@@ -900,9 +900,9 @@ impl Swarm {
         })
     }
 
-    /// The thread that is open is the companion's again.
-    pub fn give_back(&mut self, cx: &mut Context<Self>) {
-        let id = self.open.clone();
+    /// The thread is the companion's again.
+    pub fn give_back(&mut self, id: &str, cx: &mut Context<Self>) {
+        let id = id.to_string();
         if let Some(e) = &mut self.example {
             if let Some(l) = e.sessions.iter_mut().find(|x| x.id == id).and_then(|x| x.lead.as_mut()) {
                 (l.taken, l.stopped) = (0, false);

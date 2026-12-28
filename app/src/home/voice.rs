@@ -2,7 +2,7 @@
 //! names come from Swarm.
 
 use gpui::prelude::*;
-use gpui::{Context, Div, Entity, FontWeight, SharedString, div, px};
+use gpui::{Context, Div, Entity, FontWeight, HighlightStyle, SharedString, StyledText, div, px};
 use serde_json::json;
 
 use crate::app::App;
@@ -138,7 +138,10 @@ impl App {
         });
         let (sure, guess) = &self.talk.tried;
         let heard = (what == What::Hear && !(sure.is_empty() && guess.is_empty())).then(|| {
-            div().flex().flex_wrap().text_size(px(15.)).line_height(px(22.)).child(sure.trim_start().to_string()).child(div().text_color(t.faint).child(guess.clone()))
+            // One text, so that a mark in the guess stays with the word before it.
+            let sure = sure.trim_start();
+            let pale = HighlightStyle { color: Some(t.faint), ..Default::default() };
+            div().text_size(px(15.)).line_height(px(22.)).child(StyledText::new(format!("{sure}{guess}")).with_highlights((!guess.is_empty()).then(|| (sure.len()..sure.len() + guess.len(), pale))))
         });
         panel(&t)
             .p(px(16.))

@@ -38,6 +38,8 @@ pub struct Companion {
     /// Something worked when this last looked, and when all of it had ended.
     worked: bool,
     done: Option<Instant>,
+    /// How many goals wait for the person, and since when it is that many.
+    goals: (usize, Instant),
     /// When something last happened.
     awake: Instant,
     /// What was half written when the key opened the companion, by its thread.
@@ -49,7 +51,7 @@ pub struct Companion {
 impl Companion {
     pub fn new(t: Theme, cx: &mut Context<App>) -> Companion {
         let [small, large, greets] = [(t.panel, false), (t.bg, true), (t.bg, true)].map(|(ground, fades)| cx.new(|_| Avatar::new(ground, fades)));
-        Companion { state: State::Asleep, small, large, greets, worked: false, done: None, awake: Instant::now(), drafts: HashMap::new(), says: std::env::var_os("SWARM_APP_SAYS_KEY").is_some() }
+        Companion { state: State::Asleep, small, large, greets, worked: false, done: None, goals: (0, Instant::now()), awake: Instant::now(), drafts: HashMap::new(), says: std::env::var_os("SWARM_APP_SAYS_KEY").is_some() }
     }
 
     /// The theme is another one.
@@ -66,6 +68,14 @@ pub fn face(t: &Theme, yours: bool) -> Div {
     let (color, w, h) = if yours { (t.faint, 3., 1.) } else { (t.accent, 2., 4.) };
     let eye = || div().flex_none().w(px(w)).h(px(h)).rounded(t.round(1.)).bg(color);
     row().flex_none().w(px(15.)).h(px(13.)).justify_center().gap(px(3.)).rounded(t.round(4.)).border_1().border_color(color).child(eye()).child(eye())
+}
+
+fn whose(x: &Session) -> &'static str {
+    match (x.taken().is_some(), x.is_held()) {
+        (true, false) => "This thread is yours now.",
+        (true, true) => "After your stop, this thread is still yours.",
+        _ => "After your stop, your companion does nothing here until you say so.",
+    }
 }
 
 /// So wide is one of the nine pictures that the companion gets of a design.
@@ -113,10 +123,13 @@ impl App {
             _ if here && self.talk.sounds() => State::Speaking,
             _ if !s.is_up() => if s.trouble().is_some() { State::Trouble } else { State::Asleep },
             _ if now.waits > 0 => State::Needs,
+            // A goal can wait for days, and the person can talk about it meanwhile. So it only waves at first.
+            Some(x) if c.goals.0 > 0 && !x.runs() && c.goals.1.elapsed() < NAP => State::Needs,
             Some(x) if x.state() == world::State::Failed => State::Trouble,
             // What it does by itself is work, until it is known whether that is for the person.
             Some(x) if x.runs() => if s.is_woken() { State::Working } else { State::Thinking },
             _ if now.working > 0 => State::Working,
+            _ if c.goals.0 > 0 => State::Idle,
             _ if c.done.is_some_and(|d| d.elapsed() < GLAD) => State::Done,
             Some(x) if x.status == "stopped" => State::Asleep,
             _ if c.awake.elapsed() > NAP => State::Asleep,
@@ -146,6 +159,10 @@ impl App {
             .detach();
         }
         self.see_news(cx);
+        let goals = self.all.goals_waiting(cx);
+        if self.companion.goals.0 != goals {
+            (self.companion.goals, self.companion.awake) = ((goals, Instant::now()), Instant::now());
+        }
         let state = self.state(now, cx);
         if !matches!(state, State::Idle | State::Asleep) {
             self.companion.awake = Instant::now();
@@ -198,25 +215,24 @@ impl App {
         all.filter(|x| !x.is_companion()).max_by_key(|x| x.since).is_some_and(|x| x.state() == world::State::Done)
     }
 
-    /// Where things are, in one line.
-    fn companion_line(&self, cx: &gpui::App) -> String {
+    /// Where things are, in one line, and whether that is something that waits for the person.
+    fn companion_line(&self, cx: &gpui::App) -> (String, bool) {
         let Some((on, _)) = self.companion(cx) else {
             let loaded = self.all.iter().any(|on| on.read(cx).loaded);
-            return if loaded { "Needs a newer Swarm" } else { "Connecting" }.into();
+            return (if loaded { "Needs a newer Swarm" } else { "Connecting" }.into(), false);
         };
         if !on.read(cx).is_up() {
-            return format!("No answer from {}", self.all.there(&on, cx));
+            return (format!("No answer from {}", self.all.there(&on, cx)), false);
         }
         let now = self.all.counts(cx);
         let w = on.read(cx).world();
         let stopped = w.companion().is_some_and(|x| x.status == "stopped");
-        let waits = match now.waits {
-            1 => "1 waits for you".to_string(),
-            n => format!("{n} wait for you"),
-        };
-        match (now.working, self.companion.state) {
-            (0, _) if now.waits > 0 => waits,
-            (n, _) if now.waits > 0 => format!("{n} working, {} {}", now.waits, if now.waits == 1 { "waits" } else { "wait" }), // all of it has room
+        // Commands and goals.
+        let waits = now.waits + self.all.goals_waiting(cx);
+        let line = match (now.working, self.companion.state) {
+            (0, _) if waits == 1 => "1 waits for you".into(),
+            (0, _) if waits > 0 => format!("{waits} wait for you"),
+            (n, _) if waits > 0 => format!("{n} working, {waits} {}", if waits == 1 { "waits" } else { "wait" }), // all of it has room
             (0, _) if self.has_news(cx) => "Has something for you".into(),
             (0, _) if stopped => "Stopped until you write".into(),
             (_, _) if !w.held.is_empty() => "Held back for now".into(),
@@ -226,7 +242,8 @@ impl App {
             (0, State::Done) => "All done".into(),
             (0, _) => "Nothing needs you".into(),
             (n, _) => format!("{n} working"),
-        }
+        };
+        (line, waits > 0)
     }
 
     pub fn open_companion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -285,7 +302,7 @@ impl App {
     /// Above the threads.
     pub fn companion_row(&self, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
-        let needs = self.companion.state == State::Needs;
+        let (line, needs) = self.companion_line(cx);
         row()
             .id("companion")
             .px(px(8.))
@@ -296,14 +313,14 @@ impl App {
             .hover(move |s| s.bg(t.hover))
             .when(self.in_companion(cx), |d| d.bg(t.pick))
             .child(div().flex_none().size(px(40.)).child(self.companion.small.clone()))
-            .child(col().flex_1().min_w_0().child(row().child(cut(14.5, "Companion").font_weight(FontWeight::BOLD)).when(self.has_news(cx), |d| d.child(div().flex_none().size(px(8.)).rounded_full().bg(t.accent)))).child(row().child(cut(13., self.companion_line(cx)).text_color(if needs { t.accent } else { t.faint }))))
+            .child(col().flex_1().min_w_0().child(row().child(cut(14.5, "Companion").font_weight(FontWeight::BOLD)).when(self.has_news(cx), |d| d.child(div().flex_none().size(px(8.)).rounded_full().bg(t.accent)))).child(row().child(cut(13., line).text_color(if needs { t.accent } else { t.faint }))))
             .on_click(cx.listener(|a, _, window, cx| a.open_companion(window, cx)))
     }
 
     /// While the threads are folded away.
     pub fn companion_small(&self, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
-        let line = self.companion_line(cx);
+        let (line, _) = self.companion_line(cx);
         div()
             .id("strip-companion")
             .flex_none()
@@ -357,15 +374,21 @@ impl App {
     /// Whose a thread is, below the message with which the person took it over, or at the end after they stopped it.
     pub fn whose_line(&self, x: &Session, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        let s = self.swarm.read(cx);
-        let line = match (x.taken().is_some(), x.is_held()) {
-            (true, false) => "This thread is yours now.",
-            (true, true) => "After your stop, this thread is still yours.",
-            _ => "After your stop, your companion does nothing here until you say so.",
-        };
-        row().gap(px(4.)).justify_end().child(small_words(&t, line).min_w_0()).when(s.is_up(), |d| {
-            d.child(link(&t, "give-back", "Give it back").text_color(t.accent).tooltip(self.tip("Then your companion goes on here")).on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.give_back(cx)))))
-        })
+        row().gap(px(4.)).justify_end().child(small_words(&t, whose(x)).min_w_0()).children(self.gives_back("give-back", x, cx))
+    }
+
+    /// The same at the side, where it is in sight however far the conversation is scrolled.
+    pub fn whose_side(&self, x: &Session, cx: &Context<Self>) -> Option<Div> {
+        let t = self.theme;
+        let back = self.gives_back("side-give-back", x, cx).map(|d| d.mx(px(-8.)));
+        (x.taken().is_some() || x.is_held()).then(|| col().items_start().pt(px(6.)).child(small(&t, whose(x)).w_full()).children(back))
+    }
+
+    fn gives_back(&self, id: &'static str, x: &Session, cx: &Context<Self>) -> Option<Stateful<Div>> {
+        let t = self.theme;
+        let thread = x.id.clone();
+        let back = link(&t, id, "Give it back").text_color(t.accent).tooltip(self.tip("Then your companion goes on here"));
+        self.swarm.read(cx).is_up().then(|| back.on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.give_back(&thread, cx)))))
     }
 
     /// In a thread: what the companion wrote there, and not the person.

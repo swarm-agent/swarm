@@ -152,6 +152,10 @@ impl Computers {
         self.live(cx).fold(Counts::default(), |all, (_, w)| Counts { working: all.working + w.counts.working, waits: all.waits + w.counts.waits })
     }
 
+    pub fn goals_waiting(&self, cx: &App) -> usize {
+        self.live(cx).map(|(_, w)| w.goals_waiting()).sum()
+    }
+
     /// How many work, wait for the person or lead others. The companion only counts when it waits.
     pub fn running(&self, cx: &App) -> usize {
         self.live(cx).map(|(_, w)| w.sessions.iter().filter(|s| s.runs() && (!s.is_companion() || s.asks.is_some())).count()).sum()

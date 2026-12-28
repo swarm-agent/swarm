@@ -177,6 +177,13 @@ impl World {
         list
     }
 
+    /// How many open goals say what waits for the person. If that can be the command that waits in a thread of the goal,
+    /// it is counted there.
+    pub fn goals_waiting(&self) -> usize {
+        let asks = |g: &Goal| g.threads.iter().filter_map(|h| self.session(&h.id)).any(|x| self.thread(x).asks > 0);
+        self.goals.iter().flatten().filter(|g| g.is_open() && !g.waits.is_empty() && !asks(g)).count()
+    }
+
     pub fn working(&self, which: impl Fn(&Session) -> bool) -> usize {
         self.sessions.iter().filter(|s| s.is_agent() && s.state() == State::Working && which(s)).count()
     }

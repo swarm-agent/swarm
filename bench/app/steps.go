@@ -63,6 +63,7 @@ var forgets = []doing{
 var looking = []doing{
 	{"first start", (*person).firstStart},
 	{"first project", (*person).firstProject},
+	{"marks stay with their words", (*person).marksStay},
 	{"words", (*person).looksLikeWords},
 	{"close the window", (*person).closes},
 }
@@ -113,6 +114,7 @@ var accompanied = []doing{
 	{"the companion has it done", (*person).wholePath},
 	{"goals", (*person).keepsGoals},
 	{"a thread of a goal is taken over", (*person).takesOver},
+	{"a goal waits", (*person).goalWaits},
 	{"why the companion failed", (*person).keepsReason},
 	{"the companion changes its character", (*person).changesCharacter},
 	{"a key from any program", (*person).fromAnywhere},

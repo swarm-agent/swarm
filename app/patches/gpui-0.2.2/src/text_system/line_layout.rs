@@ -9,7 +9,7 @@ use std::{
     sync::Arc,
 };
 
-use super::LineWrapper;
+use super::{LineWrapper, Marks};
 
 /// A laid out and styled line of text
 #[derive(Default, Debug)]
@@ -135,6 +135,9 @@ impl LineLayout {
         let mut first_non_whitespace_ix = None;
         let mut last_candidate_ix = None;
         let mut last_candidate_x = px(0.);
+        let mut marks = Marks::default();
+        // For a word that is wider than the line.
+        let mut last_apart = None;
         let mut last_boundary = WrapBoundary {
             run_ix: 0,
             glyph_ix: 0,
@@ -164,13 +167,12 @@ impl LineLayout {
 
             // Here is very similar to `LineWrapper::wrap_line` to determine text wrapping,
             // but there are some differences, so we have to duplicate the code here.
-            if LineWrapper::is_word_char(ch) {
-                if prev_ch == ' ' && ch != ' ' && first_non_whitespace_ix.is_some() {
-                    last_candidate_ix = Some(boundary);
-                    last_candidate_x = x;
-                }
-            } else {
-                if ch != ' ' && first_non_whitespace_ix.is_some() {
+            if marks.may_part(ch, glyphs.peek().map(|(_, next, _)| *next)) {
+                last_apart = Some((boundary, x));
+                if ch != ' '
+                    && (prev_ch == ' ' || !LineWrapper::is_word_char(ch))
+                    && first_non_whitespace_ix.is_some()
+                {
                     last_candidate_ix = Some(boundary);
                     last_candidate_x = x;
                 }
@@ -195,8 +197,9 @@ impl LineLayout {
                     last_boundary = last_candidate_ix;
                     last_boundary_x = last_candidate_x;
                 } else {
-                    last_boundary = boundary;
-                    last_boundary_x = x;
+                    (last_boundary, last_boundary_x) = last_apart
+                        .filter(|(apart, _)| *apart > last_boundary)
+                        .unwrap_or((boundary, x));
                 }
                 boundaries.push(last_boundary);
             }

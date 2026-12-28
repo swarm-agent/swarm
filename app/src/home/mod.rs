@@ -195,7 +195,8 @@ impl App {
                     .px(px(18.))
                     .gap(px(3.))
                     .children(about.as_ref().map(|(_, x)| row().justify_between().child(small(&t, x.agents())).child(small(&t, dollars(x.cost)).text_color(t.text))))
-                    .children(about.as_ref().filter(|_| s.is_up()).map(|(_, x)| small(&t, x.lead()))),
+                    .children(about.as_ref().filter(|_| s.is_up()).map(|(_, x)| small(&t, x.lead())))
+                    .children(chat.and_then(|c| self.whose_side(c, cx))),
             )
             .child(
                 div().id("agents").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).child(

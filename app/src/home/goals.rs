@@ -47,7 +47,7 @@ pub struct GoalForm {
 }
 
 impl Goal {
-    fn is_open(&self) -> bool {
+    pub fn is_open(&self) -> bool {
         self.status == "open"
     }
 
