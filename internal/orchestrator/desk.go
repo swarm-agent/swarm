@@ -82,5 +82,7 @@ func (b *bench) Begin(context.Context)              {}
 func (b *bench) Hold() string                       { return "" }
 func (b *bench) Unhold()                            {}
 func (b *bench) Open() string                       { return "" }
+func (b *bench) WithNews(text string) string        { return text }
+func (b *bench) Untold() string                     { return "" }
 func (b *bench) Close()                             {}
 func (b *bench) Leave() error                       { return nil }

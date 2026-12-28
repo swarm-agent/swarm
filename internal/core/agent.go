@@ -66,16 +66,6 @@ func (c *Core) resume() error {
 			if _, err := t.exec("update sessions set try=? where id=?", l.next, id); err != nil {
 				return err
 			}
-			s, err := scanSession(t.row(sessionCols+" where id=?", id))
-			if err != nil {
-				return err
-			}
-			// A command that is checked or waits for the person has not begun, so that goes on.
-			if s.pending > 0 && (s.asking == nil || s.asking.Answer == allowed) {
-				if err := t.interrupted(id); err != nil {
-					return err
-				}
-			}
 		}
 		return nil
 	})
@@ -511,6 +501,11 @@ func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, failed err
 			if open != "" {
 				s.Messages++
 				if err := t.addMessage(&wire.Message{Session: s.ID, N: s.Messages, Step: m.Step + 1, Role: update, Text: open}, "", nil); err != nil {
+					return err
+				}
+			}
+			if failed != nil && !more {
+				if err := work.tell(t, s, m.Step+1); err != nil {
 					return err
 				}
 			}

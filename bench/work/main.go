@@ -12,7 +12,7 @@
 //
 //	go run ./bench/work          every part, about five minutes
 //	go run ./bench/work auto     one part: files, place, auto, service, limits, slow,
-//	                             waiting, beside, crash, torn, odd or many
+//	                             waiting, beside, crash, killed, torn, odd or many
 package main
 
 import (
@@ -50,6 +50,7 @@ func main() {
 		Part{Name: "waiting", Run: waiting},
 		Part{Name: "beside", Run: beside},
 		Part{Name: "crash", Run: crash},
+		Part{Name: "killed", Run: killed},
 		Part{Name: "torn", Run: torn},
 		Part{Name: "odd", Run: odd},
 		Part{Name: "many", Run: many})
@@ -73,7 +74,7 @@ type world struct {
 
 const secret = "do-not-leak-7731"
 
-func newWorld(folders, files, size int) *world {
+func newWorld(folders, files, size int, env ...string) *world {
 	w := &world{top: Must(filepath.EvalSymlinks(Must(os.MkdirTemp("", "swarm-world"))))}
 	w.home, w.repo = filepath.Join(w.top, "home"), filepath.Join(w.top, "home", "project")
 	put(filepath.Join(w.home, ".ssh", "id_test"), secret)
@@ -95,7 +96,7 @@ func newWorld(folders, files, size int) *world {
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "first")
 	put(filepath.Join(w.repo, "README.md"), "hello\nnot committed\n")
-	w.Swarm = Begin("HOME=" + w.home)
+	w.Swarm = Begin(append(env, "HOME="+w.home)...)
 	return w
 }
 
@@ -765,38 +766,66 @@ func crash() {
 		w.send(ids[i],
 			use("edit", in{"path": "d1/sub/f1.txt", "old": "needle1", "new": fmt.Sprint("agent", i)}),
 			append(bash(fmt.Sprintf("echo %d > from-bash.txt; rm d2/sub/f2.txt", i)), bash("sleep 0.1; echo slow")...),
-			bash("echo again >> count.txt"),
+			bash("echo again >> count.txt; sleep 0.1"), // so that a kill also comes after it has written
 			use("write", in{"path": "last.txt", "text": "last\n"}))
 	})
+	said := func() (n int) {
+		list, _, err := w.C.Sessions(bg, 100)
+		Must(0, err)
+		for _, s := range list {
+			n += s.Messages
+		}
+		return n
+	}
+	var kills []int64 // when, to say which one it was
 	for range 4 {
-		time.Sleep(250 * time.Millisecond)
+		// On a busy computer nothing may have run after a fixed time.
+		for before, end := said(), time.Now().Add(time.Minute); said() < before+n && time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		}
+		kills = append(kills, time.Now().UnixMilli())
 		w.End(syscall.SIGKILL)
 		w.Start()
 	}
-	lost, again := 0, 0
+	cutOff := func(m wire.Message) bool { return strings.Contains(m.Text, "Swarm was restarted") }
+	lost := 0
 	for i, id := range ids {
 		s, a := w.done(id, 0)
 		if s.Status != wire.Idle || len(a) != 5 {
 			Wrong("agent %d after kills: %s %s, %d of 5 answers", i, s.Status, s.Error, len(a))
 			continue
 		}
-		cut := false
 		for _, m := range a {
-			if strings.Contains(m.Text, "restarted while this ran") {
+			if cutOff(m) {
 				lost++
-				cut = true
 			}
 		}
 		// A call that was cut off may have done its work or not. All others must have.
-		if got := w.git("show", s.Branch+":d1/sub/f1.txt"); !strings.Contains(got, fmt.Sprint("agent", i, "\n")) && !strings.Contains(a[0].Text, "restarted") {
+		if got := w.git("show", s.Branch+":d1/sub/f1.txt"); !strings.Contains(got, fmt.Sprint("agent", i, "\n")) && !cutOff(a[0]) {
 			Wrong("agent %d lost its edit: %.60q", i, got)
 		}
-		if out, err := exec.Command("git", "-C", w.repo, "show", s.Branch+":count.txt").Output(); string(out) != "again\n" && !(err != nil && cut) {
-			again++
+		// Only its own answer counts, not that another call was cut off. One that was can have opened
+		// the file and not have written yet: then it is there, and empty.
+		text, err := exec.Command("git", "-C", w.repo, "show", s.Branch+":count.txt").Output()
+		what := ""
+		switch ran := strings.Count(string(text), "again\n"); {
+		case ran > 1:
+			what = "ran twice"
+		case ran == 0 && !cutOff(a[3]):
+			what = "was lost without a word"
+		case string(text) != strings.Repeat("again\n", ran):
+			what = "left something else"
 		}
-	}
-	if again > 0 {
-		Wrong("%d commands ran twice or were lost", again)
+		if what != "" {
+			heard := ""
+			for _, m := range a {
+				after := 0
+				for after < len(kills) && kills[after] <= m.At {
+					after++
+				}
+				heard += fmt.Sprintf("\n  after kill %d: %.100q", after, m.Text)
+			}
+			Wrong("the command of agent %d %s: the file has %q (missing: %t), and the answers are%s", i, what, text, err != nil, heard)
+		}
 	}
 	Number("crash: calls cut off by 4 kills", float64(lost), 0)
 	if lost == 0 {

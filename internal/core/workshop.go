@@ -69,6 +69,10 @@ type Bench interface {
 	// Open tells an agent that wants to end what it does not know yet of its commands, and
 	// which go on. It is empty if there is nothing, or if the agent has heard it before.
 	Open() string
+	// WithNews puts before an answer what the agent does not know yet of its commands, like Run does.
+	WithNews(text string) string
+	// Untold is what the agent never heard of its commands, for one whose turn has ended.
+	Untold() string
 	// Close ends what still runs. The place stays.
 	Close()
 	// Save makes the work safe on its branch, and says whether there is any.
@@ -80,6 +84,7 @@ type Bench interface {
 // saved is what became of an agent's work when it stops.
 type saved struct {
 	branch string // empty if it changed nothing
+	untold string // what the agent has not heard of its commands
 	err    error
 }
 
@@ -92,8 +97,18 @@ func put(b Bench) (w saved) {
 	if some {
 		w.branch = b.Branch()
 	}
-	w.err = err
+	w.err, w.untold = err, b.Untold()
 	return
+}
+
+// tell saves what an agent did not hear before its turn ended, for its next one: what noted it goes
+// with its place.
+func (w saved) tell(t *Tx, s *sessionRow, step int) error {
+	if w.untold == "" {
+		return nil
+	}
+	s.Messages++
+	return t.addMessage(&wire.Message{Session: s.ID, N: s.Messages, Step: step, Role: update, Text: "Your turn ended before you heard this of your commands.\n\n" + w.untold}, "", nil)
 }
 
 // note writes it into the session.
@@ -177,7 +192,10 @@ func (c *Core) answer(ctx context.Context, id string, step int, calls []provider
 					s.knows, s.ledTo = errors.Is(cause, errDropped), errors.Is(cause, errLed)
 					work.note(s)
 				}
-				return t.addAnswer(s, step+1, r)
+				if err := t.addAnswer(s, step+1, r); err != nil {
+					return err
+				}
+				return work.tell(t, s, step+1)
 			})
 			return err
 		}); err != nil {
@@ -201,17 +219,29 @@ func (t *Tx) addAnswer(s *sessionRow, step int, r provider.Result) error {
 	return t.addMessage(&wire.Message{Session: s.ID, N: s.Messages, Step: step, Role: string(provider.Tools), Text: r.Text, Calls: []wire.Call{k}}, "", nil)
 }
 
-// interrupted answers the calls that were running when Swarm ended. They are not
-// run again: nobody knows how far they got.
-func (t *Tx) interrupted(id string) error {
+const (
+	cutOff     = "Swarm was restarted before this had an answer, so it is not known whether it ran, or how far it got. It is not run again by itself. Look before you do it again."
+	neverBegan = "Swarm was restarted before this had begun, and it does not begin by itself any more. Do it again if you still need it."
+)
+
+// interrupted answers the calls that had no answer when Swarm ended. None is run again: nobody
+// knows how far the first one got, unless it had not begun, and the others come after it. The
+// first answer also has what news puts before it.
+func (t *Tx) interrupted(id string, news func(string) string) error {
 	_, err := t.change(id, func(s *sessionRow) error {
 		open, err := t.open(s)
 		if err != nil {
 			return err
 		}
-		for _, a := range open {
-			if err := t.addAnswer(s, s.Steps+1, provider.Result{ID: a.ID, Name: a.Name, Failed: true,
-				Text: "Swarm was restarted while this ran, so it is not known how far it got. Look before you do it again."}); err != nil {
+		for i, a := range open {
+			text := neverBegan
+			if i == 0 {
+				if !s.asking.unbegun() {
+					text = cutOff
+				}
+				text = news(text)
+			}
+			if err := t.addAnswer(s, s.Steps+1, provider.Result{ID: a.ID, Name: a.Name, Failed: true, Text: text}); err != nil {
 				return err
 			}
 		}
@@ -234,12 +264,17 @@ func (t *Tx) open(s *sessionRow) ([]wire.Call, error) {
 	return asked[min(len(done), len(asked)):], nil // they are answered in order
 }
 
-// goOn does the calls that were left when Swarm ended while one waited for the person.
+// goOn deals with the calls that were left when Swarm ended. If the first was being checked, waited for
+// the person or was just answered by them, it had not begun, so all go on. Otherwise it may have
+// run, and the agent has to look first.
 func (c *Core) goOn(ctx context.Context, s *sessionRow, bench Bench, idle func()) (more bool, err error) {
 	var calls []provider.Call
 	if err := c.write(context.WithoutCancel(ctx), nil, func(t *Tx) error {
 		if bench == nil { // the place is gone; the next step says why
-			return t.interrupted(s.ID)
+			return t.interrupted(s.ID, func(text string) string { return text })
+		}
+		if !s.asking.unbegun() {
+			return t.interrupted(s.ID, bench.WithNews)
 		}
 		open, err := t.open(s)
 		calls = nil

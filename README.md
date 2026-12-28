@@ -96,8 +96,8 @@ Agents that work on Swarm itself build it quickly with the environment in
    never slows the agents or other clients.
 7. After a crash, a restart or an update, steps that were running are made
    again under the next try.
-8. What a tool answers is saved before the next one runs. A tool that was running
-   in a crash is not run again: the agent is told, and looks for itself.
+8. What a tool answers is saved before the next one runs. A tool that may have been running
+   in a crash is not run again: the agent is told that this is not known, and looks for itself.
 9. The work of a task is in the person's branch, or safe on its own, before anybody
    hears that the task is done.
 10. The chat that started a task is told of its end in the same change that ends it.

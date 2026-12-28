@@ -22,7 +22,13 @@ const hangUpAfter = 5 * time.Minute // an agent that waits longer gives up its c
 type asking struct {
 	wire.Ask
 	Answer string `json:"answer,omitempty"` // one of these; empty while it waits
+	// The person allowed it, and it has not begun. An older Swarm let it begin without a note, so
+	// without this it may have.
+	Unbegun bool `json:"unbegun,omitempty"`
 }
+
+// unbegun says whether it is known that the command has not begun.
+func (a *asking) unbegun() bool { return a != nil && (a.Answer != allowed || a.Unbegun) }
 
 const (
 	allowed = "allowed"
@@ -95,6 +101,9 @@ func (c *Core) permitted(ctx context.Context, id string, call provider.Call, ben
 	}
 	if s.asking == nil || s.asking.Call != call.ID || s.asking.Answer == checked { // else it waited already when Swarm ended
 		if free, err := c.bypass(ctx); err != nil || free || permit.Harmless(cmd) {
+			if err == nil && s.asking != nil { // it was being checked when Swarm ended
+				_, err = c.begins(id, checked)
+			}
 			return err == nil && ctx.Err() == nil, "", nil, err
 		}
 		// If Swarm ends now, it is known that the command did not begin.
@@ -132,6 +141,14 @@ func (c *Core) permitted(ctx context.Context, id string, call provider.Call, ben
 		return false, why, nil, nil
 	}
 	answer, err := c.answered(ctx, id, idle)
+	for begins := false; err == nil && answer == allowed && !begins; {
+		if begins, err = c.begins(id, allowed); err == nil && !begins {
+			answer, err = c.answered(ctx, id, idle)
+		}
+	}
+	if err != nil {
+		answer = ""
+	}
 	if answer != allowed {
 		bench.Unhold()
 	}
@@ -139,6 +156,22 @@ func (c *Core) permitted(ctx context.Context, id string, call provider.Call, ben
 		no = notAllowed
 	}
 	return answer == allowed, no, nil, err
+}
+
+// begins notes that a command is about to begin, before it does: if Swarm ends after that, nobody
+// knows whether it ran, so it never runs again by itself. It says no if the command is no longer
+// what it was, because an answer was undone; see own.go.
+func (c *Core) begins(id, was string) (yes bool, err error) {
+	err = c.insist(nil, id, func(t *Tx) error {
+		_, err := t.change(id, func(s *sessionRow) error {
+			if yes = s.asking != nil && s.asking.Answer == was; yes {
+				s.asking = nil
+			}
+			return nil
+		})
+		return err
+	})
+	return yes, err
 }
 
 // prepare lets the setup of an agent's place begin beside the agent, if it may run without
@@ -289,7 +322,7 @@ func (c *Core) Decide(ctx context.Context, id, call string, allow bool) (s wire.
 				return refuse("this command does not wait for an answer any more")
 			}
 			if s.asking.Answer = refused; allow {
-				s.asking.Answer = allowed
+				s.asking.Answer, s.asking.Unbegun = allowed, true
 			}
 			return nil
 		})
@@ -323,7 +356,7 @@ func (t *Tx) allowAll() (ids []string, err error) {
 	for _, id := range ids {
 		if _, err := t.change(id, func(s *sessionRow) error {
 			if s.asking != nil && s.asking.Answer == "" {
-				s.asking.Answer = allowed
+				s.asking.Answer, s.asking.Unbegun = allowed, true
 			}
 			return nil
 		}); err != nil {

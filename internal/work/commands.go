@@ -62,6 +62,9 @@ type kept struct {
 	Last int // number of a command
 	Open []open
 	News []news
+	// The setup that has begun in this copy. It does not begin twice, also if it was cut off.
+	Setup string
+	Runs  bool // it has not ended
 }
 
 // open is a command that goes on by itself.
@@ -75,6 +78,7 @@ type open struct {
 type news struct {
 	Text  string
 	Setup bool // it is about the setup, which matters only to an agent that goes on
+	Here  bool // it is only about this copy
 }
 
 type command struct {
@@ -181,7 +185,9 @@ func (b *bench) inTurn(c, before *command, s *setup, limit time.Duration) (strin
 		return "", err
 	}
 	defer done()
-	b.move(c, nil)
+	if err := b.move(c, nil); err != nil {
+		return "", fmt.Errorf("it did not begin: %w", err)
+	}
 	return b.inside(c.ctx, func() (string, error) { return b.shell(c.ctx, c.line, limit) })
 }
 
@@ -271,14 +277,19 @@ func (b *bench) letGo(c *command, what string) string {
 		how = "has not begun: it waits for " + what + ". It begins by itself, and only then its time counts"
 	}
 	b.keep.Last++
+	b.keep.Open = append(b.keep.Open, open{b.keep.Last, c.line, c.begun})
+	if b.write() != nil { // then the agent stays with it, and this is tried again
+		b.keep.Last--
+		b.keep.Open = b.keep.Open[:len(b.keep.Open)-1]
+		return ""
+	}
 	c.n = b.keep.Last
-	b.keep.Open = append(b.keep.Open, open{c.n, c.line, c.begun})
-	b.write()
 	return fmt.Sprintf("(This is your command %d now. It %s. What it wrote comes with a later answer, so go on with something else: %s. If nothing is left to do, call wait.)", c.n, how, can)
 }
 
-// move notes what a command waits for now, or that it runs.
-func (b *bench) move(c *command, waits func() (string, bool)) {
+// move notes what a command waits for now, or that it runs. If that cannot be noted, it must not:
+// after a kill the agent would hear that it had not begun.
+func (b *bench) move(c *command, waits func() (string, bool)) (err error) {
 	b.cmu.Lock()
 	defer b.cmu.Unlock()
 	c.waits = waits
@@ -287,11 +298,12 @@ func (b *bench) move(c *command, waits func() (string, bool)) {
 		for i := range b.keep.Open {
 			if b.keep.Open[i].N == c.n {
 				b.keep.Open[i].Begun = true
-				b.write()
+				err = b.write()
 			}
 		}
 	}
 	b.stir()
+	return err
 }
 
 func (b *bench) stir() { // cmu is held
@@ -472,16 +484,28 @@ func (b *bench) setUp(ctx context.Context, s *setup) error {
 	s.since = time.Now()
 	b.cmu.Unlock()
 	_, err = b.inside(ctx, func() (string, error) {
+		b.cmu.Lock()
+		b.keep.Setup, b.keep.Runs = b.env.Setup, true
+		err := b.write()
+		if err != nil {
+			b.keep.Setup, b.keep.Runs = "", false
+		}
+		b.cmu.Unlock()
+		if err != nil {
+			return "", err
+		}
 		text, failed := b.shell(ctx, b.env.Setup, setupTime)
 		if ctx.Err() != nil {
-			return "", context.Cause(ctx)
+			return "", context.Cause(ctx) // cut says so
 		}
+		b.cmu.Lock()
+		b.keep.Runs = false
 		if failed != nil {
-			b.cmu.Lock()
 			b.keep.News = append(b.keep.News, news{Setup: true, Text: fmt.Sprintf("(the setup of the environment %s failed: %v)\n%s", b.env.Name, failed, text)})
-			b.write()
-			b.cmu.Unlock()
 		}
+		b.write()
+		b.cmu.Unlock()
+		// Older versions know only this.
 		return "", os.WriteFile(b.setupMark(), []byte(b.env.Setup), 0o600)
 	})
 	return err
@@ -491,7 +515,7 @@ func (b *bench) setUp(ctx context.Context, s *setup) error {
 func (b *bench) setupMark() string { return b.copy.Tmp + ".setup" }
 
 func (b *bench) isSetUp() bool {
-	if b.env == nil || b.env.Setup == "" {
+	if b.env == nil || b.env.Setup == "" || b.keep.Setup == b.env.Setup {
 		return true
 	}
 	done, err := os.ReadFile(b.setupMark())
@@ -550,8 +574,12 @@ func (b *bench) Close() { b.halt() }
 
 // cut makes news of commands that were ended with their agent.
 func (b *bench) cut() { // cmu is held
-	if len(b.keep.Open) == 0 {
+	if len(b.keep.Open) == 0 && !b.keep.Runs {
 		return
+	}
+	if b.keep.Runs {
+		b.keep.Runs = false
+		b.keep.News = append(b.keep.News, news{Here: true, Text: fmt.Sprintf("(the setup of the environment was cut off because Swarm was restarted or your turn ended, so it is not known how far it got. In this copy it does not run again by itself. Look at what is there, and do what is missing of it:)\n%s", b.keep.Setup)})
 	}
 	for _, o := range b.keep.Open {
 		how := "before it began. Run it again if you still need it"
@@ -575,8 +603,8 @@ func (b *bench) heard() {
 	}
 }
 
-// withNews puts what the agent has to hear before an answer.
-func (b *bench) withNews(text string) string {
+// WithNews puts what the agent has to hear before an answer.
+func (b *bench) WithNews(text string) string {
 	b.cmu.Lock()
 	defer b.cmu.Unlock()
 	b.given = len(b.keep.News)
@@ -623,10 +651,24 @@ func (b *bench) Open() string {
 	return text + " If your task is not finished, call not_done again before you end."
 }
 
+// Untold is for an agent whose turn has ended. What is about the setup or this copy says nothing about
+// the next one, and what is in the last answer is told.
+func (b *bench) Untold() string {
+	b.cmu.Lock()
+	defer b.cmu.Unlock()
+	var parts []string
+	for _, n := range b.keep.News[b.given:] {
+		if !n.Setup && !n.Here {
+			parts = append(parts, n.Text)
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}
+
 // The file is gone with the copy, like the mark of the setup.
 func (b *bench) file() string { return b.copy.Tmp + ".commands" }
 
-func (b *bench) write() { // cmu is held
+func (b *bench) write() error { // cmu is held
 	text, err := json.Marshal(b.keep)
 	if err == nil {
 		err = os.WriteFile(b.file()+".new", text, 0o600)
@@ -635,8 +677,10 @@ func (b *bench) write() { // cmu is held
 		err = os.Rename(b.file()+".new", b.file())
 	}
 	if err != nil {
-		log.Printf("note the commands of the agent in %s: %v", b.copy.Dir, err)
+		err = fmt.Errorf("note the commands of the agent in %s: %w", b.copy.Dir, err)
+		log.Print(err)
 	}
+	return err
 }
 
 // recall reads what the last Swarm left.

@@ -59,7 +59,7 @@ With Auto, `internal/permit` decides in this order:
 Whatever is chosen here, a command of an agent cannot [speak or decide as the person](#who-speaks).
 
 A command that is being checked when Swarm restarts has not begun, so it is checked again and then
-runs. While a command waits, all other agents go on, and so does Swarm: it also waits after a restart. A
+runs. The same goes for one that waits for the person, and for one that they allowed just before: the answer still holds. While a command waits, all other agents go on, and so does Swarm: it also waits after a restart. A
 refused agent is told, and goes on without it or says what it needs. If the check
 does not work, the person decides. Choosing Bypass lets everything run that waits.
 
@@ -99,8 +99,23 @@ whenever it looks at files that an agent can change.
   the setup still goes on, the person is not asked yet: the agent hears why, and runs it again when that is over.
 - **Waiting is not counted** against the time that a command may take. If the agent itself waits, it is `waiting` in [`spent`](api.md).
 - **An agent that ends its turn too early** hears once which of its commands go on. If it ends again, they are stopped.
-- **If Swarm is ended**, so are the commands. The agent then hears which had begun and which had not. None is run again by itself. After a stop
-  by the person it does not hear that, unless it calls `wait`.
+- **If Swarm is ended**, so are the commands: see below.
+
+## If Swarm is killed
+
+Swarm writes down that a command begins before it does, and how it ended after that. So at any moment in between, a kill leaves open whether it
+ran, and how far it got. No command that may have begun is run again by itself, and the agent hears what is known:
+
+- **A call without an answer**, of `bash` or any other tool, is answered with just that: it is not known whether it ran, so look before doing it again. The
+  calls after it in the same step had not begun, and are answered so. They are not run either, because the agent has to look first.
+- **Commands that went on by themselves** are news with that same answer, or with the next one: which ended and what they wrote, which were cut off
+  while they ran, and which had not begun. What had not begun is not run by itself.
+- **The setup of the environment** does not begin twice in a copy. If it was cut off, the agent gets its lines, and does what is missing. A
+  new copy, after the agent has ended, begins with the setup as ever.
+- **If the turn ends before the agent has heard**, by a fault or by the person, what it did not hear stands in its thread for the next turn.
+- Something can be told twice, if Swarm is killed right after an answer was saved. It has not happened twice.
+
+This is about Swarm being killed. If the power fails, what a command did in the last seconds can be gone too, see [below](#what-it-does-not-do).
 
 ## Who speaks
 

@@ -64,7 +64,7 @@ func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
 	r := tools.Run[tools.Place](ctx, b.tools, b, call)
 	b.Unhold()
 	if ctx.Err() == nil {
-		r.Text = b.withNews(r.Text)
+		r.Text = b.WithNews(r.Text)
 	}
 	return r
 }
