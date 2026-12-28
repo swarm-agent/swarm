@@ -26,14 +26,15 @@ func ownGroup() *syscall.SysProcAttr {
 // this user. A program cannot leave its group. It gets a part of the memory, and the
 // person's own programs go first: a part of the processors is left to them alone.
 type groups struct {
-	name   string // how all of them begin
-	dir    string // where the system shows them; empty if it cannot
-	memory int64
-	behind []string // put before a command, so that it comes after what the person does
+	name    string // how all of them begin
+	dir     string // where the system shows them; empty if it cannot
+	memory  int64
+	behind  []string // put before a command, so that it comes after what the person does
+	further []string // and this too, if it also comes after other commands
 }
 
 func newGroups(name string) (g groups, memory int64) {
-	g = groups{name: name, memory: max(total()/4, 2<<30), behind: behind()}
+	g = groups{name: name, memory: max(total()/4, 2<<30), behind: behind(), further: further()}
 	args := append(g.args("first"), "cat", "/proc/self/cgroup")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -72,6 +73,19 @@ func behind() (args []string) {
 	if n := runtime.NumCPU(); n > 1 {
 		some := []string{"taskset", "-c", fmt.Sprintf("0-%d", n-max(1, n/4)-1)}
 		if exec.Command(some[0], append(some[1:], "true")...).Run() == nil { // not if Swarm itself has only others
+			args = append(args, some...)
+		}
+	}
+	return args
+}
+
+// further gives a command half of the processors, the last ones of those that commands get, and the
+// disk only when no other program wants it.
+func further() (args []string) {
+	n := runtime.NumCPU()
+	most := n - max(1, n/4) // see behind
+	for _, some := range [][]string{{"ionice", "-c", "3"}, {"taskset", "-c", fmt.Sprintf("%d-%d", max(0, most-max(1, n/2)), max(0, most-1))}} {
+		if exec.Command(some[0], append(some[1:], "true")...).Run() == nil {
 			args = append(args, some...)
 		}
 	}

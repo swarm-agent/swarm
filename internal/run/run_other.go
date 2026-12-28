@@ -12,7 +12,7 @@ import (
 func ownGroup() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgid: true} }
 
 // groups does nothing here: a command that leaves its process group outlives it.
-type groups struct{}
+type groups struct{ further []string }
 
 func newGroups(string) (groups, int64) { return groups{}, 0 }
 func (groups) allow(int64)             {}

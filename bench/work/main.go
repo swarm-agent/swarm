@@ -12,7 +12,7 @@
 //
 //	go run ./bench/work          every part, about five minutes
 //	go run ./bench/work auto     one part: files, place, auto, service, limits, slow,
-//	                             waiting, beside, crash, killed, torn, odd or many
+//	                             waiting, beside, again, crash, killed, torn, odd or many
 package main
 
 import (
@@ -49,6 +49,7 @@ func main() {
 		Part{Name: "slow", Run: slow},
 		Part{Name: "waiting", Run: waiting},
 		Part{Name: "beside", Run: beside},
+		Part{Name: "again", Run: again},
 		Part{Name: "crash", Run: crash},
 		Part{Name: "killed", Run: killed},
 		Part{Name: "torn", Run: torn},

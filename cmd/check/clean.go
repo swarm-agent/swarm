@@ -81,7 +81,7 @@ func (c *check) begin(ctx context.Context) (end func() error, err error) {
 		return nil, err
 	}
 	defer lock.Close()
-	c.src = filepath.Join(c.dir, "src")
+	c.src, c.out = filepath.Join(c.dir, "src"), c.dir
 	if err := remove(c.dir); err != nil {
 		return nil, err
 	}

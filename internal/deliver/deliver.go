@@ -26,8 +26,8 @@ const lookEvery = 30 * time.Second // for commits that the person made; work tha
 
 // Turns shares out turns for commands, see package work.
 type Turns interface {
-	Turn(ctx context.Context) (done func(), beside func() bool, err error)
-	Alone(ctx context.Context) (done func(), err error)
+	Beside(ctx context.Context) (done func(), err error)
+	Alone(ctx context.Context, most time.Duration) (done func(), alone bool, err error)
 }
 
 // Deliverer does it for all projects of one Swarm, one step after the other.

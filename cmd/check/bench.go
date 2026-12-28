@@ -79,7 +79,7 @@ func (c *check) jobs(ctx context.Context, env []string) (list []job, err error) 
 	return list, nil
 }
 
-func (c *check) bin(b benchmark) string { return filepath.Join(c.dir, "bin", b.name) }
+func (c *check) bin(b benchmark) string { return filepath.Join(c.out, "bin", b.name) }
 
 // late is a job that failed only on time or processor use.
 type late struct {
@@ -90,7 +90,11 @@ type late struct {
 // bench runs a job, and gives it back if it was only too slow or used too much of the processors.
 func (c *check) bench(ctx context.Context, t *turn, j job, env []string) *late {
 	wrong, slow := c.once(ctx, t, j, j.String(), env)
-	if ctx.Err() != nil || len(wrong) == 0 {
+	if ctx.Err() != nil {
+		return nil
+	}
+	if len(wrong) == 0 {
+		c.good(j.String())
 		return nil
 	}
 	if !slow {
@@ -108,6 +112,7 @@ func (c *check) repeat(ctx context.Context, l late, env []string) {
 	switch {
 	case ctx.Err() != nil:
 	case len(wrong) == 0:
+		c.good(l.String())
 		c.note("%s failed once only on time or processor use, and was good when it was repeated: %s", l.job, l.why)
 	case slow:
 		c.wrong("%s fails only on time or processor use, twice: %s; and again: %s (other programs kept %d%% of the processors busy just before)", l.job, l.why, short(wrong), busy)

@@ -132,7 +132,6 @@ func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (
 	go func() {
 		defer b.run.Done()
 		if light {
-			defer b.w.turns.pass()()
 			var done func()
 			if done, c.err = b.w.look(c.ctx, b); c.err == nil {
 				c.text, c.err = b.inside(c.ctx, func() (string, error) {

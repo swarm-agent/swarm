@@ -23,11 +23,12 @@ var waits = []time.Duration{15 * time.Second, time.Minute, 4 * time.Minute, askA
 // job is one step for one project. p is what is saved of it.
 type job struct {
 	*Deliverer
-	p    core.Delivery
-	name string // of the project
-	repo repo.Repo
-	to   repo.Remote
-	tip  string // the newest commit here
+	p      core.Delivery
+	name   string // of the project
+	repo   repo.Repo
+	to     repo.Remote
+	tip    string // the newest commit here
+	beside bool   // commands of agents ran beside the last try of its check too
 }
 
 // step does the next thing, and says how long nothing has to be done after it.

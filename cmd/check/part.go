@@ -39,7 +39,7 @@ var covers = map[string][]string{
 	"client/":                       {"core/rules", "chat/cards", "chat/companion", "chat/attends", "chat/theirs", "chat/goals", "chat/designs", "chat/draws", "voice/words"},
 	"internal/provider/":            {"services", "voice", "core/rules", "claudecode", "usage/cost"},
 	"internal/provider/claudecode/": {"claudecode", "services/names"},
-	"internal/deliver/":             {"core/rules", "work/service", "work/beside"},
+	"internal/deliver/":             {"core/rules", "work/service", "work/beside", "work/again"},
 	"internal/dev/":                 {"core/rules", "work/service"}, // no benchmark has more of these two
 	"internal/desktop/":             {"core/rules", "work/service"},
 	"cmd/swarm/":                    {"core/rules", "work/service", "work/person"},

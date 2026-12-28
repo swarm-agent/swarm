@@ -34,6 +34,8 @@ type check struct {
 	subject  string
 	dir      string // everything it makes is in here, and gone at the end
 	src      string // the commit, and nothing else
+	out      string // where the built programs are
+	again    again
 	measured time.Duration
 	keep     string // the person's folder for what the steps wrote; can be empty
 	began    time.Time
@@ -239,17 +241,26 @@ func needs() error {
 
 func (c *check) steps(ctx context.Context) error {
 	// A clone has what is in the commit. It takes the rest of the history from the folder.
-	if _, err := git(ctx, c.dir, "clone", "--quiet", "--shared", "--no-checkout", "--template=", c.repo, c.src); err != nil {
+	if err := c.recall(ctx); err != nil {
 		return err
 	}
-	if _, err := git(ctx, c.src, "checkout", "--quiet", "--detach", c.commit); err != nil {
-		return err
+	if c.again.was == nil {
+		if _, err := git(ctx, c.dir, "clone", "--quiet", "--shared", "--no-checkout", "--template=", c.repo, c.src); err != nil {
+			return err
+		}
+		if _, err := git(ctx, c.src, "checkout", "--quiet", "--detach", c.commit); err != nil {
+			return err
+		}
+		c.good(c.commit)
 	}
 	if c.part != "" {
 		if err := c.snapshot(ctx); err != nil {
 			return err
 		}
 		if _, err := git(ctx, c.src, "checkout", "--quiet", "--force", "HEAD"); err != nil {
+			return err
+		}
+		if _, err := git(ctx, c.src, "clean", "--quiet", "--force", "-d"); err != nil { // what the folder no longer has
 			return err
 		}
 		c.repo = c.src
@@ -267,7 +278,7 @@ func (c *check) steps(ctx context.Context) error {
 	return c.test(ctx, building, testing)
 }
 
-func (c *check) swarm() string { return filepath.Join(c.dir, "swarm") }
+func (c *check) swarm() string { return filepath.Join(c.out, "swarm") }
 
 // test builds everything and runs every part of every benchmark. What is built first is tested
 // while the app is still being built, but nothing is measured before that has ended.
@@ -277,15 +288,20 @@ func (c *check) test(ctx context.Context, building, testing []string) error {
 	began := time.Now()
 	soon := func() bool { return time.Since(began) > 20*time.Minute }
 	try := func(name, what, dir string, args ...string) bool {
+		if c.again.was[name] {
+			return true
+		}
 		r := c.run(ctx, name, soon, building, dir, args...)
 		if r.bad() && ctx.Err() == nil {
 			c.wrong("%s: %s", what, r.why(errorLines))
 			c.note("not every benchmark was run, because of that")
 			cancel()
+		} else if !r.bad() {
+			c.good(name)
 		}
 		return !r.bad()
 	}
-	tests := []string{"go", "build", "-o", filepath.Join(c.dir, "bin") + "/"}
+	tests := []string{"go", "build", "-o", filepath.Join(c.out, "bin") + "/"}
 	for _, b := range benches {
 		tests = append(tests, "./bench/"+b.name)
 	}
@@ -316,6 +332,7 @@ func (c *check) test(ctx context.Context, building, testing []string) error {
 	if err == nil && c.part != "" {
 		jobs, err = c.choose(jobs)
 	}
+	jobs = c.left(jobs)
 	if err != nil {
 		cancel()
 		<-app

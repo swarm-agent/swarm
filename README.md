@@ -144,6 +144,8 @@ and every benchmark that uses no plan. It ends with a few lines: the commit, **G
   NOT CHECKED: a commit that was only partly checked is not called good.
 - If `$SWARM_NOT_CHECKED` names a file, NOT CHECKED also writes there why. So Swarm can tell it from BAD when it
   [delivers](docs/delivering.md) its own work.
+- If `$SWARM_AGAIN` names a folder, it builds there and writes down each step that was good. A second check of the same commit
+  with that folder runs only the others, and says which: see [While agents work](docs/delivering.md#while-agents-work).
 - A new benchmark goes into one of the lists in `cmd/check/bench.go`; until then it says NOT CHECKED.
 
 ## Rules for changes
