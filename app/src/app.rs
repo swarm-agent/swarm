@@ -77,6 +77,8 @@ pub struct App {
     /// The project whose delivering is being set up.
     pub delivering: Option<Form>,
     pub goals: Goals,
+    /// The old threads are in the list too.
+    pub old_threads: bool,
     /// The button that stops more than one was clicked once: which one.
     pub stopping: Option<String>,
     /// The first start is over.
@@ -113,7 +115,7 @@ impl App {
         let companion = Companion::new(theme, cx);
         // Whatever is different here can be different for it too.
         cx.observe_self(|a, cx| a.show_companion(cx)).detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, goals: Goals::default(), stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, goals: Goals::default(), old_threads: false, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
         let (ways, changes) = ways.unzip();

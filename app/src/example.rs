@@ -87,7 +87,7 @@ fn world(server: bool) -> World {
     let busy: Vec<_> = w.busy().into_iter().map(|(_, x)| x.asks > 0).collect();
     let waits = busy.iter().filter(|asks| **asks).count();
     w.counts = Counts { working: busy.len() - waits, waits };
-    w.sessions.push(Session { id: "companion".into(), kind: "companion".into(), title: "Companion".into(), status: "idle".into(), messages: 2, since: at - 60_000, updated: at - 60_000, ..Default::default() });
+    w.sessions.push(Session { id: if server { "companion-garage" } else { "companion" }.into(), kind: "companion".into(), title: "Companion".into(), status: "idle".into(), messages: 2, since: at - 60_000, updated: at - 60_000, ..Default::default() });
     let auto = |i: usize, name: &str, project: usize, hours: i64, every: i64, state: &str, said: &str| Automation {
         id: format!("a{i}"),
         name: name.into(),

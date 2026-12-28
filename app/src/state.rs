@@ -236,6 +236,8 @@ pub struct Swarm {
 /// The setting with the provider in use.
 const IN_USE: &str = "provider";
 const LOOK: &str = "app";
+/// Before the ID of a thread: whether the person pinned it.
+const PINNED: &str = "pinned:";
 
 pub enum Told {
     /// The person opened something or said something, and wants to see the end of it.
@@ -536,7 +538,7 @@ impl Swarm {
             s.companion(now, cx);
             s.world.goals = goals;
             s.designs = designs;
-            s.look_at_goals(cx);
+            s.look_for_threads(cx);
             s.world.sort_automations();
             s.loaded = true;
             s.follow(seq, cx);
@@ -723,7 +725,7 @@ impl Swarm {
         if designs.is_some() {
             self.designs = designs;
         }
-        self.look_at_goals(cx);
+        self.look_for_threads(cx);
         self.read_messages(cx);
         self.read_voiced(cx);
     }
@@ -870,13 +872,14 @@ impl Swarm {
             if let Some(a) = e.automation {
                 let shown = self.runs.0 == a.id;
                 self.world.put_automation(a);
+                self.look_for_threads(cx);
                 if shown {
                     self.read_runs(cx);
                 }
             }
             if let Some(g) = e.goal {
                 self.world.put_goal(g);
-                self.look_at_goals(cx);
+                self.look_for_threads(cx);
             }
             if let (Some(d), Some(all)) = (e.design, &mut self.designs) {
                 all.put_on(d);
@@ -888,7 +891,11 @@ impl Swarm {
                 if ["hear", "speak"].contains(&x.key.as_str()) {
                     self.look_at_voices(cx);
                 }
+                let pin = x.key.starts_with(PINNED);
                 self.settings.insert(x.key, x.value);
+                if pin {
+                    self.look_for_threads(cx);
+                }
             }
             if let Some(g) = e.gone {
                 self.world.projects.retain(|p| g.kind != "project" || p.id != g.id);
@@ -906,10 +913,12 @@ impl Swarm {
         self.written.iter().chain(self.lives.get(&self.open)).filter(|l| self.example.is_none() && !l.text.trim().is_empty() && !(self.turn.woken && self.is_companion(&self.open)))
     }
 
-    /// A thread of a goal can be too old to be among those that were loaded.
-    fn look_at_goals(&mut self, cx: &mut Context<Self>) {
-        let of = self.world.goals.iter().flatten().flat_map(|g| &g.threads);
-        let missing: HashSet<String> = of.filter(|h| self.world.session(&h.id).is_none()).map(|h| h.id.clone()).collect();
+    /// A thread that is pinned, has an automation or is on a goal can be too old to be among those that were loaded.
+    fn look_for_threads(&mut self, cx: &mut Context<Self>) {
+        let goals = self.world.goals.iter().flatten().flat_map(|g| &g.threads).map(|h| h.id.as_str());
+        let automations = self.world.automations.iter().filter(|a| a.lives() && !a.chat.is_empty()).map(|a| a.chat.as_str());
+        let pinned = self.settings.keys().filter_map(|k| k.strip_prefix(PINNED)).filter(|id| self.is_pinned(id));
+        let missing: HashSet<String> = goals.chain(automations).chain(pinned).filter(|id| self.world.session(id).is_none()).map(str::to_string).collect();
         if missing.is_empty() {
             return;
         }
@@ -918,6 +927,33 @@ impl Swarm {
                 if s.world.session(&x.id).is_none() {
                     s.world.put(x);
                 }
+            }
+        });
+    }
+
+    /// The thread that is open, also if it is one of its agents that is.
+    pub fn open_thread(&self) -> &str {
+        self.world().session(&self.open).filter(|x| x.is_agent()).map_or(&self.open, |x| &x.chat)
+    }
+
+    pub fn is_pinned(&self, thread: &str) -> bool {
+        self.settings.get(&format!("{PINNED}{thread}")).is_some_and(|v| *v == true)
+    }
+
+    /// Shown at once, and with the stream in every client. Each thread has a setting of its own, so that two clients take
+    /// nothing from each other, and a Swarm that knows nothing of pins keeps them too.
+    pub fn pin(&mut self, thread: &str, pinned: bool, cx: &mut Context<Self>) {
+        let key = format!("{PINNED}{thread}");
+        let old = self.settings.insert(key.clone(), json!(pinned));
+        cx.notify();
+        if self.example.is_some() {
+            return;
+        }
+        let to = key.clone();
+        self.ask(cx, move |api| api.set(&to, json!(pinned)), move |s, got, _| {
+            if let Err(why) = got {
+                s.settings.insert(key, old.unwrap_or_default());
+                s.problem = why;
             }
         });
     }

@@ -59,6 +59,15 @@ What is half written stays with the thread that it is for, and is there when you
 For now this is only there on Linux with X11, and the key cannot be changed. If another program has it, the app runs without it, and
 tries again whenever you come back to its window.
 
+## The list of threads
+
+- **Automations** are first: the chats in which an automation was made, whoever began them, as long as it can run again, also while it is paused. Its runs are on the page Automations.
+- **Pinned** are those that you pinned: **Pin** and **Unpin** are in the row of a thread while the mouse is there. One with an automation stays above, pinned or not. The Swarm of the thread keeps
+  the pin, also an older one, so every client that knows pins has it. While that Swarm does not answer, it cannot be changed.
+- **Threads** are the others, last changed first. A part without any has no heading, and without the first two there is none at all.
+- **Old threads are hidden**: those in which nothing happened for more than 3 days, also not in their agents. The line at the end says how many, and a click shows them until you hide them again or the app closes. Nothing is deleted.
+  Never hidden is one with an automation, a pinned one, the open one, and one in which something works, waits for your OK, has work that cannot go in yet, or is on an open goal that waits for you.
+
 ## This PC and servers
 
 All computers are shown together: one list of threads, one of agents, one of automations, and costs
@@ -651,6 +660,7 @@ environment for agents that work on Swarm has
 | `src/home/providers.rs` | the list of providers, and the field for a key |
 | `src/home/models.rs` | choosing a model and its effort, with a search: in the settings, and from the box to write in |
 | `src/home/character.rs` | the page where you choose what the companion looks like |
+| `src/home/list.rs` | the list of threads: automations, pinned ones, the others, and hiding the old ones |
 | `src/home/goals.rs` | the goals of all computers above the conversation of the companion, and the form for one |
 | `src/home/voice.rs` | who hears and who speaks, in the settings |
 | `src/home/sides.rs` | the panels beside the middle: folding, moving, widening |

@@ -7,6 +7,7 @@ pub use character::Fields;
 mod computers;
 mod deliver;
 mod goals;
+mod list;
 mod models;
 mod now;
 mod parts;
@@ -114,7 +115,6 @@ impl App {
 
     fn threads(&self, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        let list = col().gap(px(1.)).children(self.all.threads(cx).into_iter().enumerate().map(|(i, (on, x))| self.thread_row(i, on, x, cx)));
         let go = |id: &'static str, name: &'static str, side: String, page: Page| {
             row()
                 .id(id)
@@ -135,7 +135,7 @@ impl App {
             .size_full()
             .child(self.side_head(Side::Threads, self.name(), cx))
             .child(col().flex_none().px(px(8.)).pb(px(10.)).gap(px(6.)).child(self.companion_row(cx)).child(self.now_card(cx)).child(self.new_thread_row(cx)))
-            .child(div().id("side").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).pb(px(12.)).child(list))
+            .child(div().id("side").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).pb(px(12.)).child(self.thread_list(cx)))
             .children(self.notice(true, cx))
             .child(col().flex_none().p(px(8.)).gap(px(1.)).border_t_1().border_color(t.edge).child(go("automations", "Automations", self.automations_side(cx), Page::Automations)).child(go("usage", "Usage", String::new(), Page::Usage)).child(go("settings", "Settings", String::new(), Page::Settings)))
     }

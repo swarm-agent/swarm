@@ -108,11 +108,11 @@ impl Computers {
         self.once(self.worlds(cx)).filter(|(_, w)| w.goals.is_some()).map(|(on, _)| on).collect()
     }
 
-    /// Last changed first.
-    pub fn threads<'a>(&'a self, cx: &'a App) -> There<'a, &'a Session> {
-        let mut list: Vec<_> = self.worlds(cx).flat_map(|(on, w)| w.threads().into_iter().map(move |x| (on, x))).collect();
-        list.sort_by_key(|(_, x)| -x.updated);
-        list
+    /// Those whose threads are shown. Of a Swarm that is in the list twice it is the one where something is open, or that answers.
+    pub fn with_threads<'a>(&'a self, open: &Entity<Swarm>, cx: &'a App) -> There<'a, &'a World> {
+        let mut list: Vec<_> = self.worlds(cx).collect();
+        list.sort_by_key(|(on, _)| (*on != open || on.read(cx).open.is_empty(), !on.read(cx).is_up()));
+        self.once(list.into_iter()).collect()
     }
 
     /// Those with a command that waits for the person, the longest wait first.

@@ -94,7 +94,8 @@ together, so a crash never doubles or loses one.
 - **Quiet.** A run ends with what the person has to know, or with "Nothing to report." and no other word: with
   anything else beside it, it is news. Only
   news, questions and failures reach the person: on the desktop, on the page Automations, and
-  as a line in the chat where it was made. That line does not wake the chat.
+  as a line in the chat where it was made. That line does not wake the chat. As long as the automation can run
+  again, also while it is paused, the app has that chat [at the top of its threads](../app/README.md#the-list-of-threads).
 - **No repeats.** Each run is told what the last one ended with.
 - **Limits.** Runs of one automation never overlap; a run counts until its work is in. If it
   is a chat, that means every task that it started, wherever that is now, and every task that it took over
