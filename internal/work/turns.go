@@ -54,8 +54,12 @@ func newTurns() *turns {
 }
 
 // take waits for a turn. done gives it back.
-func (t *turns) take(ctx context.Context) (done func(), err error) {
-	mine := &turn{turn: make(chan struct{}), asked: time.Now()}
+func (t *turns) take(ctx context.Context) (done func(), err error) { return t.since(ctx, time.Now()) }
+
+// since is take for somebody who waits since then, also in the Swarm before this one: they come
+// before those who asked later.
+func (t *turns) since(ctx context.Context, asked time.Time) (done func(), err error) {
+	mine := &turn{turn: make(chan struct{}), asked: asked}
 	done = func() {
 		t.mu.Lock()
 		defer t.mu.Unlock()
@@ -67,7 +71,11 @@ func (t *turns) take(ctx context.Context) (done func(), err error) {
 		t.mu.Unlock()
 		return done, nil
 	}
-	t.line = append(t.line, mine)
+	at := slices.IndexFunc(t.line, func(o *turn) bool { return o.asked.After(asked) })
+	if at < 0 {
+		at = len(t.line)
+	}
+	t.line = slices.Insert(t.line, at, mine)
 	if !t.asks {
 		t.asks = true
 		go t.serve()

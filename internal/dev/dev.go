@@ -24,7 +24,8 @@ import (
 
 const (
 	lookEvery = time.Minute
-	askEvery  = time.Second // whether agents still work, while something waits for that
+	turnTime  = 10 * time.Second // the most that a build waits for its turn
+	endTime   = 10 * time.Second // what steps and commands that run have to end by themselves
 )
 
 // commit is put in when dev mode builds Swarm.
@@ -83,7 +84,7 @@ func (u *Updater) Status() wire.Dev {
 func (u *Updater) say(state, newer, why string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if why != "" && state != wire.DevWaits && why != u.logged { // who works changes all the time
+	if why != "" && why != u.logged {
 		log.Printf("dev mode: %s", why)
 		u.logged = why
 	}
@@ -176,21 +177,10 @@ func (u *Updater) work(ctx context.Context, set wire.DevSetting) (ready bool) {
 	}()
 	u.say(wire.DevLooks, "", "")
 	runs, _ := Commit()
-	var b *built
 	var src source
 	target, note := "", ""
 	looked := time.Time{}
 	for ctx.Err() == nil {
-		if b != nil && u.core.Hold() {
-			err := u.prepare(*b)
-			if err == nil {
-				u.say(wire.DevRestarts, b.Commit, "")
-				return true
-			}
-			u.core.Release()
-			b, target, looked = nil, "", time.Now()
-			u.say(wire.DevStuck, "", err.Error())
-		}
 		if time.Since(looked) >= lookEvery {
 			var why string
 			var err error
@@ -218,29 +208,15 @@ func (u *Updater) work(ctx context.Context, set wire.DevSetting) (ready bool) {
 			u.mu.Lock()
 			u.now.Looked, u.now.Failed = looked.UnixMilli(), failed
 			u.mu.Unlock()
-			if b != nil && b.Commit != target {
-				b = nil
-			}
 		}
-		wait := time.Until(looked.Add(lookEvery))
 		if target != "" {
-			if agents, others := u.core.Working(); len(agents) > 0 {
-				u.say(wire.DevWaits, target, u.who(ctx, agents))
-				wait = min(wait, askEvery)
-			} else if len(others) > 0 {
-				u.say(wire.DevWaits, target, strings.Join(others, ", ")+" goes on")
-				wait = min(wait, askEvery)
-			} else if b == nil {
-				if b = u.make(ctx, src, target); b == nil {
-					target = ""
-				}
-				continue
-			} else {
-				wait = min(wait, askEvery/10)
+			if u.make(ctx, src, target) {
+				return true
 			}
+			target, looked = "", time.Now()
 		}
 		select {
-		case <-time.After(wait):
+		case <-time.After(time.Until(looked.Add(lookEvery))):
 		case <-changed:
 			looked = time.Time{}
 		case <-ctx.Done():
@@ -291,28 +267,35 @@ func (u *Updater) find(ctx context.Context, src *source, set wire.DevSetting, ru
 	return src.look(ctx, runs)
 }
 
-// make builds a commit. Nothing comes back if it failed, or if something is in the way.
-func (u *Updater) make(ctx context.Context, src source, target string) *built {
+// make builds a commit beside the agents, and says whether it can take over now. If so, nothing
+// begins any more, and what ran had a moment to end.
+func (u *Updater) make(ctx context.Context, src source, target string) bool {
 	u.say(wire.DevBuilds, target, "")
 	log.Printf("dev mode: builds commit %.9s", target)
-	done, err := u.turn(ctx)
+	soon, cancel := context.WithTimeout(ctx, turnTime)
+	done, err := u.turn(soon)
+	cancel()
 	if err != nil {
-		return nil
+		done = func() {} // commands can keep the computer full for hours
 	}
 	b, err := u.build(ctx, src, target)
 	done()
-	if err == nil {
-		return &b
+	if err == nil && ctx.Err() == nil {
+		if err = u.prepare(b); err == nil {
+			u.say(wire.DevRestarts, target, "")
+			u.core.Hold(endTime)
+			return true
+		}
 	}
 	os.Remove(next(u.program))
 	os.Remove(next(app(u.program)))
 	if ctx.Err() != nil {
-		return nil
+		return false
 	}
 	var its blame
 	if !errors.As(err, &its) {
 		u.say(wire.DevStuck, target, err.Error())
-		return nil
+		return false
 	}
 	if err := u.home.fail(target, err.Error()); err != nil {
 		log.Printf("dev mode: %v", err)
@@ -323,31 +306,10 @@ func (u *Updater) make(ctx context.Context, src source, target string) *built {
 	u.mu.Lock()
 	u.now.Failed = f
 	u.mu.Unlock()
-	return nil
+	return false
 }
 
-// who says which agents work.
-func (u *Updater) who(ctx context.Context, ids []string) string {
-	var names []string
-	for _, id := range ids[:min(len(ids), 3)] {
-		if s, err := u.core.Session(ctx, id); err == nil && s.Title != "" {
-			names = append(names, "\u201c"+s.Title+"\u201d")
-		}
-	}
-	switch more := len(ids) - len(names); {
-	case len(names) == 0 && more == 1:
-		return "an agent works"
-	case len(names) == 0:
-		return fmt.Sprintf("%d agents work", more)
-	case more > 0:
-		return fmt.Sprintf("%s and %d more work", strings.Join(names, ", "), more)
-	case len(names) == 1:
-		return names[0] + " works"
-	}
-	return strings.Join(names, ", ") + " work"
-}
-
-// prepare writes the plan, and starts who watches. No agent works and none can begin.
+// prepare writes the plan, and starts who watches. Agents still work.
 func (u *Updater) prepare(b built) error {
 	service, err := restarts()
 	if err != nil {

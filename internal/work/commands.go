@@ -14,7 +14,10 @@ import (
 	"sync"
 	"time"
 
+	"swarm/internal/core"
 	"swarm/internal/permit"
+	"swarm/internal/provider"
+	"swarm/internal/tools"
 )
 
 // No command holds up its agent for long. One that only looks or edits runs at once. The
@@ -72,6 +75,8 @@ type open struct {
 	N     int
 	Line  string
 	Begun bool
+	Asked int64 // since when it waits for its turn, in milliseconds; 0 if it does not yet
+	Held  bool  // the person allowed it for the files as they are
 }
 
 // news is what the agent has to hear.
@@ -90,6 +95,7 @@ type command struct {
 	text   string
 	err    error
 	begun  bool
+	asked  time.Time // when it first waited for its turn
 	over   bool
 	warned bool // the agent wanted to end and heard that this one goes on
 
@@ -115,7 +121,23 @@ func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (
 		defer b.cmu.Unlock()
 		return "", b.stays()
 	}
-	c := &command{line: line, ended: make(chan struct{})}
+	c := &command{line: line}
+	b.launch(ctx, c, light, limit)
+	b.cmu.Unlock()
+	ended, instead := b.await(true, c)
+	if ended == nil {
+		return instead, nil
+	}
+	text := c.text
+	if light && ctx.Err() == nil {
+		text = strings.TrimPrefix(text+b.remark(), "\n")
+	}
+	return text, c.err
+}
+
+// launch lets a command go its way beside the agent.
+func (b *bench) launch(ctx context.Context, c *command, light bool, limit time.Duration) { // cmu is held
+	c.ended = make(chan struct{})
 	c.ctx, c.stop = context.WithCancelCause(b.live(ctx))
 	var before *command
 	if !light {
@@ -128,7 +150,6 @@ func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (
 	s := b.setup
 	b.list = append(b.list, c)
 	b.run.Add(1)
-	b.cmu.Unlock()
 	go func() {
 		defer b.run.Done()
 		if light {
@@ -136,7 +157,7 @@ func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (
 			if done, c.err = b.w.look(c.ctx, b); c.err == nil {
 				c.text, c.err = b.inside(c.ctx, func() (string, error) {
 					time.AfterFunc(lookTime, done)
-					return b.shell(c.ctx, line, limit)
+					return b.shell(c.ctx, c.line, limit)
 				})
 				done()
 			}
@@ -146,16 +167,51 @@ func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (
 		c.stop(nil)
 		b.over(c)
 	}()
-	ended, instead := b.await(true, c)
-	if ended == nil {
-		return instead, nil
-	}
-	text := c.text
-	if light && ctx.Err() == nil {
-		text = strings.TrimPrefix(text+b.remark(), "\n")
-	}
-	return text, c.err
 }
+
+// Resume keeps the place of each command that had not begun. The file is where the agent could
+// change it, so what is in there runs only if the agent got this number for this line.
+func (b *bench) Resume(ctx context.Context, said func(text string) ([]provider.Call, error)) error {
+	b.cmu.Lock()
+	defer b.cmu.Unlock()
+	if len(b.keep.Open) == 0 || len(b.list) > 0 {
+		return nil
+	}
+	limits := map[int]time.Duration{}
+	for _, o := range b.keep.Open {
+		calls, err := said(numbered(o.N))
+		if err != nil {
+			return err
+		}
+		for _, call := range calls {
+			if line, limit, ok := tools.Line(call); ok && line == o.Line {
+				limits[o.N] = limit
+			}
+		}
+	}
+	var stay []open
+	for _, o := range b.keep.Open {
+		if limits[o.N] == 0 {
+			b.keep.News = append(b.keep.News, o.cut(nil))
+			continue
+		}
+		stay = append(stay, o)
+		c := &command{n: o.N, line: o.Line}
+		if o.Asked > 0 {
+			c.asked = time.UnixMilli(o.Asked)
+		}
+		b.hold = b.hold || o.Held
+		b.launch(ctx, c, false, limits[o.N])
+	}
+	if len(stay) < len(b.keep.Open) {
+		b.keep.Open = stay
+		b.write()
+	}
+	return nil
+}
+
+// numbered is how an agent hears the number of a command.
+func numbered(n int) string { return fmt.Sprintf("This is your command %d now.", n) }
 
 // inTurn runs a command when nothing is in its way any more. Its limit begins only then.
 func (b *bench) inTurn(c, before *command, s *setup, limit time.Duration) (string, error) {
@@ -179,7 +235,12 @@ func (b *bench) inTurn(c, before *command, s *setup, limit time.Duration) (strin
 		}
 	}
 	b.move(c, b.w.turns.why)
-	done, err := b.w.turns.take(c.ctx)
+	b.cmu.Lock()
+	if c.asked.IsZero() {
+		c.asked = time.Now()
+	}
+	b.cmu.Unlock()
+	done, err := b.w.turn(c.ctx, c.asked)
 	if err != nil {
 		return "", err
 	}
@@ -248,7 +309,8 @@ func (b *bench) await(goesOn bool, these ...*command) (ended *command, instead s
 			if waiting {
 				what, long = waits()
 			}
-			if took >= holdMost || long && took >= holdWait {
+			// Before Swarm ends, what has not begun gets its number, and with that keeps its place.
+			if took >= holdMost || long && took >= holdWait || waiting && b.w.pauses() {
 				if text := b.letGo(these[0], what); text != "" {
 					return nil, text
 				}
@@ -276,14 +338,14 @@ func (b *bench) letGo(c *command, what string) string {
 		how = "has not begun: it waits for " + what + ". It begins by itself, and only then its time counts"
 	}
 	b.keep.Last++
-	b.keep.Open = append(b.keep.Open, open{b.keep.Last, c.line, c.begun})
+	b.keep.Open = append(b.keep.Open, open{N: b.keep.Last, Line: c.line, Begun: c.begun, Held: b.held == c})
 	if b.write() != nil { // then the agent stays with it, and this is tried again
 		b.keep.Last--
 		b.keep.Open = b.keep.Open[:len(b.keep.Open)-1]
 		return ""
 	}
 	c.n = b.keep.Last
-	return fmt.Sprintf("(This is your command %d now. It %s. What it wrote comes with a later answer, so go on with something else: %s. If nothing is left to do, call wait.)", c.n, how, can)
+	return fmt.Sprintf("(%s It %s. What it wrote comes with a later answer, so go on with something else: %s. If nothing is left to do, call wait.)", numbered(c.n), how, can)
 }
 
 // move notes what a command waits for now, or that it runs. If that cannot be noted, it must not:
@@ -474,7 +536,7 @@ func (b *bench) begin(ctx context.Context) { // cmu is held
 }
 
 func (b *bench) setUp(ctx context.Context, s *setup) error {
-	done, err := b.w.turns.take(ctx)
+	done, err := b.w.turn(ctx, time.Now())
 	if err != nil {
 		return err
 	}
@@ -553,10 +615,22 @@ func (b *bench) live(ctx context.Context) context.Context { // cmu is held
 	return b.ctx
 }
 
-// halt ends all of it, and waits until nothing changes the copy any more.
-func (b *bench) halt() {
+// halt ends all of it, and waits until nothing changes the copy any more. If the turn is not over,
+// what has not begun can still be resumed.
+func (b *bench) halt(over bool) {
 	b.cmu.Lock()
 	b.halted = true
+	var why error
+	if b.ctx != nil {
+		why = context.Cause(b.ctx)
+	}
+	for _, c := range b.list {
+		for i := range b.keep.Open {
+			if b.keep.Open[i].N == c.n && !c.asked.IsZero() {
+				b.keep.Open[i].Asked = c.asked.UnixMilli()
+			}
+		}
+	}
 	if b.end != nil {
 		b.end(errHalted)
 	}
@@ -566,29 +640,41 @@ func (b *bench) halt() {
 	defer b.cmu.Unlock()
 	b.ctx, b.end = nil, nil
 	b.asked, b.tried = false, false
-	b.cut()
+	b.cut(over, why)
 }
 
-func (b *bench) Close() { b.halt() }
+func (b *bench) Close() { b.halt(false) }
 
-// cut makes news of commands that were ended with their agent.
-func (b *bench) cut() { // cmu is held
+// cut makes news of commands that were ended with their agent: of all, or only of those that had begun.
+func (b *bench) cut(all bool, why error) { // cmu is held
 	if len(b.keep.Open) == 0 && !b.keep.Runs {
 		return
 	}
 	if b.keep.Runs {
-		b.keep.Runs = false
+		b.keep.Runs, all = false, true // the others waited for what it makes
 		b.keep.News = append(b.keep.News, news{Here: true, Text: fmt.Sprintf("(the setup of the environment was cut off because Swarm was restarted or your turn ended, so it is not known how far it got. In this copy it does not run again by itself. Look at what is there, and do what is missing of it:)\n%s", b.keep.Setup)})
 	}
+	var stay []open
 	for _, o := range b.keep.Open {
-		how := "before it began. Run it again if you still need it"
-		if o.Begun {
-			how = "while it ran, so it is not known how far it got. Look before you do it again"
+		if o.Begun || all {
+			b.keep.News = append(b.keep.News, o.cut(why))
+		} else {
+			stay = append(stay, o)
 		}
-		b.keep.News = append(b.keep.News, news{Text: fmt.Sprintf("(your command %d, %s, was ended with your turn or because Swarm was restarted, %s)", o.N, short(o.Line), how)})
 	}
-	b.keep.Open = nil
+	b.keep.Open = stay
 	b.write()
+}
+
+func (o open) cut(why error) news {
+	by, how := "was ended with your turn or because Swarm was restarted", "before it began. Run it again if you still need it"
+	if errors.Is(why, core.ErrUpdate) {
+		by = "was cut off by an update of Swarm"
+	}
+	if o.Begun {
+		how = "while it ran, so it is not known how far it got. Look before you do it again"
+	}
+	return news{Text: fmt.Sprintf("(your command %d, %s, %s, %s)", o.N, short(o.Line), by, how)}
 }
 
 // heard notes that the last answer is saved, with the news in it.
@@ -692,7 +778,7 @@ func (b *bench) recall() {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Printf("what the commands of the agent in %s did is not known: %v", b.copy.Dir, err)
 	}
-	b.cut()
+	b.cut(false, nil)
 }
 
 func outName(n int) string { return fmt.Sprintf("output-%d.txt", n) }

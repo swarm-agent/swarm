@@ -2,8 +2,10 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,6 +29,10 @@ type Workshop interface {
 	Land(ctx context.Context, f Finished) (Landed, error)
 	// Forget removes the branch of work that has landed.
 	Forget(ctx context.Context, repo, branch string) error
+	// Pause lets no command begin any more, as Swarm is about to end: those that wait stay so. Quiet
+	// says whether none runs.
+	Pause()
+	Quiet() bool
 	// Left names the sessions whose place was not given back.
 	Left() []string
 }
@@ -64,6 +70,11 @@ type Bench interface {
 	// Run does what the model asks. A failure is an answer too. A command can go on after
 	// its answer, until ctx ends or the place is saved, given back or closed.
 	Run(ctx context.Context, call provider.Call) provider.Result
+	// Repeats says that a call only looks or waits, so one that was cut off can be made again.
+	Repeats(call provider.Call) bool
+	// Resume lets commands begin that went on by themselves and had not begun when Swarm ended. said
+	// gives the calls whose answer has a text and did not fail: only those had been permitted.
+	Resume(ctx context.Context, said func(text string) ([]provider.Call, error)) error
 	// Unfinished says whether the agent said so since the last time it was asked.
 	Unfinished() bool
 	// Open tells an agent that wants to end what it does not know yet of its commands, and
@@ -73,7 +84,7 @@ type Bench interface {
 	WithNews(text string) string
 	// Untold is what the agent never heard of its commands, for one whose turn has ended.
 	Untold() string
-	// Close ends what still runs. The place stays.
+	// Close ends what still runs. The place stays, and Resume is for what had not begun.
 	Close()
 	// Save makes the work safe on its branch, and says whether there is any.
 	Save(ctx context.Context) (bool, error)
@@ -144,8 +155,9 @@ func (c *Core) answer(ctx context.Context, id string, step int, calls []provider
 	for i, call := range calls {
 		r := provider.Result{ID: call.ID, Name: call.Name, Failed: true}
 		var owes bill
+		began := false // it may have changed something
 		switch {
-		case ctx.Err() != nil: // stopped before it began
+		case c.gate(ctx, id) != nil: // stopped before it began
 		case bench == nil:
 			r.Text = "there are no tools here"
 		default:
@@ -155,13 +167,17 @@ func (c *Core) answer(ctx context.Context, id string, step int, calls []provider
 			}
 			if yes {
 				c.prepare(ctx, id, bench)
+				began = !bench.Repeats(call)
 				r = bench.Run(ctx, call)
 				c.take(&r)
 			}
 		}
 		cause := context.Cause(ctx)
 		if errors.Is(cause, errClosing) {
-			return false, cause // the next start says that it was cut off
+			if !began || r.Failed {
+				return false, c.cutShort(cause, id, step, calls[i:], began, r, owes)
+			}
+			cause = nil // it was done just in time
 		}
 		if cause != nil {
 			r.Failed = true
@@ -209,6 +225,71 @@ func (c *Core) answer(ctx context.Context, id string, step int, calls []provider
 	return true, nil
 }
 
+// cutShort saves how it is with the calls that are left when Swarm ends. If the first has not begun,
+// all of them go on in the next Swarm. Otherwise the agent has to look first, and hears so.
+func (c *Core) cutShort(cause error, id string, step int, calls []provider.Call, began bool, r provider.Result, owes bill) error {
+	if err := c.insist(nil, id, func(t *Tx) error {
+		_, err := t.change(id, func(s *sessionRow) error {
+			if err := owes.save(t); err != nil {
+				return err
+			}
+			if !began {
+				if s.asking == nil {
+					s.asking = &asking{Ask: wire.Ask{Call: calls[0].ID}, Answer: checked}
+				}
+				return nil
+			}
+			wrote := strings.TrimSpace(strings.TrimSuffix(r.Text, cause.Error()))
+			if r.Text = cutOff; errors.Is(cause, ErrUpdate) {
+				r.Text = cutByUpdate
+			}
+			if wrote != "" {
+				r.Text += " What it wrote until then:\n" + wrote
+			}
+			if err := t.addAnswer(s, step+1, r); err != nil {
+				return err
+			}
+			for _, k := range calls[1:] {
+				if err := t.addAnswer(s, step+1, provider.Result{ID: k.ID, Name: k.Name, Failed: true, Text: neverBegan}); err != nil {
+					return err
+				}
+			}
+			s.pending, s.asking = 0, nil
+			return nil
+		})
+		return err
+	}); err != nil {
+		return err
+	}
+	return cause
+}
+
+// answeredWith gives the calls of a session whose answer has this text and did not fail.
+func (c *Core) answeredWith(id, text string) (list []provider.Call, err error) {
+	rows, err := c.r.Query(`select a.calls,m.calls from messages a join messages m on m.session=a.session and m.step=a.step-1 and m.role='assistant'
+		where a.session=? and a.role='tools' and instr(a.text,?)>0 order by a.n desc`, id, text)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var answer, asked string
+		var one, all []wire.Call
+		if err := rows.Scan(&answer, &asked); err != nil {
+			return nil, err
+		}
+		if err := errors.Join(json.Unmarshal([]byte(answer), &one), json.Unmarshal([]byte(asked), &all)); err != nil {
+			return nil, err
+		}
+		for _, k := range all {
+			if len(one) == 1 && k.ID == one[0].ID && !one[0].Failed {
+				list = append(list, provider.Call{ID: k.ID, Name: k.Name, Input: k.Input})
+			}
+		}
+	}
+	return list, rows.Err()
+}
+
 // addAnswer saves what a tool answered as a message of the step that will read it.
 func (t *Tx) addAnswer(s *sessionRow, step int, r provider.Result) error {
 	s.Messages++
@@ -220,8 +301,9 @@ func (t *Tx) addAnswer(s *sessionRow, step int, r provider.Result) error {
 }
 
 const (
-	cutOff     = "Swarm was restarted before this had an answer, so it is not known whether it ran, or how far it got. It is not run again by itself. Look before you do it again."
-	neverBegan = "Swarm was restarted before this had begun, and it does not begin by itself any more. Do it again if you still need it."
+	cutOff      = "Swarm was restarted before this had an answer, so it is not known whether it ran, or how far it got. It is not run again by itself. Look before you do it again."
+	cutByUpdate = "An update of Swarm cut this off, so it is not known how far it got. It is not run again by itself. Look before you do it again."
+	neverBegan  = "Swarm was restarted before this had begun, and it does not begin by itself any more. Do it again if you still need it."
 )
 
 // interrupted answers the calls that had no answer when Swarm ended. None is run again: nobody
@@ -265,8 +347,8 @@ func (t *Tx) open(s *sessionRow) ([]wire.Call, error) {
 }
 
 // goOn deals with the calls that were left when Swarm ended. If the first was being checked, waited for
-// the person or was just answered by them, it had not begun, so all go on. Otherwise it may have
-// run, and the agent has to look first.
+// the person, was just answered by them or was kept from beginning by an update, it had not begun, so
+// all go on. Otherwise it may have run, and the agent has to look first.
 func (c *Core) goOn(ctx context.Context, s *sessionRow, bench Bench, idle func()) (more bool, err error) {
 	var calls []provider.Call
 	if err := c.write(context.WithoutCancel(ctx), nil, func(t *Tx) error {

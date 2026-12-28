@@ -1,7 +1,7 @@
 # Dev mode
 
 A Swarm with dev mode on keeps itself at the newest commit of the branch `dev` of its own
-repository, without help and without cutting off an agent. It is for people who test Swarm,
+repository, without help and while agents work. It is for people who test Swarm,
 and off unless somebody turns it on:
 
     swarm dev on        # or off; without either it says how it is
@@ -10,32 +10,43 @@ It counts for that one Swarm, so on a server it is turned on there. The same is 
 computer in its part, and the setting `dev` in the [API](api.md#dev-mode). While it is
 off, nothing is looked up, fetched or built. It works on Linux.
 
-`swarm status` and the app say which commit runs, whether a newer one waits, and why it waits or was not taken.
+`swarm status` and the app say which commit runs, whether a newer one is being built, and why one was not taken.
 The person also gets a notification when a commit was not taken, if Swarm runs with `--notify`.
 
 ## What happens
 
 1. Every minute Swarm looks at `dev` on GitHub (`swarm-agent/swarm`, without a login) and in the repository
    folder on this computer.
-2. If there is a newer commit and nothing works, it builds that in a copy of its own, `~/.swarm/dev/source`.
+2. If there is a newer commit, it builds that beside the agents, in a copy of its own, `~/.swarm/dev/source`.
    The first time takes minutes and about 2 GB, later ones seconds. This needs `go`, and `cargo` for the app. The
-   app is built only if there is one beside the program.
+   app is built only if there is one beside the program. The build takes a turn like a command of an agent, but waits for it no longer than 10 seconds.
 3. The new Swarm updates and checks a copy of the database.
-4. If still no agent works, none can begin from now on, and Swarm ends what it does and becomes the new
-   program. An agent that would begin just then is saved, and begins afterwards.
+4. From now on no step of a model and no command begins. What runs has 10 seconds to end by itself. Then Swarm ends
+   the rest and becomes the new program.
 5. If the new Swarm answers within 30 seconds and goes on for three more, the new programs get the place of the old
-   ones, and agents can begin. If not, the old one comes back.
+   ones, and the agents go on. If not, the old one comes back, and they go on in that.
 
 The programs from before stay in `~/.swarm/dev/old` until the next time, and the database from before too if it was updated.
 An app that runs on the same computer sees its new program by itself and [offers to open it](../app/README.md#a-newer-build).
 
-## When it waits
+## What becomes of the work
 
-- **An agent works.** Also one that began during the build. If agents always work, Swarm never goes over.
-- An agent that only waits for the person's OK or for the plan does not count: it runs nothing, its command has not begun,
-  and after the restart it waits for the same.
-- **Swarm [delivers](delivering.md).** A check or a push is not cut off. The build takes a turn like a command of an agent,
-  so it also waits while a commit is checked alone.
+An update waits for no agent, no check and no push. Each task, each chat and the companion goes on by itself where it was, and nobody has to do anything:
+
+- **A step of a model** that is cut off is made again. What the service said it used until then counts too, as a step with the `result` `stopped`
+  and a number below zero.
+- **A command that ran** is cut off, and not run again. Its agent hears that an update did it, that it is not known how far it got, and what it
+  wrote until then if it waited for it. The same goes for a tool that was just changing something. Calls after it in the same step had not begun, and are answered so.
+- **A command that waits for its turn** keeps its number and its place, and begins by itself afterwards. One that waits for a setup that was
+  cut off does not: the agent hears both.
+- **A command that waits for the person's OK** waits on, and an answer that was given just before holds.
+- **A check of a commit** is cut off and made again. **A push** is safe: the next Swarm [asks the remote](delivering.md#if-swarm-is-ended-halfway) what arrived.
+- **Work that goes into a branch** just then is finished first. It is quick.
+- **Hearing and speaking** ends, and has to be started again.
+
+[If Swarm is killed](agents.md#if-swarm-is-killed) says how it knows what had begun.
+
+Every newer commit is an update. If they come one after the other, a command that takes longer than the time between two of them is cut off each time.
 
 ## Which commit
 
@@ -60,7 +71,7 @@ blame: a library that could not be fetched, or somebody who killed the new Swarm
 What is in the way of every commit, such as a full disk or a missing `cargo`, is no failure of the commit: Swarm says it and tries again a minute later.
 
 If the new Swarm had updated the database, the one from before comes back with the old program, which refuses a
-newer one. No agent ran in between. If something else was saved in those seconds, such as a message, Swarm does not show it, says so, and
+newer one. No agent went on in between. If something else was saved in those seconds, such as a message, Swarm does not show it, says so, and
 keeps that database in `~/.swarm/dev/failed-...`.
 
 ## Why nothing gets lost halfway
@@ -86,10 +97,10 @@ keeps that database in `~/.swarm/dev/failed-...`.
 
 | File | What it does |
 | --- | --- |
-| `internal/dev/dev.go` | the loop: looks, waits, builds, hands over |
+| `internal/dev/dev.go` | the loop: looks, builds, hands over |
 | `internal/dev/source.go` | the newest commit, and which one counts |
 | `internal/dev/build.go` | builds and tries it |
 | `internal/dev/plan.go`, `arrive.go` | going over and back, also when it was cut off |
 | `internal/dev/watch.go` | the process that looks from outside |
 | `internal/dev/database.go` | the copy to try, and the way back |
-| `internal/core/hold.go` | no agent works, and none begins |
+| `internal/core/hold.go` | nothing begins any more, and what runs has a moment to end |

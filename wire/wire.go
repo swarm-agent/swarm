@@ -448,7 +448,6 @@ type DevSetting struct {
 const (
 	DevLooks    = "looks"    // for the first time
 	DevNewest   = "newest"   // the newest commit runs
-	DevWaits    = "waits"    // a newer one is there, and why says what it waits for
 	DevBuilds   = "builds"   // it is built and tried
 	DevRestarts = "restarts" // the new one takes over, and is not trusted yet
 	DevFailed   = "failed"   // the newest commit is in Failed, so the one from before runs on

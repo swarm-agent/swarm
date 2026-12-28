@@ -84,8 +84,6 @@ func devState(s wire.Status) string {
 		if why != "" {
 			text = "Dev mode is on: nothing newer is known. " + why + "."
 		}
-	case wire.DevWaits:
-		text += fmt.Sprintf("the newer commit %s waits, because %s.", commitName(d.Newer), why)
 	case wire.DevBuilds:
 		text += fmt.Sprintf("the newer commit %s is being built and tried.", commitName(d.Newer))
 	case wire.DevRestarts:

@@ -105,12 +105,13 @@ whenever it looks at files that an agent can change.
 ## If Swarm is killed
 
 Swarm writes down that a command begins before it does, and how it ended after that. So at any moment in between, a kill leaves open whether it
-ran, and how far it got. No command that may have begun is run again by itself, and the agent hears what is known:
+ran, and how far it got. No command that may have begun is run again by itself, and the agent hears what is known. If Swarm ends in an orderly way, as for an
+[update](dev.md#what-becomes-of-the-work), it says so itself, with what the command wrote until then. Calls that only read, search or `wait` are then made again.
 
 - **A call without an answer**, of `bash` or any other tool, is answered with just that: it is not known whether it ran, so look before doing it again. The
   calls after it in the same step had not begun, and are answered so. They are not run either, because the agent has to look first.
 - **Commands that went on by themselves** are news with that same answer, or with the next one: which ended and what they wrote, which were cut off
-  while they ran, and which had not begun. What had not begun is not run by itself.
+  while they ran. What had not begun keeps its number and its place, and begins by itself, unless it waited for a setup that was cut off: then it is news too.
 - **The setup of the environment** does not begin twice in a copy. If it was cut off, the agent gets its lines, and does what is missing. A
   new copy, after the agent has ended, begins with the setup as ever.
 - **If the turn ends before the agent has heard**, by a fault or by the person, what it did not hear stands in its thread for the next turn.

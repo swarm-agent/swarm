@@ -105,7 +105,7 @@ Swarm looks again after 15 minutes, or when something new went in.
 
 What was found out is saved before anything is done with it. The next Swarm asks the remote what it has: a commit that
 arrived is noted, one that was good and did not arrive is pushed without another check, and a check that was cut off
-is made again. A check or a push that runs also keeps [dev mode](dev.md) waiting. **Stop all** stops agents, not this.
+is made again. An update by [dev mode](dev.md) does not wait for either. **Stop all** stops agents, not this.
 
 ## Who can change it
 

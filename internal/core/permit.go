@@ -92,12 +92,15 @@ func (c *Core) bypass(ctx context.Context) (bool, error) {
 // called when the answer takes long. When ctx ends it says no with no reason.
 func (c *Core) permitted(ctx context.Context, id string, call provider.Call, bench Bench, idle func()) (yes bool, no string, owes bill, err error) {
 	cmd, ok := bench.Judged(call)
-	if !ok {
-		return true, "", nil, nil
-	}
 	s, err := c.session(ctx, id)
 	if err != nil {
 		return false, "", nil, err
+	}
+	if !ok {
+		if s.asking != nil { // it had not begun when Swarm ended
+			_, err = c.begins(id, checked)
+		}
+		return err == nil, "", nil, err
 	}
 	if s.asking == nil || s.asking.Call != call.ID || s.asking.Answer == checked { // else it waited already when Swarm ended
 		if free, err := c.bypass(ctx); err != nil || free || permit.Harmless(cmd) {
@@ -142,6 +145,10 @@ func (c *Core) permitted(ctx context.Context, id string, call provider.Call, ben
 	}
 	answer, err := c.answered(ctx, id, idle)
 	for begins := false; err == nil && answer == allowed && !begins; {
+		if c.gate(ctx, id) != nil { // the answer holds, also after a restart
+			answer = ""
+			break
+		}
 		if begins, err = c.begins(id, allowed); err == nil && !begins {
 			answer, err = c.answered(ctx, id, idle)
 		}
@@ -270,7 +277,6 @@ func (c *Core) answered(ctx context.Context, id string, idle func()) (string, er
 			return "", err
 		}
 		if s.asking != nil && s.asking.Answer != "" {
-			c.uncall(id)
 			return s.asking.Answer, nil
 		}
 		c.hush(id)
@@ -313,9 +319,6 @@ func (c *Core) nudge(ids ...string) {
 
 // Decide is the person's answer to the command that a session waits with.
 func (c *Core) Decide(ctx context.Context, id, call string, allow bool) (s wire.Session, err error) {
-	if err := c.call(ctx, id); err != nil {
-		return s, err
-	}
 	err = c.write(ctx, nil, func(t *Tx) error {
 		s, err = t.change(id, func(s *sessionRow) error {
 			if s.asking == nil || s.asking.Answer != "" || s.asking.Call != call {
@@ -329,7 +332,6 @@ func (c *Core) Decide(ctx context.Context, id, call string, allow bool) (s wire.
 		return err
 	})
 	if err != nil {
-		c.uncall(id)
 		return s, err
 	}
 	c.nudge(id)

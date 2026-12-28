@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"swarm/internal/permit"
 	"swarm/internal/provider"
 	"swarm/wire"
 )
@@ -130,7 +131,6 @@ func (c *Core) start(id string, l *Live) {
 		if c.runs[id] == r {
 			delete(c.runs, id)
 			delete(c.quiet, id)
-			delete(c.called, id)
 		}
 		c.mu.Unlock()
 		close(r.done)
@@ -204,6 +204,11 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		delete(c.hub.lives, id)
 		c.hub.mu.Unlock()
 	}()
+	if bench != nil {
+		if err := bench.Resume(ctx, func(text string) ([]provider.Call, error) { return c.answeredWith(id, text) }); err != nil {
+			return err
+		}
+	}
 	if s.pending > 0 {
 		if more, err := c.goOn(ctx, &s, bench, hangUp); err != nil || !more {
 			return err
@@ -230,6 +235,9 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		set.Again = func(most int) string { return c.tellAgain(ctx, &anew, learned, most) }
 	}
 	for step := s.Steps + 1; ; {
+		if err := c.gate(ctx, id); errors.Is(err, errClosing) {
+			return err
+		}
 		failed := noBench
 		if failed == nil {
 			failed = c.rest(ctx, &s)
@@ -395,7 +403,14 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		if cause := context.Cause(ctx); cause != nil {
 			failed = cause
 		}
-		if errors.Is(failed, errClosing) {
+		if errors.Is(failed, errClosing) { // the next start makes the step again, and this one was paid for too
+			if reply.Usage != (provider.Usage{}) {
+				if err := c.insist(nil, id, func(t *Tx) error {
+					return t.countBeside(id, c.place, "stopped", permit.Asked{Model: s.Model, Started: started, Reply: reply})
+				}); err != nil {
+					return err
+				}
+			}
 			return failed
 		}
 		if failed != nil {

@@ -45,7 +45,7 @@ func (b *bench) Tools() []provider.Tool { return tools.Offer(b.tools) }
 
 // Judged gives the command of a call, with the setup if that begins because of it.
 func (b *bench) Judged(call provider.Call) (permit.Command, bool) {
-	line, ok := tools.Line(call)
+	line, _, ok := tools.Line(call)
 	if !ok {
 		return permit.Command{}, false
 	}
@@ -69,6 +69,8 @@ func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
 	return r
 }
 
+func (b *bench) Repeats(call provider.Call) bool { return tools.Looks(call) }
+
 func (b *bench) Unfinished() bool {
 	was := b.unfinished
 	b.unfinished = false
@@ -82,7 +84,7 @@ func (b *bench) NotDone() { b.unfinished = true }
 func (b *bench) Save(ctx context.Context) (bool, error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, saveTime, errors.New("it took too long"))
 	defer cancel()
-	b.halt()
+	b.halt(true)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	some, err := b.copy.Save(ctx, heading(b.title))
@@ -102,7 +104,7 @@ func heading(title string) string {
 
 // Leave deletes the copy. Save it first.
 func (b *bench) Leave() error {
-	b.halt()
+	b.halt(true)
 	b.w.mu.Lock()
 	if b.w.forget(b) {
 		b.w.going++

@@ -40,6 +40,8 @@ type Workshop struct {
 	going int           // copies that are not in full any more, but whose files are still being deleted
 	gone  chan struct{} // closed when one of them is done, and then made new
 
+	pause chan struct{} // closed when Swarm is about to end, so no command begins any more
+
 	looks chan struct{} // light commands whose copy was small; see look
 }
 
@@ -62,7 +64,7 @@ func New(dir string) (*Workshop, error) {
 			return nil, err
 		}
 	}
-	return &Workshop{dir: dir, runner: r, turns: newTurns(), gone: make(chan struct{}), looks: make(chan struct{}, max(4, runtime.NumCPU()/2))}, nil
+	return &Workshop{dir: dir, runner: r, turns: newTurns(), gone: make(chan struct{}), pause: make(chan struct{}), looks: make(chan struct{}, max(4, runtime.NumCPU()/2))}, nil
 }
 
 // Check finds the repository of a folder, the branch that work goes into and the
@@ -121,6 +123,34 @@ func (w *Workshop) Left() (sessions []string) {
 		sessions = append(sessions, e.Name())
 	}
 	return
+}
+
+func (w *Workshop) Pause() { close(w.pause) }
+
+func (w *Workshop) pauses() bool {
+	select {
+	case <-w.pause:
+		return true
+	default:
+		return false
+	}
+}
+
+func (w *Workshop) Quiet() bool {
+	w.turns.mu.Lock()
+	defer w.turns.mu.Unlock()
+	return len(w.turns.runs) == 0
+}
+
+// turn gives a command its turn, unless Swarm is about to end. asked is since when it waits.
+func (w *Workshop) turn(ctx context.Context, asked time.Time) (done func(), err error) {
+	done, err = w.turns.since(ctx, asked)
+	if err == nil && w.pauses() {
+		done()
+		<-ctx.Done()
+		return nil, context.Cause(ctx)
+	}
+	return done, err
 }
 
 // room refuses more work when the disk is nearly full.

@@ -250,7 +250,7 @@ To show totals live, load them once, follow the stream from their `seq`, and add
 Load them again after the connection ended.
 
 When a step is stopped or fails halfway, the service does not say how much was written, so
-its `output` and cost are too low.
+its `output` and cost are too low. One that an [update](dev.md) cut off is made again, and what it had used is a step of its own with a number below zero.
 
 ## Chats and tasks
 
@@ -451,15 +451,15 @@ address to use in place of GitHub. Setting it again, also without a change, make
 
 In the status, `dev` has `on`, and while that is true:
 
-- `state`: `looks` before the first look has ended; `newest`; `waits`, `builds` or `restarts` while there
+- `state`: `looks` before the first look has ended; `newest`; `builds` or `restarts` while there
   is a newer commit; `failed` if the newest one is not taken; `stuck` if something is in the way of every commit.
 - `newer`: the commit that is to run.
-- `why`: what it waits for or what is in the way, or in the state `newest` which place could not be read.
+- `why`: what is in the way, or in the state `newest` which place could not be read.
 - `looked`: when it last looked.
 - `failed`: the last commit that was not taken, with `commit`, `why` (several lines) and `at`, until another one is.
 
-When Swarm goes over to a newer commit, the live stream ends and is there again after about a second.
-For three more seconds it answers, but no agent begins; a message is taken, and its agent begins after that.
+When Swarm goes over to a newer commit, no agent begins anything for up to 10 seconds. Then the live stream ends and is there again after about a second.
+For three more seconds it answers, but still no agent begins; a message is taken, and its agent begins after that.
 
 ## Delivering
 

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,6 +34,9 @@ var (
 	errDropped  = fmt.Errorf("%w by its chat", errStopped)
 	errLed      = fmt.Errorf("%w by the companion", errStopped)
 	errClosing  = errors.New("closing")
+
+	// ErrUpdate is why agents and their commands end when Swarm goes over to a newer version.
+	ErrUpdate = fmt.Errorf("%w for a newer version", errClosing)
 )
 
 type Core struct {
@@ -73,8 +75,6 @@ type Core struct {
 	tried   tried             // see draw.go
 	later   map[string]*Live  // who begins after that
 	quiet   map[string]bool   // agents that only wait
-	called  map[string]bool   // and those of them that are about to go on
-	busy    map[string]int    // what else must not be cut off
 	voices  sync.WaitGroup    // who is heard or spoken to now
 
 	// Deliver gets something when work went into a branch, or when the delivering of a project
@@ -101,7 +101,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	place, _ := os.Hostname()
 	c := &Core{w: w, wdb: wdb, r: r, album: album, providers: providers, workshop: workshop, desk: desk, tell: tell, place: place, ops: make(chan *op, 1024),
 		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), bell: make(chan struct{}, 1), happened: make(chan struct{}, 1), runs: map[string]*run{}, lanes: map[string]chan struct{}{}, free: make(chan struct{}), asked: map[string]chan struct{}{},
-		later: map[string]*Live{}, quiet: map[string]bool{}, called: map[string]bool{}, busy: map[string]int{}, Deliver: make(chan struct{}, 1)}
+		later: map[string]*Live{}, quiet: map[string]bool{}, Deliver: make(chan struct{}, 1)}
 	if held {
 		c.held = make(chan struct{})
 	}
@@ -163,9 +163,13 @@ func (c *Core) Close() {
 	c.mu.Lock()
 	c.closing = true
 	close(c.closed)
+	why := errClosing
+	if c.held != nil {
+		why = ErrUpdate
+	}
 	var wait []*run
 	for _, r := range c.runs {
-		r.cancel(errClosing)
+		r.cancel(why)
 		wait = append(wait, r)
 	}
 	c.mu.Unlock()
@@ -631,15 +635,6 @@ func (c *Core) SetSetting(ctx context.Context, s wire.Setting) error {
 		return err
 	}
 	var free []string
-	if s.Key == wire.Permissions && bypasses(s.Value) {
-		c.mu.Lock()
-		all := slices.Collect(maps.Keys(c.runs))
-		c.mu.Unlock()
-		if err := c.call(ctx, all...); err != nil {
-			return err
-		}
-		defer func() { c.uncall(slices.DeleteFunc(all, func(id string) bool { return slices.Contains(free, id) })...) }()
-	}
 	err := c.write(ctx, nil, func(t *Tx) (err error) {
 		if s.Key == wire.Permissions && bypasses(s.Value) {
 			if free, err = t.allowAll(); err != nil {

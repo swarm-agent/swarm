@@ -2,61 +2,41 @@ package core
 
 import (
 	"context"
-	"maps"
-	"slices"
+	"time"
 )
 
-// Swarm restarts itself for a newer version only while no agent works. So the look at
-// who works and the stop for who wants to begin are one: Hold. Whoever would begin from
-// then on is saved as running, and begins when it is released, or in the next Swarm.
+// Swarm restarts itself for a newer version while agents work. From Hold on no step of a model and
+// no command begins, and what runs has a moment to end. Close then cuts off the rest. Whoever would
+// begin meanwhile is saved as running, and begins in the next Swarm. That one is held too until it is
+// trusted, and Release lets everybody begin.
 //
-// An agent that waits for the plan or for the person's OK runs nothing, and a restart does not
-// change what it waits for. It does not count as working, and goes on only past the hold.
-//
-// What is no agent and must not be cut off either, such as the check of a commit, says so
-// with Busy.
+// Where each agent goes on is in answer and cutShort in workshop.go.
 
-// Working names the sessions that a restart would cut off, and what else is Busy.
-func (c *Core) Working() (agents, others []string) {
+// Hold keeps everything from beginning, and returns when nothing runs any more, or after the time most.
+func (c *Core) Hold(most time.Duration) {
+	c.mu.Lock()
+	if c.held == nil {
+		c.held = make(chan struct{})
+	}
+	c.mu.Unlock()
+	c.workshop.Pause()
+	for end := time.Now().Add(most); time.Now().Before(end) && !c.isClosing(); time.Sleep(20 * time.Millisecond) {
+		if !c.working() && c.workshop.Quiet() {
+			return
+		}
+	}
+}
+
+// working says whether an agent does more than wait.
+func (c *Core) working() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.working(), slices.Sorted(maps.Keys(c.busy))
-}
-
-// Busy begins something that is no agent and that a restart would cut off, once nothing is
-// held. what says it in a few words.
-func (c *Core) Busy(ctx context.Context, what string) (done func(), err error) {
-	if err := c.pass(ctx, func() { c.busy[what]++ }); err != nil {
-		return nil, err
-	}
-	return func() {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if c.busy[what]--; c.busy[what] == 0 {
-			delete(c.busy, what)
-		}
-	}, nil
-}
-
-func (c *Core) working() (ids []string) { // mu is held
 	for id := range c.runs {
-		if !c.quiet[id] || c.called[id] {
-			ids = append(ids, id)
+		if !c.quiet[id] {
+			return true
 		}
 	}
-	slices.Sort(ids)
-	return ids
-}
-
-// Hold keeps every agent from beginning, if nothing works now, and says whether it does.
-func (c *Core) Hold() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.held != nil || c.closing || len(c.working())+len(c.busy) > 0 {
-		return false
-	}
-	c.held = make(chan struct{})
-	return true
+	return false
 }
 
 // Release lets those begin that were kept from it.
@@ -83,53 +63,35 @@ func (c *Core) hush(id string) {
 
 // stir ends that. It returns once the agent may go on, or with the reason why it has to end.
 func (c *Core) stir(ctx context.Context, id string) error {
-	err := c.pass(ctx, func() {
-		delete(c.quiet, id)
-		delete(c.called, id)
-	})
-	if err != nil {
+	if c.May(ctx) != nil {
 		<-ctx.Done() // Close ends every agent, and says why
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.quiet, id)
 	return context.Cause(ctx)
 }
 
-// call is for who is about to end the wait of an agent: from then on it counts as working,
-// so that nothing comes between the answer and what it allows.
-func (c *Core) call(ctx context.Context, ids ...string) error {
-	return c.pass(ctx, func() {
-		for _, id := range ids {
-			c.called[id] = true
-		}
-	})
+// gate is where an agent stands before each thing that it begins.
+func (c *Core) gate(ctx context.Context, id string) error {
+	c.hush(id)
+	return c.stir(ctx, id)
 }
 
-// uncall takes that back for those that got no answer.
-func (c *Core) uncall(ids ...string) {
+// May returns once nothing is held, or with the reason why that will not be.
+func (c *Core) May(ctx context.Context) error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, id := range ids {
-		delete(c.called, id)
+	held := c.held
+	c.mu.Unlock()
+	if held == nil {
+		return nil
 	}
-}
-
-// pass does something in a moment in which nothing is held.
-func (c *Core) pass(ctx context.Context, do func()) error {
-	for {
-		c.mu.Lock()
-		held := c.held
-		if held == nil {
-			do()
-		}
-		c.mu.Unlock()
-		if held == nil {
-			return nil
-		}
-		select {
-		case <-held:
-		case <-ctx.Done():
-			return context.Cause(ctx)
-		case <-c.closed:
-			return ErrClosed
-		}
+	select {
+	case <-held:
+		return nil
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	case <-c.closed:
+		return ErrClosed
 	}
 }

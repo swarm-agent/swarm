@@ -73,10 +73,13 @@ func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
 	return tools.Run(ctx, b.can, b, call)
 }
 
+func (b *bench) Resume(context.Context, func(string) ([]provider.Call, error)) error { return nil }
+
 // Everything a chat does is saved at once, so there is nothing to clean up.
 
 func (b *bench) Save(context.Context) (bool, error) { return false, nil }
 func (b *bench) Unfinished() bool                   { return false }
+func (b *bench) Repeats(provider.Call) bool         { return false }
 func (b *bench) Setup() (permit.Command, bool)      { return permit.Command{}, false }
 func (b *bench) Begin(context.Context)              {}
 func (b *bench) Hold() string                       { return "" }

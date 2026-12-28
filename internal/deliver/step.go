@@ -70,11 +70,9 @@ func (d *Deliverer) step(ctx context.Context, p core.Delivery) (time.Duration, e
 			return lookEvery, j.trouble(ctx, wire.DeliverWaits, "the key "+p.Key+" is not there", nil)
 		}
 	}
-	done, err := d.core.Busy(ctx, "delivering the work of "+j.name)
-	if err != nil {
+	if err := d.core.May(ctx); err != nil { // not in a new Swarm that is still being tried
 		return 0, err
 	}
-	defer done()
 	return j.next(ctx)
 }
 
