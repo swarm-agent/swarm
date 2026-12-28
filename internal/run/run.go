@@ -93,6 +93,14 @@ func (r *Runner) Run(ctx context.Context, j Job) (int, error) {
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir, cmd.SysProcAttr = j.Dir, ownGroup()
 	cmd.Env = append(append(Environ(), j.Env...), marked+"="+r.dir, markOne+"="+id)
+	var word *os.File // what a command in a group waits for
+	if j.Heavy && r.groups.work() {
+		var err error
+		if word, err = mayBegin(cmd); err != nil {
+			return 0, err
+		}
+		defer word.Close()
+	}
 	// What a command leaves in the background holds on to its output. So the end of
 	// the command counts, not the end of its output.
 	outs := []io.Writer{j.Out}
@@ -130,14 +138,19 @@ func (r *Runner) Run(ctx context.Context, j Job) (int, error) {
 	ended := make(chan error, 1)
 	go func() { ended <- cmd.Wait() }()
 	var err error
+	most := 2 * time.Second
 	select {
 	case err = <-ended:
 		r.end(cmd.Process.Pid, id, j.Heavy)
 	case <-ctx.Done():
+		if word != nil && takeBack(word) {
+			most = 0 // it never begins, and what is there of it ends by itself
+			break
+		}
 		r.end(cmd.Process.Pid, id, j.Heavy)
 		<-ended
 	}
-	late := time.After(2 * time.Second)
+	late := time.After(most)
 	for range outs {
 		select {
 		case <-copied:
@@ -190,13 +203,13 @@ func rest(to io.Writer, from *os.File) {
 func (r *Runner) end(pid int, id string, heavy bool) {
 	syscall.Kill(-pid, syscall.SIGKILL)
 	if heavy && !r.groups.end(id) {
-		endMarked(markOne+"="+id, 2*time.Second)
+		r.groups.endMarked(markOne+"="+id, 2*time.Second)
 	}
 }
 
 func (r *Runner) endOrphans() error {
 	r.groups.endAll()
-	if left := endMarked(marked+"="+r.dir, 5*time.Second); left > 0 {
+	if left := r.groups.endMarked(marked+"="+r.dir, 5*time.Second); left > 0 {
 		return fmt.Errorf("%d programs of the last Swarm do not end", left)
 	}
 	return nil

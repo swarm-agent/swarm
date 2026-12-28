@@ -3,7 +3,6 @@ package run
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -37,13 +36,27 @@ type groups struct {
 func newGroups(name string) (g groups, memory int64) {
 	g = groups{name: name, memory: max(total()/4, 2<<30), behind: behind(), further: further()}
 	args := append(g.args("first", first), "cat", "/proc/self/cgroup")
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, args[0], args[1:]...).Output()
-	for _, l := range strings.Split(string(out), "\n") {
-		if p, ok := strings.CutPrefix(l, "0::/"); ok && err == nil {
-			g.dir = filepath.Join("/sys/fs/cgroup", filepath.Dir(p))
+	cmd := exec.Command(args[0], args[1:]...)
+	word, err := mayBegin(cmd)
+	if err != nil {
+		return g, g.memory
+	}
+	said := make(chan string, 1)
+	go func() {
+		defer word.Close()
+		if out, err := cmd.Output(); err == nil {
+			said <- string(out)
 		}
+		close(said)
+	}()
+	select {
+	case out := <-said:
+		for l := range strings.Lines(out) {
+			if p, ok := strings.CutPrefix(strings.TrimSpace(l), "0::/"); ok {
+				g.dir = filepath.Join("/sys/fs/cgroup", filepath.Dir(p))
+			}
+		}
+	case <-time.After(5 * time.Second): // it is left to end by itself, see begin
 	}
 	return g, g.memory
 }
@@ -52,9 +65,46 @@ func (g *groups) allow(bytes int64) { g.memory = bytes }
 
 func (g groups) work() bool { return g.dir != "" }
 
+// begin runs in the group, before the command. systemd-run asks systemd to put it into a new group, and
+// becomes the command after that. If it is killed in between, systemd puts a program that has ended into the
+// group: Linux says that this worked, but the group stays empty. systemd only hears when a group becomes
+// empty, so it would keep this one for ever. So nobody kills systemd-run. Instead, the command does not
+// begin if Swarm has ended meanwhile, or has taken back its word, see mayBegin. From here on it ends with
+// Swarm; setpriv comes first, so that there is no moment in between. With --posix, bash reads no file of the person.
+const begin = `[ "$PPID" = "$0" ] && read -r swarm_word <&3 && exec "$@" 3<&-`
+
+// mayBegin gives a command in a group the word to begin.
+func mayBegin(cmd *exec.Cmd) (word *os.File, err error) {
+	word, w, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	defer w.Close() // so nobody ever waits for the word: it is there, or it was taken
+	if _, err := w.WriteString("\n"); err != nil {
+		word.Close()
+		return nil, err
+	}
+	cmd.ExtraFiles = []*os.File{word} // 3
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	return word, nil
+}
+
+// takeBack says whether the word was still there. Then the command never begins; else it is in its group.
+func takeBack(word *os.File) bool {
+	n, _ := word.Read(make([]byte, 1))
+	return n == 1
+}
+
+// asking says whether a process is a systemd-run of these groups that has not become its command yet.
+func (g groups) asking(pid string) bool {
+	line, _ := os.ReadFile("/proc/" + pid + "/cmdline")
+	return g.work() && bytes.HasPrefix(line, []byte("systemd-run\x00")) && bytes.Contains(line, []byte("\x00--unit="+g.name))
+}
+
 func (g groups) args(id string, weight int) []string {
 	return []string{"systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=swarm-commands", "--unit=" + g.name + id,
-		"-p", "MemoryMax=" + strconv.FormatInt(g.memory, 10), "-p", "MemorySwapMax=0", "-p", "TasksMax=4000", "-p", "CPUWeight=" + strconv.Itoa(weight), "--"}
+		"-p", "MemoryMax=" + strconv.FormatInt(g.memory, 10), "-p", "MemorySwapMax=0", "-p", "TasksMax=4000", "-p", "CPUWeight=" + strconv.Itoa(weight), "--",
+		"setpriv", "--pdeathsig", "KILL", "bash", "--posix", "-c", begin, strconv.Itoa(os.Getpid())}
 }
 
 // When the processors are full, each command gets a part by its weight; what the person does has 100. One that comes
@@ -132,8 +182,8 @@ func (g groups) endAll() {
 }
 
 // endMarked ends the programs that have this in the environment they were started
-// with, and says how many do not end.
-func endMarked(mark string, most time.Duration) (left int) {
+// with, and says how many do not end. It waits for one that still asks for its group, see begin.
+func (g groups) endMarked(mark string, most time.Duration) (left int) {
 	want := []byte("\x00" + mark + "\x00")
 	for end := time.Now().Add(most); ; time.Sleep(5 * time.Millisecond) {
 		left = 0
@@ -148,7 +198,9 @@ func endMarked(mark string, most time.Duration) (left int) {
 				continue
 			}
 			if env, err := os.ReadFile("/proc/" + e.Name() + "/environ"); err == nil && bytes.Contains(append([]byte{0}, env...), want) {
-				p.Kill()
+				if !g.asking(e.Name()) {
+					p.Kill()
+				}
 				left++
 			}
 			p.Release()

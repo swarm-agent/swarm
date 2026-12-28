@@ -5,6 +5,7 @@ package run
 import (
 	"net"
 	"os"
+	"os/exec"
 	"syscall"
 	"time"
 )
@@ -21,7 +22,10 @@ func (groups) limited(string, bool) []string { return nil }
 func (groups) end(string) bool               { return true }
 func (groups) endAll()                       {}
 
-func endMarked(string, time.Duration) int { return 0 }
+func (groups) endMarked(string, time.Duration) int { return 0 }
+
+func mayBegin(*exec.Cmd) (*os.File, error) { return nil, nil }
+func takeBack(*os.File) bool               { return false }
 
 // Mark does nothing here.
 func Mark(*os.File) error { return nil }
