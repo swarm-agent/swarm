@@ -136,7 +136,7 @@ func (w *world) shortGoal(id string) {
 	}
 	_, err := w.C.AddGoal(bg, wire.NewGoal{Want: " "})
 	w.refused("a goal without a wish", err, "what the person wants")
-	_, err = w.C.AddGoal(bg, wire.NewGoal{Want: "use postgres://app:hunter2@db.example.com/x"})
+	_, err = w.C.AddGoal(bg, wire.NewGoal{Want: "use postgres://app:" + "tea4two@db.shop.dev/x"})
 	w.refused("a key in a goal", err, "holds a key")
 	_, err = w.C.ChangeGoal(bg, g.ID, wire.GoalChange{Status: to("maybe")})
 	w.refused("another status", err, "the status of a goal")

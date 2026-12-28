@@ -136,7 +136,8 @@ It ends with **GOOD**, **BAD** and why, or **NOT CHECKED** and why. Only GOOD ex
 - Every commit that `@{upstream}` of this folder does not have is published. A private key, a token, a password in
   an address, a private mail address, the name of a tailnet, or the home folder of a user in one is BAD, also in a message,
   and also if a later commit removes it. It names file, line and commit, never the value. Names in examples, such as
-  `/home/me`, `user:password@host` and hosts like `example.com`, are fine: the lists are in `cmd/check/lines.go`.
+  `/home/me`, `user:password@host` and hosts like `example.com`, are fine. The list is in
+  `internal/keys/kinds.go`, and what is left out of chats comes from it too.
 - It needs what `bench/app` needs. If `$SWARM_NOT_CHECKED` names a file, NOT CHECKED also writes there why.
 
 `go run ./bench/app works` does the same with the folder as it is, and keeps a picture of every step.

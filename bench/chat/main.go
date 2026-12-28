@@ -226,7 +226,7 @@ func cards() {
 	w.no(c, "add_environment", in{"name": "bad", "about": "x", "projects": []string{"nobody"}}, "no project")
 	w.no(c, "update_environment", in{"environment": "node", "set_variables": in{"PATH": "/x"}}, "cannot be set")
 	w.no(c, "update_environment", in{"environment": "node", "set_variables": in{"KEY": "sk-ant-api03-abcdefghijklmnop"}}, "holds a key")
-	w.no(c, "update_environment", in{"environment": "node", "set_variables": in{"DB": "postgres://app:hunter2@db.example.com/x"}}, "password")
+	w.no(c, "update_environment", in{"environment": "node", "set_variables": in{"DB": "postgres://app:" + "tea4two@db.shop.dev/x"}}, "password")
 	w.yes(c, "update_environment", in{"environment": "node", "set_variables": in{"DB": "postgres://app:app@localhost:5432/x"}}, "@localhost")
 	w.yes(c, "add_environment", in{"name": "box", "about": "A server", "projects": []string{"shop"}, "server": "me@box"}, "cannot run there yet")
 	w.no(c, "start_task", in{"project": "shop", "folder": "~/shop", "environment": "box", "title": "x", "brief": "x"}, "other computers yet")

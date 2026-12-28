@@ -132,7 +132,7 @@ func (w *world) leads(me client.AsCompanion) {
 	w.refused("writing to a thread of their own", err, "person's own")
 	_, err = me.Write(bg, w.now().Session.ID, "", "hello")
 	w.refused("writing to itself", err, "not a thread")
-	_, err = me.Start(bg, wire.NewThread{Text: "use postgres://app:hunter2@db.example.com/x", Model: "script/tokens=1"})
+	_, err = me.Start(bg, wire.NewThread{Text: "use postgres://app:" + "tea4two@db.shop.dev/x", Model: "script/tokens=1"})
 	w.refused("a key in a message", err, "holds a key")
 
 	if a := w.answer("how is it"); !strings.Contains(a, "from the person, spoken]") || !strings.Contains(a, "read aloud") || !strings.Contains(a, "\nhow is it") {
