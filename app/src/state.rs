@@ -216,6 +216,8 @@ pub struct Swarm {
     used: bool,
     /// The person wants to see the old threads.
     pub shows_old: bool,
+    /// The archive is open, so all that is in it has to be there.
+    pub shows_archive: bool,
     /// The first start is not over: a new thread is about setting up.
     pub first: bool,
     /// The thread or agent that is open. Empty for a new thread.
@@ -252,6 +254,8 @@ const IN_USE: &str = "provider";
 const LOOK: &str = "app";
 /// Before the ID of a thread: whether the person pinned it.
 const PINNED: &str = "pinned:";
+/// The same for whether it is in the archive. If it was taken out it is false, and the thread stays in the list, also as an old one.
+const ARCHIVED: &str = "archived:";
 
 pub enum Told {
     /// The person opened something or said something, and wants to see the end of it.
@@ -331,6 +335,7 @@ impl Swarm {
             runs: Default::default(),
             starts: None,
             shows_old: false,
+            shows_archive: false,
             status: Default::default(),
             first: false,
             open: String::new(),
@@ -921,10 +926,11 @@ impl Swarm {
                 if ["hear", "speak"].contains(&x.key.as_str()) {
                     self.look_at_voices(cx);
                 }
-                let pin = x.key.starts_with(PINNED);
+                let place = x.key.starts_with(PINNED) || x.key.starts_with(ARCHIVED);
                 self.settings.insert(x.key, x.value);
-                if pin {
+                if place {
                     self.look_for_threads(cx);
+                    self.look_for_archived(cx);
                 }
             }
             if let Some(g) = e.gone {
@@ -943,14 +949,15 @@ impl Swarm {
         self.written.iter().chain(self.lives.get(&self.open)).filter(|l| self.example.is_none() && !l.text.trim().is_empty() && !(self.turn.woken && self.is_companion(&self.open)))
     }
 
-    /// A thread that is pinned, has an automation, asks something, is on a goal or has an agent that is not old can be too old
+    /// A thread that is pinned, was taken out of the archive, has an automation, asks something, is on a goal or has an agent that is not old can be too old
     /// to be among those that were loaded.
     fn look_for_threads(&mut self, cx: &mut Context<Self>) {
         let goals = self.world.goals.iter().flatten().flat_map(|g| &g.threads).map(|h| h.id.as_str());
         let automations = self.world.automations.iter().filter(|a| a.lives() && !a.chat.is_empty()).map(|a| a.chat.as_str());
         let pinned = self.settings.keys().filter_map(|k| k.strip_prefix(PINNED)).filter(|id| self.is_pinned(id));
+        let taken_out = self.settings.keys().filter_map(|k| k.strip_prefix(ARCHIVED)).filter(|id| self.is_taken_out(id));
         let asks = self.world.for_person().map(|q| q.thread.as_str());
-        let missing: HashSet<String> = goals.chain(asks).chain(automations).chain(pinned).chain(self.world.awake()).filter(|id| !id.is_empty() && self.world.session(id).is_none()).map(str::to_string).collect();
+        let missing: HashSet<String> = goals.chain(asks).chain(automations).chain(pinned).chain(taken_out).chain(self.world.awake()).filter(|id| !id.is_empty() && self.world.session(id).is_none()).map(str::to_string).collect();
         if missing.is_empty() {
             return;
         }
@@ -966,7 +973,7 @@ impl Swarm {
     /// Among the newest sessions that were loaded are not all threads. The others come after them, so the start does not wait
     /// for it, and of the old ones only their IDs until the person wants to see them.
     fn look_for_old(&mut self, cx: &mut Context<Self>) {
-        let since = if self.shows_old { 0 } else { now() - OLD };
+        let since = if self.shows_old || self.shows_archive { 0 } else { now() - OLD };
         self.ask(cx, move |api| api.threads(since), |s, got, _| {
             if let Ok(all) = got {
                 s.world.put_threads(all);
@@ -981,6 +988,18 @@ impl Swarm {
         }
     }
 
+    pub fn show_archive(&mut self, yes: bool, cx: &mut Context<Self>) {
+        self.shows_archive = yes;
+        self.look_for_archived(cx);
+    }
+
+    /// Of an old thread in the archive only its ID can be there.
+    fn look_for_archived(&mut self, cx: &mut Context<Self>) {
+        if self.shows_archive && self.world.older.iter().any(|id| self.is_archived(id)) {
+            self.look_for_old(cx);
+        }
+    }
+
     /// The thread that is open, also if it is one of its agents that is.
     pub fn open_thread(&self) -> &str {
         self.world().session(&self.open).filter(|x| x.is_agent()).map_or(&self.open, |x| &x.chat)
@@ -990,17 +1009,43 @@ impl Swarm {
         self.settings.get(&format!("{PINNED}{thread}")).is_some_and(|v| *v == true)
     }
 
-    /// Shown at once, and with the stream in every client. Each thread has a setting of its own, so that two clients take
-    /// nothing from each other, and a Swarm that knows nothing of pins keeps them too.
+    pub fn is_archived(&self, thread: &str) -> bool {
+        self.settings.get(&format!("{ARCHIVED}{thread}")).is_some_and(|v| *v == true)
+    }
+
+    /// It was in the archive and is not any more.
+    pub fn is_taken_out(&self, thread: &str) -> bool {
+        self.settings.get(&format!("{ARCHIVED}{thread}")).is_some_and(|v| *v == false)
+    }
+
     pub fn pin(&mut self, thread: &str, pinned: bool, cx: &mut Context<Self>) {
-        let key = format!("{PINNED}{thread}");
-        let old = self.settings.insert(key.clone(), json!(pinned));
+        self.put_thread(PINNED, thread, pinned, cx);
+    }
+
+    /// Only where it is shown: what works in it goes on.
+    pub fn archive(&mut self, thread: &str, archived: bool, cx: &mut Context<Self>) {
+        self.put_thread(ARCHIVED, thread, archived, cx);
+    }
+
+    /// The person writes in this thread or to one of its agents, so it is in the archive no more.
+    fn wrote_in(&mut self, id: &str, cx: &mut Context<Self>) {
+        let thread = self.world().session(id).filter(|x| x.is_agent()).map_or(id, |x| &x.chat).to_string();
+        if self.is_archived(&thread) {
+            self.archive(&thread, false, cx);
+        }
+    }
+
+    /// Shown at once, and with the stream in every client. Each thread has a setting of its own, so that two clients take
+    /// nothing from each other, and a Swarm that knows nothing of pins or the archive keeps them too.
+    fn put_thread(&mut self, what: &str, thread: &str, yes: bool, cx: &mut Context<Self>) {
+        let key = format!("{what}{thread}");
+        let old = self.settings.insert(key.clone(), json!(yes));
         cx.notify();
         if self.example.is_some() {
             return;
         }
         let to = key.clone();
-        self.ask(cx, move |api| api.set(&to, json!(pinned)), move |s, got, _| {
+        self.ask(cx, move |api| api.set(&to, json!(yes)), move |s, got, _| {
             if let Err(why) = got {
                 s.settings.insert(key, old.unwrap_or_default());
                 s.problem = why;
@@ -1022,6 +1067,7 @@ impl Swarm {
     pub fn answer_question(&mut self, id: &str, choice: usize, words: &str, cx: &mut Context<Self>) {
         let Some(q) = self.world().question(id) else { return };
         let said = choice.checked_sub(1).and_then(|i| q.choices.get(i).cloned()).unwrap_or_else(|| words.trim().to_string());
+        let thread = q.thread.clone();
         if let Some(e) = &mut self.example {
             e.questions.iter_mut().flatten().filter(|q| q.id == id).for_each(|q| q.status = "answered".into());
             e.counts.waits = e.counts.waits.saturating_sub(1);
@@ -1030,6 +1076,9 @@ impl Swarm {
         let key = format!("app-{}-{}", std::process::id(), now());
         let body = if choice > 0 { json!({"key": key, "choice": choice}) } else { json!({"key": key, "text": said}) };
         self.answers.insert(id.to_string(), Answer { body, said, wrong: String::new() });
+        if choice == 0 && self.open_thread() == thread {
+            self.wrote_in(&thread, cx);
+        }
         self.answer_again(id, cx);
     }
 
@@ -1676,6 +1725,7 @@ impl Swarm {
             cx.emit(Told::End);
             cx.notify();
         }
+        self.wrote_in(&open, cx);
         let title = if self.first { "Setting up" } else { "" };
         let again = self.unsent.iter().position(|u| u.open == open).map(|i| self.unsent.remove(i));
         let key = match again {

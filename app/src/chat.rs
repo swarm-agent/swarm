@@ -149,6 +149,8 @@ pub fn did(calls: &[Call], done: bool) -> Vec<String> {
                 _ => say("Looked at its character", "Looking at its character"),
             }),
             "read_thread" | "list_threads" => lines.push(say("Looked at your threads", "Looking at your threads")),
+            "search_threads" => lines.push(say("Searched your threads", "Searching your threads")),
+            "arrange_threads" => lines.push(say("Arranged your threads", "Arranging your threads")),
             "read_task" | "list_tasks" => lines.push(say("Looked at your agents", "Looking at your agents")),
             "edit" => lines.push(format!("{} {}", say("Changed", "Changing"), file(&field(c, "path")))),
             "write" => lines.push(format!("{} {}", say("Wrote", "Writing"), file(&field(c, "path")))),

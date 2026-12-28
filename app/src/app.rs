@@ -181,7 +181,7 @@ impl App {
     /// One more computer.
     pub fn join(&mut self, make: impl FnOnce(&mut Context<Swarm>) -> Swarm, cx: &mut Context<Self>) {
         let on = cx.new(make);
-        on.update(cx, |s, _| s.shows_old = self.old_threads);
+        on.update(cx, |s, _| (s.shows_old, s.shows_archive) = (self.old_threads, self.page == Page::Archive));
         self.watch(&on, cx);
         self.all.add(on);
         cx.notify();
@@ -347,6 +347,9 @@ impl App {
         self.at_character(page, cx);
         (self.delivering, self.keying, self.scroll) = (None, None, ScrollHandle::new());
         (self.page, self.picking, self.removing, self.stopping, self.tab, self.copied, self.menu) = (page, None, None, None, None, false, Menu::Closed);
+        for on in self.all.iter() {
+            on.update(cx, |s, cx| s.show_archive(page == Page::Archive, cx));
+        }
         if matches!(page, Page::Automations | Page::Settings) {
             self.start_with_computer(None, cx);
         }

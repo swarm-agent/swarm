@@ -46,6 +46,8 @@ pub enum Page {
     Settings,
     Usage,
     Automations,
+    /// The threads that the person put away.
+    Archive,
     /// What the companion looks like.
     Character,
 }
@@ -82,6 +84,7 @@ impl App {
             Page::Usage => self.usage(cx),
             Page::Character => self.character_page(space, cx),
             Page::Automations => self.automations(cx),
+            Page::Archive => self.archive_page(cx),
             Page::Now => self.now_page(cx),
             Page::Thread if self.companion.awaited => self.companion_start(space, cx),
             Page::Thread if new => self.start(space, cx),
@@ -105,6 +108,7 @@ impl App {
                 .child(cut(15., match p {
                     Page::Settings => "Settings",
                     Page::Automations => "Automations",
+                    Page::Archive => "Archive",
                     Page::Now => "Running now",
                     Page::Character => named.as_deref().unwrap_or("Your companion"),
                     _ => "Usage",
@@ -138,7 +142,7 @@ impl App {
             .child(col().flex_none().px(px(8.)).pb(px(10.)).gap(px(6.)).child(self.companion_row(cx)).child(self.now_card(cx)).child(self.new_thread_row(cx)))
             .child(div().id("side").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).pb(px(12.)).child(self.thread_list(cx)))
             .children(self.notice(true, cx))
-            .child(col().flex_none().p(px(8.)).gap(px(1.)).border_t_1().border_color(t.edge).child(go("automations", "Automations", self.automations_side(cx), Page::Automations)).child(go("usage", "Usage", String::new(), Page::Usage)).child(go("settings", "Settings", String::new(), Page::Settings)))
+            .child(col().flex_none().p(px(8.)).gap(px(1.)).border_t_1().border_color(t.edge).child(go("archive", "Archive", self.archive_side(cx), Page::Archive)).child(go("automations", "Automations", self.automations_side(cx), Page::Automations)).child(go("usage", "Usage", String::new(), Page::Usage)).child(go("settings", "Settings", String::new(), Page::Settings)))
     }
 
     /// Before anything is said.
@@ -245,7 +249,7 @@ impl App {
                 (n, on) => format!("{on} of {} working", count(n, "agent")),
             };
             // The right side says it too, when it is there.
-            return head.child(name).children(self.led(0, &on_it, x, cx).map(|d| d.max_w(relative(0.4)))).children(computer).when(self.look().no_right, |d| d.child(small(&t, about).flex_none())).children(self.fill(x, wide, cx)).children(self.goal_links(cx));
+            return head.child(name).children(self.led(0, &on_it, x, cx).map(|d| d.max_w(relative(0.4)))).children(computer).when(self.look().no_right, |d| d.child(small(&t, about).flex_none())).children(self.fill(x, wide, cx)).children(self.goal_links(cx)).children(self.take_out("head", &on_it, x, cx));
         }
         let back = w.session(&x.chat).map(|c| (c.id.clone(), c.name()));
         head.when_some(back, |d, (id, title)| {

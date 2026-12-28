@@ -77,12 +77,15 @@ While it is compacted, **Compacting…** stands there. After that a line across 
 ## The list of threads
 
 - **Automations** are first: the chats in which an automation was made, whoever began them, as long as it can run again, also while it is paused. All of its runs are in that thread, each with the time when it began, and what came of it. The page Automations shows how the last one went, and **Open thread** there leads to it.
-- **Pinned** are those that you pinned: **Pin** and **Unpin** are in the row of a thread while the mouse is there. One with an automation stays above, pinned or not. The Swarm of the thread keeps
+- **Pinned** are those that you pinned: **Pin** and **Unpin** are in the row of a thread while the mouse is there, beside **Archive**. One with an automation stays above, pinned or not. The Swarm of the thread keeps
   the pin, also an older one, so every client that knows pins has it. While that Swarm does not answer, it cannot be changed.
 - **Threads** are the others, last changed first. A part without any has no heading, and without the first two there is none at all.
 - **Old threads are hidden**: those in which nothing happened for more than 3 days, also not in their agents. The line at the end says how many, and a click shows them until you hide them again or the app closes. Nothing is deleted.
   It counts all of them, however many there are. Of those that are not among the newest 1,000 threads and agents of a computer, the app only knows that they are there until you click. An older Swarm does not say so much: then they are neither counted nor shown.
   Never hidden is one with an automation, a pinned one, the open one, and one in which something works, waits for your OK, has work that cannot go in yet, or is on an open goal that waits for you.
+- **Archive** is always in sight below the list, with how many threads are in it. A click opens the archived threads of all computers in the middle, last changed first: a click on one opens it, and **Unarchive** puts it back. That is also at the top of an archived thread while it is open.
+  **Archive** in the row of a thread puts it there, and stops and deletes nothing. The thread is then not in the list, also if it is pinned or has an automation, except while something in it works, waits for you, or has work that cannot go in yet.
+  When you write in it or to one of its agents, it is unarchived. What was unarchived stays in the list, also as an old one. The Swarm of the thread keeps it like a pin, as the setting `archived:<thread ID>`, so it cannot be changed while that Swarm does not answer.
 
 ## This PC and servers
 
@@ -707,7 +710,7 @@ environment for agents that work on Swarm has
 | `src/home/providers.rs` | the list of providers, and the field for a key |
 | `src/home/models.rs` | choosing a model and its effort, with a search: in the settings, and from the box to write in |
 | `src/home/character.rs` | the page where you choose what the companion looks like |
-| `src/home/list.rs` | the list of threads: automations, pinned ones, the others, and hiding the old ones |
+| `src/home/list.rs` | the list of threads: automations, pinned ones, the others, hiding the old ones, and the archive |
 | `src/home/goals.rs` | the goals of all computers above the conversation of the companion, and the form for one |
 | `src/home/voice.rs` | who hears and who speaks, in the settings |
 | `src/home/sides.rs` | the panels beside the middle: folding, moving, widening |

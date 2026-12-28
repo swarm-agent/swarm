@@ -19,7 +19,7 @@ pub struct Computers {
 }
 
 /// Something, and where it is.
-type There<'a, T> = Vec<(&'a Entity<Swarm>, T)>;
+pub type There<'a, T> = Vec<(&'a Entity<Swarm>, T)>;
 
 impl Computers {
     pub fn new(here: Entity<Swarm>) -> Computers {
