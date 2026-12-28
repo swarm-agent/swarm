@@ -113,7 +113,7 @@ pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip) {
                 while let Some((n, job)) = { let n = next.fetch_add(1, Ordering::Relaxed); jobs.get(n).map(|j| (n, j)) } {
                     let last = job.says.last().map_or(job.stops.map_or(0., |s| s.0), |s| s.0 + s.1.sound.len() as f64 / R as f64);
                     let over = job.says.iter().map(|(t, c)| (*t, Kind::Says, c)).collect();
-                    let talk = Talk { hello: if [4, 6, 8, 9, 10].contains(&job.line) { &nothing } else { &question }, over, later: job.later, long: ANSWERS + last + 6., lines: 20, stops: job.stops, once: true, wrongly: job.wrongly };
+                    let talk = Talk { hello: if [4, 6, 8, 9, 10].contains(&job.line) { &nothing } else { &question }, over, later: job.later, long: ANSWERS + last + 6., lines: 20, stops: job.stops, once: true, wrongly: job.wrongly, deaf: false };
                     let f = run(&way(job.echo, job.late), &swarm[job.n % 8..], &[], &[], 900 + job.n as u64, Some(&talk));
                     found.lock().unwrap_or_else(PoisonError::into_inner).push((n, f));
                 }

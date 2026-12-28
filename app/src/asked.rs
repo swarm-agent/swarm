@@ -21,6 +21,9 @@ const GOES: Duration = Duration::from_secs(8);
 /// For so long after something else was said "the second one" can still mean this question.
 const RECENT: Duration = Duration::from_secs(120);
 
+/// Said once when the person spoke over something and their words are lost.
+pub const UNHEARD: &str = "I did not hear you while I spoke.";
+
 const YES: &str = "yes yeah yep yup sure ok okay right correct exactly please do ja jawohl genau richtig gerne klar stimmt passt oui si sí";
 const NO: &str = "no nope not wait stop cancel wrong that nein nee halt stopp falsch nicht warte non";
 /// They say nothing about which choice it is.
@@ -87,6 +90,9 @@ struct Now<C> {
     lost: bool,
     /// It was cut off by a noise, and asked once more.
     again: bool,
+    /// The person spoke while it was said, and nobody heard their words. They are told that once.
+    missed: bool,
+    told: bool,
     /// Since when nothing about it is said any more.
     ended: Option<Instant>,
 }
@@ -214,7 +220,7 @@ impl<C> Asking<C> {
 
 impl<C> Now<C> {
     fn says(&mut self, line: String) -> Then {
-        (self.line, self.whole, self.lost, self.ended) = (line.clone(), false, false, None);
+        (self.line, self.whole, self.lost, self.ended, self.missed, self.told) = (line.clone(), false, false, None, false, false);
         Then::Say(line)
     }
 
@@ -234,6 +240,15 @@ impl<C> Now<C> {
         };
         self.step = Step::Unsure { reply, words: words.to_string(), tells };
         self.says(line)
+    }
+
+    /// What was just said, shorter if it was the whole question.
+    fn unheard(&self) -> String {
+        match self.step {
+            Step::Open if self.of.q.offer => format!("{UNHEARD} What next in {}?", self.of.from),
+            Step::Open => format!("{UNHEARD} What is your answer to {}?", self.of.from),
+            _ => format!("{UNHEARD} {}", self.line),
+        }
     }
 
     fn anew(&mut self) -> Then {
@@ -345,7 +360,7 @@ impl<C> Asked<C> {
         }
         for of in open.into_iter().filter(|x| self.said.contains(&x.q.id)) {
             if let Meant::Named(i) = meant(&of.q.choices, words) {
-                let n = self.now.insert(Now { of, step: Step::Open, line: String::new(), whole: true, lost: false, again: true, ended: None });
+                let n = self.now.insert(Now { of, step: Step::Open, line: String::new(), whole: true, lost: false, again: true, missed: false, told: false, ended: None });
                 return n.unsure(Reply::Choice(i), words, true);
             }
         }
@@ -374,6 +389,13 @@ impl<C> Asked<C> {
     pub fn heard_all(&mut self) {
         if let Some(n) = &mut self.now {
             n.whole = true;
+        }
+    }
+
+    /// The person spoke while it was said, and what they said is lost.
+    pub fn missed(&mut self) {
+        if let Some(n) = self.now.as_mut().filter(|n| !n.told) {
+            n.missed = true;
         }
     }
 
@@ -414,6 +436,14 @@ impl<C> Asked<C> {
                 };
             }
             let ended = n.ended.map_or(Duration::ZERO, |e| now - e);
+            // Their last words can still come, and then they were heard. An answer that was said back waits: they may have said no.
+            if n.missed && !n.lost && !m.asks && !matches!(n.step, Step::Aside(_)) && ended < GOES {
+                if !m.calm || m.heard || quiet < SILENCE {
+                    return None;
+                }
+                (n.missed, n.told, n.whole, n.ended) = (false, true, false, None);
+                return Some(Act::Say(n.unheard()));
+            }
             if goes {
                 if m.asks || m.heard || !(m.calm && (n.whole || quiet >= LATE) || ended >= GOES) {
                     return None;
@@ -446,7 +476,7 @@ impl<C> Asked<C> {
         let of = open().into_iter().find(|x| !self.said.contains(&x.q.id))?;
         self.said.insert(of.q.id.clone());
         let line = of.line();
-        self.now = Some(Now { of, step: Step::Open, line: line.clone(), whole: false, lost: false, again: false, ended: None });
+        self.now = Some(Now { of, step: Step::Open, line: line.clone(), whole: false, lost: false, again: false, missed: false, told: false, ended: None });
         Some(Act::Say(line))
     }
 

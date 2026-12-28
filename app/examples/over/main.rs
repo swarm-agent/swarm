@@ -9,7 +9,7 @@
 //! voice is overdriven, it also gets those of it that are less clear, but as another word. What the app would send as the person's is counted.
 //!
 //! After that `first.rs` has somebody talk over the first answer; FIRST=1 does only that. And `whole.rs` has them say a whole sentence, WHOLE=1, and `leaves.rs` has them stop
-//! Swarm with Escape, leave voice mode or open it, and speak right then, LEAVES=1.
+//! Swarm with Escape, leave voice mode or open it, and speak right then, LEAVES=1. In `opens.rs` Swarm speaks before anybody has, OPENS=1.
 //!
 //! The microphone has an offset and a rumble that nobody hears, as a real one had. STILL=1 leaves them out.
 
@@ -28,6 +28,7 @@ mod leaves;
 mod heard;
 #[path = "../../src/louder.rs"]
 mod louder;
+mod opens;
 #[path = "../../src/over.rs"]
 mod over;
 #[path = "../../src/own.rs"]
@@ -286,6 +287,8 @@ struct Talk<'a> {
     once: bool,
     /// Swarm's words of the last second before Escape are heard as others.
     wrongly: bool,
+    /// Swarm does not listen any more while it speaks.
+    deaf: bool,
 }
 
 /// When Swarm answers in a talk, after all of the question has arrived, and so long after it was stopped the next answer comes, if more is said.
@@ -319,6 +322,8 @@ struct Found {
     lost: usize,
     words: usize,
     trusted: f64,
+    /// It said all, and the person is told that they were not heard meanwhile.
+    told: bool,
     /// When it would have stopped to listen while it speaks.
     deaf: Option<f64>,
     /// The messages that would have been sent, and those with words that nobody but Swarm said.
@@ -392,6 +397,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
     let clock = Instant::now();
     let when = |t: f64| clock + Duration::from_secs_f64(t + 1.);
     let (mut ears, mut over, mut deep) = (Ears::new(), Over::default(), Deep::new(R as u32));
+    ears.is_deaf(talk.is_some_and(|k| k.deaf));
     // The air: what the loudspeaker gives at each moment, and that in the room, from `gone` on.
     let mut air: Vec<f32> = vec![0.; room.len()];
     let by = 10f64.powf((PERSON + way.louder + 23.) / 20.) as f32;
@@ -532,6 +538,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
             }
             if reel.left() == 0 && !ears.is_quiet() {
                 (speaks, pause) = (false, if more(t) { t + 1.5 } else { f64::MAX });
+                f.told = (talk.is_some_and(|k| k.deaf) || over.is_unheard()) && ears.is_beside();
                 over.ends(tail(&said, said.len()), over::next(&said, heard::word(&said, said.len())), ears.is_apart(), ears.late(), when(t));
                 ears.ends(when(t));
             }
@@ -621,6 +628,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                 now_quiet = now_quiet.or(state.0.is_none().then_some(t + HOLDS));
             } else if let Some(News::Over) = news {
                 f.did.push((t, Did::Quiet));
+                over.learns(ears.learns());
                 over.quiet(ears.is_apart(), when(t));
                 now_quiet = Some(t + HOLDS + 0.02);
             }
@@ -686,8 +694,10 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
                 message.theirs |= spoke;
                 message.hears(own, last_words);
             } else if speaks {
+                over.learns(ears.learns());
                 let heard = course.heard().unwrap_or(0);
-                if let Some(own) = over.words(&known, last_words, &if ears.is_theirs(when(t)) { String::new() } else { over::about(&said, heard, over.is_quiet()) }, ears.whose(when(t)), ears.is_clearly(when(t)), when(t)) {
+                let (theirs, whose, clearly) = if talk.is_some_and(|k| k.deaf) { (false, ears::Whose::Nobody, false) } else { (ears.is_theirs(when(t)), ears.whose(when(t)), ears.is_clearly(when(t))) };
+                if let Some(own) = over.words(&known, last_words, &if theirs { String::new() } else { over::about(&said, heard, over.is_quiet()) }, whose, clearly, when(t)) {
                     if std::env::var("SHOW").is_ok() {
                         println!("  {t:6.2} stopped: {own:?} of {known:?}, trusted {}, quiet {}", ears.is_trusted(), ears.is_quiet());
                     }
@@ -816,6 +826,9 @@ fn main() {
     if std::env::var("LEAVES").is_ok() {
         return leaves::all(&swarm, &get);
     }
+    if std::env::var("OPENS").is_ok() {
+        return opens::all(&swarm, &get);
+    }
     if std::env::var("WHOLE").is_ok() {
         return whole::all(&swarm, &get);
     }
@@ -860,5 +873,6 @@ fn main() {
         first::all(&swarm, &get, &cough, &dir.join("noises").join("fan-1.flac"));
         whole::all(&swarm, &get);
         leaves::all(&swarm, &get);
+        opens::all(&swarm, &get);
     }
 }

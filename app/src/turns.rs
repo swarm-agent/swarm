@@ -362,7 +362,8 @@ impl Turns {
         self.settle(now)
     }
 
-    /// It became quiet for nothing too often: from now on the microphone is off while Swarm speaks.
+    /// It became quiet for nothing too often: from now on the microphone is off while Swarm speaks, but for a question. Then nobody hears
+    /// the words, and it is only noticed that somebody spoke.
     pub fn speaks_alone(&mut self) {
         self.alone = true;
     }
@@ -401,7 +402,8 @@ impl Turns {
             Phase::Thinking if self.open && now - *self.idle.get_or_insert(now) >= self.forgotten => return self.deaf(),
             Phase::Speaking if self.idle.is_some_and(|i| now - i >= LATE) => {
                 self.asked &= self.says().is_none();
-                return if self.alone { self.deaf() } else { vec![] };
+                // Who answers a question while it is read has to be told that nobody heard it.
+                return if self.alone && !self.asks() { self.deaf() } else { vec![] };
             }
             _ => return vec![],
         }
@@ -484,7 +486,7 @@ impl Turns {
                 let mut to = self.listen(now);
                 to.extend(if self.has_rest() { self.takes_up(now) } else { self.settle(now) });
                 // What came meanwhile is said first.
-                if self.phase == Phase::Speaking && self.alone {
+                if self.phase == Phase::Speaking && self.alone && !self.asks() {
                     to.retain(|d| *d != Do::Listen);
                     self.open = false;
                 }
@@ -499,7 +501,7 @@ impl Turns {
             Phase::Listening => vec![Do::Listen],
             Phase::Thinking if self.open => vec![Do::Listen],
             // Whoever hears a long answer can still talk over it.
-            Phase::Speaking if self.open && !self.alone => vec![Do::Listen],
+            Phase::Speaking if self.open && (!self.alone || self.asks()) => vec![Do::Listen],
             _ => self.deaf(),
         }
     }

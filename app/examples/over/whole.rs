@@ -130,7 +130,7 @@ pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip) {
             s.spawn(|| {
                 while let Some((n, job)) = { let n = next.fetch_add(1, Ordering::Relaxed); jobs.get(n).map(|j| (n, j)) } {
                     let hello = if job.at < 0. { &nothing } else { &question };
-                    let talk = Talk { hello, over: vec![(job.at, Kind::Says, &job.says)], later: job.later, long: ANSWERS + job.at.max(0.) + 9., lines: 20, stops: None, once: false, wrongly: false };
+                    let talk = Talk { hello, over: vec![(job.at, Kind::Says, &job.says)], later: job.later, long: ANSWERS + job.at.max(0.) + 9., lines: 20, stops: None, once: false, wrongly: false, deaf: false };
                     let f = run(&way(ROOM.0, job.late), &job.swarm, &[], &[], 700 + job.seed, Some(&talk));
                     found.lock().unwrap_or_else(PoisonError::into_inner).push((n, f));
                 }

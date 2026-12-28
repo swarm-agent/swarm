@@ -44,6 +44,9 @@ const NEAR: f32 = -50.;
 /// So many decibels softer than the person speaks, a voice beside Swarm's is a rest of that. And what is no voice at all.
 const SOFTER: f32 = 12.;
 const FAINT: f32 = -58.;
+/// Until the person was heard they are taken to be this loud. As if they were no louder than silence, all that is left of Swarm's
+/// voice, and the noise of the room in its pauses, would be a voice.
+const USUAL: f32 = -40.;
 /// Swarm's voice that is no softer than this below the person's is an echo that is not known.
 const LEAKS: f32 = 10.;
 
@@ -61,6 +64,8 @@ const NEARLY: f32 = 8.;
 const UNLIKE: f32 = 0.25;
 /// With less than this it was nobody, after so many pieces.
 const NOBODY: (f32, usize) = (1., 8);
+/// Until the echo was known once, and at most for the first so many samples in which Swarm sounds, it is still learning the room.
+const LEARNS: usize = SECOND * 6;
 /// The evidence is that of so many pieces.
 const PIECES: usize = 4;
 /// For so long after it was quiet for nothing more is needed.
@@ -201,6 +206,16 @@ pub struct Ears {
     /// How loud the last piece was, in decibels, and how loud the person speaks.
     loud: f32,
     person: f32,
+    /// They were only heard over Swarm so far, and never in silence.
+    guessed: bool,
+    /// The echo was known once, and for so many samples Swarm sounded until then.
+    knew: bool,
+    sounded: usize,
+    /// Somebody else spoke while Swarm says what it says now, and there was any voice in it.
+    beside_it: bool,
+    any: bool,
+    /// All of that was said, or it was stopped.
+    said: bool,
     /// How loud Swarm is in the microphone, and until when that is no use, because it was cut off or the echo was lost.
     swarm: f32,
     /// Swarm was noticed in it at all. Until then all words are the person's: headphones are known only after some seconds.
@@ -267,6 +282,12 @@ impl Ears {
             deaf: false,
             loud: -90.,
             person: FAINT,
+            guessed: false,
+            knew: false,
+            sounded: 0,
+            beside_it: false,
+            any: false,
+            said: false,
             swarm: -90.,
             noticed: false,
             doubt: None,
@@ -279,6 +300,10 @@ impl Ears {
     pub fn played(&mut self, sound: &[i16], rate: u32, waits: u64, now: Instant) {
         self.echo.played(sound, rate, waits, now);
         if sound.iter().any(|s| *s != 0) {
+            // A long pause in what it says is no end of it.
+            if std::mem::take(&mut self.said) {
+                (self.beside_it, self.any) = (false, false);
+            }
             if !self.plays(now) {
                 // Whoever speaks at that moment goes on.
                 self.open = self.voice.is_some_and(|v| now.saturating_duration_since(v) < Duration::from_millis(100));
@@ -309,7 +334,7 @@ impl Ears {
     /// Swarm says nothing more now.
     pub fn ends(&mut self, now: Instant) {
         self.falls_silent(now);
-        self.ended = Some(now);
+        (self.ended, self.said) = (Some(now), true);
         self.sounds = self.sounds.map(|s| s.min(now).checked_sub(REST).unwrap_or(s));
         self.how = How::Loud;
     }
@@ -323,6 +348,11 @@ impl Ears {
     /// Swarm's echo is louder than the person, or nobody knows yet how loud they are.
     fn is_louder(&self) -> bool {
         self.person <= FAINT || self.swarm >= self.person + LOUDER
+    }
+
+    /// How loud the person speaks, or how loud somebody usually does.
+    fn expected(&self) -> f32 {
+        if self.person > FAINT { self.person } else { USUAL }
     }
 
     /// They speak louder than Swarm's echo ever was.
@@ -408,6 +438,18 @@ impl Ears {
         self.sounds = Some(now);
     }
 
+    /// It has just begun to learn how it sounds in this room, so what it takes for a voice says nothing about whether it can listen
+    /// while it speaks. Not if its voice is cut off: that is not learned.
+    pub fn learns(&self) -> bool {
+        !self.knew && self.sounded < LEARNS && self.doubt.is_none()
+    }
+
+    /// Whether there was surely a voice beside what Swarm says now, or said last, also while nothing is heard. If Swarm was never noticed in
+    /// the microphone, any voice is that.
+    pub fn is_beside(&self) -> bool {
+        self.beside_it || self.any && !self.noticed
+    }
+
     /// Nothing is heard while Swarm speaks, from now on.
     pub fn is_deaf(&mut self, deaf: bool) {
         self.deaf = deaf;
@@ -475,6 +517,8 @@ impl Ears {
         // Not every loudspeaker says how much waits in it, so the time alone does not say that it sounds.
         if plays {
             self.learn(before, rest, clean.len());
+            self.knew |= self.trusted;
+            self.sounded += clean.len();
             if self.how == How::Loud && db(self.echo.beside.iter().copied()) > PLAYED {
                 self.swarm += (before - self.swarm) * if before > self.swarm { 0.3 } else { 0.02 };
             }
@@ -505,7 +549,7 @@ impl Ears {
         let run = |(least, of): (u32, u32)| (self.voices & ((1 << of) - 1)).count_ones() >= least;
         let speaks = run(if plays { OVER } else { AFTER });
         // The echo is known no more, if it is also in what has none.
-        let leaks = plays && !self.apart && rest > self.person - LEAKS && self.leak.is_in(Of::Clean);
+        let leaks = plays && !self.apart && rest > self.expected() - LEAKS && self.leak.is_in(Of::Clean);
         self.leaks = if leaks { self.leaks + 1 } else { 0 };
         if self.leaks >= 6 {
             (self.trusted, self.good) = (false, 0.);
@@ -516,7 +560,7 @@ impl Ears {
         }
         if plays && !self.is_quiet() {
             let like = self.leak.likeness(self.echo.delay());
-            let clear = voiced > 0 && self.leak.more > CLEAR.1 && self.loud > self.person - NEARLY && like < UNLIKE;
+            let clear = voiced > 0 && self.leak.more > CLEAR.1 && self.loud > self.expected() - NEARLY && like < UNLIKE;
             self.clear = if clear { self.clear + 1 } else { 0 };
             let sign = self.evidence(before, rest, like);
             self.signs.push_back(sign);
@@ -530,7 +574,12 @@ impl Ears {
         if self.silence.is_some_and(|s| now >= s + goes) {
             self.after += voiced;
         }
-        if voiced > 0 && !echoes {
+        // Who speaks for the first time while Swarm does is heard there too, once that is surely not its echo. Else none of their words
+        // would count: Swarm could be louder than they are.
+        let first = plays && !self.apart && (self.guessed || self.person <= FAINT) && self.trusted && self.doubt.is_none_or(|d| now >= d);
+        let first = first && self.sign(PIECES) > SURE && self.loud > USUAL - SOFTER;
+        if voiced > 0 && (!echoes || first) {
+            self.guessed = first;
             // Loud words count more: a voice goes up and down.
             self.person += (self.loud - self.person) * if self.loud > self.person { 0.3 } else { 0.02 };
         }
@@ -558,6 +607,9 @@ impl Ears {
         }
         let noticed = !self.deaf && self.theirs >= NOTICED;
         let over = plays && (noticed || self.is_over(speaks, now));
+        let pauses = echoes && !plays && speaks && !own;
+        self.any |= plays && speaks;
+        self.beside_it |= pauses || plays && (self.theirs >= NOTICED || self.trusted && !doubt && self.sign(PIECES) > SURE);
         // One moment alone can be a key or a breath.
         let sure = match () {
             _ if !echoes || self.open => self.voices & (self.voices >> 1) & 3 != 0,
@@ -585,7 +637,7 @@ impl Ears {
             } else if self.how == How::Soft && self.is_nobody() {
                 (self.how, self.open) = (How::Loud, false);
             }
-        } else if echoes && !plays && speaks && !own {
+        } else if pauses {
             self.open = true;
         }
         let lasts = self.theirs >= NOTICED && self.lasts >= LASTS && self.in_a_row >= AGAIN && self.is_strong();
@@ -676,7 +728,7 @@ impl Ears {
     /// more there was than the echo that was found, and that it is not like what was played. The numbers are those
     /// that told the voices of examples/over apart best, in other rooms than it measures with.
     fn evidence(&self, before: f32, rest: f32, like: f32) -> f32 {
-        let loud = (rest - self.person).clamp(-38., 5.);
+        let loud = (rest - self.expected()).clamp(-38., 5.);
         let gone = (rest - before).clamp(-50., 0.);
         let more = self.leak.more.clamp(-20., 20.);
         0.28 * loud - 0.15 * gone + 0.1 * more - 6.7 * like + 5.6

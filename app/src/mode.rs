@@ -16,12 +16,12 @@ use serde_json::json;
 
 use crate::aloud::{aloud, leaves_out};
 use crate::app::App;
-use crate::asked::{Act, Asked, Asking, Moment, Reply, Then};
+use crate::asked::{Act, Asked, Asking, Moment, Reply, Then, UNHEARD};
 use crate::avatar::State;
 use crate::finished::{Answer, Finished, words};
 use crate::heard::word;
 use crate::home::Page;
-use crate::ears::Ears;
+use crate::ears::{Ears, Whose};
 use crate::kit::*;
 use crate::over::{Over, about, after, join, next};
 use crate::reel::How;
@@ -61,6 +61,8 @@ pub struct Mode {
     stopped: bool,
     /// What Swarm says now has begun to sound.
     sounds: bool,
+    /// The person was told that they were not heard, and nothing was heard since.
+    unheard: bool,
     /// Judges whether they have finished: the number of the last question, its sound, and the words it had.
     judge: Finished,
     asked_n: u64,
@@ -217,10 +219,13 @@ impl Mode {
             return Some(own);
         }
         let quiet = self.over.is_quiet();
-        let (theirs, whose, clearly) = {
+        let (theirs, whose, clearly, learns) = {
             let e = self.ears();
-            (e.is_theirs(now), e.whose(now), e.is_clearly(now))
+            (e.is_theirs(now), e.whose(now), e.is_clearly(now), e.learns())
         };
+        self.over.learns(learns);
+        // The microphone is only on to notice that somebody speaks: no word counts.
+        let (theirs, whose, clearly) = if self.turns.is_alone() { (false, Whose::Nobody, false) } else { (theirs, whose, clearly) };
         let heard = self.mouth.as_ref().and_then(|(mouth, _)| mouth.heard());
         let said = if theirs { String::new() } else { about(&self.saying, heard.unwrap_or(0), quiet) };
         let own = self.over.words(text, last, &said, whose, clearly, now)?;
@@ -254,6 +259,11 @@ impl Mode {
         if much {
             self.turns.speaks_alone();
         }
+    }
+
+    /// The person spoke while Swarm said what it said last, all of which was heard, and their words are lost.
+    fn is_missed(&self) -> bool {
+        (self.turns.is_alone() || self.over.is_unheard()) && self.ears().is_beside()
     }
 
     /// The person speaks while Swarm does, as far as one can hear that.
@@ -353,7 +363,7 @@ impl App {
         // Swarm's last words can still be on their way, and its echo is where it was.
         let (room, over) = self.left.take().unwrap_or_else(|| (Arc::new(Mutex::new(Ears::new())), Over::default()));
         room.lock().unwrap_or_else(PoisonError::into_inner).again();
-        self.mode = Some(Mode { on: on.clone(), id, turns, judge, asked_n: 0, pause: vec![], pause_words: String::new(), n: self.talk.next(), says: 0, room, over, stopped: false, sounds: false, ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, stop: false, stopping: false, skip: String::new(), cut_at: None, cut_sent: None, asks: HashSet::new(), news: VecDeque::new(), why: None, typing: false, asked: String::new(), asked_before: String::new(), saying: String::new(), heard: 0, before, more: HashMap::new() });
+        self.mode = Some(Mode { on: on.clone(), id, turns, judge, asked_n: 0, pause: vec![], pause_words: String::new(), n: self.talk.next(), says: 0, room, over, stopped: false, sounds: false, unheard: false, ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, stop: false, stopping: false, skip: String::new(), cut_at: None, cut_sent: None, asks: HashSet::new(), news: VecDeque::new(), why: None, typing: false, asked: String::new(), asked_before: String::new(), saying: String::new(), heard: 0, before, more: HashMap::new() });
         self.asked.begin(Instant::now());
         self.spoken.update(cx, |s, _| s.begin());
         // Whoever leaves sees all that was said.
@@ -554,6 +564,7 @@ impl App {
                 let after = m.ears().is_after(Instant::now());
                 m.over.answers(after && self.asked.is_asked());
                 let Some(text) = m.persons(&text, last) else { return true };
+                m.unheard &= text.trim().is_empty();
                 // They are sent soon.
                 if let Some(api) = m.on.read(cx).api() {
                     api.knock();
@@ -589,7 +600,8 @@ impl App {
                 self.judge(cx);
             }
             Heard::Over if m.turns.phase == Phase::Speaking => {
-                let apart = m.ears().is_apart();
+                let (apart, learns) = { let e = m.ears(); (e.is_apart(), e.learns()) };
+                m.over.learns(learns);
                 m.over.quiet(apart, Instant::now());
             }
             Heard::Turn if m.turns.phase == Phase::Speaking => {
@@ -1011,12 +1023,20 @@ impl App {
                             m.turns.sounds(Instant::now());
                         }
                         Spoke::Ended(Ok(())) => {
-                            if m.turns.asks() {
+                            let (asks, missed) = (m.turns.asks(), m.is_missed());
+                            if asks {
                                 a.asked.heard_all();
+                            }
+                            if asks && missed {
+                                a.asked.missed();
                             }
                             m.falls_silent();
                             m.mouth = None;
+                            let tells = missed && !asks && !std::mem::replace(&mut m.unheard, true);
                             a.turn(cx, |t, now| t.spoke(now));
+                            if tells {
+                                a.turn(cx, |t, now| t.say(UNHEARD, now));
+                            }
                         }
                         Spoke::Ended(Err(why)) => {
                             if m.turns.asks() {

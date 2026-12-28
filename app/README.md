@@ -227,7 +227,9 @@ you leave it, with Escape while nothing is read aloud. It can only be on in one 
   After "uh-huh", "mm-hm", a cough or a short noise it goes on from the last comma, and never twice from the same place. Until it knows which it is, it stays quiet as long as your words usually took in this talk: 2 to 4 seconds after the voice.
   The bars show your voice in your color meanwhile. With headphones, where nothing of Swarm gets into the microphone, it is silent at the first sign.
 - **If its loudspeaker is much louder than you**, or so loud that the microphone cannot take it, it cannot tell surely who speaks. Then it goes on speaking rather than answer itself. If it was silent for nothing three times in one talk, or heard words three times of which it cannot tell whose they are, it does not
-  listen any more while it speaks, until voice mode is left: 2 seconds after the first sound the microphone is off, and what it says at the bottom changes to Space. A noise that was clearly louder than Swarm does not count for that.
+  listen any more while it speaks, until voice mode is left: 2 seconds after the first sound the microphone is off, and what it says at the bottom changes to Space. A noise that was clearly louder than Swarm does not count for that, and neither does what happens before the echo was known for the first time, for at most 6 seconds of Swarm's voice.
+- **If your words are lost** because of that while a question is read, Swarm says so once when it has ended: "I did not hear you while I spoke. What is your answer to Shop?" For this the microphone stays on during a question, but no word counts then, and who hears words gets silence.
+  An answer that was said back waits for that too, because you may have said no. After anything else it says only the first sentence, and not again until it heard you. If the sound does not say that somebody spoke, it says nothing.
 - **Space** while the box is empty, Escape, and a click on what it says at the bottom always interrupt at once. The rest of that answer is not read, and the model is told with your next message up to where you heard it. If the microphone is late, Swarm's last words can still come out of it
   afterwards. Without a voice of yours since it began to speak no word counts, however late, and for some seconds after a voice of yours those that it said last do not.
 - **30 seconds of silence** change nothing, also while Swarm speaks. After 5 minutes with the microphone on and without a word it pauses, says so, and Space goes on. What came meanwhile is read first.
@@ -393,7 +395,7 @@ The second needs no sound: it gives `src/own.rs` Swarm's words with mistakes, an
 
 ## Measuring talking over Swarm
 
-    cargo run --release --example over -- ../bench/finished    # SHOW=1 says what happens when, STILL=1 is a microphone without offset and rumble, FIRST=1 does only the first answers, WHOLE=1 only whole sentences over them, LEAVES=1 only those who stop Swarm with a key, leave or open voice mode, LINE=room only the lines with that
+    cargo run --release --example over -- ../bench/finished    # SHOW=1 says what happens when, STILL=1 is a microphone without offset and rumble, FIRST=1 does only the first answers, WHOLE=1 only whole sentences over them, LEAVES=1 only those who stop Swarm with a key, leave or open voice mode, OPENS=1 only Swarm that speaks before anybody has, LINE=room only the lines with that
 
 `examples/over` has Swarm speak for five minutes into a made-up room, with a microphone that is late, uneven and has another clock, and somebody who says "wait, stop", "yes", "okay" and coughs. It uses the files of the app: `ears.rs` notices a voice
 over Swarm's, `reel.rs` makes Swarm softer or silent, and `over.rs` decides from the words. `cmd/check` does not run it.
@@ -619,6 +621,23 @@ What is still wrong:
 
 - One word at the beginning that Swarm also said lately is taken for Swarm's: "I" think, "is" there.
 - When an answer has just begun, a word of theirs can be missing (9 of 72): some are not heard, and some are taken for Swarm's.
+
+### Swarm speaks first
+
+`examples/over/opens.rs` has voice mode just opened and nobody has said anything, as when an open question is read first. The echo is 0.78 or 0.985 seconds late. Nobody speaks for 14 seconds, or somebody says "The second one looks much nicer." 0.4 to 5.5 seconds after the first echo, 28 times each.
+"Second" is the word that answers the question. In the last column Swarm does not listen while it speaks, and it should notice that somebody spoke.
+
+| | "second" arrived, before | now | silent for its own voice while nobody speaks, before | now | own words sent | told that they were not heard: somebody spoke, nobody did |
+| --- | --- | --- | --- | --- | --- | --- |
+| echo -34, person -23 | 22 of 28 | 27 of 28 | 60 times in 28 | 0 | 0 | 28 of 28, 0 of 28 |
+| echo -34, person -30 | 19 of 28 | 24 of 28 | 60 times in 28 | 0 | 0 | 28 of 28, 0 of 28 |
+| echo -51, person -37 | 27 of 28 | 28 of 28 | 43 times in 28 | 0 | 0 | 28 of 28, 0 of 28 |
+| echo -60, person -37 | 25 of 28 | 26 of 28 | 0 | 0 | 0 | 28 of 28, 0 of 28 |
+
+- The echo was gone by 30 decibels and its delay was known. What was missing is how loud the person speaks: until they had spoken they were taken to be as soft as silence, so what was left of Swarm's voice, and the noise in its pauses, seemed to be a voice.
+  For the same reason the echo counted as unknown for 10 seconds, and no word was the person's. Now they are taken to be at `USUAL`, -40, until they are heard, also over Swarm. With -35 or -45 it was the same, with -52 Swarm was silent 14 times.
+- In 20 seconds it was silent 80 times in 28 with an echo of -34, and did not listen any more in 22 of them.
+- "The" is often missing in front of "second", because Swarm says that word too. Words in the first half second can still be lost without a sign: twice with an echo of -60.
 
 ## In a fresh copy
 

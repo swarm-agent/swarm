@@ -82,6 +82,10 @@ pub struct Over {
     /// Words were not taken, because nobody knows whose they are: when that was counted last, and that of these it was.
     refused: Option<Instant>,
     counted: bool,
+    /// The same since Swarm began to speak, if the echo was known.
+    unheard: bool,
+    /// What it takes for a voice does not count yet.
+    learns: bool,
     /// Swarm asked something, and the person spoke after its last sound: they may say again what it said last.
     answers: bool,
 }
@@ -231,7 +235,19 @@ impl Over {
     /// Swarm begins to speak, and the person spoke last at that time. `open`: more of their words can still come.
     pub fn begins(&mut self, voice: Option<Instant>, open: bool, now: Instant) {
         self.early = (open || voice.is_some_and(|v| now.saturating_duration_since(v) < EARLY)).then_some(now);
-        (self.since, self.sure, self.rest, self.late, self.theirs, self.given) = (None, String::new(), None, false, false, 0);
+        (self.since, self.sure, self.rest, self.late, self.theirs, self.given, self.unheard) = (None, String::new(), None, false, false, 0, false);
+    }
+
+    /// Whether Swarm is still learning how it sounds in this room: see `Ears::learns`. For what it is quiet already that stays as it was.
+    pub fn learns(&mut self, learns: bool) {
+        if self.since.is_none() {
+            self.learns = learns;
+        }
+    }
+
+    /// Words were heard while Swarm speaks and went to nobody.
+    pub fn is_unheard(&self) -> bool {
+        self.unheard
     }
 
     /// Somebody else makes the words from now on, so none of those before come again.
@@ -297,9 +313,10 @@ impl Over {
             (own, sure) = (raw.clone(), true);
             true
         };
+        self.unheard |= wanted && !stops && whose == Whose::Maybe;
         if wanted && !stops && self.since.is_none() && !self.counted && self.refused.is_none_or(|r| now >= r + APART) {
             // It goes on speaking, but it cannot tell whom it hears.
-            self.times += 1;
+            self.times += usize::from(!self.learns);
             (self.refused, self.counted) = (Some(now), true);
         }
         self.counted &= !last;
@@ -333,7 +350,7 @@ impl Over {
         if now < voice.map_or(since, |v| v.max(since)) + wait && now < since + wait + MOST {
             return false;
         }
-        self.times += usize::from(!self.theirs && !self.apart);
+        self.times += usize::from(!self.theirs && !self.apart && !self.learns);
         self.refused = Some(now);
         (self.since, self.sure, self.past) = (None, String::new(), self.raw.clone());
         true
