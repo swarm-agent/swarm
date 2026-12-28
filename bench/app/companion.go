@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"net/url"
 	"slices"
@@ -170,8 +171,11 @@ func (p *person) companion() {
 }
 
 // acts lets the companion do and say something for each message that it gets from now on.
-func (p *person) acts(does [][][]provider.Call, says ...string) {
-	id, v := p.companionID(), url.Values{"wait": {"1200"}}
+func (p *person) acts(does [][][]provider.Call, says ...string) { p.actsAfter(1200, does, says...) }
+
+// actsAfter has it think for so many milliseconds before it says something.
+func (p *person) actsAfter(wait int, does [][][]provider.Call, says ...string) {
+	id, v := p.companionID(), url.Values{"wait": {fmt.Sprint(wait)}}
 	for _, m := range need(p.C.Messages(bg, id, 0, 1000)) {
 		if m.Role == "user" || m.Role == wire.Update {
 			v.Add("do", "")

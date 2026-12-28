@@ -116,8 +116,8 @@ Agents that work on Swarm itself build it quickly with the environment in
 
 Looks for keys and home folders in the new lines, builds the daemon and the app, runs `go vet`, and then opens the app on
 a screen that nobody sees and uses it like a person, from the first start on: a project, a message and its answer, an agent
-whose work goes into the project, a risky command that waits for an OK, an agent that is stopped, the companion, the settings, and
-Swarm killed while an agent works. That is the list `works` in `bench/app/works.go`. A script plays the model, so no plan is used.
+whose work goes into the project, a risky command that waits for an OK, an agent that is stopped, the companion, a question from
+a thread on a server, the settings, and Swarm killed while an agent works. That is the list `works` in `bench/app/works.go`. A script plays the model, so no plan is used.
 It ends with **GOOD**, **BAD** and why, or **NOT CHECKED** and why. Only GOOD exits with 0.
 
 - It stands between finished work and GitHub, and nothing else does. It holds up nobody, needs no quiet computer and

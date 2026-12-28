@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 // has to outlast a kill is saved by the core at both ends: see joined.go there.
 
 const (
-	gather   = 2 * time.Second // from the first sign on, so that several at once are one message
+	gather   = 2 * time.Second // from the first sign on, so that several at once are one message. A question does not wait for that
 	askAgain = 30 * time.Second
 )
 
@@ -87,7 +88,7 @@ func (f *Far) work(ctx context.Context, p *place, there *client.Client) {
 		}
 		select {
 		case <-news:
-			for over := time.After(gather); over != nil && f.own.Called() == called; {
+			for over := time.After(gather); over != nil && f.own.Called() == called && !f.asks(p); {
 				select {
 				case <-over:
 					over = nil
@@ -101,6 +102,14 @@ func (f *Far) work(ctx context.Context, p *place, there *client.Client) {
 			return
 		}
 	}
+}
+
+// asks says whether something is asked there that the companion was not told of yet.
+func (f *Far) asks(p *place) bool {
+	id := f.own.Companion()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return p.seen != nil && slices.ContainsFunc(p.seen.asks, func(q wire.Question) bool { return q.IsWith(id) && !p.told[q.ID] })
 }
 
 func (f *Far) join(ctx context.Context, p *place, there client.Afar) bool {
@@ -183,7 +192,7 @@ func (f *Far) passLeft(ctx context.Context, p *place, there client.Afar, a wire.
 	f.mu.Lock()
 	if p.seen != nil {
 		for _, q := range p.seen.asks {
-			if p.told[q.ID] && q.With == wire.Companion && q.Way[len(q.Way)-1].Session == a.By {
+			if p.told[q.ID] && q.IsWith(a.By) {
 				left = append(left, q.ID)
 			}
 		}

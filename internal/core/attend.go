@@ -22,7 +22,7 @@ import (
 // begins by itself hold it back, the notes stay.
 
 const (
-	gather   = 2 * time.Second // from the first note on, so that several at once are one message
+	gather   = 2 * time.Second // from the first note on, so that several at once are one message. A question does not wait for that
 	mostNews = 30              // threads in one message
 	mostLast = 2000            // bytes of what a thread said last
 	mostSeen = 30              // threads that it is told of at each step, besides those that work
@@ -222,9 +222,10 @@ func (c *Core) attend() {
 		default:
 		}
 		var first int64
-		err := c.r.QueryRow("select coalesce(min(at),0) from tidings").Scan(&first)
+		var asks bool
+		err := c.r.QueryRow("select coalesce(min(at),0),exists(select 1 from questions where ended=0 and news='asks') from tidings").Scan(&first, &asks)
 		if err == nil && first > 0 {
-			if left := time.Until(time.UnixMilli(first).Add(gather)); left > 0 {
+			if left := time.Until(time.UnixMilli(first).Add(gather)); left > 0 && !asks {
 				wait = min(left, gather) // the clock can have been changed
 				continue
 			}

@@ -17,3 +17,7 @@ func (c *Client) AddServer(ctx context.Context, address string) (s wire.Server, 
 	err = c.call(ctx, "POST", "/computers", wire.NewServer{Address: address}, &s)
 	return
 }
+
+func (c *Client) RemoveServer(ctx context.Context, id string) error {
+	return c.call(ctx, "DELETE", "/computers/"+id, nil, nil)
+}

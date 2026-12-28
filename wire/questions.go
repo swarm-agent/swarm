@@ -23,6 +23,11 @@ type Question struct {
 	Ended   int64           `json:"ended,omitempty"` // when it was answered or withdrawn
 }
 
+// IsWith says whether the companion with this ID has it now.
+func (q *Question) IsWith(companion string) bool {
+	return q.With == Companion && q.Way[len(q.Way)-1].Session == companion
+}
+
 // The states of a question.
 const (
 	QuestionOpen      = "open"

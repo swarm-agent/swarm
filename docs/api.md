@@ -382,7 +382,7 @@ one, and only in `waits` if anything in it waits. An agent without a chat and ea
 if it waits itself. When a number changes, the event `counts` has both: `{"working": 2, "waits": 1}`. Load `GET /v1/companion` once and follow from its `seq`.
 
 **What wakes it.** A thread that it began has ended and nothing in it works any more, has failed, waits for the person to allow a risky command, or works
-for longer than its `minutes` (then it has `late`). It hears of a thread of the person's own too, and of one that they took over, except how long it takes, while that is on an open [goal](#goals). What it hears names the goals of the thread and what counts as done there. What happens within two seconds, or while the companion works, is one message with the role `update`. Each thing is told once,
+for longer than its `minutes` (then it has `late`). It hears of a thread of the person's own too, and of one that they took over, except how long it takes, while that is on an open [goal](#goals). What it hears names the goals of the thread and what counts as done there. What happens within two seconds, or while the companion works, is one message with the role `update`. A [question](#questions) does not wait these two seconds. Each thing is told once,
 also if Swarm is killed. Nothing wakes it while it is `stopped`, nor while the rules for [automations](#automations) hold them back: paused, or beyond the
 limit for plans or money at the provider that it uses. Then `held` in `GET /v1/companion` says why, if there is something to tell. It is told when that is over.
 

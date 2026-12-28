@@ -20,6 +20,7 @@ var works = []doing{
 	{"a risky command waits for an OK", (*person).asks},
 	{"an agent is stopped", (*person).stops},
 	{"the companion answers", (*person).answers},
+	{"a question from another computer", (*person).crosses},
 	{"settings", (*person).settings},
 	{"Swarm is killed while an agent works", (*person).comesBack},
 	{"close the window", (*person).closes},
