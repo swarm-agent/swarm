@@ -2,7 +2,7 @@
 //! and nothing here is reckoned: Swarm says all numbers.
 
 use gpui::prelude::*;
-use gpui::{Context, Div, SharedString, Stateful, div, px, relative};
+use gpui::{Context, Div, Pixels, SharedString, Stateful, div, px, relative};
 
 use super::Tip;
 use super::models::tokens;
@@ -27,8 +27,8 @@ impl Swarm {
 }
 
 impl App {
-    /// At the top of an open thread. Nothing before something was said there.
-    pub fn fill(&self, x: &Session, cx: &Context<Self>) -> Option<Stateful<Div>> {
+    /// At the top of an open thread, which is so wide. Nothing before something was said there.
+    pub fn fill(&self, x: &Session, wide: Pixels, cx: &Context<Self>) -> Option<Stateful<Div>> {
         if x.messages == 0 && x.context.is_none() {
             return None;
         }
@@ -54,8 +54,8 @@ impl App {
         tip.push(if f.shortens == 0 { "When the conversation is compacted is not known.".into() } else { format!("The conversation is compacted from about {} on.", tokens(f.shortens)).into() });
         let part = |n: i64| (n as f32 / f.holds as f32).clamp(0., 1.);
         let near = f.shortens > 0 && f.used >= f.shortens * 9 / 10;
-        // The line in it is where it is compacted.
-        let bar = (f.used > 0 && f.holds > 0).then(|| {
+        // The line in it is where it is compacted. Where there is little room, the names need it more.
+        let bar = (f.used > 0 && f.holds > 0 && wide >= px(440.)).then(|| {
             div()
                 .relative()
                 .flex_none()

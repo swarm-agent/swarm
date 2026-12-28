@@ -90,17 +90,17 @@ impl App {
         };
         let plain = self.page == Page::Thread && new;
         let middle = div().flex_1().min_h_0().when(self.page != Page::Thread, |d| d.track_focus(&self.focus)).child(middle);
-        let middle = col().size_full().when(!plain, |d| d.child(self.head(cx))).child(middle);
+        let middle = col().size_full().when(!plain, |d| d.child(self.head(space.width, cx))).child(middle);
         let middle = div().flex_1().min_w_0().h_full().relative().child(middle.when(seen > 0., |d| d.opacity(1. - seen)));
         self.with_sides(middle.when(seen > 0., |d| d.child(self.talking(seen, cx).absolute().top_0().left_0())), cx)
     }
 
     /// Above the middle: what is open.
-    fn head(&self, cx: &Context<Self>) -> Div {
+    fn head(&self, wide: Pixels, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let named = Some(self.character_on(cx).read(cx).world().companion_name()).filter(|n| n != UNNAMED);
         let about = |d: Div| match self.page {
-            Page::Thread => self.thread_head(d, cx),
+            Page::Thread => self.thread_head(d, wide, cx),
             p => d
                 .child(cut(15., match p {
                     Page::Settings => "Settings",
@@ -227,7 +227,7 @@ impl App {
     }
 
     /// The title of the open thread, and the way back from an agent to its thread.
-    fn thread_head(&self, head: Div, cx: &Context<Self>) -> Div {
+    fn thread_head(&self, head: Div, wide: Pixels, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let s = self.swarm.read(cx);
         let w = s.world();
@@ -245,17 +245,19 @@ impl App {
                 (n, on) => format!("{on} of {} working", count(n, "agent")),
             };
             // The right side says it too, when it is there.
-            return head.child(name).children(self.led(0, &on_it, x, cx).map(|d| d.max_w(relative(0.4)))).children(computer).when(self.look().no_right, |d| d.child(small(&t, about).flex_none())).children(self.fill(x, cx)).children(self.goal_links(cx));
+            return head.child(name).children(self.led(0, &on_it, x, cx).map(|d| d.max_w(relative(0.4)))).children(computer).when(self.look().no_right, |d| d.child(small(&t, about).flex_none())).children(self.fill(x, wide, cx)).children(self.goal_links(cx));
         }
         let back = w.session(&x.chat).map(|c| (c.id.clone(), c.name()));
         head.when_some(back, |d, (id, title)| {
-            d.child(link(&t, "back", format!("‹  {title}")).max_w(px(240.)).truncate().on_click(cx.listener(move |a, _, window, cx| a.open(&on, &id, window, cx))))
+            let mut back = link(&t, "back", format!("‹  {title}")).max_w(px(240.)).min_w(px(28.)).truncate();
+            back.style().flex_shrink = Some(50.); // where there is little room, it gives way before the others
+            d.child(back.on_click(cx.listener(move |a, _, window, cx| a.open(&on, &id, window, cx))))
         })
-        .child(self.agent_sign(&self.swarm, x, cx))
-        .child(name)
-        .children(w.project(&x.project).map(|p| small(&t, p.name.clone()).flex_none()))
+        .child(self.agent_sign(&self.swarm, x, cx).flex_none())
+        .child(name.min_w(relative(0.2)))
+        .children(w.project(&x.project).map(|p| small(&t, p.name.clone()).flex_shrink().min_w_0().truncate()))
         .children(computer)
-        .children(self.fill(x, cx))
+        .children(self.fill(x, wide, cx))
     }
 }
 
