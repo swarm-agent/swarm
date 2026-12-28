@@ -278,6 +278,29 @@ New ones are made by asking for them in a thread, or by asking the companion, wh
 **Made through** it for you, when, and from which words of yours. A click on the automation shows long ones in full. The thread has a line that says the same.
 It is so with the last change that was made through the companion, too.
 
+## Files
+
+**Files**, at the bottom left above Archive, has what agents and chats [made to last](../docs/files.md), of all computers together, last changed first. Each file has its folder, size, tags, when it changed and by whom, and on a server the name of that.
+Changes show by themselves. Nothing can be changed, deleted or restored here: that is done in the folder, with any program.
+
+- **To find one**, type parts of its name or folder, or click tags, there or in a row: a file has to have all of them. **Deleted ones too** also shows files that were deleted. The app reads the list to its end, however long it is, once the page was opened for the first time, and draws 200 until you ask for more.
+- **A click opens the file** with the program that this PC has for that kind. The app shows no content itself, and below the file it says which program it was, or why none.
+  - On this PC that is the file itself, so what you change and save there is the next version.
+  - From a server it is a copy, named such as "plan (copy from box).md".
+- **The versions** open with the button at the right: when each one came up, its size and who made it. **By** is certain. **Perhaps** is only that an agent had a command running that names the folder, and **Not known by whom** means that Swarm does not know. The same goes for a deletion.
+- **Open old version** gives a copy named such as "plan (old version 3 of 5).md", and the page says that it is not the file as it is now. A click on a deleted file shows its versions.
+- **Copies can only be read**, so nobody edits one by mistake. They are in `~/.cache/swarm-app/opened`, where only you can look. Those older than a week go when the next one is made.
+- **The folder** on this PC opens at the top of the page, and that of a file among its versions. For a server the path is there, to copy.
+- A computer that does not answer, a Swarm too old for files, and what Swarm says is `wrong`, such as a full disk, each have a line above the list. What was read before stays, and files of this PC still open. That something is `wrong` is asked every 5 seconds while the page is open, because no event tells it.
+
+**Opening never runs a file.** The app does not ask the system to "open" one, because a desktop can run a script, a `.desktop` file or a program for Windows then. `src/opening.rs` decides what a file is and starts the program for that:
+
+- Known kinds go by the end of the name: pages, PDF, pictures, sound, video, documents without macros and archives.
+- Everything else that is text goes to the program for plain text, so scripts and `.desktop` files too.
+- What is neither is not opened, and the page says so. Links are not followed.
+- On Linux the program is the one in `mimeapps.list` and `mimeinfo.cache`. One that needs a terminal is passed over. A snap that may not read hidden folders gets a copy in its own folder, `~/snap/NAME/common/swarm-opened`. On a Mac it is `open`, with `-t` for text.
+- A page opens in your browser, as any page on your disk does: its scripts run there, and it can reach the network. What a page or a copy needs from beside it, such as a picture, is not there in a copy.
+
 ## A newer build
 
 The app looks at its own program file every two seconds. When a newer build is there, it says
@@ -320,6 +343,7 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app chats       # only that the companion stays one chat, and chats with 2,500 messages, with pictures
     go run ./bench/app asks        # only questions that are asked aloud, of two computers; it takes a minute
     go run ./bench/app designs     # only choosing a character, with pictures, and bad designs; it takes two minutes
+    go run ./bench/app files       # only the page with files, of two computers, with pictures
     go run ./bench/app companion   # only the companion, with pictures, also in a light theme
 
 An agent runs at most the one part that shows its change, if that takes no more than about two minutes: see
@@ -352,6 +376,7 @@ time of each step says what took long.
 - In another window nobody speaks, and Swarm hears its own voice out of a loudspeaker that is overdriven. Who hears there does not listen to the sound: it gives the words that a real one made of Swarm's voice, some of them wrong, right after Swarm
   began and after it stopped for them. None of them may be sent. When that goes on it does not listen any more while it speaks. With headphones words stop it of which nothing is left at the end: it stays quiet, and Space has the rest read from where it was.
 - `go run ./bench/app asks` has questions of this computer and of a server while voice mode is on: one that comes while an answer is read, a choice, own words, something else, one that is answered before it is said, an offer, and a "yes" while a command waits. It is not among the windows of the whole run.
+- `go run ./bench/app files` has a thread, an agent and nobody known change files here, and 1,100 files on a server. The programs that show files are scripts that note what they get: the file here, a copy that can only be read of an old version and of a file on the server, the folder, and a script and a `.desktop` file as text, neither of which may run. It is not among the windows of the whole run.
 - In a window of its own nobody says anything for 30 seconds while an agent works, and after that until voice mode pauses: `SWARM_APP_FORGOTTEN` lets it do that after 40 seconds in place of 5 minutes.
 - Another window talks with a Swarm that is far away: 0.2 seconds for each way, and a whole way there and back for a new connection, as with `ssh`. The service and the model take as long as
   real ones did. It says when the message, the first words, the first sentence and the first sound came after the last sound of the person, with Google and both ways of ElevenLabs. It also

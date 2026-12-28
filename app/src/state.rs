@@ -249,6 +249,8 @@ pub struct Swarm {
     pub cards: Vec<Card>,
     cards_from: String,
     pub adding: bool,
+    /// What agents and chats made, once somebody looked.
+    pub files: crate::files::Shelf,
 }
 
 /// Where the look was kept before.
@@ -357,6 +359,7 @@ impl Swarm {
             cards: vec![],
             cards_from: String::new(),
             adding: false,
+            files: Default::default(),
         }
     }
 
@@ -570,6 +573,7 @@ impl Swarm {
             s.world.sort_automations();
             s.loaded = true;
             s.follow(seq, cx);
+            s.files_again(cx);
             s.look_at_agents(cx);
             s.look_at_learned(cx).detach();
             // Setting up was not finished the last time: go on there.
@@ -767,6 +771,7 @@ impl Swarm {
         self.read_messages(cx);
         self.read_shortened(cx);
         self.read_voiced(cx);
+        self.files_again(cx);
     }
 
     fn companion(&mut self, now: Option<Now>, cx: &mut Context<Self>) {
@@ -946,6 +951,9 @@ impl Swarm {
             }
             if e.learned {
                 self.look_at_learned(cx).detach();
+            }
+            if let Some(f) = e.file {
+                self.file_changed(e.seq, f, cx);
             }
             if let Some(g) = e.gone {
                 self.world.projects.retain(|p| g.kind != "project" || p.id != g.id);

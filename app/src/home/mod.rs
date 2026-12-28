@@ -6,6 +6,7 @@ mod character;
 pub use character::Fields;
 mod computers;
 mod deliver;
+mod files;
 mod fill;
 mod goals;
 mod learned;
@@ -28,6 +29,7 @@ use crate::companion::Place;
 use crate::kit::*;
 use crate::world::{UNNAMED, dollars};
 pub use computers::Menu;
+pub use files::Finds;
 pub use deliver::Form;
 pub use goals::Goals;
 pub use learned::LearnedPage;
@@ -50,6 +52,8 @@ pub enum Page {
     Automations,
     /// The threads that the person put away.
     Archive,
+    /// What agents and chats made, and how it changed.
+    Files,
     /// What the companion looks like.
     Character,
 }
@@ -88,6 +92,7 @@ impl App {
             Page::Character => self.character_page(space, cx),
             Page::Automations => self.automations(cx),
             Page::Archive => self.archive_page(cx),
+            Page::Files => self.files_page(cx),
             Page::Now => self.now_page(cx),
             Page::Thread if self.companion.awaited => self.companion_start(space, cx),
             Page::Thread if new => self.start(space, cx),
@@ -112,6 +117,7 @@ impl App {
                     Page::Settings => "Settings",
                     Page::Automations => "Automations",
                     Page::Archive => "Archive",
+                    Page::Files => "Files",
                     Page::Now => "Running now",
                     Page::Character => named.as_deref().unwrap_or("Your companion"),
                     _ => "Usage",
@@ -145,7 +151,7 @@ impl App {
             .child(col().flex_none().px(px(8.)).pb(px(10.)).gap(px(6.)).child(self.companion_row(cx)).child(self.now_card(cx)).child(self.new_thread_row(cx)))
             .child(div().id("side").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).pb(px(12.)).child(self.thread_list(cx)))
             .children(self.notice(true, cx))
-            .child(col().flex_none().p(px(8.)).gap(px(1.)).border_t_1().border_color(t.edge).child(go("archive", "Archive", self.archive_side(cx), Page::Archive)).child(go("automations", "Automations", self.automations_side(cx), Page::Automations)).child(go("usage", "Usage", String::new(), Page::Usage)).child(go("settings", "Settings", String::new(), Page::Settings)))
+            .child(col().flex_none().p(px(8.)).gap(px(1.)).border_t_1().border_color(t.edge).child(go("files", "Files", String::new(), Page::Files)).child(go("archive", "Archive", self.archive_side(cx), Page::Archive)).child(go("automations", "Automations", self.automations_side(cx), Page::Automations)).child(go("usage", "Usage", String::new(), Page::Usage)).child(go("settings", "Settings", String::new(), Page::Settings)))
     }
 
     /// Before anything is said.

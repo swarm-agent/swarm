@@ -15,6 +15,7 @@ mod design;
 mod ears;
 mod echo;
 mod example;
+mod files;
 // A part of it only bench/finished uses.
 #[allow(dead_code)]
 mod finished;
@@ -27,6 +28,7 @@ mod learned;
 mod louder;
 mod mode;
 mod onboarding;
+mod opening;
 mod over;
 mod own;
 mod permit;

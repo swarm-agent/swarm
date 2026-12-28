@@ -11,7 +11,7 @@ use crate::character::Character;
 use crate::companion::Companion;
 use crate::computers::Computers;
 use crate::home::sides::{Pull, Side};
-use crate::home::{Above, Form, Goals, KeyForm, LearnedPage, Menu, Page, Picker};
+use crate::home::{Above, Finds, Form, Goals, KeyForm, LearnedPage, Menu, Page, Picker};
 use crate::kit::*;
 use crate::asked::Asked;
 use crate::mode::Mode;
@@ -84,6 +84,8 @@ pub struct App {
     pub goals: Goals,
     pub learned: LearnedPage,
     pub questions: Questions,
+    /// What is looked for among the files.
+    pub finds: Finds,
     /// The old threads are in the list too.
     pub old_threads: bool,
     /// The button that stops more than one was clicked once: which one.
@@ -126,7 +128,7 @@ impl App {
         let companion = Companion::new(theme, cx);
         // Whatever is different here can be different for it too.
         cx.observe_self(|a, cx| a.show_companion(cx)).detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), questions: Questions::default(), old_threads: false, stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), questions: Questions::default(), finds: Finds::default(), old_threads: false, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
         let (ways, changes) = ways.unzip();
@@ -183,7 +185,10 @@ impl App {
     /// One more computer.
     pub fn join(&mut self, make: impl FnOnce(&mut Context<Swarm>) -> Swarm, cx: &mut Context<Self>) {
         let on = cx.new(make);
-        on.update(cx, |s, _| (s.shows_old, s.shows_archive, s.learning.shown) = (self.old_threads, self.page == Page::Archive, self.page == Page::Settings));
+        on.update(cx, |s, cx| {
+            (s.shows_old, s.shows_archive, s.learning.shown) = (self.old_threads, self.page == Page::Archive, self.page == Page::Settings);
+            s.show_files(self.page == Page::Files, cx);
+        });
         self.watch(&on, cx);
         self.all.add(on);
         cx.notify();
@@ -354,6 +359,7 @@ impl App {
             on.update(cx, |s, cx| {
                 s.show_archive(page == Page::Archive, cx);
                 s.learning.shown = page == Page::Settings;
+                s.show_files(page == Page::Files, cx);
             });
         }
         if matches!(page, Page::Automations | Page::Settings) {
@@ -368,6 +374,8 @@ impl App {
         }
         if page == Page::Thread {
             window.focus(&self.input.focus_handle(cx));
+        } else if page == Page::Files {
+            self.begin_finding(window, cx);
         } else {
             window.focus(&self.focus);
         }

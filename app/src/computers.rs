@@ -108,6 +108,11 @@ impl Computers {
         self.once(self.worlds(cx)).filter(|(_, w)| w.goals.is_some()).map(|(on, _)| on).collect()
     }
 
+    /// Those whose files are shown: of a Swarm that is in the list twice this PC, where they open without a copy.
+    pub fn with_files<'a>(&'a self, cx: &'a App) -> Vec<&'a Entity<Swarm>> {
+        self.once(self.worlds(cx)).map(|(on, _)| on).collect()
+    }
+
     /// Those whose threads are shown. Of a Swarm that is in the list twice it is the one where something is open, or that answers.
     pub fn with_threads<'a>(&'a self, open: &Entity<Swarm>, cx: &'a App) -> There<'a, &'a World> {
         let mut list: Vec<_> = self.worlds(cx).collect();

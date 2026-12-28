@@ -560,6 +560,7 @@ pub struct Event {
     pub setting: Option<Setting>,
     /// What the companion learned has changed. What it is has to be asked for.
     pub learned: bool,
+    pub file: Option<crate::files::File>,
 }
 
 /// Something the person chose for this Swarm. It is the same in every client.
