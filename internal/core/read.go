@@ -14,18 +14,19 @@ type sessionRow struct {
 	wire.Session
 	try     int
 	base    string
-	pending int      // calls of the last step that have no answer yet
-	landing bool     // the agent has ended, and its work goes into the branch Into
-	clashes int      // times in a row that it did not fit
-	given   string   // what the agent got to settle
-	settles []string // the files in question
-	knows   bool     // not saved: the chat of this task stopped it itself
-	ledTo   bool     // not saved: the companion stopped it
-	halted  int64    // of a chat: the newest message when the person stopped it, until they say otherwise
-	asking  *asking  // the command that the person has to allow
-	queued  bool     // its command waits for its turn
-	counted int64    // up to when Spent counts
-	follows bool     // of the companion: its model is that of the setting for chats
+	pending int       // calls of the last step that have no answer yet
+	landing bool      // the agent has ended, and its work goes into the branch Into
+	clashes int       // times in a row that it did not fit
+	given   string    // what the agent got to settle
+	settles []string  // the files in question
+	knows   bool      // not saved: the chat of this task stopped it itself
+	ledTo   bool      // not saved: the companion stopped it
+	halted  int64     // of a chat: the newest message when the person stopped it, until they say otherwise
+	asking  *asking   // the command that the person has to allow
+	browse  *browsing // what it has to do with the person's Chrome; see browser.go
+	queued  bool      // its command waits for its turn
+	counted int64     // up to when Spent counts
+	follows bool      // of the companion: its model is that of the setting for chats
 }
 
 // waits is what clients see of it.
@@ -37,7 +38,7 @@ func (a *asking) waits() *wire.Ask {
 }
 
 const (
-	sessionCols = "select id,kind,chat,project,environment,title,model,effort,repo,branch,status,error,messages,steps,try,base,pending,created,updated,target,merged,landing,waits,unfinished,clashes,given,settles,rests,tries,automation,asks,cost,unpriced,since,thinking,commands,waiting,minutes,late,counted,queued,follows,lead,news,halted,context from sessions"
+	sessionCols = "select id,kind,chat,project,environment,title,model,effort,repo,branch,status,error,messages,steps,try,base,pending,created,updated,target,merged,landing,waits,unfinished,clashes,given,settles,rests,tries,automation,asks,cost,unpriced,since,thinking,commands,waiting,minutes,late,counted,queued,follows,lead,news,halted,context,browser from sessions"
 	messageCols = "select session,n,step,try,role,model,text,think,calls,cut,spoken,goes_on,cut_at,quiet,failed,answers,at from messages"
 )
 
@@ -55,10 +56,10 @@ func (s *reads) prepare(r *sql.DB) (err error) {
 }
 
 func scanSession(r scanner) (s sessionRow, err error) {
-	var settles, asks, lead, context string
+	var settles, asks, lead, context, browser string
 	err = r.Scan(&s.ID, &s.Kind, &s.Chat, &s.Project, &s.Environment, &s.Title, &s.Model, &s.Effort, &s.Repo, &s.Branch, &s.Status, &s.Error, &s.Messages, &s.Steps, &s.try, &s.base, &s.pending, &s.Created, &s.Updated,
 		&s.Into, &s.Merged, &s.landing, &s.Waits, &s.Unfinished, &s.clashes, &s.given, &settles, &s.Rests, &s.Tries, &s.Automation, &asks, &s.Cost, &s.Unpriced, &s.Since,
-		&s.Spent.Thinking, &s.Spent.Commands, &s.Spent.Waiting, &s.Minutes, &s.Late, &s.counted, &s.queued, &s.follows, &lead, &s.News, &s.halted, &context)
+		&s.Spent.Thinking, &s.Spent.Commands, &s.Spent.Waiting, &s.Minutes, &s.Late, &s.counted, &s.queued, &s.follows, &lead, &s.News, &s.halted, &context, &browser)
 	s.Merging = s.landing
 	if err == nil && settles != "" {
 		err = json.Unmarshal([]byte(settles), &s.settles)
@@ -66,6 +67,10 @@ func scanSession(r scanner) (s sessionRow, err error) {
 	if err == nil && asks != "" {
 		err = json.Unmarshal([]byte(asks), &s.asking)
 		s.Asks = s.asking.waits()
+	}
+	if err == nil && browser != "" {
+		err = json.Unmarshal([]byte(browser), &s.browse)
+		s.Browser = s.browse.shown()
 	}
 	if err == nil && lead != "" {
 		err = json.Unmarshal([]byte(lead), &s.Lead)

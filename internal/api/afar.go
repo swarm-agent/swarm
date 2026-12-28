@@ -113,7 +113,7 @@ func beyond(r *http.Request) bool {
 	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
-		return strings.HasPrefix(r.URL.Path+"/", "/v1/computers/") || strings.HasPrefix(r.URL.Path+"/", "/v1/learned/") || r.FormValue("draws") != ""
+		return strings.HasPrefix(r.URL.Path+"/", "/v1/computers/") || strings.HasPrefix(r.URL.Path+"/", "/v1/learned/") || strings.HasPrefix(r.URL.Path+"/", "/v1/browser/") || r.FormValue("draws") != ""
 	case http.MethodPost:
 		return !strings.HasPrefix(r.URL.Path, "/v1/afar/")
 	}

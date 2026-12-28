@@ -62,6 +62,7 @@ A command that is being checked when Swarm restarts has not begun, so it is chec
 runs. The same goes for one that waits for the person, and for one that they allowed just before: the answer still holds. While a command waits, all other agents go on, and so does Swarm: it also waits after a restart. A
 refused agent is told, and goes on without it or says what it needs. If the check
 does not work, the person decides. Choosing Bypass lets everything run that waits.
+Steps in the person's [Chrome](chrome.md) are judged with Bypass too.
 
 - Commands leave a quarter of the processors to the person.
 - A command gets a quarter of the memory, at least 2 GB, and lower priority than the
@@ -127,7 +128,7 @@ This is about Swarm being killed. If the power fails, what a command did in the 
 
 ## Who speaks
 
-A command of an agent can ask Swarm how things are, except for the [goals](api.md#goals) of the person, the [questions](api.md#questions), what the companion says and what it [learned](api.md#what-it-learned). It can change nothing there, with Auto and with Bypass: write to a
+A command of an agent can ask Swarm how things are, except for the [goals](api.md#goals) of the person, the [questions](api.md#questions), the person's [Chrome](api.md#the-persons-chrome), what the companion says and what it [learned](api.md#what-it-learned). It can change nothing there, with Auto and with Bypass: write to a
 chat, a task or the companion, start or stop an agent, answer a command or a question that waits, or change a setting. This also holds for the
 command `swarm`, and for what a command leaves running. There is no key or password that it could copy:
 
@@ -211,7 +212,7 @@ built and checked with `go vet`, never run on a Mac. From the code, this is diff
 
 ## Adding a tool
 
-An agent asks with `ask` and takes a question back with `take_back`: see [Questions](api.md#questions).
+An agent asks with `ask` and takes a question back with `take_back`: see [Questions](api.md#questions). It works in the person's Chrome with `use_browser`, `browser` and `leave_browser`: see [chrome.md](chrome.md).
 
 Write one file in `internal/tools`, make the tool with `New`, and add it to the list
 `Task` in `tools.go`. A tool does nothing by itself: it asks its `Place`, which knows the agent's folders. If it runs something, `Judged` in

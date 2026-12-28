@@ -14,7 +14,7 @@ type waitInput struct {
 // Looks says that a call of an agent on a task only looks or waits.
 func Looks(call provider.Call) bool {
 	var in waitInput
-	return call.Name == Read.Name || call.Name == Search.Name || call.Name == wait.Name && decode(call.Input, &in) == nil && !in.Stop
+	return call.Name == Read.Name || call.Name == Search.Name || call.Name == wait.Name && decode(call.Input, &in) == nil && !in.Stop || looksInBrowser(call)
 }
 
 var wait = New("wait", "Wait for a command of yours that goes on by itself, and get what it wrote. Only call it when there is nothing else to do. If none ends for a while, it comes back by itself and says how long the command has run, when it last wrote something and its last lines. It comes back at once when there is a message for you, which you then read. Nothing is stopped by either. Then wait on, look what it does, or stop it.",

@@ -67,9 +67,9 @@ func (c *Core) light(ctx context.Context) (wire.Agent, error) {
 	return a, err
 }
 
-// newJudge makes the judge of commands.
-func (c *Core) newJudge() *permit.Judge {
-	return permit.NewJudge(func(system string) (provider.Chat, string, error) {
+// newJudge makes the judge of commands, or that of steps in the person's Chrome.
+func (c *Core) newJudge(of func(func(string) (provider.Chat, string, error)) *permit.Judge) *permit.Judge {
+	return of(func(system string) (provider.Chat, string, error) {
 		ctx := context.Background()
 		a, err := c.light(ctx)
 		if err != nil {

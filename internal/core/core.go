@@ -49,6 +49,8 @@ type Core struct {
 	workshop  Workshop
 	desk      Desk
 	judge     *permit.Judge
+	steps     *permit.Judge // of what is done in the person's Chrome
+	chromes   chromes       // see browser.go
 	place     string
 	tell      func(title, text string) // shows the person something outside the app
 	hub       hub
@@ -116,7 +118,8 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	if held {
 		c.held = make(chan struct{})
 	}
-	c.judge = c.newJudge()
+	c.judge, c.steps = c.newJudge(permit.NewJudge), c.newJudge(permit.NewStepJudge)
+	c.chromes = chromes{on: map[string]*Chrome{}, steps: map[string]*browserStep{}, tabs: map[string]int64{}, sites: map[string]string{}, change: make(chan struct{})}
 	c.judge.Home = dir
 	c.hub = hub{c: c, subs: map[*Sub]struct{}{}, drawings: map[string]drawing{}, lives: map[string]*Live{}}
 	if c.hub.head, err = head(r); err != nil {
@@ -163,6 +166,10 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	c.shelf.loop.Add(1)
 	go c.keepFiles()
 	c.sweep()
+	if err := c.resumeBrowsers(); err != nil {
+		c.Close()
+		return nil, err
+	}
 	if err := c.resume(); err != nil {
 		c.Close()
 		return nil, err
@@ -205,6 +212,7 @@ func (c *Core) Close() {
 	}
 	c.hub.closeAll()
 	c.judge.Close()
+	c.steps.Close()
 	c.shelf.close()
 	close(c.quit)
 	<-c.written
@@ -231,7 +239,7 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		return wire.Session{}, err
 	}
 	was, waits, merged, held, model := s.Status, s.Waits, s.Merged, s.holds(), s.Model
-	chat, asked := s.Chat, s.asking.waits() != nil
+	chat, asked, browses := s.Chat, s.asking.waits() != nil, s.browse.waits()
 	stopped := false
 	s.spend(t.now)
 	if err := f(&s); err != nil {
@@ -270,10 +278,13 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 	if s.Model != model { // what the old one counted says nothing of the new one
 		s.Context = nil
 	}
-	s.Asks = s.asking.waits()
-	t.moved = t.moved || s.Status != was || s.Chat != chat || (s.Asks != nil) != asked
+	s.Asks, s.Browser = s.asking.waits(), s.browse.shown()
+	t.moved = t.moved || s.Status != was || s.Chat != chat || (s.Asks != nil) != asked || s.browse.waits() != browses
 	t.freed = t.freed || held && !s.holds()
-	settles, asks, lead, context := "", "", "", ""
+	settles, asks, lead, context, browser := "", "", "", "", ""
+	if s.browse != nil {
+		browser = asJSON(s.browse)
+	}
 	if s.Context != nil {
 		context = asJSON(s.Context)
 	}
@@ -299,8 +310,8 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		settles = string(b)
 	}
 	// The cost is what the steps say, also those that f has just counted.
-	if err := t.row("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,tries=?,asks=?,since=?,thinking=?,commands=?,waiting=?,counted=?,queued=?,late=?,follows=?,lead=?,news=?,halted=?,context=? where id=? returning cost,unpriced",
-		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, s.Tries && s.Rests > 0, asks, s.Since, s.Spent.Thinking, s.Spent.Commands, s.Spent.Waiting, s.counted, s.queued, s.Late, s.follows, lead, s.News, s.halted, context, id).Scan(&s.Cost, &s.Unpriced); err != nil {
+	if err := t.row("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,tries=?,asks=?,since=?,thinking=?,commands=?,waiting=?,counted=?,queued=?,late=?,follows=?,lead=?,news=?,halted=?,context=?,browser=? where id=? returning cost,unpriced",
+		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, s.Tries && s.Rests > 0, asks, s.Since, s.Spent.Thinking, s.Spent.Commands, s.Spent.Waiting, s.counted, s.queued, s.Late, s.follows, lead, s.News, s.halted, context, browser, id).Scan(&s.Cost, &s.Unpriced); err != nil {
 		return wire.Session{}, err
 	}
 	if err := t.event(wire.Event{Session: &s.Session}); err != nil {
@@ -318,6 +329,9 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 	}
 	if was == wire.Running && s.Status == wire.Stopped && !talks(s.Kind) {
 		if err = t.quits("asker=?", id); err != nil {
+			return s.Session, err
+		}
+		if err = t.leavesBrowser(s); err != nil {
 			return s.Session, err
 		}
 	}
@@ -573,7 +587,7 @@ func (c *Core) Stop(ctx context.Context, session string) error {
 	noted := c.halt(ctx, "id=?", session) // it stops also if the disk refuses this
 	// An agent that waits for an answer does not work. What a chat asked stays: a stop there often only cuts off what it says.
 	asked := c.takeBack(ctx, nil, "asker=? and asker in (select id from sessions where kind not in ('chat','companion'))", session)
-	if err := errors.Join(noted, asked, c.stop(ctx, session, errStopped, nil)); err != nil || session != c.companion {
+	if err := errors.Join(noted, asked, c.leavesBrowser(ctx, session), c.stop(ctx, session, errStopped, nil)); err != nil || session != c.companion {
 		return err
 	}
 	return c.rests(ctx)
@@ -592,11 +606,14 @@ func (c *Core) StopAll(ctx context.Context, chat string) (stopped int, err error
 		if !talks(s.Kind) {
 			return 0, Refused{fmt.Errorf("%s is not a chat", chat)}
 		}
-		if err := c.takeBack(ctx, nil, "thread=?", chat); err != nil {
+		if err := errors.Join(c.takeBack(ctx, nil, "thread=?", chat), c.noBrowser(ctx, nil, endedStopped, "id=?", chat)); err != nil {
 			return 0, err
 		}
 		which, args = " and (id=? or chat=?)", append(args, chat, chat)
 	} else {
+		if err := c.noBrowser(ctx, nil, endedStopped, "true"); err != nil {
+			return 0, err
+		}
 		var some bool
 		if err := c.r.QueryRowContext(ctx, "select exists(select 1 from automations where at>0 or json_extract(body,'$.after')<>'' and json_extract(body,'$.paused') is null)").Scan(&some); err != nil {
 			return 0, err
@@ -729,6 +746,7 @@ func (c *Core) SetSetting(ctx context.Context, s wire.Setting) error {
 	}
 	if s.Key == "checks" || s.Key == "tasks" || s.Key == wire.InUse {
 		c.judge.Forget()
+		c.steps.Forget()
 	}
 	return err
 }

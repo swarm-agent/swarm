@@ -76,6 +76,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `docs/api.md` | the API for client authors |
 | `docs/companion.md` | one companion for all computers: how Swarm holds the connections to servers, what the companion sees and does there, what it learns about you by itself, its goals and name there, joining and news, and what is left open |
 | `docs/files.md` | files that agents and chats make: where they are, tags, versions, and what can be missed |
+| `docs/chrome.md` | the person's own Chrome for a thread: asking, what each step goes through, what ends it, and what is left open |
 | `docs/avatar.md` | how to write a character for the companion, and what is checked |
 | `docs/merging.md` | how finished work gets into your branch, and when it does not |
 | `docs/delivering.md` | how checked work gets to a remote, and what an agent could still do |

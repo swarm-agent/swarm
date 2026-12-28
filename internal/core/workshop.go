@@ -55,6 +55,7 @@ type Job struct {
 	// Ask asks a question for this agent, and TakeBack takes one of its own back, or without an ID the only one.
 	Ask      func(ctx context.Context, q wire.NewQuestion) (wire.Question, error)
 	TakeBack func(ctx context.Context, question string) error
+	Browser  *Browser // the person's Chrome, as far as they allow it
 }
 
 // Bench is the place of one agent. One goroutine uses it at a time.
@@ -175,7 +176,7 @@ func (c *Core) answer(ctx context.Context, id string, step int, calls []provider
 			if yes {
 				c.prepare(ctx, id, bench)
 				began = !bench.Repeats(call)
-				r = bench.Run(ctx, call)
+				r = bench.Run(whileIdle(ctx, idle), call)
 				c.take(&r)
 			}
 		}

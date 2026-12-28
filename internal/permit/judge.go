@@ -23,9 +23,10 @@ const (
 // Judge asks a model about commands. Opening a chat with one can take seconds, so some
 // are open before they are needed.
 type Judge struct {
-	Home string // the folder of Swarm, whose keys no agent reads without being allowed to
-	open func(system string) (chat provider.Chat, model string, err error)
-	now  chan struct{}
+	Home  string // the folder of Swarm, whose keys no agent reads without being allowed to
+	rules string // what the model is told
+	open  func(system string) (chat provider.Chat, model string, err error)
+	now   chan struct{}
 
 	mu      sync.Mutex
 	warm    []warm
@@ -41,7 +42,7 @@ type warm struct {
 
 // NewJudge makes a judge. open starts a chat with the model that is to be asked.
 func NewJudge(open func(system string) (provider.Chat, string, error)) *Judge {
-	return &Judge{open: open, now: make(chan struct{}, atOnce), known: map[string]bool{}}
+	return &Judge{rules: system, open: open, now: make(chan struct{}, atOnce), known: map[string]bool{}}
 }
 
 // Asked is one question to the model, which has to be paid for.
@@ -66,6 +67,20 @@ func (j *Judge) Look(ctx context.Context, c Command) (Risk, Asked, error) {
 	if known {
 		return Risk{}, Asked{}, nil
 	}
+	r, a, err := j.judge(ctx, question(c))
+	if err == nil && !r.High {
+		j.mu.Lock()
+		if len(j.known) >= mostKnown {
+			clear(j.known)
+		}
+		j.known[key] = true
+		j.mu.Unlock()
+	}
+	return r, a, err
+}
+
+// judge asks the model one question and reads its answer.
+func (j *Judge) judge(ctx context.Context, about string) (Risk, Asked, error) {
 	select {
 	case j.now <- struct{}{}:
 		defer func() { <-j.now }()
@@ -73,21 +88,13 @@ func (j *Judge) Look(ctx context.Context, c Command) (Risk, Asked, error) {
 		return Risk{}, Asked{}, context.Cause(ctx)
 	}
 	a := Asked{Started: time.Now()}
-	text, err := j.ask(ctx, question(c), &a)
+	text, err := j.ask(ctx, about, &a)
 	if err != nil {
 		return Risk{}, a, err
 	}
 	r, ok := read(text)
 	if !ok {
 		return Risk{true, "the check gave no clear answer"}, a, nil
-	}
-	if !r.High {
-		j.mu.Lock()
-		if len(j.known) >= mostKnown {
-			clear(j.known)
-		}
-		j.known[key] = true
-		j.mu.Unlock()
 	}
 	return r, a, nil
 }
@@ -98,7 +105,7 @@ func (j *Judge) ask(ctx context.Context, text string, a *Asked) (string, error) 
 	for {
 		if w.chat == nil {
 			var err error
-			if w.chat, w.model, err = j.open(system); err != nil {
+			if w.chat, w.model, err = j.open(j.rules); err != nil {
 				return "", err
 			}
 		}
@@ -139,7 +146,7 @@ func (j *Judge) Warm(want int) {
 	}
 	j.opening++
 	j.mu.Unlock()
-	chat, model, err := j.open(system)
+	chat, model, err := j.open(j.rules)
 	j.mu.Lock()
 	j.opening--
 	keep := err == nil && !j.shut

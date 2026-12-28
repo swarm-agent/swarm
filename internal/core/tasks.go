@@ -296,6 +296,10 @@ func (t *Tx) tell(s sessionRow) error {
 				return err
 			} else if len(asks) > 0 { // that question was told, and its answer lets the task go on
 				how, wake = "done what it can until its question is answered, and goes on then", false
+			} else if waits, err := t.awaitsBrowser(&s); err != nil {
+				return err
+			} else if waits { // the chat can have to tell the person to open Chrome
+				how = "done what it can until the person answers, in their Chrome, whether it may be used, and goes on by itself then"
 			}
 		}
 	case wire.Failed:
@@ -362,7 +366,7 @@ func (c *Core) Report(ctx context.Context, id string) (text string, err error) {
 
 // about gathers what an agent has to know about its project and environment.
 func (c *Core) about(ctx context.Context, s sessionRow) (Job, error) {
-	j := Job{Session: s.ID, Title: s.Title, Repo: s.Repo, Base: s.base, Into: s.Into, Files: c.Shelf(s.ID)}
+	j := Job{Session: s.ID, Title: s.Title, Repo: s.Repo, Base: s.base, Into: s.Into, Files: c.Shelf(s.ID), Browser: c.Browser(s.ID)}
 	if s.Project != "" {
 		all, err := c.Projects(ctx)
 		if err != nil {
@@ -499,7 +503,7 @@ func (c *Core) StopTask(ctx context.Context, chat, task string) (wire.Session, e
 			return s, err
 		}
 	}
-	if err := errors.Join(c.stop(ctx, task, errDropped, nil), c.takeBack(ctx, nil, "asker=?", task)); err != nil {
+	if err := errors.Join(c.stop(ctx, task, errDropped, nil), c.takeBack(ctx, nil, "asker=?", task), c.leavesBrowser(ctx, task)); err != nil {
 		return s, err
 	}
 	return c.Session(ctx, task)

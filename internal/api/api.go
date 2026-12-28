@@ -218,6 +218,7 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	afar(c, on)
 	designs(c, on)
 	files(c, m, on)
+	browser(c, m, on)
 	on("GET /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) { return deliver.Get(r.Context(), r.PathValue("ref")) })
 	on("PATCH /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) {
 		var in wire.DeliveryChange
@@ -251,6 +252,11 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 			far.ServeHTTP(w, r)
 			return
 		}
+		// The person's Chrome is reached by tools alone, so a command cannot even look who is connected.
+		if strings.HasPrefix(r.URL.Path+"/", "/v1/browser/") && byAgent(r.Context()) {
+			reply(w, nil, core.Refuse("%s, not a command of an agent", whose(r)))
+			return
+		}
 		// Agents have tools for what they do. Their commands can look, and nothing else.
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && byAgent(r.Context()) {
 			reply(w, nil, core.Refuse("%s, not a command of an agent", whose(r)))
@@ -275,6 +281,8 @@ func whose(r *http.Request) string {
 			return "only the person allows a risky command"
 		case strings.HasSuffix(rest, "/give_back"):
 			return "only the person gives a thread back to the companion"
+		case strings.HasSuffix(rest, "/browser/end"):
+			return ownBrowser
 		case strings.HasSuffix(rest, "/model"):
 			return "only the person changes the model of a session"
 		}
@@ -286,6 +294,8 @@ func whose(r *http.Request) string {
 		return "only the companion does this"
 	case "afar":
 		return "only the companion of another computer does this"
+	case "browser":
+		return ownBrowser
 	case "goals":
 		return ownGoals
 	case "questions":

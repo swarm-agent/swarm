@@ -423,6 +423,10 @@ create table writing(
 `, `
 -- Finds the files of one chat, among all versions there are.
 create index versions_by on versions(by) where by<>'';
+`, `
+-- What a chat, or a task without one, has to do with the person's Chrome, as JSON: see browser.go.
+alter table sessions add column browser text not null default '';
+create index sessions_browser on sessions(id) where browser <> '';
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

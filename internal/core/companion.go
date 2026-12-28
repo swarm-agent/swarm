@@ -358,7 +358,7 @@ func (c *Core) StopThread(ctx context.Context, id string) (wire.Session, error) 
 func (c *Core) stopThread(ctx context.Context, id string, may func(*Tx) error) (wire.Session, error) {
 	_, err := c.stopEach(ctx, " and (id=? or chat=?)", []any{wire.Running, id, id}, errLed, may)
 	if err == nil {
-		err = c.takeBack(ctx, may, "thread=?", id)
+		err = errors.Join(c.takeBack(ctx, may, "thread=?", id), c.noBrowser(ctx, may, endedStopped, "id=?", id))
 	}
 	if err != nil {
 		return wire.Session{}, err
@@ -569,6 +569,7 @@ func (t *Tx) counts() (n wire.Counts, err error) {
 	}
 	err = t.row(`select count(distinct k) filter(where waits), count(distinct k) filter(where waits or id<>?1) from (
 		select id, case when chat in ('',?1) then id else chat end k, case when asks='' then 0 else asks->>'answer' is null end waits from sessions where status='running'
+		union all select id, id, 1 from sessions where browser<>'' and browser->>'state' in ('asked','waits')
 		union all select asker, case thread when ?1 then asker else thread end, 1 from questions where ended=0 and holder='person' and data->>'offer' is null)`, id).Scan(&n.Waits, &n.Working)
 	n.Working -= n.Waits
 	return n, err

@@ -48,18 +48,20 @@ type Session struct {
 	Lead        *Lead  `json:"lead,omitempty"`       // of a chat: what the companion has to do with it, if anything
 	Status      string `json:"status"`
 	Error       string `json:"error,omitempty"`
-	Rests       int64  `json:"rests,omitempty"`    // until when a running agent waits, because the plan is used up or the service is too busy; error says why
-	Tries       bool   `json:"tries,omitempty"`    // with Rests: nobody said when there is room again, so Swarm only tries it then
-	Asks        *Ask   `json:"asks,omitempty"`     // a command that a running agent waits with until the person allows it
-	Messages    int    `json:"messages"`           // number of the newest message
-	Steps       int    `json:"steps"`              // finished steps
-	Cost        int64  `json:"cost_nanos"`         // list price of its steps so far, in billionths of a dollar; of a chat without its tasks
-	Unpriced    int    `json:"unpriced,omitempty"` // steps that are missing in it, because their price is not known
-	Since       int64  `json:"since"`              // when it came into its status
-	Spent       Spent  `json:"spent"`              // where its time went while it was running, in every turn
-	Minutes     int    `json:"minutes,omitempty"`  // of a task, or a chat that the companion began: who began it is told when it works for longer
-	Late        bool   `json:"late,omitempty"`     // that was done
-	News        int    `json:"news,omitempty"`     // of the companion: the number of its last message that is for the person
+	Rests       int64  `json:"rests,omitempty"` // until when a running agent waits, because the plan is used up or the service is too busy; error says why
+	Tries       bool   `json:"tries,omitempty"` // with Rests: nobody said when there is room again, so Swarm only tries it then
+	Asks        *Ask   `json:"asks,omitempty"`  // a command that a running agent waits with until the person allows it
+	// Browser is there while a chat, or a task without one, asks for the person's Chrome or has it: also for its tasks.
+	Browser  *Browsing `json:"browser,omitempty"`
+	Messages int       `json:"messages"`           // number of the newest message
+	Steps    int       `json:"steps"`              // finished steps
+	Cost     int64     `json:"cost_nanos"`         // list price of its steps so far, in billionths of a dollar; of a chat without its tasks
+	Unpriced int       `json:"unpriced,omitempty"` // steps that are missing in it, because their price is not known
+	Since    int64     `json:"since"`              // when it came into its status
+	Spent    Spent     `json:"spent"`              // where its time went while it was running, in every turn
+	Minutes  int       `json:"minutes,omitempty"`  // of a task, or a chat that the companion began: who began it is told when it works for longer
+	Late     bool      `json:"late,omitempty"`     // that was done
+	News     int       `json:"news,omitempty"`     // of the companion: the number of its last message that is for the person
 	// Context is how full its model is. It is missing while nothing of that is known, also right after a change of the model.
 	Context *Context `json:"context,omitempty"`
 	Created int64    `json:"created"` // milliseconds since 1970, like every time here

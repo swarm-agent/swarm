@@ -564,7 +564,9 @@ func (c *Core) endStep(l *Live, m wire.Message, reply provider.Reply, full wire.
 			if s.Status == wire.Idle && !talks(s.Kind) {
 				if waits, err := t.awaits(s.ID); err != nil {
 					return err
-				} else if waits {
+				} else if browser, err := t.awaitsBrowser(s); err != nil {
+					return err
+				} else if waits || browser {
 					s.Unfinished = true
 				}
 			}

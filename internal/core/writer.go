@@ -34,6 +34,7 @@ type Tx struct {
 	bonds     *bonds         // the same, see joined.go
 	learned   string         // the same: all that learn.go keeps, or empty if it did not change
 	last      int64          // the newest message
+	chrome    []forChrome    // what Chromes hear once this is saved; see browser.go
 	now       int64
 }
 
@@ -244,6 +245,9 @@ func (c *Core) writer() {
 				c.hub.publish(tx.evs, ended)
 			}
 			c.interrupt(tx.evs)
+			for _, f := range tx.chrome {
+				c.chromes.tell(f)
+			}
 			if tx.freed {
 				c.nowFree()
 			}
@@ -288,9 +292,9 @@ func (t *Tx) commit(batch []*op, was wire.Counts) (counts wire.Counts, err error
 		if _, err = t.exec("savepoint one"); err != nil {
 			return
 		}
-		mark, wakes, tellings, set, goals, questions, designs, bonds, learned := len(t.evs), len(t.wake), len(t.tellings), len(t.set), len(t.goals), len(t.questions), t.designs, t.bonds, t.learned
+		mark, wakes, tellings, set, goals, questions, designs, bonds, learned, chrome := len(t.evs), len(t.wake), len(t.tellings), len(t.set), len(t.goals), len(t.questions), t.designs, t.bonds, t.learned, len(t.chrome)
 		if o.err = o.do(t); o.err != nil {
-			t.evs, t.wake, t.tellings, t.set, t.goals, t.questions, t.designs, t.bonds, t.learned = t.evs[:mark], t.wake[:wakes], t.tellings[:tellings], t.set[:set], t.goals[:goals], t.questions[:questions], designs, bonds, learned
+			t.evs, t.wake, t.tellings, t.set, t.goals, t.questions, t.designs, t.bonds, t.learned, t.chrome = t.evs[:mark], t.wake[:wakes], t.tellings[:tellings], t.set[:set], t.goals[:goals], t.questions[:questions], designs, bonds, learned, t.chrome[:chrome]
 			if _, err = t.exec("rollback to one"); err != nil {
 				return
 			}

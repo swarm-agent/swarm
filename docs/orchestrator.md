@@ -31,6 +31,7 @@ wants remembered. Nothing else is saved from one chat to the next. What [the com
 | Environments | read, add, change, remove |
 | Tasks | start, list, read, message, stop, take over from another chat, bring in work that stayed out |
 | Questions | ask, answer one of a task with what the person said, pass it on, take one back, offer two next steps |
+| The person's Chrome | ask for it, work there once they allow it, say that it is done: see [chrome.md](chrome.md) |
 | Later | set, list, run and remove automations |
 | Memory | remember and forget something about the person |
 | The computer | find Git folders, read and search files, look at a PNG or JPEG, write and change files in [the folder for them](files.md) |

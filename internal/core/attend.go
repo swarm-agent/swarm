@@ -453,6 +453,9 @@ func (t *Tx) noted(companion string, th sessionRow, what string, onGoal bool) (t
 		for _, q := range asks {
 			text += fmt.Sprintf(" The question %s is still open, and the %s has it now: %q", q.ID, q.With, q.Text)
 		}
+		if th.browse.waits() {
+			text += fmt.Sprintf(" It asked the person for their Chrome, and waits for their answer there: %q", th.browse.Why)
+		}
 	}
 	said := " It said last:\n" + Quote(middle(last, mostLast))
 	if theirs != "" {
@@ -680,6 +683,9 @@ func threadLine(th sessionRow, busy []sessionRow, cost, unpriced int64) (still, 
 		case s.Rests > 0:
 			still += fmt.Sprintf("; %q waits until %s, because: %q", s.Title, time.UnixMilli(s.Rests).Format("Monday 15:04"), middle(s.Error, 200))
 		}
+	}
+	if th.browse.waits() {
+		still += fmt.Sprintf("; it asks the person for something in their Chrome, where only they answer: %q", th.browse.Why)
 	}
 	if len(busy) > 0 && th.halted > 0 {
 		still += "; the person stopped it, and this still goes on"

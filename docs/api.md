@@ -31,6 +31,8 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/pictures/{id}` | a picture that a tool answered with, as `image/png` and not as JSON; see [Tools](#tools). It never changes, so a client can keep it. 404 if it is not there any more |
 | `POST /v1/sessions/{id}/messages` `{key, text, spoken, goes_on, cut_at}` | sends a message and starts the agent. A busy agent sees it at its next step. If it had ended, it gets its copy back with all its work. The last three are for a chat; see [Messages that are spoken](#messages-that-are-spoken) |
 | `POST /v1/sessions/{id}/stop` | stops the agent and what it runs, and keeps its text and work so far |
+| `POST /v1/sessions/{id}/browser/end` | the person ends the use of their Chrome, or takes the request for it away, and gets the session; see [The person's Chrome](#the-persons-chrome) |
+| `GET /v1/browser`, `POST /v1/browser/work`, `POST /v1/browser/said` | the person's Chromes that are connected, and how one connects; see [The person's Chrome](#the-persons-chrome) |
 | `POST /v1/sessions/{id}/give_back` | gives a thread that the person took over back to the companion, and returns the session; see "Whose a thread is" in [The companion](#the-companion). Refused for commands of agents |
 | `POST /v1/stop` `{chat}` | stops a chat with all of its tasks, or without `chat` everything that works, and says how many it `stopped`. Without `chat` the automations are paused too, if there are any, until the setting `automations` is `{"paused": false}`. Finished work that only waits to go in still does |
 | `POST /v1/sessions/{id}/answer` `{call, allow}` | the person's answer to the risky command that the session waits with; `call` is from its `asks`. Refused for commands of agents, and so is a change of the setting `permissions` |
@@ -261,6 +263,7 @@ Each `data` line is one update. Apply `text` first, then `events`.
     model), `commands` (and other tools) and `waiting` (for the person, the plan, a command that has not begun, its work to go
     in, or Swarm to be there again). Together they are its whole time. An event counts up to that event, an answer to a request up
     to now. What was before Swarm counted this is missing.
+    `browser` says that it asks for the person's Chrome or has it: see [The person's Chrome](#the-persons-chrome).
     `context` is [how full its model is](#how-full-the-model-is).
   - `message`: a finished message without its text. If your live copy has the
     same `step` and `try` and as many bytes as `text_bytes` and `think_bytes`,
@@ -646,6 +649,26 @@ counts only these files. Each file is as it is now, whoever changed it last, and
 - **A task can go to another chat.** If a `session` event has another `chat` for a task than before, and one of the two is this one, load the list again.
 - A task of the companion counts as the companion's, but a thread that it began does not: ask for that by its own ID.
 - An older Swarm does not know `session` and `path` and answers with all files: there no file has `its`. So with `session` leave out files without it, and with `path` look at the path.
+
+## The person's Chrome
+
+A thread can ask for the person's own Chrome: [chrome.md](chrome.md) says how that works. A session of the kind `chat`, or a task without a chat, then has `browser`. A task of a chat never has it: look at its chat.
+
+    "browser": {"state": "asked", "why": "look up the order on shop.example", "since": 1798451885179, "browser": "Chrome", "doing": "reads shop.example"}
+
+- `state` is `asked` until the person has answered, `on` when they allowed it, and `waits` while a step waits for their OK. They answer both in Chrome, never here. `asked` and `waits` count in `waits` of the [counts](#the-companion), also if nothing in the thread works.
+- `since` is since when it is in that state. `browser` is the name of the Chrome, once there is one. `doing` is the last thing done there, with at most the site.
+- It is missing if there is nothing. Each change is an event `session`.
+- `GET /v1/browser` gives `{"connected": [{"browser", "name", "since"}]}`. If that is empty, nobody sees a request that is `asked`: say that Chrome has to be opened, or the plugin added. The request comes up as soon as one is connected.
+
+The other two are for the plugin's helper:
+
+| Request | What it does |
+| --- | --- |
+| `POST /v1/browser/work` `{browser, name, version}` | connects a Chrome. The answer stays open, one JSON a line: `ask`, `over`, `step`, `cancel`, or `{}` every 10 seconds. The open requests come first. A second connection with the same `browser` ends the first |
+| `POST /v1/browser/said` `{browser, …}` | with one of `answer`, `ended`, `has`, `waits` and `did`. Refused with 400 if that Chrome is not connected, or if nobody asks any more. No step goes to a Chrome before it said `has` |
+
+`wire/browser.go` has all their fields. All of this is refused for commands of agents and for the companion of another computer, also `GET`.
 
 ## Automations
 
