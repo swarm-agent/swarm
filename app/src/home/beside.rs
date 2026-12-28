@@ -4,17 +4,18 @@
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, Entity, FocusHandle, FontWeight, ObjectFit, RenderImage, SharedString, Stateful, Window, div, img, px};
+use gpui::{AnyElement, Context, Div, Entity, FocusHandle, Focusable, FontWeight, ObjectFit, RenderImage, SharedString, Stateful, Window, div, img, px};
 
 use super::Page;
 use super::files::much;
 use super::parts::{Tip, heading};
 use super::sides::Side;
 use crate::app::App;
-use crate::beside::{Beside, What};
+use crate::beside::{Beside, Paper, What};
 use crate::computers::key;
 use crate::files::{File, Version};
 use crate::kit::*;
+use crate::page::{self, Colors};
 use crate::reading::Reading;
 use crate::state::Swarm;
 use crate::world::since;
@@ -40,13 +41,15 @@ pub struct Reader {
     focus: FocusHandle,
     /// The picture that the window keeps.
     picture: Option<Arc<RenderImage>>,
+    /// The web page that is in sight, and what it is drawn from. Its Chrome ends with it.
+    pub page: Option<(Paper, Entity<page::Page>)>,
     all: bool,
     versions: bool,
 }
 
 impl Reader {
     pub fn new(focus: FocusHandle) -> Reader {
-        Reader { shown: false, folded: false, tight: false, window: 0., of: Default::default(), reading: Reading::of_file(), focus, picture: None, all: false, versions: false }
+        Reader { shown: false, folded: false, tight: false, window: 0., of: Default::default(), reading: Reading::of_file(), focus, picture: None, page: None, all: false, versions: false }
     }
 }
 
@@ -58,7 +61,9 @@ impl App {
         let folded = b.is_some_and(|b| b.folded);
         let of = b.map(|b| (key(&self.swarm, &b.file.id), b.old.as_ref().map(|v| v.n)));
         let picture = b.and_then(|b| if let What::Picture(p) = &b.what { Some(p.image.clone()) } else { None });
+        let paper = b.filter(|b| !b.folded).and_then(|b| if let What::Page(p) = &b.what { Some(p.clone()) } else { None });
         let r = &mut self.reader;
+        let other = of.as_ref().is_some_and(|of| r.of != *of);
         (r.shown, r.folded, r.window) = (shown, folded, window.viewport_size().width.into());
         if let Some(of) = of.filter(|of| r.of != *of) {
             r.versions &= r.of.0 == of.0;
@@ -70,13 +75,47 @@ impl App {
             cx.drop_image(old, Some(window));
         }
         self.reader.tight = shown && self.lacks_room();
+        self.keep_page(paper, other, window, cx);
+    }
+
+    /// Each version of each file gets a view of its own, so what is seen always belongs to what stands above it.
+    fn keep_page(&mut self, paper: Option<Paper>, other: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if (other || paper.is_none())
+            && let Some((_, old)) = self.reader.page.take()
+            && old.focus_handle(cx).is_focused(window)
+        {
+            // Without it no key of the app would work.
+            window.focus(&self.input.focus_handle(cx));
+        }
+        let Some(paper) = paper else { return };
+        let t = self.theme;
+        let colors = Colors { ground: t.panel, text: t.text, faint: t.muted, card: t.card, line: t.strong, hover: t.pick };
+        match &mut self.reader.page {
+            Some((was, page)) => page.update(cx, |p, cx| {
+                p.on(colors, cx);
+                if !was.is(&paper) {
+                    p.show(paper.site(), cx);
+                    *was = paper;
+                }
+            }),
+            none => {
+                let site = paper.site();
+                *none = Some((paper, cx.new(|cx| page::Page::new(site, colors, window, cx))));
+            }
+        }
     }
 
     fn show_file(&mut self, f: &File, cx: &mut Context<Self>) {
         self.swarm.update(cx, |s, cx| s.show_beside(f, cx));
     }
 
-    /// Escape, or a click.
+    /// Escape. What a page has open on top goes first.
+    pub fn leave_file(&mut self, cx: &mut Context<Self>) {
+        if !self.reader.page.as_ref().is_some_and(|(_, page)| page.update(cx, |p, cx| p.escapes(cx))) {
+            self.close_file(cx);
+        }
+    }
+
     pub fn close_file(&mut self, cx: &mut Context<Self>) {
         self.swarm.update(cx, |s, cx| s.close_beside(cx));
         cx.notify();
@@ -187,7 +226,7 @@ impl App {
         }
         about.extend([v.who(), since(v.when())]);
         let (to, file, version) = (on.clone(), f.clone(), v.clone());
-        let is_page = matches!(b.what, What::Page);
+        let is_page = b.is_page();
         let open = (!v.deleted).then(|| {
             let label = if is_page { "Open in the browser" } else { "Open with a program" };
             chip(&t, "open-file", label).on_click(cx.listener(move |a, _, _, cx| a.open_file(&to, &file, &version, cx)))
@@ -199,13 +238,15 @@ impl App {
         }));
         let there = self.all.there(on, cx);
         let lost = !s.is_up();
+        let failed = b.trouble();
         let wrong = match () {
             _ if lost && matches!(b.what, What::Reading) => Some(format!("There is no answer from {there}, so this cannot be shown now.")),
             _ if lost => Some(format!("There is no answer from {there}. The file is shown as it was last.")),
-            _ if !b.failed.is_empty() => Some(format!("It could not be read: {}", b.failed)),
+            _ if !b.failed.is_empty() => Some(format!("It could not be read: {failed}")),
+            _ if !failed.is_empty() => Some(format!("Something beside the page could not be read: {failed}")),
             _ => None,
         };
-        let again = (!lost && !b.failed.is_empty()).then(|| row().child(chip(&t, "read-again", "Try again").on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.read_beside(false, cx))))));
+        let again = (!lost && !failed.is_empty()).then(|| row().child(chip(&t, "read-again", "Try again").on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.read_beside(false, cx))))));
         col()
             .size_full()
             .child(self.side_head(Side::Agents, head, cx))
@@ -237,6 +278,8 @@ impl App {
             true => format!("Old version {}. The file was deleted after it.", v.n),
             false => format!("Old version {} of {}. This is not the file as it is now.", v.n, now.n),
         };
+        let beside = matches!(&b.what, What::Page(p) if p.has_more());
+        let text = if beside { text + " The files beside it that it uses are those of now." } else { text };
         row()
             .w(px(self.beside_wide()))
             .gap(px(10.))
@@ -292,7 +335,7 @@ impl App {
             What::Reading => return says(if empty { String::new() } else { "Reading it…".into() }).into_any_element(),
             What::TooLarge => return says(format!("With {} this is too large to be shown here. You can open it with a program.", much(v.size))).into_any_element(),
             What::Not(why) => return says(format!("{why} You can open it with a program.")).into_any_element(),
-            What::Page => return self.page_beside(b),
+            What::Page(_) => return self.page_beside(),
             What::Text(pieces) if pieces.is_empty() => return says("There is nothing in this file.".into()).into_any_element(),
             What::Text(pieces) => {
                 r.select.of(&self.reader.of.0, t);
@@ -322,11 +365,9 @@ impl App {
             .into_any_element()
     }
 
-    /// The one place for a view of web pages: this fills all below the head of the sidebar, and `b.version()` is what to show. What a
-    /// page needs from beside it is at `?path=`, see "Files" in docs/api.md. Until there is such a view, the button above opens the browser.
-    fn page_beside(&self, _: &Beside) -> AnyElement {
-        let t = self.theme;
-        col().flex_1().px(px(ROOM)).py(px(20.)).child(small_words(&t, "This is a web page. The app cannot show it here yet, but your browser can.").w(px(self.beside_wide())).text_size(px(14.)).text_color(t.muted)).into_any_element()
+    /// A web page fills all below the head.
+    fn page_beside(&self) -> AnyElement {
+        div().flex_1().min_h_0().w(px(self.width(Side::Agents) - 1.)).children(self.reader.page.as_ref().map(|(_, page)| page.clone())).into_any_element()
     }
 }
 

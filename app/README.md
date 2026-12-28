@@ -341,7 +341,12 @@ What was made in the open thread, task or conversation with the companion stands
 - **Width:** pull the edge, and fold the threads for more. The chat keeps at least 420. Where that leaves less than 420 for the file, the threads are folded away meanwhile; open them, and the file folds instead.
 - **What it shows:** pictures (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, SVG), Markdown laid out, and all other text as it is, which can be selected and copied. Of a picture that moves it is the first one. In Markdown, pictures are only links.
 - **What it does not show** it says, with a button for the program that the page Files would take: other kinds, Markdown over 150 KB, other text over 300 KB, an SVG over 3 MB and pictures over 40 MB. An SVG that needs other files or does not say its size is not drawn either.
-- **A web page** has a button for the browser. `page_beside` in `src/home/beside.rs` is the place for a view of it.
+- **A web page** is there [as it really looks](#a-web-page-in-the-window), and can be used. **Open in the browser** stays above it, also if this PC has no Chrome to draw it.
+  - It gets the files in its own folder and below, such as `style.css`, and no others. A page that is in no folder can so get all files. One over 40 MB counts as not there.
+  - When the page or a file that it asked for changes, all of that is read first and then drawn anew, and it stays where it was scrolled to. What was typed into it is gone then. If the new state does not arrive, the old one stays, and a line says so.
+  - With an older version, what it uses from beside it is as it is now, and the frame above says that.
+  - Escape closes a list or a question of the page first, and then the file. The other keys of the app, such as Ctrl B, never reach the page.
+  - Its Chrome runs only while the page is in sight: it ends when the file is closed or folded away, and with another version, file, thread or page of the app.
 - **Versions** are a click away, with when and who as on the page Files. An older one has a frame above it that says so, and leads back to the file as it is now.
 - **When the file changes** the new state comes by itself, and the text that you read stays in place: `src/document.rs` names each piece by what is in it. A deleted file says so, and offers the version before.
 - **On a server** it is the same. If one does not answer, a line says so and what was read stays. A Swarm too old for this is named in place of the list.
@@ -720,7 +725,7 @@ What is still wrong:
 
 ## A web page in the window
 
-`src/page` shows a web page as it really looks, in any part of the window. Nothing in the app uses it yet; `examples/page` shows it:
+`src/page` shows a web page as it really looks, in any part of the window. The app has it [beside a chat](#files-beside-a-chat), where `Paper` in `src/beside.rs` gives it its files; `examples/page` shows it alone:
 
     cargo run --release --example page                      a page with a form, scripts and a style.css beside it
     cargo run --release --example page -- walls.html        a page that tries what it must not reach

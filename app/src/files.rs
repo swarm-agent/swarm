@@ -230,6 +230,18 @@ impl Api {
         self.call("GET", &format!("/files/{id}?before={before}&limit={SOME}"), None)
     }
 
+    /// The files with these paths as they are now. One that is not there is left out.
+    pub fn files_at(&self, paths: &[String]) -> Result<Vec<File>, String> {
+        let mut all = vec![];
+        for some in paths.chunks(SOME) {
+            let asked: String = some.iter().map(|p| format!("&path={}", p.bytes().map(|b| format!("%{b:02X}")).collect::<String>())).collect();
+            let got: List = self.call("GET", &format!("/files?limit={MOST}{asked}"), None)?;
+            // One that does not know paths gives all files.
+            all.extend(got.files.into_iter().filter(|f| some.contains(&f.path)));
+        }
+        Ok(all)
+    }
+
     /// The content of a version.
     pub fn content(&self, id: &str, v: &Version, to: &mut impl std::io::Write) -> Result<(), String> {
         if !good(id) {

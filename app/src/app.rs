@@ -438,6 +438,7 @@ impl App {
     fn again(&mut self, cx: &mut Context<Self>) {
         self.show_example(false, cx);
         self.inside = false;
+        self.reader.page = None;
         (self.keying, self.picking, self.more) = (None, None, false);
         self.reading = Reading::default();
         self.input.update(cx, |i, cx| i.set_text("", cx));
@@ -531,7 +532,7 @@ impl Render for App {
                 } else if a.page != Page::Thread {
                     a.show(Page::Thread, window, cx);
                 } else if a.reader.shown {
-                    a.close_file(cx);
+                    a.leave_file(cx);
                 }
             }))
             .bg(t.bg)

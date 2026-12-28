@@ -2,13 +2,15 @@
 //! beside it: what Swarm says of them, and what changes meanwhile. See "The files of a chat" in docs/api.md. home/beside.rs
 //! shows them, and files.rs has all files of a computer.
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use gpui::{Context, Image, ImageFormat, RenderImage};
 
 use crate::document::{Piece, pieces};
 use crate::files::{File, Its, List, Version, Versions};
 use crate::opening::{self, TEXT};
+use crate::page::Site;
 use crate::picture::{self, Picture};
 use crate::state::Swarm;
 use crate::swarm::Api;
@@ -19,6 +21,8 @@ const MOST_TEXT: u64 = 300_000;
 const MOST_MARKDOWN: u64 = 150_000;
 const MOST_DRAWING: u64 = 3_000_000;
 const MOST_PICTURE: u64 = 40_000_000;
+/// For a page and for each file beside it: all of them stay in memory while it is open.
+const MOST_PAGE: u64 = 40_000_000;
 
 /// The files of what is open.
 #[derive(Default)]
@@ -93,10 +97,121 @@ pub enum What {
     Reading,
     Text(Vec<Piece>),
     Picture(Picture),
-    Page,
+    Page(Paper),
     TooLarge,
     /// Why it is not shown.
     Not(String),
+}
+
+/// A web page in one state, with the files beside it that it asked for. What it has does not change: a new state is another one, so the
+/// page is only drawn anew once all of that is here.
+#[derive(Clone)]
+pub struct Paper {
+    api: Api,
+    id: String,
+    path: String,
+    /// By their paths in the folder of all files. None while one is on its way, and if it did not arrive.
+    files: Arc<Mutex<BTreeMap<String, Option<Sheet>>>>,
+    failed: Arc<Mutex<String>>,
+}
+
+/// A file as the page got it. Without a body it is not there, or too large.
+#[derive(Clone, Default)]
+struct Sheet {
+    hash: String,
+    body: Option<Arc<Vec<u8>>>,
+}
+
+impl Sheet {
+    fn read(api: &Api, f: Option<&File>) -> Result<Sheet, String> {
+        let Some(f) = f else { return Ok(Sheet::default()) };
+        let body = (f.now.size <= MOST_PAGE).then(|| {
+            let mut got = vec![];
+            api.content(&f.id, &f.now, &mut got).map(|()| Arc::new(got))
+        });
+        Ok(Sheet { hash: f.now.hash.clone(), body: body.transpose()? })
+    }
+}
+
+impl Paper {
+    /// Reads the page and what it used before, or gives nothing if all of that is the same. `old` is the older version to show.
+    fn read(api: Api, file: &File, old: Option<&Version>, was: Option<Paper>) -> Result<Option<Paper>, String> {
+        let had = was.as_ref().map(|w| lock(&w.files).clone()).unwrap_or_default();
+        let mut paths: Vec<String> = had.keys().filter(|p| **p != file.path).cloned().collect();
+        let mut files = BTreeMap::new();
+        match old {
+            Some(v) => {
+                let page = match had.get(&file.path) {
+                    Some(Some(page)) => page.clone(),
+                    _ => Sheet::read(&api, Some(&File { now: v.clone(), ..file.clone() }))?,
+                };
+                files.insert(file.path.clone(), Some(page));
+            }
+            None => paths.push(file.path.clone()),
+        }
+        let now = if paths.is_empty() { vec![] } else { api.files_at(&paths)? };
+        let mut same = was.is_some();
+        for path in paths {
+            let f = now.iter().find(|f| f.path == path);
+            let sheet = match had.get(&path) {
+                Some(Some(s)) if s.hash == f.map_or("", |f| &f.now.hash) => s.clone(),
+                _ => {
+                    same = false;
+                    Sheet::read(&api, f)?
+                }
+            };
+            files.insert(path, Some(sheet));
+        }
+        if files.get(&file.path).is_none_or(|p| p.as_ref().is_none_or(|p| p.body.is_none())) {
+            return Err("The page is not there now, or it is too large.".into());
+        }
+        Ok((!same).then(|| Paper { api, id: file.id.clone(), path: file.path.clone(), files: Arc::new(Mutex::new(files)), failed: Default::default() }))
+    }
+
+    /// For the view. It gets what lies in the folder of the page or below, and nothing else.
+    pub fn site(&self) -> Site {
+        let (folder, name) = self.path.rsplit_once('/').map_or((String::new(), self.path.as_str()), |(f, n)| (format!("{f}/"), n));
+        let (id, start, paper) = (self.id.clone(), name.to_string(), self.clone());
+        Site { id, start, files: Arc::new(move |path| paper.give(format!("{folder}{path}"))) }
+    }
+
+    fn give(&self, path: String) -> Result<Option<Vec<u8>>, String> {
+        // From now on a change of it counts.
+        let had = lock(&self.files).entry(path.clone()).or_default().clone();
+        let sheet = match had {
+            Some(sheet) => sheet,
+            None => {
+                let got = self.api.files_at(std::slice::from_ref(&path)).and_then(|l| Sheet::read(&self.api, l.first()));
+                let sheet = got.inspect_err(|why| *lock(&self.failed) = why.clone())?;
+                lock(&self.files).insert(path, Some(sheet.clone()));
+                sheet
+            }
+        };
+        Ok(sheet.body.map(|b| b.to_vec()))
+    }
+
+    /// The page asked for this file, and got another state of it.
+    fn misses(&self, f: &File) -> bool {
+        lock(&self.files).get(&f.path).is_some_and(|s| s.as_ref().is_none_or(|s| s.hash != f.now.hash))
+    }
+
+    /// It has something from beside it.
+    pub fn has_more(&self) -> bool {
+        lock(&self.files).iter().any(|(path, s)| *path != self.path && s.as_ref().is_some_and(|s| s.body.is_some()))
+    }
+
+    /// Why something beside it did not arrive.
+    pub fn failed(&self) -> String {
+        lock(&self.failed).clone()
+    }
+
+    pub fn is(&self, other: &Paper) -> bool {
+        Arc::ptr_eq(&self.files, &other.files)
+    }
+}
+
+fn lock<T>(of: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The file that is shown.
@@ -122,6 +237,18 @@ pub struct Beside {
 impl Beside {
     pub fn version(&self) -> &Version {
         self.old.as_ref().unwrap_or(&self.file.now)
+    }
+
+    pub fn is_page(&self) -> bool {
+        kind(&self.file.path) == Kind::Page
+    }
+
+    /// Why the content, or something that a page needs beside it, is not there or not the newest.
+    pub fn trouble(&self) -> String {
+        match &self.what {
+            What::Page(p) if self.failed.is_empty() => p.failed(),
+            _ => self.failed.clone(),
+        }
     }
 }
 
@@ -158,7 +285,8 @@ impl Swarm {
         self.read_made(cx);
         if let Some(b) = &mut self.beside {
             b.loading = false;
-            if !b.failed.is_empty() || matches!(b.what, What::Reading) {
+            // What lies beside a page can have changed meanwhile.
+            if !b.failed.is_empty() || matches!(b.what, What::Reading | What::Page(_)) {
                 self.read_beside(false, cx);
             }
             self.versions_beside(false, cx);
@@ -221,6 +349,8 @@ impl Swarm {
         if self.beside.as_ref().is_some_and(|b| b.file.id == x.id) {
             self.beside_is(x.clone(), cx);
             self.versions_beside(false, cx);
+        } else if self.beside.as_ref().is_some_and(|b| matches!(&b.what, What::Page(p) if p.misses(x))) {
+            self.read_beside(false, cx);
         }
     }
 
@@ -304,7 +434,7 @@ impl Swarm {
         let (v, kind) = (b.version().clone(), kind(&b.file.path));
         let at_once = match kind {
             _ if v.deleted => Some(What::Reading),
-            Kind::Page => Some(What::Page),
+            Kind::Page => (v.size > MOST_PAGE).then_some(What::TooLarge),
             Kind::Other => Some(What::Not("This kind of file cannot be shown here.".into())),
             Kind::Picture => (v.size > MOST_PICTURE).then_some(What::TooLarge),
             Kind::Drawing => (v.size > MOST_DRAWING).then_some(What::TooLarge),
@@ -320,11 +450,18 @@ impl Swarm {
         b.loading = true;
         let (nth, id, svg) = (b.asked, b.file.id.clone(), cx.svg_renderer());
         let draw = move |bytes| Image::from_bytes(ImageFormat::Svg, bytes).to_image_data(svg).map_err(|e| e.to_string());
-        self.asked(cx, move |api| see(&api, &id, &v, kind, draw), move |s, got, cx| {
+        let (file, old) = (b.file.clone(), b.old.clone());
+        let was = if let What::Page(p) = &b.what { Some(p.clone()) } else { None };
+        let ask = move |api: Api| match kind {
+            Kind::Page => Ok(Paper::read(api, &file, old.as_ref(), was)?.map(What::Page)),
+            _ => see(&api, &id, &v, kind, draw).map(Some),
+        };
+        self.asked(cx, ask, move |s, got, cx| {
             let Some(b) = s.beside.as_mut().filter(|b| b.asked == nth) else { return };
             b.loading = false;
             match got {
-                Ok(what) => b.what = what,
+                Ok(Some(what)) => b.what = what,
+                Ok(None) => {}
                 Err(why) => b.failed = why,
             }
             if b.again {

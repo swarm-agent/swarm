@@ -37,7 +37,7 @@ pub struct Site {
 }
 
 /// For what the app itself says and shows here.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Colors {
     pub ground: Hsla,
     pub text: Hsla,
@@ -195,8 +195,17 @@ impl Page {
 
     /// The theme is another one.
     pub fn on(&mut self, colors: Colors, cx: &mut Context<Self>) {
-        self.colors = colors;
-        cx.notify();
+        if self.colors != colors {
+            self.colors = colors;
+            cx.notify();
+        }
+    }
+
+    /// Escape closes a list or a question of the page, if there is one. The app can have a use of its own for that key, so it asks here first.
+    pub fn escapes(&mut self, cx: &mut Context<Self>) -> bool {
+        let had = self.list.take().is_some() || self.asked.is_some();
+        self.answer(false, cx);
+        had
     }
 
     /// Begins with a new Chrome, as soon as this is painted.
