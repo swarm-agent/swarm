@@ -417,7 +417,7 @@ after a "hmm", a cough, a noise or nothing. Who hears words here does not mind w
 | their room: steady noise | - | - | - | - | 0 of 24 (0) | - | 0 of 24 |
 | their room: six in one talk | 46 of 48 | 0 | 2 | 31 | - | 0 of 48 (0) | 0 of 8 |
 | their room: an answer that begins with "One." | - | - | - | - | 0 of 16 (0) | - | 0 of 16 |
-| their room: two short words, in the first second | 24 of 24 | 0 | 0 | 21 | - | - | 1 of 24 |
+| their room: two short words, in the first second | 24 of 24 | 0 | 0 | 19 | - | - | 0 of 24 |
 | their room: two short words, later | 108 of 120 | 0 | 12 | 84 | - | - | 0 of 120 |
 | their room: a soft "okay", -42 to -45 | 108 of 144 | 6 | 30 | 88 | - | - | 0 of 144 |
 
@@ -430,7 +430,7 @@ after a "hmm", a cough, a noise or nothing. Who hears words here does not mind w
 | their room: "yes", "okay", -38 | 96 | 96 | 96 | 0.12 (0.22) |
 | their room: "stop", -45 | 48 | 48 | 48 | 0.15 (0.42) |
 | their room: six in one talk | 14 | 48 | 14 | 0.15 (0.35) |
-| their room: two short words, in the first second | 21 | 24 | 19 | 0.21 (0.88) |
+| their room: two short words, in the first second | 19 | 24 | 17 | 0.21 (0.88) |
 | their room: two short words, later | 84 | 120 | 74 | 0.15 (0.83) |
 | their room: a soft "okay", -42 to -45 | 88 | 144 | 88 | 0.25 (0.35) |
 
@@ -513,7 +513,8 @@ The companion has a body that moves. The app only shows Pip so far; there are el
 
 `examples/over/leaves.rs` has the person press Escape at six places in an answer, or leave voice mode with it and open it again 0.2 or 0.4 seconds later, and speak 0.5, 1 or 1.5 seconds after Escape, while Swarm's last words are still on their way to the microphone.
 Or they open voice mode while an answer comes, and speak from 0.7 seconds before its first sound to 1.2 after it: a sentence or a single word, a breath of 0.8 seconds, and another sentence. The room is "their room", with the echo 0.78 or 0.985 seconds late. "Both in silence" is the same words without any answer.
-In the last two lines Escape comes 1.5 to 2.7 seconds into the first answer since voice mode is on, with an echo of -34 and a person of -23, and words are known 0.5 to 1.5 seconds after their sound. In the last one Swarm's words of the second before Escape are heard as others.
+In the two lines after that Escape comes 1.5 to 2.7 seconds into the first answer since voice mode is on, with an echo of -34 and a person of -23, and words are known 0.5 to 1.5 seconds after their sound. In the second of them Swarm's words of the second before Escape are heard as others.
+In the last line the person goes on, and their first word is known 0.01 or 0.03 seconds after the first sound of the answer, before the app knows of that.
 
 | | as it was said | words of theirs missing | words of Swarm's beside theirs | only Swarm's words |
 | --- | --- | --- | --- | --- |
@@ -522,22 +523,27 @@ In the last two lines Escape comes 1.5 to 2.7 seconds into the first answer sinc
 | Escape, and nobody speaks | 12 of 12 | 0 | 0 | 0 |
 | left and opened again | 34 of 36 | 2 | 0 | 0 |
 | left and opened again, and nobody speaks | 12 of 12 | 0 | 0 | 0 |
-| opened as an answer begins | 15 of 36 | 21 | 3 | 0 |
-| one word and the rest as an answer begins | 18 of 36 | 14 | 4 | 0 |
+| opened as an answer begins | 28 of 36 | 6 | 2 | 0 |
+| one word and the rest as an answer begins | 31 of 36 | 1 | 4 | 0 |
 | Escape in a new voice mode | 33 of 36 | 3 | 0 | 0 |
 | both in silence | 72 of 72 | 0 | 0 | 0 |
 | Escape in the first answer, late words | 86 of 90 | 4 | 0 | 0 |
 | the same, and some are heard wrongly | 86 of 90 | 4 | 0 | 0 |
+| their first word is known with the first sound | 24 of 28 | 0 | 4 | 0 |
 
 - Who hears does not say when a word was said, and can write it otherwise than Swarm said it: "life" for "files". So after Swarm fell silent, only what is louder than its echo goes to them until that has gone by. That is so if the person is louder than the echo, or if nobody knows yet how loud they are.
 - After Escape Swarm's words can only come before the person's: from the first one on that is theirs, all are.
 - Whoever leaves voice mode and opens it again finds the same room: the app keeps what `ears.rs` knows and what Swarm said last, in memory only. It takes the default microphone and loudspeaker each time, and does not notice if these are others by then: it learns them anew as in a talk that goes on.
 - Before this 31 of 36 were as they were said after Escape, 15 of 36 and 2 of 12 after leaving, and 84 and 81 of 90 in the first answer.
+- The beginning of a word alone can seem to be like what is played, so the first time an echo counts only if both halves of a third of a second are like it. Before that the last step of AEC3 is not used: it takes the person's words away as long as it does not know the echo.
+- Until the echo is found, and after the person's words stopped Swarm, what begins after a pause waits for a third of a second. If it is like what was played it is Swarm's, and else all of it goes on.
+- A guess that was given to the person stays theirs when Swarm stops for it. Before, "three" was dropped and only "four" arrived.
+- Before this 15 of 36 were as they were said as an answer begins, 18 of 36 with one word first, and 0 of 28 in the last line.
 
 What is still wrong:
 
 - One word at the beginning that Swarm also said lately is taken for Swarm's: "I" think, "is" there.
-- When an answer has just begun, some of the person's words are not heard, probably because the last step of AEC3 takes them before the echo is known, and some are heard and dropped.
+- When an answer has just begun, a word of Swarm's that sounds while the person speaks can still be in the message (6 of 72, and 4 of 28 in the last line), and a word of theirs can be missing (7 of 72): some are not heard, and some are taken for Swarm's.
 
 ## In a fresh copy
 

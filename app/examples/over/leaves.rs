@@ -1,5 +1,5 @@
 //! Somebody stops Swarm with Escape, or leaves voice mode and opens it again at once, and speaks while its last words are still on
-//! their way to the microphone. Or they open it while an answer comes, and speak as that begins. No message may have a word of
+//! their way to the microphone. Or they open it while an answer comes, and speak as that begins, or go on just then. No message may have a word of
 //! Swarm's, and none of theirs may be missing.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -22,6 +22,8 @@ const LATER: [f64; 2] = [0.5, 1.];
 const FIRST: [f64; 5] = [1.5, 1.8, 2.1, 2.4, 2.7];
 const AFTER: [f64; 3] = [0.5, 1., 1.5];
 const NEAR: (f64, f64) = (-34., -23.);
+/// Their first word is known so long after the first sound, before the app knows of that.
+const WITH: [f64; 2] = [0.01, 0.03];
 /// The answer ends before its first sound.
 const SILENT: Option<(f64, Option<f64>)> = Some((-HOLDS, None));
 
@@ -48,7 +50,7 @@ struct Line {
 
 pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip) {
     let (nothing, question) = (Clip { text: String::new(), sound: vec![0.; R], words: vec![] }, get("a00.flac", LOUD));
-    let names = ["Escape", "Escape, and nobody speaks", "left and opened again", "left and opened again, and nobody speaks", "opened as an answer begins", "one word and the rest as an answer begins", "Escape in a new voice mode", "both in silence", "Escape in the first answer, late words", "the same, and some are heard wrongly"];
+    let names = ["Escape", "Escape, and nobody speaks", "left and opened again", "left and opened again, and nobody speaks", "opened as an answer begins", "one word and the rest as an answer begins", "Escape in a new voice mode", "both in silence", "Escape in the first answer, late words", "the same, and some are heard wrongly", "their first word is known with the first sound"];
     let mut jobs: Vec<Job> = vec![];
     for late in LATE {
         for (a, at) in AT.iter().enumerate() {
@@ -91,6 +93,15 @@ pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip) {
             }
         }
     }
+    for late in LATE {
+        for n in 0..SAYS.len() {
+            for with in WITH {
+                let (one, later) = (get(SAYS[n], LOUD), late + LATER[n % 2]);
+                let at = with - later - one.words[0].2 as f64 / R as f64;
+                jobs.push(Job { line: 10, says: vec![(at, one)], stops: None, late, later, echo: ROOM.0, wrongly: false, n });
+            }
+        }
+    }
     if let Ok(only) = std::env::var("LINE") {
         jobs.retain(|j| names[j.line].contains(&only));
     }
@@ -102,7 +113,7 @@ pub fn all(swarm: &[Clip], get: &dyn Fn(&str, f64) -> Clip) {
                 while let Some((n, job)) = { let n = next.fetch_add(1, Ordering::Relaxed); jobs.get(n).map(|j| (n, j)) } {
                     let last = job.says.last().map_or(job.stops.map_or(0., |s| s.0), |s| s.0 + s.1.sound.len() as f64 / R as f64);
                     let over = job.says.iter().map(|(t, c)| (*t, Kind::Says, c)).collect();
-                    let talk = Talk { hello: if [4, 6, 8, 9].contains(&job.line) { &nothing } else { &question }, over, later: job.later, long: ANSWERS + last + 6., lines: 20, stops: job.stops, once: true, wrongly: job.wrongly };
+                    let talk = Talk { hello: if [4, 6, 8, 9, 10].contains(&job.line) { &nothing } else { &question }, over, later: job.later, long: ANSWERS + last + 6., lines: 20, stops: job.stops, once: true, wrongly: job.wrongly };
                     let f = run(&way(job.echo, job.late), &swarm[job.n % 8..], &[], &[], 900 + job.n as u64, Some(&talk));
                     found.lock().unwrap_or_else(PoisonError::into_inner).push((n, f));
                 }

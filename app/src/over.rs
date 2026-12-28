@@ -58,6 +58,8 @@ pub struct Over {
     raw: String,
     /// The person's words stopped it.
     stopped: bool,
+    /// The last guess has words that were given to the person already.
+    given: bool,
     /// What was heard and does not count is still in the next guess.
     past: String,
     /// The person speaks now, and the first of the words that are not final yet were heard before that.
@@ -185,7 +187,7 @@ impl Over {
     /// Swarm begins to speak, and the person spoke last at that time. `open`: more of their words can still come.
     pub fn begins(&mut self, voice: Option<Instant>, open: bool, now: Instant) {
         self.early = (open || voice.is_some_and(|v| now.saturating_duration_since(v) < EARLY)).then_some(now);
-        (self.since, self.sure, self.rest, self.late, self.theirs) = (None, String::new(), None, false, false);
+        (self.since, self.sure, self.rest, self.late, self.theirs, self.given) = (None, String::new(), None, false, false, false);
     }
 
     /// Somebody else makes the words from now on, so none of those before come again.
@@ -307,6 +309,10 @@ impl Over {
             // It was Swarm, or nothing that counts.
             self.past = std::mem::take(&mut self.raw);
             before = self.past.clone();
+            if std::mem::take(&mut self.given) {
+                // Its first sound came with their words, which stopped it, so what is still in the guess stays theirs.
+                self.rest = Some(Piece { own: String::new(), past: before.clone(), said: String::new(), all: String::new(), before: before.clone() });
+            }
         } else if !apart {
             let new = after(&self.raw, &self.past);
             self.past = join(&self.past, lead(&new, &part(&new, &said)));
@@ -351,9 +357,10 @@ impl Over {
         if last {
             self.late = false;
             self.tail.iter_mut().for_each(|t| t.before.clear());
-            (self.rest, self.past, self.raw) = (None, String::new(), String::new());
+            (self.rest, self.past, self.raw, self.given) = (None, String::new(), String::new(), false);
         } else {
-            self.raw = text.to_string();
+            // Without what is the person's, or that would count as Swarm's when it ends.
+            (self.raw, self.given) = (lead(text, &out).to_string(), !out.trim().is_empty());
         }
         out
     }

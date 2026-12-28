@@ -293,6 +293,8 @@ const ANSWERS: f64 = 6.;
 const NEXT: f64 = 1.5;
 /// Who hears needs at least this long, and this is too soft for them in a talk. The echo there is softer than in the five minutes.
 const LEAST: f64 = 0.1;
+/// The app knows so long after the first sound that there is one. Words until then are the person's.
+const TOLD: f64 = 0.05;
 fn faint() -> f64 {
     std::env::var("FAINT").ok().and_then(|l| l.parse().ok()).unwrap_or(-62.)
 }
@@ -444,6 +446,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
     let mut spoken: VecDeque<Heard> = VecDeque::new();
     let mut pause = if talk.is_some() { ANSWERS } else { 4. };
     let mut speaks = false;
+    let mut sounds: Option<f64> = None;
     // The microphone: what it heard, not yet there.
     let mut coming: VecDeque<(f64, Vec<i16>, usize)> = VecDeque::new();
     let (mut took, mut last, mut shift) = (0usize, 0f64, 0f64);
@@ -482,7 +485,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
             // The app waits for the person's turn, and sends what it has.
             message.goes(&said_by(&plan, t), &mut f);
             (reel, course, said, words) = begin(n);
-            (n, speaks) = (n + 1, true);
+            (n, speaks, sounds) = (n + 1, true, None);
             f.did.push((t, Did::Begins));
             over.begins(ears.voice(), false, when(t));
             // As the words of the question did.
@@ -515,6 +518,7 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
             f.took += begun.elapsed().as_secs_f64();
             // Time goes faster here than the clock, so this place is always now.
             course.wrote(reel.wrote(), reel.waits((HOLDS * VOICE as f64) as u64));
+            sounds = sounds.or(course.heard().map(|_| t));
             if reel.wrote() != was {
                 let place = tick * R / 100 + (HOLDS * R as f64) as usize;
                 for w in words.iter().filter(|w| w.from as u64 >= from && (w.from as u64) < from + ONE as u64) {
@@ -668,7 +672,20 @@ fn run(way: &Way, swarm: &[Clip], events: &[(Kind, Clip)], hello: &[(Kind, Clip)
             ends = None;
         }
         if news || last_words {
-            if speaks {
+            if speaks && talk.is_some() && sounds.is_none_or(|s| t < s + TOLD) {
+                // As `mode.rs` does it.
+                let own = over.rest(&known, last_words, ears.spoke(when(t)), ears.is_theirs(when(t)), when(t));
+                if !own.trim().is_empty() {
+                    if let Some(heard) = course.heard() {
+                        over.ends(tail(&said, heard), ears.is_theirs(when(t)), ears.late(), when(t));
+                        ears.stopped(when(t));
+                    }
+                    (speaks, pause) = (false, if more(t) { t + NEXT } else { f64::MAX });
+                    f.did.push((t, Did::Stopped));
+                }
+                message.theirs |= spoke;
+                message.hears(own, last_words);
+            } else if speaks {
                 let heard = course.heard().unwrap_or(0);
                 if let Some(own) = over.words(&known, last_words, &if ears.is_theirs(when(t)) { String::new() } else { over::about(&said, heard, over.is_quiet()) }, ears.whose(when(t)), ears.is_clearly(when(t)), when(t)) {
                     if std::env::var("SHOW").is_ok() {

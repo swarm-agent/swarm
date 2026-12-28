@@ -181,6 +181,7 @@ impl Mode {
 
     /// Swarm speaks no more, but a late microphone can still hear its last words.
     fn falls_silent(&mut self) {
+        let stopped = std::mem::take(&mut self.stopped);
         // The loudspeaker is told first, so nothing is played after this.
         let Some(heard) = self.mouth.take().and_then(|(mouth, _)| mouth.heard()) else { return };
         let end = word(&self.saying, heard);
@@ -189,7 +190,6 @@ impl Mode {
             let e = self.ears();
             (e.is_theirs(Instant::now()), e.late())
         };
-        let stopped = std::mem::take(&mut self.stopped);
         self.over.ends(&self.saying[from..end], theirs, later, Instant::now());
         if stopped { self.ears().stopped(Instant::now()) } else { self.ears().ends(Instant::now()) }
     }
@@ -200,7 +200,10 @@ impl Mode {
         // Before the first sound nobody hears Swarm, so all is still theirs.
         if self.turns.phase != Phase::Speaking || !self.sounds {
             let (spoke, all) = { let e = self.ears(); (e.spoke(now), e.is_theirs(now)) };
-            return Some(self.over.rest(text, last, spoke, all, now));
+            let own = self.over.rest(text, last, spoke, all, now);
+            // Its first sound can be on its way already.
+            self.stopped = self.turns.phase == Phase::Speaking && !own.trim().is_empty();
+            return Some(own);
         }
         let quiet = self.over.is_quiet();
         let (theirs, whose, clearly) = {
