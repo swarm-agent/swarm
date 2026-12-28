@@ -26,6 +26,7 @@ const (
 	mostSaid   = 1 << 20          // bytes of an answer
 	mostIssuer = 3                // of those that sign people in, so many are tried
 	mostScope  = 2000             // bytes
+	mostLink   = 8000             // bytes of an address; those with a signature are long
 )
 
 // way is how to sign in at one server.
@@ -256,7 +257,7 @@ func public(ip netip.Addr) bool {
 // safe reads an address that may be asked and opened.
 func (o *outside) safe(address string) (*url.URL, error) {
 	u, err := url.Parse(address)
-	if err != nil || u.Host == "" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || len(address) > mostLine ||
+	if err != nil || u.Host == "" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || len(address) > mostLink ||
 		strings.ContainsFunc(address, func(r rune) bool { return r <= ' ' || r > '~' }) {
 		return nil, errUnsafe
 	}
@@ -316,25 +317,13 @@ func (o *outside) send(ctx context.Context, address, kind string, b []byte, name
 	return res.StatusCode, b, nil
 }
 
-// ask looks at the address before, and at where its name leads to while it connects.
+// ask looks at the address before.
 func (o *outside) ask(r *http.Request) (*http.Response, []byte, error) {
-	u, err := o.safe(r.URL.String())
-	if err != nil {
+	if _, err := o.safe(r.URL.String()); err != nil {
 		return nil, nil, err
 	}
 	r.Header.Set("Accept", "application/json")
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.DisableKeepAlives = true
-	if by, _ := http.ProxyFromEnvironment(r); by == nil && !o.near && strings.ToLower(u.Hostname()) != o.own {
-		t.DialContext = (&net.Dialer{Timeout: askTime, Control: func(_, to string, _ syscall.RawConn) error {
-			if at, err := netip.ParseAddrPort(to); err != nil || !public(at.Addr()) {
-				return errUnsafe
-			}
-			return nil
-		}}).DialContext
-	}
-	c := &http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := c.Do(r)
+	res, err := o.client(r).Do(r)
 	if errors.Is(err, errUnsafe) {
 		return nil, nil, errUnsafe
 	}
@@ -347,4 +336,19 @@ func (o *outside) ask(r *http.Request) (*http.Response, []byte, error) {
 		return nil, nil, errAway
 	}
 	return res, b, nil
+}
+
+// client is for one request. It looks at where the name of the address leads to, and follows nothing.
+func (o *outside) client(r *http.Request) *http.Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DisableKeepAlives = true
+	if by, _ := http.ProxyFromEnvironment(r); by == nil && !o.near && strings.ToLower(r.URL.Hostname()) != o.own {
+		t.DialContext = (&net.Dialer{Timeout: askTime, Control: func(_, to string, _ syscall.RawConn) error {
+			if at, err := netip.ParseAddrPort(to); err != nil || !public(at.Addr()) {
+				return errUnsafe
+			}
+			return nil
+		}}).DialContext
+	}
+	return &http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }

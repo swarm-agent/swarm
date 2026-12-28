@@ -62,7 +62,8 @@ type bench struct {
 }
 
 func (d *Desk) Open(ctx context.Context, c *core.Core, chat wire.Session) (core.Bench, error) {
-	b := &bench{Desk: d, pc: d.pc, core: c, files: c.Shelf(chat.ID), chat: chat, can: all, use: mcp.NewUse(d.servers)}
+	shelf := c.Shelf(chat.ID)
+	b := &bench{Desk: d, pc: d.pc, core: c, files: shelf, chat: chat, can: all, use: mcp.NewUse(d.servers, shelf)}
 	if chat.Kind == wire.Companion {
 		b.can = append(companionTools[:len(companionTools):len(companionTools)], mcp.Offer[*bench](b.use, "When the person writes to you, Swarm tells you which there are.")...)
 	} else {
@@ -113,7 +114,7 @@ func (b *bench) Branch() string         { return "" }
 func (b *bench) System() string         { return b.system }
 func (b *bench) Tools() []provider.Tool { return tools.Offer(b.can) }
 
-// Judged is only needed for tools of MCP servers: the others change only what Swarm itself keeps, and files with all their versions.
+// Judged is only needed for tools of MCP servers and files from there: the others change only what Swarm itself keeps, and files with all their versions.
 func (b *bench) Judged(ctx context.Context, call provider.Call) (permit.Command, bool) {
 	if mcp.Calls(call) && (b.astray(ctx, call) != nil || b.borrowed(ctx, call) != nil) { // Run says why, and nobody is asked
 		b.use.Drop()

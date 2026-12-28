@@ -49,7 +49,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `internal/permit` | which commands run at once, and which wait for the person |
 | `internal/tools` | what an agent can do; one file for each tool |
 | `internal/provider` | the one way to an AI; one folder for each provider |
-| `internal/mcp` | the MCP servers that the person connected: keeps, starts and watches them, signs in at them, and calls their tools |
+| `internal/mcp` | the MCP servers that the person connected: keeps, starts and watches them, signs in at them, calls their tools, and saves files from them |
 | `internal/prices` | what every model costs, and the command that takes it from swarm-models |
 | `internal/computer` | how busy this computer is |
 | `internal/holder` | the connections to other computers and the list of them: in the daemon, and alone for an app where none runs |

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"maps"
@@ -39,6 +40,7 @@ const (
 	takenAtOnce = 64               // files that are saved together
 	readAtOnce  = 8                // of these: each waits for the disk
 	heldMost    = time.Second      // that a command waits for a look
+	large       = 64 << 20         // bytes of a file that is not read again without need
 )
 
 // fileRow is a file with its newest version.
@@ -240,6 +242,13 @@ func (c *Core) lookAtFiles() (again time.Duration) {
 	s.dmu.Unlock()
 	s.mu.Lock()
 	known := maps.Clone(s.known)
+	for p := range look { // Swarm wrote it itself: a large file is not read once more for that
+		if k := known[p]; k.Size >= large {
+			if i, err := s.Look(p); err == nil && files.Stamp(i) == k.Stamp {
+				delete(look, p)
+			}
+		}
+	}
 	for p := range s.missing {
 		look[p] = true
 	}
@@ -899,6 +908,12 @@ func (s *Shelf) Search(ctx context.Context, pattern, p, names string) ([]string,
 
 // Write makes a new version of a file, and it is known who did.
 func (s *Shelf) Write(p, text string) error {
+	_, err := s.Save(p, strings.NewReader(text), int64(len(text)))
+	return err
+}
+
+// Fits says why there can be no file with this path.
+func (s *Shelf) Fits(p string) error {
 	p, err := s.in(p)
 	if err != nil {
 		return err
@@ -906,12 +921,30 @@ func (s *Shelf) Write(p, text string) error {
 	if p == "." {
 		return refuse("give the file a name")
 	}
+	return s.c.shelf.Fits(p)
+}
+
+// Save is Write for what is read bit by bit, however large, and gives the number of the version. If it cannot be read to its end,
+// nothing has changed. size is what is expected, or -1.
+func (s *Shelf) Save(p string, from io.Reader, size int64) (n int, err error) {
+	if err := s.Fits(p); err != nil {
+		return 0, err
+	}
+	p, err = s.in(p)
+	if err != nil {
+		return 0, err
+	}
 	f := s.c.shelf
+	d, err := f.Draft(from, size)
+	if err != nil {
+		return 0, err
+	}
+	defer d.Drop()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	turn, err := s.c.turn(s.session)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	// What somebody else wrote and Swarm has not seen yet is a version of its own.
 	if i, err := f.Look(p); err == nil && files.Stamp(i) != f.known[p].Stamp {
@@ -922,24 +955,42 @@ func (s *Shelf) Write(p, text string) error {
 			err = s.c.saveFiles([]change{ch})
 		}
 		if err != nil {
-			return fmt.Errorf("nothing was written, because what is in %s now could not be kept: %w", p, err)
+			return 0, fmt.Errorf("nothing was written, because what is in %s now could not be kept: %w", p, err)
 		}
 	}
-	w := writing{files.Hash(text), s.session, turn}
+	w := writing{d.Hash, s.session, turn}
 	if err := s.c.write(context.Background(), nil, func(t *Tx) error {
 		_, err := t.exec("insert or replace into writing(path,hash,by,turn) values(?,?,?,?)", p, w.hash, w.by, w.turn)
 		return err
 	}); err != nil {
-		return err
+		return 0, err
 	}
 	f.writing[p] = w
-	t, err := f.Folder.Write(p, text)
+	t, err := f.Put(p, d)
 	if err != nil {
 		delete(f.writing, p)
-		return err
+		s.c.unwrite(p, d.Hash)
+		return 0, err
 	}
 	delete(f.missing, p)
-	return s.c.saveFiles([]change{{path: p, Taken: t, by: s.session, turn: turn}})
+	err = s.c.saveFiles([]change{{path: p, Taken: t, by: s.session, turn: turn}})
+	return f.known[p].N, err
+}
+
+// unwrite takes back what was noted before a file was to be written, and its content, which can be large.
+func (c *Core) unwrite(p, hash string) { // mu of the shelf is held
+	var drop []string
+	if err := c.write(context.Background(), nil, func(t *Tx) (err error) {
+		if _, err = t.exec("delete from writing where path=?", p); err == nil {
+			drop, err = unused(t, map[string]bool{hash: true})
+		}
+		return err
+	}); err != nil {
+		return // the next start does it
+	}
+	for _, h := range drop {
+		c.shelf.Drop(h)
+	}
 }
 
 // Named says whether a line of shell names the folder.

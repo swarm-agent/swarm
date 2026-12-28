@@ -36,13 +36,13 @@ The companion lives in the Swarm on your PC and works from there on every server
 The companion uses the tools of the [MCP servers](api.md#mcp-servers) on its own computer itself, for a quick look or a small thing that you asked for. What takes longer it gives to a thread, which [has them too](agents.md#tools-of-mcp-servers).
 
 - **It knows a change at its next step.** With each message of yours Swarm tells it which servers there are, how each is, how many tools it has and since when these are the same. If that changes while it works, it is told again. No restart and no new conversation.
-- **What a change costs.** `find_tools` and `use_tool` never change for it, so what the provider has cached of its conversation stays valid. At your message a server is one line, about 60 bytes. A change in the middle of a turn has it told
+- **What a change costs.** `find_tools`, `use_tool` and `save_file` never change for it, so what the provider has cached of its conversation stays valid. At your message a server is one line, about 60 bytes. A change in the middle of a turn has it told
   once more how all things are, at the end of the conversation: about 500 bytes in a small Swarm, and some 1,000 tokens in a large one.
 - **An answer of a tool** is cut after 20,000 bytes, as it stays in the conversation. A thread gets up to 100,000.
 - **A risky call waits for your OK** as in threads. It stands above the box where you talk to the companion, and above the words in voice mode, where the voice says that something waits. Only a click allows it. Until then the companion does nothing else, and news waits.
-- **Only in a turn that you began**, or in which you have written something. In any other Swarm refuses `use_tool` before anybody is asked for an OK, also with Bypass, and does not tell it of the servers: what news, a thread or a server says is no reason. It can ask you, and your answer begins a turn of yours. In a turn of yours
+- **Only in a turn that you began**, or in which you have written something. In any other Swarm refuses `use_tool` and `save_file` before anybody is asked for an OK, also with Bypass, and does not tell it of the servers: what news, a thread or a server says is no reason. It can ask you, and your answer begins a turn of yours. In a turn of yours
   Swarm cannot know whose idea a call was: there the rules of the companion and the check of risky calls count.
-- **What it [learned by itself](#what-it-learns-by-itself)** Swarm refuses in a call if it stands there word for word and you never said it to the companion.
+- **What it [learned by itself](#what-it-learns-by-itself)** Swarm refuses in a call, and in the link or the name of a file to save, if it stands there word for word and you never said it to the companion.
 - **Servers on other computers** it neither sees nor uses. A thread there does.
 
 ## Goals

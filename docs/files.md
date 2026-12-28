@@ -9,6 +9,7 @@ itself, whoever changed the file and however. `internal/files` has what is done 
 - **Agents** use `read`, `write`, `edit`, `search` and `bash`, with the full path or `$SWARM_FILES`. With Auto the folder counts like the agent's own copy: what the
   [rules](agents.md#commands) understand runs at once, and the model that looks at everything else is told that this folder is free to use. No command waits only because it changes something there.
 - **Threads and the companion** have `write` and `edit` for this folder alone, and reach it with `read` and `search`. They have no tool that deletes a file.
+- **All of them** have `save_file` for [a file from an MCP server](#a-file-from-an-mcp-server).
 - **You** use any program. Swarm needs no word of it.
 
 There is no tool that builds something. All of them are told in a few lines that the folder exists and how to tag.
@@ -18,6 +19,21 @@ If `files` itself is a link, Swarm does not use it and says so in `wrong`. A com
 
 **In a turn that news from another computer began** the companion can neither read nor write here: see [companion.md](companion.md#news). It never reaches the files of
 another computer. What it wrote here in a turn that you began stays, like [its own words](companion.md#what-is-left-open) in a goal or a note.
+
+## A file from an MCP server
+
+If a tool of a connected [MCP server](api.md#mcp-servers) answers with a download link, `save_file` `{server, link, path}` has Swarm fetch it and save it here, under a name that
+the agent, thread or companion chooses. It can be any kind of file. `internal/mcp/save.go` has this.
+
+- **Only from the server's own site**: the same scheme, host and port as its address. Swarm sends the sign-in or the headers that it has for the server. No model, log, event or answer of the API has them.
+- **If the link leads elsewhere**, Swarm goes there without any of these headers, and sends none any more after that. The other address needs `https://` and must not lead into your own network, unless the server
+  is there itself. If it has the key of the server in it, Swarm does not go there.
+- **A name that exists** gets the next version, with `by`, as with `write`. The rules for [one turn](#one-turn-is-one-version) and for tags are the same.
+- **If something goes wrong**, such as an expired link, an ended sign-in, a full disk or a broken connection, the answer says so in plain words. Nothing has changed then, and no half file stays; if Swarm is killed, the next start deletes it.
+  Swarm gives up when nothing comes for two minutes. It does not go on in the middle. If a server does not say how large a file is, one that ends too early cannot always be noticed.
+- **A web page** in place of a file is refused unless the name ends with `.html`: mostly it is a page to sign in on.
+- **A server that is a program** has no site, so there is nothing to fetch. An agent can put a file that the program wrote here with `bash`.
+- **Who may** is as with [the tools of the server](agents.md#tools-of-mcp-servers): with Auto each use is judged first, and the companion can do it only [in a turn that you began](companion.md#tools-of-mcp-servers).
 
 ## Tags
 
@@ -35,7 +51,7 @@ The tags of `plan.md` are the words in the file `plan.md.tags` beside it, with s
 A version comes up when a program has finished to write a file, puts another one in its place, or deletes it. What is written again without a
 change is none. What [one agent does in one turn](#one-turn-is-one-version) is one version. Each has a number, when Swarm saw it, when the file says that it was changed, its size, and who made it:
 
-- `by` is there if Swarm wrote the file itself, for the `write` or `edit` of an agent, a thread or the companion. That is certain.
+- `by` is there if Swarm wrote the file itself, for the `write`, `edit` or `save_file` of an agent, a thread or the companion. That is certain.
 - `maybe` names the agents that had a command running which names the folder. It can also have been you or somebody else at that moment.
 - Neither means that Swarm does not know. It never says that it was you.
 
@@ -74,8 +90,9 @@ Then `at` is the start of Swarm, and only `modified` says when the file changed.
 
 The contents are in the folder `versions` beside `files`, each once under its SHA-256, also if several files or versions have it. They are whole and not compressed: each change of a
 file with 10 MB takes 10 MB more, and one that is not changed any more takes its size twice, once here and once in `files`. A program that adds a line to a large file again and again
-and closes it each time fills the disk quickly. There is no limit but the 2 GB. That goes for the states
-of commands too, which are kept beside a version. Swarm deletes only what `write` and `edit` replaced in the same turn, if no version has it.
+and closes it each time fills the disk quickly. There is no limit but the 2 GB. A file [from an MCP server](#a-file-from-an-mcp-server)
+or of `write` needs twice its size free beside those 2 GB before it begins, also as a new version: a video of 1 GB takes 2 GB, and each further version 1 GB more once it is there. On a disk that can share the space of copies, such as with Btrfs, it can be less. That goes for the states
+of commands too, which are kept beside a version. Swarm deletes only what `write`, `edit` and `save_file` replaced in the same turn, if no version has it.
 
 Do not change or delete anything in `versions`. With Auto, the model that looks at commands is told to have one that wants to wait for your OK. That is a judgement and no wall, and with Bypass nobody looks. `swarm check` names what is missing.
 

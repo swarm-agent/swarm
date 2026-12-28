@@ -17,11 +17,11 @@ import (
 	"swarm/wire"
 )
 
-// However many tools the servers have, a model gets two: one finds them, and one calls them by the names of the server and
-// the tool. So nothing depends on which names a provider takes, or on whether two servers have the same.
+// However many tools the servers have, a model gets three: one finds them, one calls them by the names of the server and
+// the tool, and one saves a file that they offer, see save.go. So nothing depends on which names a provider takes, or on whether two servers have the same.
 
 const (
-	finds, uses = "find_tools", "use_tool"
+	finds, uses, saves = "find_tools", "use_tool", "save_file"
 
 	mostList  = 8000 // bytes of a list of tools
 	mostShort = 100  // letters on a tool in it
@@ -36,15 +36,17 @@ func says(text string) string {
 
 // Use is what one agent does with the servers. One goroutine uses it at a time.
 type Use struct {
-	s *Servers
+	s     *Servers
+	shelf Shelf
 
 	// What was judged last is all that runs: neither another server nor another input can take its place.
 	tool  Tool
 	input json.RawMessage
-	err   error // why there is no such call
+	file  *download // in place of these two
+	err   error     // why there is no such call
 }
 
-func NewUse(s *Servers) *Use { return &Use{s: s} }
+func NewUse(s *Servers, shelf Shelf) *Use { return &Use{s: s, shelf: shelf} }
 
 type findInput struct{ Server, Tool, Words string }
 
@@ -54,11 +56,11 @@ type useInput struct {
 }
 
 // Drop forgets what was judged, for a call that is refused before that.
-func (u *Use) Drop() { *u = Use{s: u.s} }
+func (u *Use) Drop() { *u = Use{s: u.s, shelf: u.shelf} }
 
-// Looks says that a call only looks for tools, and Calls that it uses one.
+// Looks says that a call only looks for tools, and Calls that it uses one or saves a file from a server.
 func Looks(call provider.Call) bool { return call.Name == finds }
-func Calls(call provider.Call) bool { return call.Name == uses }
+func Calls(call provider.Call) bool { return call.Name == uses || call.Name == saves }
 
 // AtFirst says which servers are on as a turn begins, for the text of Offer.
 func (s *Servers) AtFirst() string {
@@ -121,15 +123,29 @@ func Offer[P any](u *Use, which string) []tools.Tool[P] {
 			"required":["server","tool","input"],"additionalProperties":false}`,
 			// What it does was settled by Judged, which comes before each call.
 			func(ctx context.Context, _ P, _ useInput) (tools.Answer, error) { return u.run(ctx) }),
+		tools.Shows(saves, "Save a file into the folder for files when a tool of an MCP server answered with a download link on that server's own site. It can be large. Swarm fetches it with the sign-in that it has for the server, which you never see. Under a name that exists it becomes the next version.",
+			`{"type":"object","properties":{
+				"server":{"type":"string"},
+				"link":{"type":"string","description":"as the tool gave it"},
+				"path":{"type":"string","description":"the name that you choose, in the folder for files, such as videos/intro.mp4"}},
+			"required":["server","link","path"],"additionalProperties":false}`,
+			func(ctx context.Context, _ P, _ saveInput) (tools.Answer, error) { return u.run(ctx) }),
 	}
 }
 
 // Judged gives a call for the judge and the person, if it is one that can be made. It has to be called before each Run.
 func (u *Use) Judged(ctx context.Context, call provider.Call) (cmd permit.Command, ok bool) {
-	if call.Name != uses {
+	if !Calls(call) {
 		return cmd, false
 	}
-	*u = Use{s: u.s}
+	u.Drop()
+	if call.Name == saves {
+		u.file, u.err = u.aim(call.Input)
+		if u.err != nil {
+			return cmd, false
+		}
+		return u.file.judged(), true
+	}
 	var in useInput
 	if u.err = json.Unmarshal(call.Input, &in); u.err != nil {
 		return cmd, false
@@ -157,12 +173,16 @@ func (s *Servers) starts(name string) bool {
 }
 
 func (u *Use) run(ctx context.Context) (a tools.Answer, err error) {
-	t, input, err := u.tool, u.input, u.err
-	if err == nil && t.Name == "" {
+	t, input, file, err := u.tool, u.input, u.file, u.err
+	if err == nil && t.Name == "" && file == nil {
 		err = errors.New("nothing was called: this call was not checked")
 	}
-	*u = Use{s: u.s}
+	u.Drop()
 	if err != nil {
+		return a, err
+	}
+	if file != nil {
+		a.Text, err = u.fetch(ctx, file)
 		return a, err
 	}
 	a, err = u.s.Call(ctx, t.Server, t.Name, input)

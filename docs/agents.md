@@ -93,8 +93,9 @@ different for the companion is in [companion.md](companion.md#tools-of-mcp-serve
   calls one by the names of its server and itself, so two servers can have the same name for a tool, and names can be long or have dots. What a model gets in each step
   stays the same however many tools there are: for a server with 50 it is 1.1 KB instead of 44 KB. The list of those 50 is 5 KB, and at most about 8 KB for any number; it and
   a description that was looked up stay in the conversation, as every answer does.
+- **A third, `save_file`**, saves a file that a server offers for download into the [folder for files](files.md#a-file-from-an-mcp-server). It is judged like a call: the judge sees the server, the link and the path, and lets it run unless opening the link looks as if it does something else.
 - **A change counts at the next step**, for threads and agents too. Each call goes by the servers as they are then: one that was connected, changed, signed in to, turned off or removed, or that has other tools now.
-  So a model has both tools also while no server is on, which is 1.2 KB. They name the servers that were on when its turn began, and stay as they are until it ends: another word there would have the provider read the whole
+  So a model has all three tools also while no server is on, which is 1.8 KB. They name the servers that were on when its turn began, and stay as they are until it ends: another word there would have the provider read the whole
   conversation anew. A thread or an agent is not told of a change in the middle of its turn, and finds it with `find_tools`.
 - **With Auto, each call is judged before it runs**, in threads too, by the same model as commands but with rules of its own: `internal/permit/call.go`. What only looks or computes
   runs. What sends, changes, deletes, buys or runs something waits for the person, who sees the server, the tool and the input. Signs that nobody would see are written out there. The rules for harmless
