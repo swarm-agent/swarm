@@ -65,7 +65,7 @@ impl Question {
 
 impl App {
     /// Those that the person can answer now, those of the open conversation first. An offer is only there.
-    fn asked<'a>(&'a self, cx: &'a gpui::App) -> Vec<Asked<'a>> {
+    pub(crate) fn asked<'a>(&'a self, cx: &'a gpui::App) -> Vec<Asked<'a>> {
         let sending = self.swarm.read(cx).sending.is_some();
         let mut list = self.all.questions(cx);
         // What the person just wrote there takes an offer back.
@@ -332,6 +332,8 @@ impl App {
             row().items_start().gap(px(8.)).child(small(&t, format!("Your answer “{}” may not have arrived. {}", r.said, r.wrong)).text_color(t.err).flex_1().min_w_0()).child(again)
         });
         panel(&t)
+            // Not all there is: then its text is measured first as if it had no room, and the block gets as high as that.
+            .w(width)
             .px(px(14.))
             .py(px(12.))
             .gap(px(9.))

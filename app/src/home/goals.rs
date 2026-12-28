@@ -141,9 +141,10 @@ impl App {
                 (Some(col().px(px(14.)).children(parts.into_iter().enumerate().map(line))).filter(|_| any), &self.goals.scroll)
             }
         };
-        // The conversation keeps most of the room, and more if a command waits there too.
+        // The conversation keeps most of the room, so this takes less if a command or a question waits there too.
+        let waits = !self.all.asking(cx).is_empty() || !self.asked(cx).is_empty();
         let most = space.height
-            * match (form.is_some(), self.all.asking(cx).is_empty()) {
+            * match (form.is_some(), !waits) {
                 (true, true) => 0.45,
                 (true, false) => 0.3,
                 (false, true) => 0.36,

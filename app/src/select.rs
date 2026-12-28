@@ -510,7 +510,7 @@ impl State {
             _ if near == 0 && p.y < b.top() => 0,
             _ if last && p.y >= b.bottom() => x.text.len(),
             _ => match &x.laid {
-                Some(laid) => laid.index(point(p.x - b.left(), (p.y - b.top()).clamp(px(0.), b.size.height - px(1.))), clicks > 1),
+                Some(laid) => laid.index(point(p.x - b.left(), inside(p.y - b.top(), px(0.), b.size.height)), clicks > 1),
                 None if p.y < b.top() => 0,
                 None => x.text.len(),
             },
@@ -616,6 +616,12 @@ impl State {
     }
 }
 
+/// The nearest place between the two, before the second. There can be no room between them, if all of it went to what is around
+/// a conversation: then it is the first.
+fn inside(at: Pixels, from: Pixels, to: Pixels) -> Pixels {
+    at.min(to - px(1.)).max(from)
+}
+
 impl Select {
     /// For each frame: whose thread it is. What was chosen in another one is forgotten.
     pub fn of(&self, who: &str, theme: Theme) {
@@ -687,7 +693,7 @@ impl Select {
         let mut s = self.0.borrow_mut();
         let mouse = window.mouse_position();
         // The text can also move under the mouse.
-        s.reach(point(mouse.x, mouse.y.clamp(view.top(), view.bottom() - px(1.))));
+        s.reach(point(mouse.x, inside(mouse.y, view.top(), view.bottom())));
         s.button = None;
         if s.drag.is_some() {
             return None;
@@ -802,7 +808,7 @@ impl Select {
         window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
             if phase.bubble() && e.button == MouseButton::Left && me.0.borrow().drag.is_some() {
                 let mut s = me.0.borrow_mut();
-                s.reach(point(e.position.x, e.position.y.clamp(view.top(), view.bottom() - px(1.))));
+                s.reach(point(e.position.x, inside(e.position.y, view.top(), view.bottom())));
                 s.drag = None;
                 drop(s);
                 if let Some(text) = me.text() {
