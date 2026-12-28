@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 
 use crate::app::App;
 use crate::home::Page;
+use crate::home::sides::Side;
 use crate::kit::*;
 use crate::place::Place;
 use crate::state::Swarm;
@@ -462,7 +463,7 @@ impl App {
     /// left side is not there.
     pub fn notice(&self, left: bool, cx: &Context<Self>) -> Option<AnyElement> {
         let t = self.theme;
-        if left != (self.inside && !self.look().no_left) {
+        if left != (self.inside && self.is_open(Side::Threads)) {
             return None;
         }
         let (text, to) = match &self.update {

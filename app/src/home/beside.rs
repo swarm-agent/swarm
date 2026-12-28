@@ -1,0 +1,336 @@
+//! The files of what is open: a short list above its agents, and one of them in place of both, as wide as one reads.
+//! beside.rs has what Swarm says of them, and files.rs the page with all files.
+
+use std::sync::Arc;
+
+use gpui::prelude::*;
+use gpui::{AnyElement, Context, Div, Entity, FocusHandle, FontWeight, ObjectFit, RenderImage, SharedString, Stateful, Window, div, img, px};
+
+use super::Page;
+use super::files::much;
+use super::parts::{Tip, heading};
+use super::sides::Side;
+use crate::app::App;
+use crate::beside::{Beside, What};
+use crate::computers::key;
+use crate::files::{File, Version};
+use crate::kit::*;
+use crate::reading::Reading;
+use crate::state::Swarm;
+use crate::world::since;
+
+/// So many files are in the list before somebody asks for all.
+const FEW: usize = 4;
+/// Room between a file and the edges.
+const ROOM: f32 = 18.;
+
+/// The file that is shown, in the window.
+pub struct Reader {
+    /// There is one that belongs to what is open, and it is not folded away.
+    pub shown: bool,
+    /// There is one, but it is.
+    pub folded: bool,
+    /// There is no room for the threads beside it, so they are folded away meanwhile.
+    pub tight: bool,
+    /// How wide the window is.
+    pub window: f32,
+    /// Which version of which file, and where in it the person reads.
+    of: (String, Option<i64>),
+    pub reading: Reading,
+    focus: FocusHandle,
+    /// The picture that the window keeps.
+    picture: Option<Arc<RenderImage>>,
+    all: bool,
+    versions: bool,
+}
+
+impl Reader {
+    pub fn new(focus: FocusHandle) -> Reader {
+        Reader { shown: false, folded: false, tight: false, window: 0., of: Default::default(), reading: Reading::of_file(), focus, picture: None, all: false, versions: false }
+    }
+}
+
+impl App {
+    /// For each frame, before anything is laid out.
+    pub(super) fn look_beside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let b = self.swarm.read(cx).beside().filter(|_| self.page == Page::Thread && !self.companion.awaited);
+        let shown = b.is_some_and(|b| !b.folded);
+        let folded = b.is_some_and(|b| b.folded);
+        let of = b.map(|b| (key(&self.swarm, &b.file.id), b.old.as_ref().map(|v| v.n)));
+        let picture = b.and_then(|b| if let What::Picture(p) = &b.what { Some(p.image.clone()) } else { None });
+        let r = &mut self.reader;
+        (r.shown, r.folded, r.window) = (shown, folded, window.viewport_size().width.into());
+        if let Some(of) = of.filter(|of| r.of != *of) {
+            r.versions &= r.of.0 == of.0;
+            (r.of, r.reading) = (of, Reading::of_file());
+        }
+        if r.picture.as_ref().map(|p| p.id) != picture.as_ref().map(|p| p.id)
+            && let Some(old) = std::mem::replace(&mut r.picture, picture)
+        {
+            cx.drop_image(old, Some(window));
+        }
+        self.reader.tight = shown && self.lacks_room();
+    }
+
+    fn show_file(&mut self, f: &File, cx: &mut Context<Self>) {
+        self.swarm.update(cx, |s, cx| s.show_beside(f, cx));
+    }
+
+    /// Escape, or a click.
+    pub fn close_file(&mut self, cx: &mut Context<Self>) {
+        self.swarm.update(cx, |s, cx| s.close_beside(cx));
+        cx.notify();
+    }
+
+    /// Instead of the word that a panel is folded: how many files there are.
+    pub(super) fn files_small(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
+        let t = self.theme;
+        let n = self.swarm.read(cx).made.files().count();
+        let label = if n == 1 { "file" } else { "files" };
+        (n > 0).then(|| {
+            col().id("made-small").items_center().px(px(4.)).py(px(3.)).rounded(t.round(7.)).cursor_pointer().hover(move |s| s.bg(t.hover)).child(small(&t, n.to_string()).text_color(t.text)).child(small(&t, label).text_size(px(11.)).line_height(px(13.)))
+                .tooltip(self.tip("Show what was made here"))
+                .on_click(cx.listener(|a, _, _, cx| a.fold_side(Side::Agents, cx)))
+        })
+    }
+
+    /// Above the agents: what was made in what is open.
+    pub(super) fn made(&self, cx: &Context<Self>) -> Option<Div> {
+        let t = self.theme;
+        let s = self.swarm.read(cx);
+        if s.example.is_some() || s.open.is_empty() {
+            return None;
+        }
+        let there = self.all.there(&self.swarm, cx);
+        let files: Vec<_> = s.made.files().collect();
+        let said = match () {
+            _ if s.made.old => Some((format!("The Swarm on {there} is too old to show the files of a thread here."), false)),
+            _ if !s.is_up() && files.is_empty() => Some((format!("There is no answer from {there}, so files that were made here are not known now."), false)),
+            _ if s.is_up() && !s.made.failed.is_empty() => Some((format!("The files that were made here could not be read: {}", s.made.failed), true)),
+            _ => None,
+        };
+        if files.is_empty() && said.is_none() {
+            return None;
+        }
+        let (n, all) = (files.len(), self.reader.all);
+        let more = (n > FEW).then(|| {
+            link(&t, "made-more", if all { "Fewer".to_string() } else { format!("All {n}") }).py(px(1.)).on_click(cx.listener(|a, _, _, cx| {
+                a.reader.all = !a.reader.all;
+                cx.notify();
+            }))
+        });
+        let rows = files.into_iter().take(if all { n } else { FEW }).enumerate().map(|(i, f)| {
+            let perhaps = f.its.as_ref().is_some_and(|i| i.by.is_empty());
+            let mut tip: Vec<SharedString> = vec![f.path.clone().into(), format!("{}, {}", f.now.who(), since(f.now.when())).into()];
+            tip.extend(perhaps.then(|| "It is not certain that it was made here".into()));
+            let file = f.clone();
+            row()
+                .id(("made", i))
+                // In numbers, or it is as narrow as its words.
+                .w(px(self.width(Side::Agents) - 17.))
+                .px(px(10.))
+                .py(px(4.))
+                .gap(px(8.))
+                .rounded(t.round(8.))
+                .cursor_pointer()
+                .hover(move |s| s.bg(t.hover))
+                .child(cut(13.5, f.name().to_string()))
+                .when(perhaps, |d| d.child(small(&t, "perhaps").flex_none()))
+                .child(small(&t, ago(f.now.when())).flex_none())
+                .tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into())
+                .on_click(cx.listener(move |a, _, _, cx| a.show_file(&file, cx)))
+        });
+        Some(
+            col()
+                .flex_none()
+                .px(px(8.))
+                .pt(px(4.))
+                .pb(px(8.))
+                .gap(px(2.))
+                .child(row().px(px(10.)).justify_between().child(heading(&t, "Files")).children(more))
+                .child(div().id("made").max_h(px(260.)).overflow_y_scroll().children(rows))
+                .children(said.map(|(text, bad)| {
+                    let again = bad.then(|| row().child(chip(&t, "made-again", "Try again").on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.read_made(cx))))));
+                    col().px(px(10.)).gap(px(4.)).child(small_words(&t, text).when(bad, |d| d.text_color(t.err))).children(again)
+                })),
+        )
+    }
+
+    /// How much room there is between the edges. In numbers: with long text further down, GPUI takes "full" for less.
+    fn beside_wide(&self) -> f32 {
+        self.width(Side::Agents) - 1. - 2. * ROOM
+    }
+
+    /// The file in place of the agents.
+    pub(super) fn file_beside(&self, b: &Beside, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let on = &self.swarm;
+        let s = on.read(cx);
+        let (f, v) = (&b.file, b.version());
+        let gone = f.now.deleted;
+        let working = s.world().session(&s.open).map(|x| if x.is_agent() { x.chat.clone() } else { x.id.clone() }).map_or(0, |id| s.world().working(|a| a.chat == id));
+        let back = if working > 0 { format!("‹  Agents ({working})") } else { "‹  Agents".into() };
+        let head = row()
+            .gap(px(4.))
+            .child(link(&t, "to-agents", back).tooltip(self.tip("Back to the agents and files")).on_click(cx.listener(|a, _, _, cx| {
+                a.close_file(cx);
+                a.set_look(|l| l.no_right = false, cx);
+            })))
+            .child(cut(14.5, f.name().to_string()).font_weight(FontWeight::BOLD).when(gone, |d| d.text_color(t.muted).line_through()))
+            .child(link(&t, "close-file", "Close").on_click(cx.listener(|a, _, _, cx| a.close_file(cx))));
+        let mut about = vec![];
+        if !f.folder().is_empty() {
+            about.push(format!("in {}", f.folder()));
+        }
+        if !v.deleted {
+            about.push(much(v.size));
+        }
+        about.extend([v.who(), since(v.when())]);
+        let (to, file, version) = (on.clone(), f.clone(), v.clone());
+        let is_page = matches!(b.what, What::Page);
+        let open = (!v.deleted).then(|| {
+            let label = if is_page { "Open in the browser" } else { "Open with a program" };
+            chip(&t, "open-file", label).on_click(cx.listener(move |a, _, _, cx| a.open_file(&to, &file, &version, cx)))
+        });
+        let shows = self.reader.versions;
+        let versions = chip(&t, "file-versions", if shows { "Hide versions".to_string() } else { count(f.now.n as usize, "version") }).on_click(cx.listener(|a, _, _, cx| {
+            a.reader.versions = !a.reader.versions;
+            cx.notify();
+        }));
+        let there = self.all.there(on, cx);
+        let lost = !s.is_up();
+        let wrong = match () {
+            _ if lost && matches!(b.what, What::Reading) => Some(format!("There is no answer from {there}, so this cannot be shown now.")),
+            _ if lost => Some(format!("There is no answer from {there}. The file is shown as it was last.")),
+            _ if !b.failed.is_empty() => Some(format!("It could not be read: {}", b.failed)),
+            _ => None,
+        };
+        let again = (!lost && !b.failed.is_empty()).then(|| row().child(chip(&t, "read-again", "Try again").on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.read_beside(false, cx))))));
+        col()
+            .size_full()
+            .child(self.side_head(Side::Agents, head, cx))
+            .child(
+                col()
+                    .flex_none()
+                    .w(px(self.beside_wide() + 2. * ROOM))
+                    .px(px(ROOM))
+                    .pb(px(12.))
+                    .gap(px(8.))
+                    .border_b_1()
+                    .border_color(t.edge)
+                    .child(small_words(&t, about.join(" · ")).w(px(self.beside_wide())))
+                    .child(row().flex_wrap().gap(px(8.)).child(versions).children(open))
+         .children(self.said_of(&key(on, &f.id)).map(|d| d.w(px(self.beside_wide()))))
+                    .when(shows, |d| d.child(self.versions_beside(on, b, cx)))
+                    .children(b.old.as_ref().map(|v| self.is_old(b, v, cx)))
+                    .children(wrong.map(|w| small_words(&t, w).w(px(self.beside_wide())).text_color(t.err)))
+                    .children(again),
+            )
+            .child(self.content(b, wrong_is_all(b, lost), cx))
+    }
+
+    /// Nobody can take an old version for the file.
+    fn is_old(&self, b: &Beside, v: &Version, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let now = b.file.now.clone();
+        let text = match now.deleted {
+            true => format!("Old version {}. The file was deleted after it.", v.n),
+            false => format!("Old version {} of {}. This is not the file as it is now.", v.n, now.n),
+        };
+        row()
+            .w(px(self.beside_wide()))
+            .gap(px(10.))
+            .px(px(12.))
+            .py(px(7.))
+            .rounded(t.round(8.))
+            .border_1()
+            .border_color(t.accent)
+            .bg(t.accent.opacity(0.13))
+            .child(small_words(&t, text).flex_1().min_w_0().text_color(t.text).font_weight(FontWeight::BOLD))
+            .when(!now.deleted, |d| d.child(chip(&t, "show-now", "Show it as it is now").on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.show_version(&now, cx))))))
+    }
+
+    fn versions_beside(&self, on: &Entity<Swarm>, b: &Beside, cx: &Context<Self>) -> Stateful<Div> {
+        let t = self.theme;
+        let shown = b.version().n;
+        let rows = b.versions.list.iter().map(|x| {
+            let (version, now) = (x.clone(), x.n == b.file.now.n);
+            let tip: Vec<SharedString> = vec![x.who().into(), if x.deleted { "Nothing of it is there then".into() } else { much(x.size).into() }];
+            row()
+                .id(("beside-version", x.n as usize))
+                .w(px(self.beside_wide()))
+                .px(px(8.))
+                .py(px(3.))
+                .gap(px(10.))
+                .rounded(t.round(6.))
+                .when(x.n == shown, |d| d.bg(t.pick))
+                .child(small(&t, format!("Version {}", x.n)).flex_none().w(px(74.)).text_color(t.text))
+                .child(small(&t, since(x.when())).flex_none().w(px(88.)))
+                .child(cut(13., x.who()).text_color(t.muted))
+                .when(now && !x.deleted, |d| d.child(small(&t, "now").flex_none().text_color(t.ok)))
+                .tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into())
+                .when(!x.deleted, |d| d.cursor_pointer().hover(move |s| s.bg(t.hover)).on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.show_version(&version, cx)))))
+        });
+        div().id("beside-versions").max_h(px(220.)).overflow_y_scroll().child(col().children(rows)).child(col().gap(px(5.)).pt(px(5.)).children(self.versions_end(on, &b.versions, true, cx).into_iter().map(|d| d.w(px(self.beside_wide())))))
+    }
+
+    /// What is in the version that is shown.
+    fn content(&self, b: &Beside, empty: bool, cx: &Context<Self>) -> AnyElement {
+        let t = self.theme;
+        let wide = self.beside_wide();
+        let r = &self.reader.reading;
+        let says = |text: String| col().flex_1().px(px(ROOM)).py(px(20.)).gap(px(12.)).child(small_words(&t, text).w(px(wide)).text_size(px(14.)).text_color(t.muted));
+        let v = b.version();
+        if v.deleted {
+            let before = b.versions.list.iter().find(|x| x.n < v.n && !x.deleted).cloned();
+            let made = if before.is_some() { " What was in it before is still there." } else { "" };
+            return says(format!("This file is not there any more. {}.{made}", v.who()))
+                .children(before.map(|x| row().child(chip(&t, "before-deletion", format!("Show version {}", x.n)).on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.show_version(&x, cx)))))))
+                .into_any_element();
+        }
+        let shown = match &b.what {
+            What::Reading => return says(if empty { String::new() } else { "Reading it…".into() }).into_any_element(),
+            What::TooLarge => return says(format!("With {} this is too large to be shown here. You can open it with a program.", much(v.size))).into_any_element(),
+            What::Not(why) => return says(format!("{why} You can open it with a program.")).into_any_element(),
+            What::Page => return self.page_beside(b),
+            What::Text(pieces) if pieces.is_empty() => return says("There is nothing in this file.".into()).into_any_element(),
+            What::Text(pieces) => {
+                r.select.of(&self.reader.of.0, t);
+                let parts = pieces.iter().enumerate().map(|(i, p)| (p.part, p.show(&t, i == 0).into_any_element())).collect();
+                self.reads(&self.reader.focus, |a| &a.reader.reading, cx).max_w(px(760.)).child(r.show(parts, self.reader.focus.clone(), None)).into_any_element()
+            }
+            What::Picture(p) => {
+                let w = p.size.0.min(wide).max(1.);
+                let picture = img(p.image.clone()).w(px(w)).h(px((w * p.size.1 / p.size.0.max(1.)).max(1.))).object_fit(ObjectFit::Fill);
+                let moves = p.moves.then(|| small_words(&t, "This is only its first picture. With a program you see it move."));
+                col().gap(px(10.)).child(picture).children(moves).into_any_element()
+            }
+        };
+        let text = matches!(b.what, What::Text(_));
+        div()
+            .id("beside")
+            .flex_1()
+            .min_h_0()
+            .bg(t.bg)
+            .overflow_y_scroll()
+            .track_scroll(&r.scroll)
+            .when(text, |d| d.on_scroll_wheel(cx.listener(|a, _, _, cx| {
+                a.reader.reading.turned();
+                cx.notify();
+            })))
+            .child(row().w(px(wide + 2. * ROOM)).justify_center().items_start().p(px(ROOM)).child(div().w(px(wide)).min_w_0().child(shown)))
+            .into_any_element()
+    }
+
+    /// The one place for a view of web pages: this fills all below the head of the sidebar, and `b.version()` is what to show. What a
+    /// page needs from beside it is at `?path=`, see "Files" in docs/api.md. Until there is such a view, the button above opens the browser.
+    fn page_beside(&self, _: &Beside) -> AnyElement {
+        let t = self.theme;
+        col().flex_1().px(px(ROOM)).py(px(20.)).child(small_words(&t, "This is a web page. The app cannot show it here yet, but your browser can.").w(px(self.beside_wide())).text_size(px(14.)).text_color(t.muted)).into_any_element()
+    }
+}
+
+/// What is wrong stands above already, and there is nothing else to say.
+fn wrong_is_all(b: &Beside, lost: bool) -> bool {
+    lost || !b.failed.is_empty()
+}

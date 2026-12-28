@@ -11,7 +11,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 
-const TEXT: &str = "text/plain";
+pub const TEXT: &str = "text/plain";
 const FOLDER: &str = "inode/directory";
 /// Copies are kept so long after they were made, in case a program still shows one.
 const KEPT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -60,6 +60,11 @@ fn types(end: &str) -> &'static [&'static str] {
         "gz" => &["application/gzip"],
         _ => &[],
     }
+}
+
+/// The same by the name of a file; the first one says best what it is. Nothing if the name says nothing.
+pub fn known(path: &str) -> &'static [&'static str] {
+    types(&end(Path::new(path)))
 }
 
 /// What it is, or nothing if it is not certain that it is only shown.
@@ -352,7 +357,7 @@ mod desktop {
 }
 
 /// Takes exactly so many bytes. If it is another number, the connection was cut or the file is another one.
-pub fn take(from: impl Read, to: &mut File, size: u64) -> Result<(), String> {
+pub fn take(from: impl Read, to: &mut impl Write, size: u64) -> Result<(), String> {
     match std::io::copy(&mut from.take(size.saturating_add(1)), to) {
         Ok(n) if n == size => Ok(()),
         Ok(_) => Err("Not all of it arrived. Try again.".into()),

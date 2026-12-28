@@ -24,8 +24,20 @@ pub struct File {
     /// In the folder.
     pub path: String,
     pub tags: Vec<String>,
+    /// Only among the files of a chat: which versions are from there.
+    pub its: Option<Its>,
     #[serde(flatten)]
     pub now: Version,
+}
+
+/// Versions by their numbers.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Its {
+    /// For certain.
+    pub by: Vec<i64>,
+    /// Only perhaps.
+    pub maybe: Vec<i64>,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -52,8 +64,18 @@ pub struct Version {
 #[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Maker {
+    pub session: String,
+    /// Of a task: the chat it belongs to.
+    pub chat: String,
     pub kind: String,
     pub title: String,
+}
+
+impl Maker {
+    /// It is this session, or one of its tasks.
+    pub fn is_of(&self, session: &str) -> bool {
+        self.session == session || self.chat == session
+    }
 }
 
 impl Version {
@@ -65,16 +87,17 @@ impl Version {
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
-struct List {
-    seq: i64,
-    folder: String,
-    files: Vec<File>,
+pub struct List {
+    pub seq: i64,
+    pub folder: String,
+    pub files: Vec<File>,
     wrong: String,
 }
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
-struct Kept {
+pub struct Kept {
+    pub file: Option<File>,
     versions: Vec<Version>,
 }
 
@@ -90,9 +113,44 @@ pub struct Versions {
 }
 
 impl Versions {
+    pub fn of(id: &str) -> Versions {
+        Versions { id: id.into(), ..Versions::default() }
+    }
+
     /// There are older ones that were not read.
     pub fn has_more(&self) -> bool {
         self.list.last().is_some_and(|v| v.n > 1)
+    }
+
+    /// The newest ones are to be read, or those before the ones that are there. This is what to ask for, and which time that is.
+    pub fn begin(&mut self, older: bool) -> (String, i64, u64) {
+        (self.reading, self.failed) = (true, String::new());
+        self.asked += !older as u64;
+        (self.id.clone(), self.list.last().filter(|_| older).map_or(0, |v| v.n), self.asked)
+    }
+
+    /// The answer to that. This gives back the file as it is now, if the answer still counts.
+    pub fn take(&mut self, id: &str, older: bool, nth: u64, got: Result<Kept, String>) -> Option<File> {
+        if self.id != id || !older && self.asked != nth {
+            return None;
+        }
+        self.reading = false;
+        match got {
+            Ok(k) => {
+                // Between the new ones and those that were there none may be missing.
+                if !older && k.versions.last().is_some_and(|l| self.list.first().is_some_and(|f| f.n + 1 < l.n)) {
+                    self.list.clear();
+                }
+                self.list.retain(|o| k.versions.iter().all(|x| x.n != o.n));
+                self.list.extend(k.versions);
+                self.list.sort_by_key(|x| -x.n);
+                k.file
+            }
+            Err(why) => {
+                self.failed = why;
+                None
+            }
+        }
     }
 }
 
@@ -138,14 +196,15 @@ fn good(id: &str) -> bool {
 }
 
 impl Api {
-    /// One page of files, deleted ones too. None from a Swarm that is too old.
-    fn some_files(&self, limit: usize, after: Option<&File>) -> Result<Option<List>, String> {
+    /// One page of files, deleted ones too: all, or with a session only those of it. None from a Swarm that is too old.
+    pub fn some_files(&self, session: &str, limit: usize, after: Option<&File>) -> Result<Option<List>, String> {
         let after = match after {
             Some(f) if good(&f.id) => format!("&before={}&before_id={}", f.now.at, f.id),
             Some(_) => return Err("Swarm gave a file without a proper ID.".into()),
             None => String::new(),
         };
-        let path = format!("/files?deleted=true&limit={limit}{after}");
+        let of = if session.is_empty() { String::new() } else { format!("&session={session}") };
+        let path = format!("/files?deleted=true&limit={limit}{of}{after}");
         match self.ask("GET", &path, None)? {
             (404, _) => Ok(None),
             got => Api::read(got, "/files").map(Some),
@@ -153,18 +212,18 @@ impl Api {
     }
 
     /// All of them, however many there are. What changes meanwhile comes with the stream, after the `seq` of the first page.
-    fn all_files(&self) -> Result<Option<List>, String> {
-        let Some(mut all) = self.some_files(MOST, None)? else { return Ok(None) };
+    pub fn all_files(&self, session: &str) -> Result<Option<List>, String> {
+        let Some(mut all) = self.some_files(session, MOST, None)? else { return Ok(None) };
         let mut got = all.files.len();
         while got == MOST {
-            let Some(more) = self.some_files(MOST, all.files.last())? else { break };
+            let Some(more) = self.some_files(session, MOST, all.files.last())? else { break };
             got = more.files.len();
             all.files.extend(more.files);
         }
         Ok(Some(all))
     }
 
-    fn versions(&self, id: &str, before: i64) -> Result<Kept, String> {
+    pub fn versions(&self, id: &str, before: i64) -> Result<Kept, String> {
         if !good(id) {
             return Err("Swarm gave a file without a proper ID.".into());
         }
@@ -172,7 +231,7 @@ impl Api {
     }
 
     /// The content of a version.
-    pub fn content(&self, id: &str, v: &Version, to: &mut std::fs::File) -> Result<(), String> {
+    pub fn content(&self, id: &str, v: &Version, to: &mut impl std::io::Write) -> Result<(), String> {
         if !good(id) {
             return Err("Swarm gave a file without a proper ID.".into());
         }
@@ -206,7 +265,7 @@ impl Swarm {
         if !self.files.read {
             return self.read_files(cx);
         }
-        self.asked(cx, |api| api.some_files(1, None), |s, got, _| {
+        self.asked(cx, |api| api.some_files("", 1, None), |s, got, _| {
             if let Ok(Some(l)) = got {
                 (s.files.wrong, s.files.folder) = (l.wrong, l.folder);
             }
@@ -216,6 +275,7 @@ impl Swarm {
 
     /// Something may have been missed, or nothing was read yet. Nobody needs the files before the page was open once.
     pub fn files_again(&mut self, cx: &mut Context<Self>) {
+        self.made_again(cx);
         self.files.old = false;
         if self.files.shown || self.files.read {
             self.read_files(cx);
@@ -230,7 +290,7 @@ impl Swarm {
         (f.asked, f.reading) = (f.asked + 1, true);
         f.early.clear();
         let nth = f.asked;
-        self.asked(cx, |api| api.all_files(), move |s, got, cx| {
+        self.asked(cx, |api| api.all_files(""), move |s, got, cx| {
             let f = &mut s.files;
             if f.asked != nth {
                 return;
@@ -258,6 +318,7 @@ impl Swarm {
 
     /// The stream told of a file.
     pub fn file_changed(&mut self, seq: i64, x: File, cx: &mut Context<Self>) {
+        self.made_changed(seq, &x, cx);
         let f = &mut self.files;
         if f.reading {
             f.early.push((seq, x));
@@ -282,31 +343,10 @@ impl Swarm {
 
     /// Reads the newest ones, or those before the ones that are there.
     pub fn read_versions(&mut self, older: bool, cx: &mut Context<Self>) {
-        let v = &mut self.files.versions;
-        let before = v.list.last().filter(|_| older).map_or(0, |v| v.n);
-        (v.reading, v.failed) = (true, String::new());
-        let id = v.id.clone();
-        let asked = id.clone();
-        v.asked += !older as u64;
-        let nth = v.asked;
-        self.asked(cx, move |api| api.versions(&asked, before), move |s, got, _| {
-            let v = &mut s.files.versions;
-            if v.id != id || !older && v.asked != nth {
-                return;
-            }
-            v.reading = false;
-            match got {
-                Ok(k) => {
-                    // Between the new ones and those that were there none may be missing.
-                    if !older && k.versions.last().is_some_and(|l| v.list.first().is_some_and(|f| f.n + 1 < l.n)) {
-                        v.list.clear();
-                    }
-                    v.list.retain(|o| k.versions.iter().all(|x| x.n != o.n));
-                    v.list.extend(k.versions);
-                    v.list.sort_by_key(|x| -x.n);
-                }
-                Err(why) => v.failed = why,
-            }
+        let (id, before, nth) = self.files.versions.begin(older);
+        let of = id.clone();
+        self.asked(cx, move |api| api.versions(&id, before), move |s, got, _| {
+            s.files.versions.take(&of, older, nth, got);
         })
         .detach();
     }

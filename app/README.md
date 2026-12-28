@@ -311,7 +311,7 @@ A server with an older Swarm is left out, and nothing in its threads is about Ch
 Changes show by themselves. Nothing can be changed, deleted or restored here: that is done in the folder, with any program.
 
 - **To find one**, type parts of its name or folder, or click tags, there or in a row: a file has to have all of them. **Deleted ones too** also shows files that were deleted. The app reads the list to its end, however long it is, once the page was opened for the first time, and draws 200 until you ask for more.
-- **A click opens the file** with the program that this PC has for that kind. The app shows no content itself, and below the file it says which program it was, or why none.
+- **A click opens the file** with the program that this PC has for that kind. This page shows no content itself, and below the file it says which program it was, or why none.
   - On this PC that is the file itself, so what you change and save there is the next version.
   - From a server it is a copy, named such as "plan (copy from box).md".
 - **The versions** open with the button at the right: when each one came up, its size and who made it. **By** is certain. **Perhaps** is only that an agent had a command running that names the folder, and **Not known by whom** means that Swarm does not know. The same goes for a deletion. What an agent does in one turn is [one version](../docs/files.md#one-turn-is-one-version), which changes here while it works. If it replaced states that can have been yours, a line says that they are kept.
@@ -327,6 +327,23 @@ Changes show by themselves. Nothing can be changed, deleted or restored here: th
 - What is neither is not opened, and the page says so. Links are not followed.
 - On Linux the program is the one in `mimeapps.list` and `mimeinfo.cache`. One that needs a terminal is passed over. A snap that may not read hidden folders gets a copy in its own folder, `~/snap/NAME/common/swarm-opened`. On a Mac it is `open`, with `-t` for text.
 - A page opens in your browser, as any page on your disk does: its scripts run there, and it can reach the network. What a page or a copy needs from beside it, such as a picture, is not there in a copy.
+
+## Files beside a chat
+
+What was made in the open thread, task or conversation with the companion stands at the right, above its agents, last changed first. A thread has the files of its tasks too. New ones come by themselves.
+**perhaps** means that it is not certain that a file was made there. While the panel is folded, its strip says how many files there are.
+
+**A click opens a file** in that panel, in place of the list. Chat and file stay side by side, and each thread keeps its own open file until the app ends or you open another one on that computer.
+
+- **Back:** "‹ Agents" leads to the agents and files, and says how many work. **Close** and Escape close the file, and the button in the head folds it away.
+- **Width:** pull the edge, and fold the threads for more. The chat keeps at least 420. Where that leaves less than 420 for the file, the threads are folded away meanwhile; open them, and the file folds instead.
+- **What it shows:** pictures (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, SVG), Markdown laid out, and all other text as it is, which can be selected and copied. Of a picture that moves it is the first one. In Markdown, pictures are only links.
+- **What it does not show** it says, with a button for the program that the page Files would take: other kinds, Markdown over 150 KB, other text over 300 KB, an SVG over 3 MB and pictures over 40 MB. An SVG that needs other files or does not say its size is not drawn either.
+- **A web page** has a button for the browser. `page_beside` in `src/home/beside.rs` is the place for a view of it.
+- **Versions** are a click away, with when and who as on the page Files. An older one has a frame above it that says so, and leads back to the file as it is now.
+- **When the file changes** the new state comes by itself, and the text that you read stays in place: `src/document.rs` names each piece by what is in it. A deleted file says so, and offers the version before.
+- **On a server** it is the same. If one does not answer, a line says so and what was read stays. A Swarm too old for this is named in place of the list.
+- That something is `wrong`, such as a full disk, only the page Files says.
 
 ## A newer build
 
@@ -810,6 +827,8 @@ environment for agents that work on Swarm has
 | `src/home/goals.rs` | the goals of all computers above the conversation of the companion, and the form for one |
 | `src/learned.rs`, `src/home/learned.rs` | what the companion learned by itself, the picture and the diary: getting and changing it, and its part of the settings |
 | `src/home/voice.rs` | who hears and who speaks, in the settings |
+| `src/beside.rs`, `src/home/beside.rs` | the files of the open chat, and the one that is shown beside it |
+| `src/document.rs`, `src/picture.rs` | what a text or a picture from a file looks like |
 | `src/home/sides.rs` | the panels beside the middle: folding, moving, widening |
 | `src/world.rs` | projects, threads, agents and what was used, on one computer |
 | `src/example.rs` | the made-up busy day, only for `--try` |

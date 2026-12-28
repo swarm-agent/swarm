@@ -56,6 +56,8 @@ pub struct Look {
     pub no_right: bool,
     pub threads: Panel,
     pub agents: Panel,
+    /// How wide that one is while it shows a file. 0 is the usual width.
+    pub file: f32,
     /// The first start was skipped, so it does not come back.
     pub skipped: bool,
 }
@@ -256,6 +258,9 @@ pub struct Swarm {
     pub files: crate::files::Shelf,
     /// Which Chromes are connected there.
     pub chromes: crate::chrome::Chromes,
+    /// Those that were made in what is open, and the one that is shown beside it.
+    pub made: crate::beside::Made,
+    pub beside: Option<crate::beside::Beside>,
 }
 
 /// Where the look was kept before.
@@ -367,6 +372,8 @@ impl Swarm {
             adding: false,
             files: Default::default(),
             chromes: Default::default(),
+            made: Default::default(),
+            beside: None,
         }
     }
 
@@ -638,6 +645,7 @@ impl Swarm {
         }
         self.read_messages(cx);
         self.read_shortened(cx);
+        self.look_at_made(cx);
         cx.emit(Told::End);
         cx.notify();
     }
@@ -900,7 +908,12 @@ impl Swarm {
             self.used |= e.step.is_some();
             if let Some(x) = e.session {
                 let ended = x.id == self.open && !x.runs();
+                // A task that goes to another chat takes its files along.
+                let moved = self.world.session(&x.id).is_some_and(|o| o.is_agent() && o.chat != x.chat && [&o.chat, &x.chat].contains(&&self.open));
                 self.session(x);
+                if moved {
+                    self.read_made(cx);
+                }
                 if ended {
                     self.read_messages(cx);
                 }
@@ -1789,6 +1802,7 @@ impl Swarm {
                 let waits = s.open == open && s.sending.as_ref() == Some(&text);
                 if waits {
                     s.open = to.clone();
+                    s.look_at_made(cx);
                     // On a slow way the news of its end can be there before this is.
                     if let Some(x) = s.world.session(&s.open).filter(|x| open.is_empty() && x.messages > 0 && !x.runs()) {
                         (s.running, s.problem) = (false, x.problem());

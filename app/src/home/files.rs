@@ -9,7 +9,7 @@ use gpui::{AnyElement, ClipboardItem, Context, Div, Entity, Focusable, FontWeigh
 
 use crate::app::App;
 use crate::computers::{There, key};
-use crate::files::{File, Maker, Version};
+use crate::files::{File, Maker, Version, Versions};
 use crate::kit::*;
 use crate::opening::{self, Opened};
 use crate::remote::Line;
@@ -47,12 +47,12 @@ struct Said {
 }
 
 impl File {
-    fn name(&self) -> &str {
+    pub fn name(&self) -> &str {
         self.path.rsplit('/').next().unwrap_or(&self.path)
     }
 
     /// The folder in the one for files, or nothing.
-    fn folder(&self) -> &str {
+    pub fn folder(&self) -> &str {
         self.path.rsplit_once('/').map_or("", |(f, _)| f)
     }
 }
@@ -73,7 +73,7 @@ impl Maker {
 
 impl Version {
     /// Who made it, or deleted the file. What is not certain is never said as if it were.
-    fn who(&self) -> String {
+    pub fn who(&self) -> String {
         let sure = |by: &Maker| if self.deleted { format!("Deleted by {}", by.named()) } else { format!("By {}", by.named()) };
         if let Some(by) = &self.by {
             return sure(by);
@@ -89,7 +89,7 @@ impl Version {
     }
 }
 
-fn much(bytes: u64) -> String {
+pub(super) fn much(bytes: u64) -> String {
     let b = bytes as f64;
     match bytes {
         1 => "1 byte".into(),
@@ -260,7 +260,7 @@ impl App {
         col().gap(px(4.)).child(place).children(self.said_of(&key(on, "folder")))
     }
 
-    fn said_of(&self, of: &str) -> Option<Div> {
+    pub(super) fn said_of(&self, of: &str) -> Option<Div> {
         let t = self.theme;
         self.finds.said.as_ref().filter(|s| s.of == of).map(|s| small_words(&t, s.text.clone()).text_color(if s.bad { t.err } else { t.text }))
     }
@@ -346,23 +346,34 @@ impl App {
                 .child(cut(13., about).text_color(t.muted))
                 .children(open)
         });
-        let perhaps = v.list.iter().any(|x| x.by.is_none() && !x.maybe.is_empty());
+        col().gap(px(5.)).child(place).children(lines.collect::<Vec<_>>()).children(self.versions_end(on, v, false, cx))
+    }
+
+    /// Below the versions of a file: what has to be said about them, and the older ones. `beside` is for the file beside a thread.
+    pub(super) fn versions_end(&self, on: &Entity<Swarm>, v: &Versions, beside: bool, cx: &Context<Self>) -> Vec<Div> {
+        let t = self.theme;
+        let mut all = vec![];
+        if v.list.iter().any(|x| x.by.is_none() && !x.maybe.is_empty()) {
+            all.push(small_words(&t, "“Perhaps” is only that an agent had a command running that names the folder. It can also have been you or somebody else."));
+        }
         let aside: Vec<_> = v.list.iter().filter(|x| x.aside > 0).map(|x| format!("{} in version {}", x.aside, x.n)).collect();
-        let on = on.clone();
-        col()
-            .gap(px(5.))
-            .child(place)
-            .children(lines.collect::<Vec<_>>())
-            .when(perhaps, |d| d.child(small_words(&t, "“Perhaps” is only that an agent had a command running that names the folder. It can also have been you or somebody else.")))
-            .when(!aside.is_empty(), |d| d.child(small_words(&t, format!("An agent changed it again in the same turn, but these states can have been yours too, so Swarm keeps them: {}. docs/files.md says how to get them.", aside.join(", ")))))
-            .when(v.reading && v.list.is_empty(), |d| d.child(small(&t, "Reading its versions…")))
-            .when(!v.failed.is_empty(), |d| d.child(small_words(&t, format!("Its versions could not be read: {}", v.failed)).text_color(t.err)))
-            .when(v.has_more() || !v.failed.is_empty(), |d| {
-                d.child(row().child(chip(&t, "older-versions", if v.has_more() { "Older versions" } else { "Try again" }).on_click(cx.listener(move |_, _, _, cx| {
-                    on.update(cx, |s, cx| s.read_versions(true, cx));
-                    cx.notify();
-                }))))
-            })
+        if !aside.is_empty() {
+            all.push(small_words(&t, format!("An agent changed it again in the same turn, but these states can have been yours too, so Swarm keeps them: {}. docs/files.md says how to get them.", aside.join(", "))));
+        }
+        if v.reading && v.list.is_empty() {
+            all.push(small(&t, "Reading its versions…"));
+        }
+        if !v.failed.is_empty() {
+            all.push(small_words(&t, format!("Its versions could not be read: {}", v.failed)).text_color(t.err));
+        }
+        if v.has_more() || !v.failed.is_empty() {
+            let on = on.clone();
+            all.push(row().child(chip(&t, "older-versions", if v.has_more() { "Older versions" } else { "Try again" }).on_click(cx.listener(move |_, _, _, cx| {
+                on.update(cx, |s, cx| if beside { s.versions_beside(true, cx) } else { s.read_versions(true, cx) });
+                cx.notify();
+            }))));
+        }
+        all
     }
 
     fn say_of(&mut self, of: String, text: impl Into<String>, bad: bool, cx: &mut Context<Self>) {
@@ -373,7 +384,7 @@ impl App {
 
     /// Opens a version with another program. The file itself only if it is that version and on this PC; everything else is a copy
     /// that says in its name what it is, and that can only be read.
-    fn open_file(&mut self, on: &Entity<Swarm>, f: &File, v: &Version, cx: &mut Context<Self>) {
+    pub(super) fn open_file(&mut self, on: &Entity<Swarm>, f: &File, v: &Version, cx: &mut Context<Self>) {
         let here = on == self.all.here();
         let there = self.all.name(on, cx);
         let s = on.read(cx);

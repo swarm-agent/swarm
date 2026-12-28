@@ -12,7 +12,7 @@ use crate::chrome::Installing;
 use crate::companion::Companion;
 use crate::computers::Computers;
 use crate::home::sides::{Pull, Side};
-use crate::home::{Above, Finds, Form, Goals, KeyForm, LearnedPage, McpPage, Menu, Page, Picker};
+use crate::home::{Above, Finds, Form, Goals, KeyForm, LearnedPage, McpPage, Menu, Page, Picker, Reader};
 use crate::kit::*;
 use crate::asked::Asked;
 use crate::mode::Mode;
@@ -90,6 +90,8 @@ pub struct App {
     pub finds: Finds,
     /// Installing the plugin for the person's Chrome.
     pub chrome: Installing,
+    /// The file that is shown beside what is open.
+    pub reader: Reader,
     /// The old threads are in the list too.
     pub old_threads: bool,
     /// The button that stops more than one was clicked once: which one.
@@ -132,7 +134,7 @@ impl App {
         let companion = Companion::new(theme, cx);
         // Whatever is different here can be different for it too.
         cx.observe_self(|a, cx| a.show_companion(cx)).detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), finds: Finds::default(), chrome: Installing::default(), old_threads: false, stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), old_threads: false, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
         let (ways, changes) = ways.unzip();
@@ -392,7 +394,14 @@ impl App {
     }
 
     pub fn fold_side(&mut self, side: Side, cx: &mut Context<Self>) {
-        if self.inside {
+        if self.reader.shown && (side == Side::Agents || self.reader.tight) {
+            // The threads come back in place of the file.
+            self.swarm.update(cx, |s, _| s.beside.iter_mut().for_each(|b| b.folded = true));
+            cx.notify();
+        } else if side == Side::Agents && self.page == Page::Thread && self.swarm.read(cx).beside().is_some() {
+            self.swarm.update(cx, |s, _| s.beside.iter_mut().for_each(|b| b.folded = false));
+            cx.notify();
+        } else if self.inside {
             self.set_look(|l| match side {
                 Side::Threads => l.no_left = !l.no_left,
                 Side::Agents => l.no_right = !l.no_right,
@@ -521,6 +530,8 @@ impl Render for App {
                     a.show(Page::Settings, window, cx);
                 } else if a.page != Page::Thread {
                     a.show(Page::Thread, window, cx);
+                } else if a.reader.shown {
+                    a.close_file(cx);
                 }
             }))
             .bg(t.bg)

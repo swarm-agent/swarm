@@ -4,6 +4,7 @@ mod aloud;
 mod app;
 mod asked;
 mod avatar;
+mod beside;
 mod character;
 mod chat;
 mod chrome;
@@ -13,6 +14,7 @@ mod deep;
 // A part of it only examples/designs.rs uses.
 #[allow(dead_code)]
 mod design;
+mod document;
 mod ears;
 mod echo;
 mod example;
@@ -37,6 +39,7 @@ mod own;
 #[allow(dead_code)]
 mod page;
 mod permit;
+mod picture;
 mod place;
 mod providers;
 mod questions;

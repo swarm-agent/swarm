@@ -62,9 +62,15 @@ pub struct Reading {
     pub scroll: ScrollHandle,
     pub select: Select,
     seen: Rc<RefCell<Seen>>,
+    /// It is a file: it begins at the top, never follows the end, and its parts have the room between them themselves.
+    file: bool,
 }
 
 impl Reading {
+    pub fn of_file() -> Reading {
+        Reading { file: true, ..Reading::default() }
+    }
+
     /// Goes to the end and stays there.
     pub fn follow(&self) {
         let mut s = self.seen.borrow_mut();
@@ -109,6 +115,7 @@ impl Reading {
             s.follow = true;
         }
         s.turned = false;
+        s.follow &= !self.file;
         if s.follow {
             self.scroll.scroll_to_bottom();
         }
@@ -161,7 +168,8 @@ impl Element for Conversation {
         style.min_size.height = self.least.into();
         let parts = &mut self.parts;
         let ids: Vec<LayoutId> = self.reading.select.lay_out(|| parts.iter_mut().map(|(_, p)| p.request_layout(window, cx)).collect());
-        let apart = |i| Style { margin: Edges { top: px(if i == 0 { 0. } else { 16. }).into(), ..Default::default() }, ..Default::default() };
+        let file = self.reading.file;
+        let apart = |i| Style { margin: Edges { top: px(if i == 0 || file { 0. } else { 16. }).into(), ..Default::default() }, ..Default::default() };
         let rows: Vec<LayoutId> = ids.iter().enumerate().map(|(i, id)| window.request_layout(apart(i), [*id], cx)).collect();
         (window.request_layout(style, rows, cx), ids)
     }

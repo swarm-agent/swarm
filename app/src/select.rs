@@ -163,6 +163,8 @@ pub struct Words {
     apart: bool,
     /// In copied text it is in the line of the piece before it, and this comes after it.
     beside: bool,
+    /// In copied text it is the next line, also if a part begins with it.
+    close: bool,
     tail: SharedString,
     kind: Kind,
     links: Vec<(Range<usize>, SharedString)>,
@@ -170,7 +172,7 @@ pub struct Words {
 }
 
 pub fn words(text: impl Into<SharedString>) -> Words {
-    Words { text: text.into(), marks: vec![], lead: "".into(), apart: false, beside: false, tail: "".into(), kind: Kind::Plain, links: vec![], theme: None }
+    Words { text: text.into(), marks: vec![], lead: "".into(), apart: false, beside: false, close: false, tail: "".into(), kind: Kind::Plain, links: vec![], theme: None }
 }
 
 impl Words {
@@ -181,6 +183,11 @@ impl Words {
 
     pub fn after(mut self, apart: bool, lead: &str) -> Self {
         (self.apart, self.lead) = (apart, lead.to_string().into());
+        self
+    }
+
+    pub fn close(mut self) -> Self {
+        self.close = true;
         self
     }
 
@@ -305,7 +312,7 @@ impl Words {
         });
         let of = here().filter(|_| own).map(|s| {
             let laid = seen.as_ref().map(|s| s.0.clone());
-            let n = s.add(Piece { at: (Part::Passing, 0), text: self.text.clone(), lead: self.lead.clone(), apart: self.apart, beside: self.beside, tail: self.tail.clone(), kind: self.kind, laid, bounds });
+            let n = s.add(Piece { at: (Part::Passing, 0), text: self.text.clone(), lead: self.lead.clone(), apart: self.apart, beside: self.beside, close: self.close, tail: self.tail.clone(), kind: self.kind, laid, bounds });
             (s, n)
         });
         let mouse = window.mouse_position();
@@ -443,6 +450,7 @@ struct Piece {
     laid: Option<Rc<Laid>>,
     bounds: Bounds<Pixels>,
     beside: bool,
+    close: bool,
     tail: SharedString,
 }
 
@@ -554,7 +562,7 @@ impl State {
                 continue;
             }
             if !all.is_empty() {
-                all += if p.beside { " " } else if p.apart || p.at.1 == 0 { "\n\n" } else { "\n" };
+                all += if p.beside { " " } else if p.close { "\n" } else if p.apart || p.at.1 == 0 { "\n\n" } else { "\n" };
             }
             if part.start == 0 && from.0 != to.0 {
                 all += &p.lead;

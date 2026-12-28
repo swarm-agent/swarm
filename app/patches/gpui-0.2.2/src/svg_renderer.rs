@@ -30,6 +30,21 @@ impl SvgRenderer {
         static FONT_DB: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
             let mut db = usvg::fontdb::Database::new();
             db.load_system_fonts();
+            // The names that fontdb has for these are fonts of Windows. Without them there was no text at all.
+            let pick = |db: &usvg::fontdb::Database, names: &[&str]| {
+                let is = |name: &&&str| db.faces().any(|f| f.families.iter().any(|(n, _)| n == **name));
+                let any = || db.faces().next().and_then(|f| f.families.first().map(|(n, _)| n.clone()));
+                names.iter().find(is).map(|n| n.to_string()).or_else(any)
+            };
+            if let Some(n) = pick(&db, &["Arial", "Helvetica", "Liberation Sans", "Noto Sans", "DejaVu Sans", "Ubuntu", "Cantarell", "Lato"]) {
+                db.set_sans_serif_family(n);
+            }
+            if let Some(n) = pick(&db, &["Times New Roman", "Times", "Liberation Serif", "Noto Serif", "DejaVu Serif", "Liberation Sans", "Noto Sans", "DejaVu Sans"]) {
+                db.set_serif_family(n);
+            }
+            if let Some(n) = pick(&db, &["Courier New", "Menlo", "Liberation Mono", "Noto Sans Mono", "DejaVu Sans Mono"]) {
+                db.set_monospace_family(n);
+            }
             Arc::new(db)
         });
         let default_font_resolver = usvg::FontResolver::default_font_selector();

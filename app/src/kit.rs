@@ -144,7 +144,8 @@ pub fn prose(t: &Theme, text: &str, live: bool) -> Div {
     all
 }
 
-fn styled(t: &Theme, line: &str, heavy: bool, live: bool) -> Words {
+/// One line of such a text.
+pub fn styled(t: &Theme, line: &str, heavy: bool, live: bool) -> Words {
     let mut out = String::new();
     let mut links = vec![];
     // The link that is being written out: where it began, its address, and what comes after it.

@@ -2,6 +2,7 @@
 //! agents on the right. See sides.rs for how both can be moved and folded away.
 
 mod automations;
+mod beside;
 mod character;
 pub use character::Fields;
 mod computers;
@@ -29,6 +30,7 @@ use crate::app::App;
 use crate::companion::Place;
 use crate::kit::*;
 use crate::world::{UNNAMED, dollars};
+pub use beside::Reader;
 pub use computers::Menu;
 pub use files::Finds;
 pub use deliver::Form;
@@ -62,6 +64,7 @@ pub enum Page {
 
 impl App {
     pub fn home(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        self.look_beside(window, cx);
         let s = self.swarm.read(cx);
         let hint = match s.world().session(&s.open) {
             _ if s.example.is_some() => "This is an example. Turn it off to talk to your Orchestrator",
@@ -225,6 +228,7 @@ impl App {
                     .children(about.as_ref().filter(|_| s.is_up()).map(|(_, x)| small(&t, x.lead())))
                     .children(chat.and_then(|c| self.whose_side(c, cx))),
             )
+            .children(self.made(cx))
             .child(
                 div().id("agents").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).child(
                     col()
@@ -260,7 +264,7 @@ impl App {
                 (n, on) => format!("{on} of {} working", count(n, "agent")),
             };
             // The right side says it too, when it is there.
-            return head.child(name).children(self.led(0, &on_it, x, cx).map(|d| d.max_w(relative(0.4)))).children(computer).when(self.look().no_right, |d| d.child(small(&t, about).flex_none())).children(self.fill(x, wide, cx)).children(self.goal_links(cx)).children(self.take_out("head", &on_it, x, cx));
+            return head.child(name).children(self.led(0, &on_it, x, cx).map(|d| d.max_w(relative(0.4)))).children(computer).when(self.look().no_right || self.reader.shown, |d| d.child(small(&t, about).flex_none())).children(self.fill(x, wide, cx)).children(self.goal_links(cx)).children(self.take_out("head", &on_it, x, cx));
         }
         let back = w.session(&x.chat).map(|c| (c.id.clone(), c.name()));
         head.when_some(back, |d, (id, title)| {

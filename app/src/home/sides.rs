@@ -30,6 +30,8 @@ pub struct Panel {
 const STRIP: f32 = 46.;
 const LEAST: f32 = 200.;
 const MOST: f32 = 520.;
+/// A file is shown at least so wide, if the window has room, usually so, and the threads give way if it had less than the last.
+const FILE: [f32; 3] = [320., 560., 420.];
 /// The middle keeps at least this.
 const MIDDLE: f32 = 420.;
 
@@ -75,9 +77,26 @@ impl App {
     fn panel_of(&self, side: Side) -> (Panel, bool) {
         let look = self.look();
         match side {
-            Side::Threads => (look.threads, !look.no_left),
-            Side::Agents => (look.agents, !look.no_right),
+            Side::Threads => (look.threads, !look.no_left && !self.reader.tight),
+            Side::Agents => (look.agents, self.reader.shown || !look.no_right && !self.reader.folded),
         }
+    }
+
+    pub fn is_open(&self, side: Side) -> bool {
+        self.panel_of(side).1
+    }
+
+    /// The threads and a file have no room beside the middle.
+    pub(super) fn lacks_room(&self) -> bool {
+        let look = self.look();
+        let wide = if look.threads.wide > 0. { look.threads.wide.clamp(LEAST, MOST) } else { Side::Threads.usual() };
+        !look.no_left && self.reader.window - wide - MIDDLE < FILE[2]
+    }
+
+    /// How wide a file can be, and how wide it is at least.
+    fn file_room(&self) -> (f32, f32) {
+        let most = (self.reader.window - self.width(Side::Threads) - MIDDLE).max(LEAST);
+        (FILE[0].min(most), most)
     }
 
     pub fn is_left(&self, side: Side) -> bool {
@@ -89,6 +108,11 @@ impl App {
         match self.pull.wide {
             _ if !open => STRIP,
             Some((s, w)) if s == side => w,
+            _ if side == Side::Agents && self.reader.shown => {
+                let (least, most) = self.file_room();
+                let wide = self.look().file;
+                if wide > 0. { wide } else { FILE[1] }.clamp(least, most)
+            }
             _ if panel.wide > 0. => panel.wide.clamp(LEAST, MOST),
             _ => side.usual(),
         }
@@ -135,7 +159,8 @@ impl App {
             }))
             .on_drop(cx.listener(|a, e: &Edge, _, cx| {
                 if let Some((side, wide)) = a.pull.wide.take().filter(|(s, _)| *s == e.0) {
-                    a.set_look(|l| l.panel(side).wide = wide, cx);
+                    let file = side == Side::Agents && a.reader.shown;
+                    a.set_look(|l| if file { l.file = wide } else { l.panel(side).wide = wide }, cx);
                 }
             }))
             .on_drop(cx.listener(|a, e: &Head, _, cx| {
@@ -148,11 +173,12 @@ impl App {
     /// How wide a panel is if its edge is where the mouse is.
     fn pulled(&self, side: Side, x: Pixels, window: Bounds<Pixels>) -> f32 {
         let left = self.is_left(side);
+        let (least, most) = if side == Side::Agents && self.reader.shown { self.file_room() } else { (LEAST, MOST) };
         let other = if side == Side::Threads { Side::Agents } else { Side::Threads };
         let there = if other == Side::Agents && self.page != Page::Thread { 0. } else { self.width(other) };
         let outside = if side == Side::Agents && self.is_left(other) == left { there } else { 0. };
         let wide = f32::from(if left { x - window.left() } else { window.right() - x }) - outside;
-        wide.min(f32::from(window.size.width) - there - MIDDLE).clamp(LEAST, MOST).round()
+        wide.min(f32::from(window.size.width) - there - MIDDLE).clamp(least, most).round()
     }
 
     fn side(&self, side: Side, cx: &Context<Self>) -> AnyElement {
@@ -161,7 +187,10 @@ impl App {
         let inside = match (side, open) {
             (_, false) => self.strip(side, cx),
             (Side::Threads, _) => self.threads(cx),
-            (Side::Agents, _) => self.agents(cx),
+            (Side::Agents, _) => match self.swarm.read(cx).beside().filter(|_| self.reader.shown) {
+                Some(b) => self.file_beside(b, cx),
+                None => self.agents(cx),
+            },
         };
         let edge = div().id(("edge", side as usize)).absolute().top_0().h_full().w(px(7.)).cursor(CursorStyle::ResizeLeftRight).hover(move |s| s.bg(t.accent.opacity(0.25)));
         let edge = if left { edge.right(px(-3.)) } else { edge.left(px(-3.)) };
@@ -192,7 +221,7 @@ impl App {
                     .tooltip(move |_, cx| cx.new(|_| Tip(t, vec!["New thread".into()])).into())
                     .on_click(cx.listener(|a, _, window, cx| a.new_thread(window, cx))),
             ),
-            Side::Agents => d.when(on > 0, |d| d.child(small(&t, on.to_string()).text_color(t.accent))),
+            Side::Agents => d.when(on > 0, |d| d.child(small(&t, on.to_string()).text_color(t.accent))).children(self.files_small(cx)),
         }
     }
 

@@ -1,13 +1,13 @@
 //! The conversation with the Orchestrator, as every screen shows it.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, EntityInputHandler, Focusable, KeyDownEvent, Pixels, Size, div, px};
+use gpui::{AnyElement, Context, Div, EntityInputHandler, FocusHandle, Focusable, KeyDownEvent, Pixels, Size, div, px};
 
 use crate::app::App;
 use crate::home::NARROW;
 use crate::kit::*;
 use crate::questions::Goes;
-use crate::reading::{Older, Part};
+use crate::reading::{Older, Part, Reading};
 use crate::select::{BUBBLE, Kind, words};
 use crate::state::{Live, Swarm};
 use crate::swarm::{Call, Message, Shortened};
@@ -367,15 +367,19 @@ impl App {
         }
         let on = self.swarm.clone();
         let older = begins.map(|_| Box::new(move |cx: &mut gpui::App| on.update(cx, |s, cx| s.read_older(cx))) as Older);
-        // After a click there it has the keys, to copy. Writing goes on in the box.
+        self.reads(&self.focus, |a| &a.reading, cx).child(self.reading.show(parts, self.focus.clone(), older))
+    }
+
+    /// Around text that somebody reads. After a click there it has the keys, to copy. Writing goes on in the box.
+    pub fn reads(&self, focus: &FocusHandle, of: fn(&App) -> &Reading, cx: &Context<Self>) -> Div {
         div()
             .key_context(if self.has_space(cx) { "Composer Conversation Voiced" } else { "Composer Conversation" })
             .on_action(cx.listener(|a, _: &crate::app::Speak, _, cx| a.press_voice(cx)))
-            .track_focus(&self.focus)
+            .track_focus(focus)
             .on_action(cx.listener(|a, _: &crate::app::Send, window, cx| a.send(window, cx)))
-            .on_action(cx.listener(|a, _: &Copy, _, cx| a.reading.select.copy(cx)))
-            .on_action(cx.listener(|a, _: &SelectAll, _, cx| {
-                a.reading.select.all(cx);
+            .on_action(cx.listener(move |a, _: &Copy, _, cx| of(a).select.copy(cx)))
+            .on_action(cx.listener(move |a, _: &SelectAll, _, cx| {
+                of(a).select.all(cx);
                 cx.notify();
             }))
             .on_action(cx.listener(|a, _: &Paste, window, cx| {
@@ -393,7 +397,6 @@ impl App {
                     a.input.update(cx, |i, cx| i.replace_text_in_range(None, c, window, cx));
                 }
             }))
-            .child(self.reading.show(parts, self.focus.clone(), older))
     }
 
     /// The box to write in, with the model and where the words go.
