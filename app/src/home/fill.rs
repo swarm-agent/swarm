@@ -13,7 +13,7 @@ use crate::swarm::{Fill, Session, Shortened};
 
 impl Swarm {
     fn fill_of(&self, x: &Session) -> Fill {
-        let mut f = x.context.unwrap_or_default();
+        let mut f = x.context.clone().unwrap_or_default();
         // Before the first answer of a model its size can be known from the list.
         if f.holds == 0 {
             f.holds = self.model(&x.model).map_or(0, |m| m.context);
@@ -51,10 +51,16 @@ impl App {
             n => format!("{} tokens were taken after its last answer.", tokens(n)).into(),
         });
         tip.push(if f.holds == 0 { "How much it holds is not known.".into() } else { format!("It holds {}.", tokens(f.holds)).into() });
-        tip.push(if f.shortens == 0 { "When the conversation is compacted is not known.".into() } else { format!("The conversation is compacted from about {} on.", tokens(f.shortens)).into() });
+        // Only what Swarm does itself is certain. A provider such as Claude Code names another point from time to time, and does not always keep to it.
+        let point = Some(f.shortens).filter(|n| *n > 0 && f.by == "swarm");
+        tip.push(match (point, f.shortens) {
+            (Some(n), _) => format!("The conversation is compacted from about {} on.", tokens(n)).into(),
+            (None, n) if n > 0 && !f.by.is_empty() => format!("{} compacts the conversation by itself. It last named about {} for that, but it can be earlier or later.", s.who_compacts(&f.by), tokens(n)).into(),
+            _ => "When the conversation is compacted is not known.".into(),
+        });
         let part = |n: i64| (n as f32 / f.holds as f32).clamp(0., 1.);
-        let near = f.shortens > 0 && f.used >= f.shortens * 9 / 10;
-        // The line in it is where it is compacted. Where there is little room, the names need it more.
+        let near = point.is_some_and(|n| f.used >= n * 9 / 10);
+        // The line in it is where it is compacted, if that is certain. Where there is little room, the names need it more.
         let bar = (f.used > 0 && f.holds > 0 && wide >= px(440.)).then(|| {
             div()
                 .relative()
@@ -65,7 +71,7 @@ impl App {
                 .bg(t.strong)
                 .overflow_hidden()
                 .child(div().h_full().w(relative(part(f.used))).min_w(px(1.)).bg(if near { t.accent } else { t.muted }))
-                .when(f.shortens > 0 && f.shortens < f.holds, |d| d.child(div().absolute().top_0().left(relative(part(f.shortens))).w(px(1.)).h_full().bg(t.text)))
+                .when_some(point.filter(|n| *n < f.holds), |d, n| d.child(div().absolute().top_0().left(relative(part(n))).w(px(1.)).h_full().bg(t.text)))
         });
         Some(row().id("fill").flex_none().gap(px(7.)).children(bar).child(small(&t, label)).tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into()))
     }

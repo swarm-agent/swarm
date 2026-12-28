@@ -194,14 +194,16 @@ pub struct Session {
 }
 
 /// How full a model is, in tokens. 0 is not known.
-#[derive(Clone, Copy, Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Fill {
     /// What the conversation took after the last answer.
     pub used: i64,
     pub holds: i64,
-    /// From how many on the conversation is compacted.
+    /// From how many on the conversation is compacted. Only Swarm's own is certain.
     pub shortens: i64,
+    /// Who named that: "swarm", or the provider that does it by itself. An older Swarm does not say it.
+    pub by: String,
     /// That happens now.
     pub shortening: bool,
 }

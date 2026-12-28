@@ -59,7 +59,8 @@ What is half written stays with the thread that it is for, and is there when you
 For now this is only there on Linux with X11, and the key cannot be changed. If another program has it, the app runs without it, and
 tries again whenever you come back to its window.
 
-**How full the model is** stands at the top of an open thread, agent or companion, such as **300k of 1M**, with a bar if there is room. The line in the bar is where the conversation is compacted: the model then gets what was before in short, and you still see all of it.
+**How full the model is** stands at the top of an open thread, agent or companion, such as **300k of 1M**, with a bar if there is room. When the conversation is compacted, the model gets what was before in short, and you still see all of it.
+Where Swarm does that itself, the line in the bar is the point from which it does. Claude Code compacts by itself and does not keep to one point, so its bar has no line, and under the mouse is what it named last, with the words that it can be earlier or later.
 It is what the model counted at its last answer, and under the mouse is all that is known. What is not known is said: only the tokens if nobody knows how much it holds, **? of 1M** until the model has answered, such as after another one was chosen, and **Context not known** if it says nothing.
 While it is compacted, **Compacting…** stands there. After that a line across the conversation, such as **Compacted by Claude at 390k tokens**, shows where that was, and stays.
 

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"log"
+	"strings"
 
 	"swarm/internal/provider"
 	"swarm/wire"
@@ -14,12 +15,15 @@ import (
 // shortensAt is from how many tokens on Swarm makes a conversation shorter.
 func shortensAt(holds int64) int64 { return holds * 8 / 10 }
 
-// filled is what an answer said of how full the model is. holds is Model.Context.
-func filled(r provider.Reply, holds int64) wire.Context {
+// filled is what an answer of a model said of how full it is. holds is Model.Context.
+func filled(r provider.Reply, model string, holds int64) wire.Context {
+	now := wire.Context{Used: r.Used, Holds: r.Holds, Shortens: r.Shortens}
 	if r.Holds == 0 && r.Shortens == 0 && holds > 0 {
-		r.Holds, r.Shortens = holds, shortensAt(holds)
+		now.Holds, now.Shortens, now.By = holds, shortensAt(holds), wire.BySwarm
+	} else if r.Shortens > 0 {
+		now.By, _, _ = strings.Cut(model, "/")
 	}
-	return wire.Context{Used: r.Used, Holds: r.Holds, Shortens: r.Shortens}
+	return now
 }
 
 // fills takes that over. The model is still the same one, so what the answer did not say of its size is as before.
@@ -29,7 +33,7 @@ func (s *sessionRow) fills(now wire.Context) {
 			now.Holds = old.Holds
 		}
 		if now.Shortens == 0 {
-			now.Shortens = old.Shortens
+			now.Shortens, now.By = old.Shortens, old.By
 		}
 	}
 	if s.Context = &now; now == (wire.Context{}) {

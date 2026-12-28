@@ -472,7 +472,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		if reply.Used > 0 {
 			hold()
 		}
-		more, err := c.endStep(l, m, reply, filled(reply, holds), failed, work, open, auto, started)
+		more, err := c.endStep(l, m, reply, filled(reply, m.Model, holds), failed, work, open, auto, started)
 		if err != nil {
 			return err
 		}

@@ -112,6 +112,8 @@ Of Claude Code this is known (looked at with 2.1.358):
 - What the model holds: `contextWindow` in the `result` of a turn, and before that the answer to the request `get_context_usage`, if it does not go by a smaller window.
 - From where on it compacts: also from `get_context_usage`. It can go by a smaller window than the model has, such as 400,000 of 1,000,000, and decides that while the first
   turn runs: until then it names a number that is wrong later. So Swarm takes one only if the smaller window is named with it, or after the turn. During the first turn it can be unknown.
+  Also after that it is not certain: with a played model it named about 367,000, 599,000 and 967,000 for the same one from process to process, and did not compact with 700,000 taken. So
+  `context` has it with `by`, and the app says that Claude Code named it last and can do it earlier or later. Only Swarm's own point is marked in the bar.
 - That it compacts, and has: the `system` lines `status` with `compacting`, and `compact_boundary` with the tokens before. How far it has come nobody says.
 - An older Claude Code may not know `get_context_usage`. Then where it compacts stays unknown, and what the model holds is known after the first turn.
 

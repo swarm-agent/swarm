@@ -130,7 +130,7 @@ fn world(server: bool) -> World {
 }
 
 fn fill(used: i64) -> Option<Fill> {
-    Some(Fill { used, holds: 1_000_000, shortens: 800_000, shortening: false })
+    Some(Fill { used, holds: 1_000_000, shortens: 800_000, by: "claude".into(), shortening: false })
 }
 
 fn used(n: i64) -> Usage {

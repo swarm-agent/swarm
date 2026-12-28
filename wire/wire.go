@@ -68,10 +68,11 @@ type Session struct {
 
 // Context is how full the model of a session is, in tokens. What is not known is missing.
 type Context struct {
-	Used       int64 `json:"used,omitempty"`       // what the conversation took after the last answer
-	Holds      int64 `json:"holds,omitempty"`      // what the model holds
-	Shortens   int64 `json:"shortens,omitempty"`   // from how many on the conversation is made shorter
-	Shortening bool  `json:"shortening,omitempty"` // that happens now
+	Used       int64  `json:"used,omitempty"`       // what the conversation took after the last answer
+	Holds      int64  `json:"holds,omitempty"`      // what the model holds
+	Shortens   int64  `json:"shortens,omitempty"`   // from how many on the conversation is made shorter; certain only if By is BySwarm
+	By         string `json:"by,omitempty"`         // who named Shortens and does it: BySwarm, or a provider such as "claude", which can do it earlier or later
+	Shortening bool   `json:"shortening,omitempty"` // that happens now
 }
 
 // Shortened says that the model got the beginning of a conversation in short from a step on. There is one for each such step.

@@ -157,7 +157,7 @@ impl Swarm {
         if self.world().session(&self.open).is_some_and(|x| x.asks.is_some()) {
             return Some("Waits for your OK, below".into());
         }
-        if self.world().session(&self.open).and_then(|x| x.context).is_some_and(|c| c.shortening) {
+        if self.world().session(&self.open).and_then(|x| x.context.as_ref()).is_some_and(|c| c.shortening) {
             return Some("Compacting the conversation".into());
         }
         if self.turn.woken && self.world().session(&self.open).is_some_and(|x| x.is_companion()) {

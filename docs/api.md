@@ -278,6 +278,8 @@ Show messages by `step`, then `n`.
   chosen, right after the conversation was made shorter, and if the model does not count.
 - `holds`: what the model holds. Before its first answer, the `context` of the model in `GET /v1/providers` can say it.
 - `shortens`: from about how many on the conversation is made shorter (compacted), by Swarm or by the provider itself. This can be far below `holds`.
+- `by`: who named `shortens` and does it, `swarm` or a provider such as `claude`. Only `swarm` keeps to it. A provider named it last, and can do it earlier or later:
+  do not show it as a fact. It is also not certain if `by` is missing, as from an older Swarm.
 - `shortening`: that happens now.
 
 A session comes with each change of it, so also with each finished step. Without any of these there is no `context`.
