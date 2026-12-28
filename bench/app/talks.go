@@ -139,7 +139,6 @@ func (p *person) talks() {
 	p.breaks(chat)
 	p.asksAloud(chat)
 	p.elsewhere(chat)
-	p.isForgotten(chat)
 
 	// What is typed is no spoken message, and the next Escape ends it.
 	n := p.count(chat)
@@ -179,6 +178,14 @@ func (p *person) overIt() {
 // itself is one in which nobody does, and Swarm hears its own voice.
 func (p *person) itself() {
 	p.answersItself(p.greets())
+	p.leaves()
+}
+
+// silence is a talk in which nobody says anything for long.
+func (p *person) silence() {
+	chat := p.greets()
+	p.set(wire.Speak, wire.VoiceSetting{Provider: "script", Model: "sound"})
+	p.isForgotten(chat)
 	p.leaves()
 }
 

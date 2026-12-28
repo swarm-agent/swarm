@@ -51,6 +51,14 @@ var echoes = []doing{
 	{"close the window", (*person).closes},
 }
 
+// forgets is voice mode that nobody turns off.
+var forgets = []doing{
+	{"first start", (*person).firstStart},
+	{"first project", (*person).firstProject},
+	{"nobody says anything", (*person).silence},
+	{"close the window", (*person).closes},
+}
+
 // looking is what goes on in one more: what voice mode looks like.
 var looking = []doing{
 	{"first start", (*person).firstStart},
@@ -92,6 +100,15 @@ var steps = []doing{
 	{"choose models in the composer", (*person).composerModels},
 	{"how an agent waits", (*person).waits},
 	{"one model with two names", (*person).twoNames},
+	{"close the window", (*person).closes},
+}
+
+// accompanied is the companion, in a window of its own beside the others.
+var accompanied = []doing{
+	{"first start", (*person).firstStart},
+	{"first project", (*person).firstProject},
+	{"new thread", (*person).newThread},
+	{"command waits for an OK", (*person).asks},
 	{"the companion", (*person).companion},
 	{"the companion has it done", (*person).wholePath},
 	{"goals", (*person).keepsGoals},

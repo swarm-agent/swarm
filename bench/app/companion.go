@@ -108,6 +108,7 @@ func (p *person) companion() {
 	time.Sleep(500 * time.Millisecond)
 	Number("Pip works, % of a core", p.uses(1500*time.Millisecond), 0)
 	p.until("the thread of the companion did not end", func() bool { return need(p.C.Session(bg, t.ID)).Status == wire.Idle })
+	p.still() // the threads move when one has ended, and a click has to meet the right one
 	p.modelPicture("companion, all is done")
 
 	// What it wrote there is not like the words of the person.

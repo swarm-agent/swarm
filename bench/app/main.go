@@ -4,6 +4,7 @@
 //
 //	go run ./bench/app [pictures|far|voice|over|first|itself|key|companion|designs]
 //
+// Without a word it does all of that in seven windows at once, and ends after 5 minutes at the latest: see both.
 // After each step it asks Swarm whether the right thing happened, and looks at the screen.
 // With "pictures" it keeps one of every step, and says where. With "far" it only talks with a Swarm on another
 // computer, with "voice" it does only voice mode, with pictures, and with "over" somebody talks
@@ -54,7 +55,8 @@ func main() {
 	}
 	Main("app", Part{Name: "app", Run: func() {
 		if onlyFar {
-			newRun(r.tmp).distant(true, "")
+			newRun(r.tmp).distant("times", (*person).farTimes, true, "")
+			newRun(r.tmp).distant("waits", (*person).farWaits, true, "")
 			return
 		}
 		if onlyDesigns {
@@ -93,6 +95,7 @@ func main() {
 			fmt.Println("  pictures are in", all)
 			newRun(r.tmp).all("words: ", looking, all)
 			newRun(r.tmp).all("voice: ", talking, all)
+			newRun(r.tmp).all("silence: ", forgets, all)
 			newRun(r.tmp).all("over: ", over, all)
 			newRun(r.tmp).all("itself: ", echoes, all)
 			return
@@ -106,10 +109,11 @@ func main() {
 // screen that hangs.
 var bg = context.Background()
 
-// both goes through all steps in one window, and beside it through voice mode in another, with a
-// Swarm, a home and a screen of its own: for most of its time that waits for somebody to speak. So does
-// a third one, whose Swarm is far away, a fourth looks at what voice mode looks like, in a fifth somebody talks over Swarm,
-// in a sixth Swarm hears itself, and where the fourth was the companion gets bad designs then.
+// both goes through the steps in many windows at the same time, each with a Swarm, a home and a screen of its own, so
+// that the longest takes about 210 seconds: the app without voice mode and the companion, the companion, voice mode, what
+// that looks like, somebody who talks over Swarm, Swarm that hears itself, and answers from far away that take long. Three
+// short ones come where another one has ended.
+// Most of them wait for somebody to speak for most of their time. A new step belongs where there is room: each window says how long it took.
 func (r *run) both(pictures bool) {
 	limit, cancel := context.WithTimeout(bg, 5*time.Minute)
 	defer cancel()
@@ -121,15 +125,20 @@ func (r *run) both(pictures bool) {
 	}
 	began := time.Now()
 	var beside sync.WaitGroup
-	beside.Go(func() { newRun(r.tmp).all("voice: ", talking, all) })
 	beside.Go(func() {
-		newRun(r.tmp).all("words: ", looking, all)
+		newRun(r.tmp).all("voice: ", talking, all)
 		newRun(r.tmp).designs(all) // not sooner: compiling them takes much, and the voices are timed
 	})
+	beside.Go(func() { newRun(r.tmp).all("companion: ", accompanied, all) })
+	beside.Go(func() { newRun(r.tmp).all("words: ", looking, all) })
 	beside.Go(func() { newRun(r.tmp).all("over: ", over, all) })
-	beside.Go(func() { newRun(r.tmp).all("itself: ", echoes, all) })
-	beside.Go(func() { newRun(r.tmp).distant(false, all) })
+	beside.Go(func() {
+		newRun(r.tmp).all("itself: ", echoes, all)
+		newRun(r.tmp).distant("times", (*person).farTimes, false, all)
+	})
+	beside.Go(func() { newRun(r.tmp).distant("waits", (*person).farWaits, false, all) })
 	r.goes("", steps, all) // its folder has the Swarm that the others use too, so it ends last
+	newRun(r.tmp).all("silence: ", forgets, all)
 	beside.Wait()
 	Number("all windows, s", time.Since(began).Seconds(), 0)
 }

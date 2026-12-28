@@ -88,8 +88,8 @@ func carry(from, to net.Conn, open time.Time) {
 	io.Copy(io.Discard, from)
 }
 
-// distant has the app talk with a Swarm that is far away.
-func (r *run) distant(alone bool, pictures string) {
+// distant has the app talk with a Swarm that is far away, and does one of the two parts of that: farTimes or farWaits.
+func (r *run) distant(name string, part func(p *person, chat string), alone bool, pictures string) {
 	defer r.end()
 	if alone {
 		defer Quiet()()
@@ -97,7 +97,7 @@ func (r *run) distant(alone bool, pictures string) {
 	p := r.sit()
 	p.all, p.alone = pictures, alone
 	p.env = append(p.env, "SWARM_APP_JUDGES_LATER="+p.path("later"))
-	p.step = "voice from far away"
+	p.step = "voice from far away, " + name
 	for _, name := range []string{"google", voice} {
 		p.shop.Take(name, p.good)
 	}
@@ -106,9 +106,11 @@ func (r *run) distant(alone bool, pictures string) {
 	s.Start()
 	p.C = s.C
 	defer distance(p.path("swarm", "swarm.sock"), p.path("there", "swarm.sock")).Close()
-	if !p.try(func() { p.talksFar() }) {
+	began := time.Now()
+	if !p.try(func() { part(p, p.talksFar()) }) {
 		p.keepFailed()
 	}
+	Number("far away, "+name+": all steps, s", time.Since(began).Seconds(), 0)
 	if strings.Contains(p.log("app.log"), "panicked") {
 		Wrong("the app's log has a panic: %s", last(p.log("app.log")))
 	}
@@ -127,7 +129,14 @@ func thinks(first time.Duration) wire.Agent {
 
 const thoughtOut = firstSaid + " A second one comes after it."
 
-func (p *person) talksFar() {
+// farWays are those in which Swarm speaks there.
+var farWays = []struct {
+	name string
+	by   wire.VoiceSetting
+}{{"Google", wire.VoiceSetting{Provider: "google"}}, {"ElevenLabs with requests", wire.VoiceSetting{Provider: voice, Model: voiceTalk}}, {"ElevenLabs with a dialogue", wire.VoiceSetting{Provider: voice, Model: "eleven_v4_turbo"}}}
+
+// talksFar begins a talk there.
+func (p *person) talksFar() (chat string) {
 	need(p.C.SetKey(bg, "google", p.good))
 	need(p.C.SetKey(bg, voice, p.good))
 	p.set("checks", wire.Agent{Model: "script/judge=RISKY"})
@@ -139,11 +148,7 @@ func (p *person) talksFar() {
 	p.set(wire.Hear, wire.VoiceSetting{Provider: "google"})
 	p.shop.Play("google", standin.Voice{Words: "what is new today what is new today", Rest: untilSure, Ends: untilSure - 400*time.Millisecond, Late: untilHear})
 
-	ways := []struct {
-		name string
-		by   wire.VoiceSetting
-	}{{"Google", wire.VoiceSetting{Provider: "google"}}, {"ElevenLabs with requests", wire.VoiceSetting{Provider: voice, Model: voiceTalk}}, {"ElevenLabs with a dialogue", wire.VoiceSetting{Provider: voice, Model: "eleven_v4_turbo"}}}
-	p.set(wire.Speak, ways[0].by)
+	p.set(wire.Speak, farWays[0].by)
 	p.open()
 	p.drawn()
 	p.sides("the threads of a Swarm far away", left.Dx(), right.Dx())
@@ -152,7 +157,6 @@ func (p *person) talksFar() {
 	p.click(p.voiceButton())
 	p.listens()
 	p.speak(4)
-	chat := ""
 	p.until("no thread was begun", func() bool {
 		for _, s := range p.sessions() {
 			chat = s.ID
@@ -160,15 +164,25 @@ func (p *person) talksFar() {
 		return chat != ""
 	})
 	p.hearsOut("the first answer", thoughtOut)
+	return
+}
 
-	for _, w := range ways {
+// farTimes measures how long an answer takes there.
+func (p *person) farTimes(chat string) {
+	for _, w := range farWays {
 		p.set(wire.Speak, w.by)
 		p.shop.Play(voice, standin.Voice{Late: untilHear})
 		p.pauses()
 		p.times(chat, w.name)
 	}
 	p.breathes(chat)
-	for i, w := range ways {
+}
+
+// farWaits has answers that take long, and some that never come.
+func (p *person) farWaits(chat string) {
+	p.shop.Play(voice, standin.Voice{Late: untilHear})
+	p.shop.Play("google", standin.Voice{Words: "what is new today and more"})
+	for i, w := range farWays {
 		p.set(wire.Speak, w.by)
 		long := []time.Duration{63 * time.Second, 5 * time.Second, 22 * time.Second}[i] // the app closes what it opened after a minute, and the service of a dialogue after 20 seconds without a message
 		p.waitsFor(chat, w.name, long)
@@ -290,8 +304,6 @@ func (p *person) breathes(chat string) {
 		fail("steady noise holds an answer back: its first sound came after %v, and without noise after %v", noisy, calm)
 	}
 	p.listens()
-	p.shop.Play("google", standin.Voice{Words: "what is new today and more"})
-	p.pauses()
 }
 
 // waitsFor has an answer that takes long.

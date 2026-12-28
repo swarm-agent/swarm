@@ -254,8 +254,9 @@ and then with the use of the plan, connecting with a wrong and a right key, usin
 buttons and with the keys, pulling the edge of the threads, putting the agents on the other side and
 back, opening links in answers and copying these, tables in a wide and a narrow window and while they are written, choosing models in the box to write in, with a refusal, from the list of the thread to that of the agents, with a model that is not ready and in four sizes of the window, and both models in a window 760 wide, pressing Ctrl Alt Space in another window, closing the window. After each step it checks whether the right thing happened, and looks
 whether the window shows it. What happened it asks Swarm; how the window looks only the app knows,
-so that it reads in `swarm-app.json`. It takes about four minutes after the building, and ends with PASS
-or FAIL and the reason.
+so that it reads in `swarm-app.json`. It takes about three and a half minutes after the building, and ends with PASS
+or FAIL and the reason. After five minutes it is cut off: then the step that fails is only the one that ran at that moment, and the
+time of each step says what took long.
 
 - The app starts its Swarm by itself, in a new folder with a home and a repository of its own. A script
   plays every model, and the `claude` that Swarm finds is one that is signed out. The services to connect are the stand-in of
@@ -266,23 +267,23 @@ or FAIL and the reason.
   aloud word for word. It also takes the microphone away.
 - What voice mode looks like is measured in each theme: where the words, the sound and the hints are, how large, and in which color. The voice there has loud and soft words and pauses: the bars have to show them in Swarm's color, and no word may be half lit. It compares the words that are lit with what came out of the loudspeaker, and says how far they are
   apart, and how much of a core the app takes while it listens to silence, thinks and speaks. Without a graphics card Mesa draws the whole window for each picture, so moving costs far more there than on a PC.
-- Voice mode has a window of its own beside all other steps, with a Swarm, a home and a screen of its own. It talks in rounds, is cut off in each way, goes on speaking while Swarm thinks and at 12 moments around the pause and the first sound, has a service that breaks, a command that waits, another page in sight, and 30 seconds of silence while an agent works. `SWARM_APP_FORGOTTEN` lets it
-  pause after 40 seconds in place of 5 minutes. It also says how long after the last sound something is sent that is finished and that is not, and how long it takes from the
+- The steps are shared among seven windows at the same time, each with a Swarm, a home and a screen of its own. One has only voice mode. It talks in rounds, is cut off in each way, goes on speaking while Swarm thinks and at 12 moments around the pause and the first sound, has a service that breaks, a command that waits and another page in sight. It also says how long after the last sound something is sent that is finished and that is not, and how long it takes from the
   first finished sentence to the request to speak.
 - In one more window somebody talks over Swarm, first with headphones and then with a microphone that hears the loudspeaker: "wait, stop", a whole sentence, which has to arrive as the next message with every word, "uh-huh", nothing, short noises like a voice, after which it goes on, and a long one without words, after which it stays quiet until Space.
   Before that somebody talks over the first answer one second after it began, with words that come 3 seconds later, and says a single "yes": Swarm says nothing in between and answers that. `go run ./bench/app first` does only this window. The microphone has the person and the echo 0.78 seconds late in all windows, as a real one over the network; times are from when the app could hear it. The person's words sound like a voice there. Who hears them takes each louder sound for the next word of the person, so the loudspeaker is softer than that: louder ones are only in `examples/over`.
 - In another window nobody speaks, and Swarm hears its own voice out of a loudspeaker that is overdriven. Who hears there does not listen to the sound: it gives the words that a real one made of Swarm's voice, some of them wrong, right after Swarm
   began and after it stopped for them. None of them may be sent. When that goes on it does not listen any more while it speaks. With headphones words stop it of which nothing is left at the end: it stays quiet, and Space has the rest read from where it was.
-- A third window talks with a Swarm that is far away: 0.2 seconds for each way, and a whole way there and back for a new connection, as with `ssh`. The service and the model take as long as
+- In a window of its own nobody says anything for 30 seconds while an agent works, and after that until voice mode pauses: `SWARM_APP_FORGOTTEN` lets it do that after 40 seconds in place of 5 minutes.
+- Another window talks with a Swarm that is far away: 0.2 seconds for each way, and a whole way there and back for a new connection, as with `ssh`. The service and the model take as long as
   real ones did. It says when the message, the first words, the first sentence and the first sound came after the last sound of the person, with Google and both ways of ElevenLabs. It also
-  breathes for 0.8 seconds after "what is", while the app knows late (`SWARM_APP_JUDGES_LATER`) whether the person has finished, has steady noise, which must not hold an answer back, and answers that take a minute or never come. `go run ./bench/app far` does only this, and there the first sound has a limit of 4.5 seconds.
+  breathes for 0.8 seconds after "what is", while the app knows late (`SWARM_APP_JUDGES_LATER`) whether the person has finished, has steady noise, which must not hold an answer back, and answers that take a minute or never come. The times and the long answers are two windows, one after the other in `go run ./bench/app far`, which does only this, and there the first sound has a limit of 4.5 seconds.
   What the loudspeaker holds back is not in it: the made-up one takes everything at once.
 - Ctrl Alt Space is pressed while another window has the keyboard: beside it, from another workspace, with the app hidden, and with Caps Lock and Num Lock. Each time it opens the companion, and with somebody who hears and speaks it is in voice mode then. What is written
   then has to arrive at the companion, and none of it in the other window. Held down it counts as pressed once. While i3 has the key the app starts without it, and gets it when i3 gives it back.
   While nobody presses it, the thread that waits for it must not wake up. `SWARM_APP_SAYS_KEY` has the app write down when the key goes down and up.
-- The whole way of the companion, with the scripted model: the person writes, it begins a thread, the thread ends, it wakes, and what it says stands in its conversation, while Pip thinks, works and is idle again.
+- The companion has a window of its own, with its goals and its character. Its whole way, with the scripted model: the person writes, it begins a thread, the thread ends, it wakes, and what it says stands in its conversation, while Pip thinks, works and is idle again.
   A turn with nothing to report must not show, and in voice mode its news must not come while it speaks.
-- A small window has Pip alone, from `examples/designs.rs`, and gives him 22 bad designs one after the other. Each has to be refused with its reason. While each is tried and after it the screen
+- A small window has Pip alone, once that of voice mode is closed, from `examples/designs.rs`, and gives him 22 bad designs one after the other. Each has to be refused with its reason. While each is tried and after it the screen
   has to show Pip, and he has to move. All bad ones are red, and at the end so is a good one that he does put on: that shows that the screen would tell.
 - After a FAIL the screen before the step and at its end are kept, with the logs, and it says where.
 - Nothing goes on running afterwards, also when it is interrupted or killed. Several can run at once.
