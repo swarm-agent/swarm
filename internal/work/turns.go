@@ -3,6 +3,7 @@ package work
 import (
 	"context"
 	"fmt"
+	"net"
 	"runtime"
 	"slices"
 	"sync"
@@ -17,7 +18,8 @@ import (
 //
 // Full processors only make everything slower, and a long build can keep them full for an
 // hour. So nobody waits long for them, as most commands are short. Memory is different:
-// without it programs die. Processors that the check of a commit keeps busy hold up nobody.
+// without it programs die. The check of a commit runs beside the commands, comes after them for
+// the processors and the disk, and holds none of the turns: see Beside.
 type turns struct {
 	always int
 	most   int
@@ -27,9 +29,7 @@ type turns struct {
 	runs  map[*turn]bool // those that have a turn
 	line  []*turn        // the longest wait first
 	asks  bool           // somebody looks for room for them
-	check bool           // a commit is checked beside them, which holds none of the turns
-	held  bool           // nobody begins, as a check has the computer for itself. See alone.go
-	idle  chan struct{}  // closed when none runs any more, if somebody waits for that
+	check bool           // a commit is checked beside them, so busy processors say nothing
 }
 
 type turn struct {
@@ -42,6 +42,10 @@ const (
 	patience  = 3 * time.Second        // with processors that are busy
 	busyMost  = 0.6                    // of the processors: commands never get more than 0.75
 	freeLeast = 0.25                   // of the memory: what one command can take at most
+
+	// The most that a check waits for memory. Commands of agents wait for it no longer either:
+	// some of them always run.
+	memoryTime = 2 * time.Minute
 )
 
 func newTurns() *turns {
@@ -66,7 +70,7 @@ func (t *turns) since(ctx context.Context, asked time.Time) (done func(), err er
 		t.end(mine)
 	}
 	t.mu.Lock()
-	if len(t.runs) < t.always && !t.held {
+	if len(t.runs) < t.always {
 		t.begin(mine)
 		t.mu.Unlock()
 		return done, nil
@@ -100,9 +104,6 @@ func (t *turns) since(ctx context.Context, asked time.Time) (done func(), err er
 func (t *turns) why() (what string, long bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.held {
-		return "the check of a commit, which is done without other commands beside it", true
-	}
 	return fmt.Sprintf("room on this computer, where %d other commands run", len(t.runs)), false
 }
 
@@ -113,15 +114,8 @@ func (t *turns) end(c *turn) { // mu is held, as in the next three
 
 // next lets those run who always can.
 func (t *turns) next() {
-	if t.held {
-		return
-	}
 	for len(t.line) > 0 && len(t.runs) < t.always {
 		t.first()
-	}
-	if len(t.runs) == 0 && t.idle != nil {
-		close(t.idle)
-		t.idle = nil
 	}
 }
 
@@ -142,7 +136,7 @@ func (t *turns) serve() {
 		time.Sleep(between)
 		memory, processors := t.look()
 		t.mu.Lock()
-		if len(t.line) > 0 && !t.held && len(t.runs) < t.most && memory && (processors || t.check || time.Since(t.line[0].asked) > patience) {
+		if len(t.line) > 0 && len(t.runs) < t.most && memory && (processors || t.check || time.Since(t.line[0].asked) > patience) {
 			t.first()
 		}
 		if len(t.line) == 0 {
@@ -161,3 +155,33 @@ func (t *turns) open() int {
 	defer t.mu.Unlock()
 	return max(len(t.runs)+t.always, keepOpen*t.always)
 }
+
+// Beside lets the check of a commit begin beside the commands of agents, once there is memory for it. Nobody
+// ever waits for a check.
+func (w *Workshop) Beside(ctx context.Context) (done func(), err error) {
+	t := w.turns
+	for late := time.Now().Add(memoryTime); time.Now().Before(late); {
+		if memory, _ := t.look(); memory {
+			break
+		}
+		select {
+		case <-time.After(time.Second):
+		case <-ctx.Done():
+			return nil, context.Cause(ctx)
+		}
+	}
+	t.checks(true)
+	return func() { t.checks(false) }, nil
+}
+
+func (t *turns) checks(now bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.check = now
+}
+
+// Take waits for a turn for something heavy that is no command of an agent.
+func (w *Workshop) Take(ctx context.Context) (done func(), err error) { return w.turns.take(ctx) }
+
+// Asks says whether it is a command of an agent that talks through this connection.
+func (w *Workshop) Asks(c net.Conn) bool { return w.runner.Asks(c) }

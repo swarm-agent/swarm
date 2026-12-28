@@ -25,8 +25,6 @@ type Delivery struct {
 	Tries   int    `json:"tries,omitempty"`    // how often, or how often in a row the remote was not reached
 	Again   int64  `json:"again,omitempty"`    // not before then
 	Told    string `json:"told,omitempty"`     // the trouble that the person heard of last
-	Doubt   string `json:"doubt,omitempty"`    // the first commit that failed beside other commands and was passed over for newer work
-	Passed  int    `json:"passed,omitempty"`   // how many were, one after the other
 	BadChat string `json:"bad_chat,omitempty"` // who heard of the last commit that was not good
 
 	// Before is how it was when the folder here could no longer be read.
@@ -112,7 +110,7 @@ func (c *Core) SetDelivery(ctx context.Context, project string, set func(*Delive
 		}
 		// Who sets it again without a change only wants it to go on.
 		d.Settled, d.Seen, d.Tried, d.Told, d.BadChat, d.Before = "", "", "", "", "", nil
-		d.Failed, d.Tries, d.Again, d.Passed, d.Doubt = 0, 0, 0, 0, ""
+		d.Failed, d.Tries, d.Again = 0, 0, 0
 		if !d.On {
 			d.State = wire.DeliverOff
 		} else if d.State != wire.DeliverChecks && d.State != wire.DeliverPushes {

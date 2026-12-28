@@ -18,29 +18,18 @@ import (
 )
 
 const (
-	hour       = 60      // minutes that a check may take, if the person did not say
-	roomFirst  = 2 << 30 // free on the disk before a check begins
-	roomLeast  = 1 << 30 // and as long as it runs
-	mostTries  = 3       // for a check that comes to no answer
-	mostPassed = 2       // commits in a row that failed beside other commands and were left for newer work
+	hour      = 60      // minutes that a check may take, if the person did not say
+	roomFirst = 2 << 30 // free on the disk before a check begins
+	roomLeast = 1 << 30 // and as long as it runs
+	mostTries = 3       // for a check that comes to no answer
 )
 
 // again are the times until such a check is tried again.
 var again = []time.Duration{time.Minute, 5 * time.Minute}
 
 var (
-	errLate  = errors.New("out of time")
-	errDisk  = errors.New("the disk is nearly full")
-	errNewer = errors.New("there is newer work")
-)
-
-// newerEvery is how often a check that waits for the computer looks for newer work.
-const newerEvery = 5 * time.Second
-
-// The second try waits for the computer as long as the first one took, within these.
-const (
-	leastCalm = 10 * time.Second
-	mostCalm  = 10 * time.Minute
+	errLate = errors.New("out of time")
+	errDisk = errors.New("the disk is nearly full")
 )
 
 // Only the code 0 is good, and nothing else is ever pushed. But a commit is called bad only if
@@ -60,107 +49,26 @@ type answer struct {
 	said string // the end of the output
 }
 
-// check finds out whether the newest commit is good. The first try runs beside the commands of
-// agents, with fewer processors. What it finds good is good: that can only make it slower. If it
-// does not, that can be the reason, and only a second try counts. That has all processors that
-// commands get, and the folder $SWARM_AGAIN from the first, so it can do only what was not good.
-// It takes a moment in which no command runs, and holds nobody until then: see
-// internal/work/alone.go. If there is none for as long as the first try took, it runs beside them
-// and counts too, so there is always an answer. Then a good commit can be called bad, never a
-// bad one good, and whoever hears of it is told so.
-//
-// If there is newer work by then, that is checked instead, as it has the same fault in it, or the
-// repair. This cannot go on for ever: see mostPassed.
-//
-// Once a check is good ten times of ten beside other commands, the second try can go. Then
-// this is one try and its answer: take out all from "if a.kind != bad" on but the last line, left, newer,
-// pass, core.Delivery's Doubt and Passed, and in internal/work/alone.go Alone with what only it uses.
+// check finds out whether the newest commit is good. It runs beside the commands of agents and comes
+// after them for the processors and the disk, so it holds up nobody. It runs once, and that counts: so a check
+// that measures time is no good one, as others can make it late.
 func (j *job) check(ctx context.Context, there string) (time.Duration, error) {
-	waiting := func(why string) error {
-		return j.note(ctx, nil, func(p *core.Delivery) {
-			p.State, p.Commit, p.Why, p.Said, p.Good = wire.DeliverWaits, j.tip, why, "", ""
-		})
-	}
-	if err := waiting("the check waits for its turn"); err != nil {
-		return 0, err
-	}
-	left := filepath.Join(j.dir, j.p.Project+"-again")
-	defer repo.Delete(left)
-	if err := errors.Join(repo.Delete(left), os.Mkdir(left, 0o700)); err != nil {
+	err := j.note(ctx, nil, func(p *core.Delivery) {
+		p.State, p.Commit, p.Why, p.Said, p.Good = wire.DeliverWaits, j.tip, "the check waits for memory", "", ""
+	})
+	if err != nil {
 		return 0, err
 	}
 	done, err := j.turns.Beside(ctx)
 	if err != nil {
 		return 0, err
 	}
-	began := time.Now()
-	a, err := j.try(ctx, there, left, "", true)
+	a, err := j.try(ctx, there)
 	done()
 	if err != nil {
 		return 0, err
-	}
-	if a.kind != bad && a.kind != late {
-		return j.judge(ctx, there, a)
-	}
-	if err := waiting(a.why + ". It is done again in a moment in which no other command runs. Until then all go on"); err != nil {
-		return 0, err
-	}
-	calm, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	if j.p.Passed < mostPassed {
-		if j.newer(ctx) {
-			return 0, j.pass(ctx, a)
-		}
-		go func() {
-			for {
-				select {
-				case <-time.After(newerEvery):
-					if j.newer(calm) {
-						cancel(errNewer)
-						return
-					}
-				case <-calm.Done():
-					return
-				}
-			}
-		}()
-	}
-	done, alone, err := j.turns.Alone(calm, min(max(time.Since(began), leastCalm), mostCalm))
-	if errors.Is(err, errNewer) {
-		return 0, j.pass(ctx, a)
-	} else if err != nil {
-		return 0, err
-	}
-	how := "again, without other commands beside it"
-	if !alone {
-		how = "again, beside other commands, as some always ran"
-	}
-	a, err = j.try(ctx, there, left, how, false)
-	done()
-	if err != nil {
-		return 0, err
-	}
-	if j.beside = !alone; j.beside && (a.kind == bad || a.kind == late) {
-		a.why += ", twice, both times beside other commands"
 	}
 	return j.judge(ctx, there, a)
-}
-
-// newer says whether there is work now that stands on the commit.
-func (j *job) newer(ctx context.Context) bool {
-	tip, err := j.repo.Tip(ctx, j.p.From)
-	return err == nil && tip != j.tip && j.repo.Holds(ctx, tip, j.tip)
-}
-
-// pass leaves a commit that failed beside other commands for the newer one. It is not pushed, and
-// if that one is bad, whoever has it fixed hears of both.
-func (j *job) pass(ctx context.Context, a answer) error {
-	return j.note(ctx, nil, func(p *core.Delivery) {
-		if p.Passed++; p.Doubt == "" {
-			p.Doubt = j.tip
-		}
-		p.State, p.Why, p.Said = wire.DeliverWaits, a.why+". There is newer work, so that is checked instead", a.said
-	})
 }
 
 // judge saves what came out.
@@ -170,7 +78,6 @@ func (j *job) judge(ctx context.Context, there string, a answer) (time.Duration,
 		return 0, j.note(ctx, nil, func(p *core.Delivery) {
 			p.Good, p.State, p.Why, p.Said = j.tip, wire.DeliverPushes, "", ""
 			p.Failed, p.BadChat, p.Tries, p.Tried, p.Again, p.Told = 0, "", 0, "", 0, ""
-			p.Doubt, p.Passed = "", 0
 		})
 	case bad, late:
 		return 0, j.failed(ctx, there, a)
@@ -197,9 +104,6 @@ func (j *job) failed(ctx context.Context, there string, a answer) error {
 	if err != nil {
 		return err
 	}
-	if j.p.Doubt != "" {
-		a.why += fmt.Sprintf(". Commit %.9s, which is part of it, failed before", j.p.Doubt)
-	}
 	stops := j.p.Failed+1 >= mostFailed
 	return j.note(ctx, j.sayBad(a, stops, list, arrived), func(p *core.Delivery) {
 		p.Failed++
@@ -210,14 +114,13 @@ func (j *job) failed(ctx context.Context, there string, a answer) error {
 		if stops {
 			p.State = wire.DeliverStopped
 		}
-		p.Tries, p.Tried, p.Again, p.Doubt, p.Passed = 0, "", 0, "", 0
+		p.Tries, p.Tried, p.Again = 0, "", 0
 	})
 }
 
-// try runs the check command once, in a new folder. left is the folder with what the second try has from the first.
-// An error is about Swarm itself, or ctx ended.
-func (j *job) try(ctx context.Context, there, left, how string, behind bool) (a answer, err error) {
-	err = j.note(ctx, nil, func(p *core.Delivery) { p.State, p.Commit, p.Why = wire.DeliverChecks, j.tip, how })
+// try runs the check command once, in a new folder. An error is about Swarm itself, or ctx ended.
+func (j *job) try(ctx context.Context, there string) (a answer, err error) {
+	err = j.note(ctx, nil, func(p *core.Delivery) { p.State, p.Commit, p.Why = wire.DeliverChecks, j.tip, "" })
 	if err != nil {
 		return a, err
 	}
@@ -262,8 +165,8 @@ func (j *job) try(ctx context.Context, there, left, how string, behind bool) (a 
 		}
 	}()
 	var out end
-	code, err := j.runner.Run(limited, run.Job{Args: run.Shell(j.p.Check), Dir: dir, Heavy: true, Behind: behind, Out: &out,
-		Env: []string{"TMPDIR=" + tmp, "SWARM_NOT_CHECKED=" + says, "SWARM_AGAIN=" + left}})
+	code, err := j.runner.Run(limited, run.Job{Args: run.Shell(j.p.Check), Dir: dir, Heavy: true, Behind: true, Out: &out,
+		Env: []string{"TMPDIR=" + tmp, "SWARM_NOT_CHECKED=" + says}})
 	if ctx.Err() != nil {
 		return a, context.Cause(ctx)
 	}

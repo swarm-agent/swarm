@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -30,12 +31,12 @@ type groups struct {
 	dir     string // where the system shows them; empty if it cannot
 	memory  int64
 	behind  []string // put before a command, so that it comes after what the person does
-	further []string // and this too, if it also comes after other commands
+	further []string // and this too, if it also comes after other commands, see last
 }
 
 func newGroups(name string) (g groups, memory int64) {
 	g = groups{name: name, memory: max(total()/4, 2<<30), behind: behind(), further: further()}
-	args := append(g.args("first"), "cat", "/proc/self/cgroup")
+	args := append(g.args("first", first), "cat", "/proc/self/cgroup")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, args[0], args[1:]...).Output()
@@ -51,17 +52,29 @@ func (g *groups) allow(bytes int64) { g.memory = bytes }
 
 func (g groups) work() bool { return g.dir != "" }
 
-func (g groups) args(id string) []string {
+func (g groups) args(id string, weight int) []string {
 	return []string{"systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=swarm-commands", "--unit=" + g.name + id,
-		"-p", "MemoryMax=" + strconv.FormatInt(g.memory, 10), "-p", "MemorySwapMax=0", "-p", "TasksMax=4000", "-p", "CPUWeight=20", "--"}
+		"-p", "MemoryMax=" + strconv.FormatInt(g.memory, 10), "-p", "MemorySwapMax=0", "-p", "TasksMax=4000", "-p", "CPUWeight=" + strconv.Itoa(weight), "--"}
 }
 
-// limited gives what to put before a command.
-func (g groups) limited(id string) []string {
-	if !g.work() {
-		return g.behind
+// When the processors are full, each command gets a part by its weight; what the person does has 100. One that comes
+// after all others still gets a little, or it would never end while agents build.
+const (
+	first = 20
+	last  = 5
+)
+
+// limited gives what to put before a command. One that is behind others comes after them.
+func (g groups) limited(id string, behind bool) []string {
+	weight := first
+	args := slices.Clone(g.behind)
+	if behind {
+		weight, args = last, append(args, g.further...)
 	}
-	return append(g.args(id), g.behind...)
+	if !g.work() {
+		return args
+	}
+	return append(g.args(id, weight), args...)
 }
 
 // behind gives a command a low priority, and all processors but a quarter. Programs that
@@ -79,12 +92,9 @@ func behind() (args []string) {
 	return args
 }
 
-// further gives a command half of the processors, the last ones of those that commands get, and the
-// disk only when no other program wants it.
+// further gives a command the lowest priority there is, and the disk only when no other program wants it.
 func further() (args []string) {
-	n := runtime.NumCPU()
-	most := n - max(1, n/4) // see behind
-	for _, some := range [][]string{{"ionice", "-c", "3"}, {"taskset", "-c", fmt.Sprintf("%d-%d", max(0, most-max(1, n/2)), max(0, most-1))}} {
+	for _, some := range [][]string{{"ionice", "-c", "3"}, {"nice", "-n", "19"}} {
 		if exec.Command(some[0], append(some[1:], "true")...).Run() == nil {
 			args = append(args, some...)
 		}

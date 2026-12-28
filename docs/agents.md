@@ -70,9 +70,8 @@ does not work, the person decides. Choosing Bypass lets everything run that wait
   More begin one after another while a quarter of the memory is free, up to four for each thread:
   at once if the processors are under 60 %, and after 3 seconds if they are busy. So neither one
   that only waits, such as for a server, nor a long build holds up the others.
-  The others wait for their turn. All wait while a commit is [checked alone](delivering.md#while-agents-work). A check that
-  runs beside them holds no turn, and nobody waits because it keeps the processors busy.
-  Commands that only look or edit need no turn, see below.
+  The others wait for their turn. The [check of a commit](delivering.md#while-agents-work) holds no turn, and nobody waits
+  because it keeps the processors busy.
 - What a command starts ends with it, and all of it ends with Swarm.
 - `$TMPDIR` is a scratch folder of the agent, deleted when it ends.
 - Reading, searching and changing files with the other tools stays inside the copy and
@@ -89,8 +88,8 @@ whenever it looks at files that an agent can change.
   Only if many agents begin at the same moment, a few copies are filled at a time, so that they do not fill the disk.
 - **The setup of the environment goes on beside the agent.** It begins with the first command, and only what is not in that list waits for it. With Auto it is judged
   first, beside the agent too. If it is risky, it waits for the first command that needs it, and the person is asked about both together. If it
-  fails, the agent hears so with its next answer. A setup that itself waits, such as for a lock, still has a turn, so a check that wants the computer for itself finds no moment, and runs beside it.
-- **A command that takes long goes on by itself.** After 5 seconds of waiting for a check that is done alone, for the setup or for a command of its own, and after a minute
+  fails, the agent hears so with its next answer. A setup that itself waits, such as for a lock, still has a turn.
+- **A command that takes long goes on by itself.** After 5 seconds of waiting for the setup or for a command of its own, and after a minute
   otherwise, the agent gets a number for it and hears what it waits for. Meanwhile it can do something else. What the command wrote comes with a later answer. The tool
   `wait` waits for it or stops it.
 - **Other commands of one agent run one after another**, in the order it asked. One that waits works with the files as they are when it begins, so with what the

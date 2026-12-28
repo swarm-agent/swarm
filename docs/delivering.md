@@ -63,27 +63,12 @@ when you say so: **Try again** in the app, or `swarm deliver on`.
 
 ## While agents work
 
-Commands of agents can make a check late, and one that measures time then fails for nothing. So:
+**Nobody waits for a check.** It runs beside the commands of agents and holds none of their turns. On Linux it has the lowest
+priority: it gets what they leave of the processors, and the disk when no other program wants it. Swarm runs one check at a
+time, for all projects. It only waits itself, for up to 2 minutes, until there is memory.
 
-- The first try runs beside them, and holds none of their turns. On Linux it gets half of the processors, and the disk only when no
-  other program wants it. Swarm runs one check at a time, for all projects. If it is good, it is good.
-- If it is not, there may be newer work by then. That is checked instead, as it has the same fault in it, or the repair. This happens at most
-  twice in a row. If the newer one is bad too, its message also names the first commit that failed.
-- Otherwise it is done once more, with all processors that commands get, and only this second answer counts. It takes a moment in
-  which no command of an agent runs, and new ones wait until it is over.
-- **Nobody waits before that moment.** The check looks for it as long as the first try took, but at least 10 seconds and at most 10 minutes. If some
-  command always runs, the second try runs beside them and counts too. So there is always an answer. A good commit can then be
-  called bad because it was late, and the message says that commands ran beside it. A bad one is never pushed.
-
-**The second try can do less than the first.** Both have the same folder `$SWARM_AGAIN`, which is empty at first and gone after the second. A check
-that writes there what was good, and keeps there what it has built, only has to repeat what was not good. `cmd/check` does that: see
-`cmd/check/again.go`. One that does not know the folder does everything twice.
-
-Nothing is cut off, and the time that a command may take begins with its turn. A second try alone costs the agents one
-wait for commands that build or test, as long as that try takes, at most `--minutes`. They are [told so and go on](agents.md#nothing-holds-up-an-agent): thinking,
-reading, editing and commands that only look or edit go on as always.
-
-What this cannot see: programs that are not commands of this Swarm, such as yours, or another Swarm.
+It runs once, and its answer counts. So the check should not measure time: other programs can make it late, and then
+a good commit is called bad. A check that takes too long for that reason is ended after `--minutes`.
 
 ## The remote has something new
 

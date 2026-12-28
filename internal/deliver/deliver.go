@@ -24,10 +24,9 @@ import (
 
 const lookEvery = 30 * time.Second // for commits that the person made; work that goes in says so
 
-// Turns shares out turns for commands, see package work.
+// Turns says when a check can begin beside the commands, see package work.
 type Turns interface {
 	Beside(ctx context.Context) (done func(), err error)
-	Alone(ctx context.Context, most time.Duration) (done func(), alone bool, err error)
 }
 
 // Deliverer does it for all projects of one Swarm, one step after the other.

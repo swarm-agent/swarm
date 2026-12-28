@@ -21,16 +21,7 @@ func (j *job) sayBad(a answer, stops bool, list []repo.Arrival, arrived map[stri
 	var b strings.Builder
 	fmt.Fprintf(&b, "Commit %.12s of %s was not pushed to %s of the remote: %s.\n\n", j.tip, j.name, j.p.Branch, a.why)
 	if a.kind == late {
-		if !j.beside {
-			b.WriteString("No other command of Swarm ran beside it. ")
-		}
-		b.WriteString("That does not say that the commit is bad: something in it can hang, or the check needs more time than the person gave it.\n\n")
-	}
-	if j.beside {
-		b.WriteString("Commands of agents ran beside it all the time. If it failed only because something was late, the commit may be good, and the computer was busy.\n\n")
-	}
-	if j.p.Doubt != "" {
-		fmt.Fprintf(&b, "Commit %.12s was not checked again after it failed, because newer work came. So look for the cause first in it and in what is below it.\n\n", j.p.Doubt)
+		b.WriteString("That does not say that the commit is bad: something in it can hang, the computer was busy, or the check needs more time than the person gave it.\n\n")
 	}
 	if j.p.Failed > 0 {
 		b.WriteString("The commit that was checked before it was not good either")
@@ -64,7 +55,7 @@ func (j *job) sayBehind(there string, list []repo.Arrival, arrived map[string]wi
 
 Have it brought in by one task in this project. The commit is already in the repository, so the task needs no network and no key. Tell its agent to do exactly this in its copy, although agents do not merge otherwise:
 %s
-It settles what does not fit, keeps what both sides want, and tests the result. When its work is in, Swarm checks and delivers again by itself.
+It settles what does not fit, keeps what both sides want, builds it, and tries it once if that is quick. When its work is in, Swarm checks and delivers again by itself.
 `, j.p.Branch, j.name, there, j.p.From, core.Quote("git merge "+there))
 	return n
 }
