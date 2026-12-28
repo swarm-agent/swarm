@@ -16,6 +16,7 @@ use crate::kit::*;
 use crate::asked::Asked;
 use crate::mode::Mode;
 use crate::over::Over;
+use crate::questions::{Goes, Questions};
 use crate::reading::Reading;
 use crate::remote::{Change, Ways};
 use crate::shown::Shown;
@@ -80,6 +81,7 @@ pub struct App {
     /// The project whose delivering is being set up.
     pub delivering: Option<Form>,
     pub goals: Goals,
+    pub questions: Questions,
     /// The old threads are in the list too.
     pub old_threads: bool,
     /// The button that stops more than one was clicked once: which one.
@@ -112,13 +114,17 @@ impl App {
             async {}
         })
         .detach();
-        cx.observe(&input, |a, _, cx| a.voice_typed(cx)).detach();
+        cx.observe(&input, |a, _, cx| {
+            a.box_typed(cx);
+            a.voice_typed(cx)
+        })
+        .detach();
         window.focus(&input.focus_handle(cx));
         let spoken = cx.new(|_| Spoken::new(theme));
         let companion = Companion::new(theme, cx);
         // Whatever is different here can be different for it too.
         cx.observe_self(|a, cx| a.show_companion(cx)).detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, goals: Goals::default(), old_threads: false, stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, goals: Goals::default(), questions: Questions::default(), old_threads: false, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
         let (ways, changes) = ways.unzip();
@@ -202,6 +208,7 @@ impl App {
                 // The person decides whether to send it again. What is typed since stays.
                 Told::Unsent(text) => {
                     let voiced = a.is_voiced(cx);
+                    a.box_has_message(cx);
                     a.input.update(cx, |i, cx| {
                         if i.is_empty() {
                             i.set_text(text.clone(), cx);
@@ -286,6 +293,11 @@ impl App {
     }
 
     pub fn send(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        match self.box_goes(cx) {
+            Goes::Answer(on, id) => return self.send_answer(&on, &id, cx),
+            Goes::Nowhere(_) => return,
+            Goes::Message => {}
+        }
         let s = self.swarm.read(cx);
         if !s.can_send() || self.companion.awaited || s.example.is_some() || s.sending.is_some() || self.voice_waits(cx) || self.input.read(cx).text().trim().is_empty() {
             return;
@@ -313,6 +325,7 @@ impl App {
         }
         on.update(cx, |s, cx| s.open(id, cx));
         self.take_draft(cx);
+        self.box_moved(cx);
         self.voice_moved(cx);
     }
 

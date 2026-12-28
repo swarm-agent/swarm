@@ -115,6 +115,14 @@ impl ModelFor {
     }
 }
 
+/// An answer to a question that Swarm did not confirm. Sent again it has the same key, so it counts once.
+pub struct Answer {
+    body: Value,
+    pub said: String,
+    /// Why it did not arrive or was not taken. Empty while it is on its way.
+    pub wrong: String,
+}
+
 /// What leads to Swarm, and ends when it is dropped.
 enum Way {
     Here(Daemon),
@@ -175,6 +183,8 @@ pub struct Swarm {
     pub goal_problem: String,
     /// The character of the companion; an older Swarm has none. And why Swarm did not take one.
     pub designs: Option<Designs>,
+    /// The person's answers to questions, by the ID of the question, until Swarm has them.
+    pub answers: BTreeMap<String, Answer>,
     pub design_problem: Option<String>,
     /// A choice in the bar that Swarm said no to, and whether one is on its way.
     pub model_problem: String,
@@ -300,6 +310,7 @@ impl Swarm {
             refused: String::new(),
             goal_problem: String::new(),
             designs: None,
+            answers: BTreeMap::new(),
             design_problem: None,
             model_problem: String::new(),
             changing_model: false,
@@ -539,7 +550,8 @@ impl Swarm {
             s.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
             (s.world.projects, s.world.automations, s.world.sessions) = (projects, automations, sessions);
             s.companion(now, cx);
-            (s.world.goals, s.world.questions) = (goals, questions);
+            s.world.goals = goals;
+            s.world.questions = questions;
             s.designs = designs;
             s.look_for_threads(cx);
             s.world.sort_automations();
@@ -726,9 +738,7 @@ impl Swarm {
         if goals.is_some() {
             self.world.goals = goals;
         }
-        if questions.is_some() {
-            self.world.questions = questions;
-        }
+        self.world.questions = questions;
         if designs.is_some() {
             self.designs = designs;
         }
@@ -894,6 +904,7 @@ impl Swarm {
             }
             if let Some(q) = e.question {
                 self.world.put_question(q);
+                self.look_for_threads(cx);
             }
             if let (Some(d), Some(all)) = (e.design, &mut self.designs) {
                 all.put_on(d);
@@ -927,12 +938,13 @@ impl Swarm {
         self.written.iter().chain(self.lives.get(&self.open)).filter(|l| self.example.is_none() && !l.text.trim().is_empty() && !(self.turn.woken && self.is_companion(&self.open)))
     }
 
-    /// A thread that is pinned, has an automation or is on a goal can be too old to be among those that were loaded.
+    /// A thread that is pinned, has an automation, asks something or is on a goal can be too old to be among those that were loaded.
     fn look_for_threads(&mut self, cx: &mut Context<Self>) {
         let goals = self.world.goals.iter().flatten().flat_map(|g| &g.threads).map(|h| h.id.as_str());
         let automations = self.world.automations.iter().filter(|a| a.lives() && !a.chat.is_empty()).map(|a| a.chat.as_str());
         let pinned = self.settings.keys().filter_map(|k| k.strip_prefix(PINNED)).filter(|id| self.is_pinned(id));
-        let missing: HashSet<String> = goals.chain(automations).chain(pinned).filter(|id| self.world.session(id).is_none()).map(str::to_string).collect();
+        let asks = self.world.for_person().map(|q| q.thread.as_str());
+        let missing: HashSet<String> = goals.chain(asks).chain(automations).chain(pinned).filter(|id| self.world.session(id).is_none()).map(str::to_string).collect();
         if missing.is_empty() {
             return;
         }
@@ -980,6 +992,59 @@ impl Swarm {
             Ok(g) => s.world.put_goal(g),
             Err(why) => s.goal_problem = why,
         })
+    }
+
+    /// The person's answer to a question: a choice, 1 or 2, or their own words with 0. It is gone here at once.
+    pub fn answer_question(&mut self, id: &str, choice: usize, words: &str, cx: &mut Context<Self>) {
+        let Some(q) = self.world().question(id) else { return };
+        let said = choice.checked_sub(1).and_then(|i| q.choices.get(i).cloned()).unwrap_or_else(|| words.trim().to_string());
+        if let Some(e) = &mut self.example {
+            e.questions.iter_mut().flatten().filter(|q| q.id == id).for_each(|q| q.status = "answered".into());
+            e.counts.waits = e.counts.waits.saturating_sub(1);
+            return cx.notify();
+        }
+        let key = format!("app-{}-{}", std::process::id(), now());
+        let body = if choice > 0 { json!({"key": key, "choice": choice}) } else { json!({"key": key, "text": said}) };
+        self.answers.insert(id.to_string(), Answer { body, said, wrong: String::new() });
+        self.answer_again(id, cx);
+    }
+
+    /// The person answered it, and nothing went wrong with that until now.
+    pub fn is_answering(&self, question: &str) -> bool {
+        self.answers.get(question).is_some_and(|a| a.wrong.is_empty())
+    }
+
+    /// Sends what the person answered, also once more.
+    pub fn answer_again(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(r) = self.answers.get_mut(id) else { return };
+        r.wrong.clear();
+        cx.notify();
+        let (id, body) = (id.to_string(), r.body.clone());
+        let asked = id.clone();
+        self.ask(cx, move |api| api.reply(&asked, body), move |s, got, _| match got {
+            Ok(q) => {
+                s.answers.remove(&id);
+                s.world.put_question(q);
+            }
+            Err(why) => {
+                if let Some(r) = s.answers.get_mut(&id) {
+                    r.wrong = why;
+                }
+            }
+        });
+    }
+
+    /// The person does not want what is offered as the next step.
+    pub fn put_away(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(e) = &mut self.example {
+            e.questions.iter_mut().flatten().filter(|q| q.id == id).for_each(|q| q.status = "withdrawn".into());
+            return cx.notify();
+        }
+        let id = id.to_string();
+        self.ask(cx, move |api| api.put_away(&id), |s, got, _| match got {
+            Ok(q) => s.world.put_question(q),
+            Err(why) => s.problem = why,
+        });
     }
 
     /// Puts on a character for every client. It is done when Swarm has answered.

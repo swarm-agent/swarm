@@ -142,7 +142,7 @@ pub struct World {
     pub names: bool,
     /// The open ones, the first one first, and then those that are done, the last one first. None from a Swarm that knows none.
     pub goals: Option<Vec<Goal>>,
-    /// The open ones and some that ended. None from a Swarm that knows none.
+    /// Those that are open, the first one first, and then those that ended last. None from a Swarm that knows none.
     pub questions: Option<Vec<Question>>,
     /// How busy the computer is, while that is known.
     pub machine: Option<Machine>,
@@ -215,10 +215,10 @@ impl World {
         list
     }
 
-    /// How many open goals say what waits for the person. If that can be the command that waits in a thread of the goal,
+    /// How many open goals say what waits for the person. If that can be the command or the question that waits in a thread of the goal,
     /// it is counted there.
     pub fn goals_waiting(&self) -> usize {
-        let asks = |g: &Goal| g.threads.iter().filter_map(|h| self.session(&h.id)).any(|x| self.thread(x).asks > 0);
+        let asks = |g: &Goal| g.threads.iter().filter_map(|h| self.session(&h.id)).any(|x| self.thread(x).asks > 0 || self.has_question(&x.id));
         self.goals.iter().flatten().filter(|g| g.is_open() && !g.waits.is_empty() && !asks(g)).count()
     }
 
@@ -256,14 +256,29 @@ impl World {
         all.sort_by(|a, b| (a.ended > 0, -a.ended, a.created, &a.id).cmp(&(b.ended > 0, -b.ended, b.created, &b.id)));
     }
 
-    /// The same for a question.
+    /// What comes late does not replace what is newer.
     pub fn put_question(&mut self, q: Question) {
         let all = self.questions.get_or_insert_default();
-        match all.iter_mut().find(|o| o.id == q.id) {
-            Some(o) if o.updated > q.updated => {}
-            Some(o) => *o = q,
-            None => all.push(q),
+        if all.iter().any(|o| o.id == q.id && o.updated > q.updated) {
+            return;
         }
+        all.retain(|o| o.id != q.id);
+        all.push(q);
+        all.sort_by(|a, b| (a.ended > 0, -a.ended, a.created, &a.id).cmp(&(b.ended > 0, -b.ended, b.created, &b.id)));
+    }
+
+    pub fn question(&self, id: &str) -> Option<&Question> {
+        self.questions.iter().flatten().find(|q| q.id == id)
+    }
+
+    /// Those that are with the person now, the first one first, and offers too.
+    pub fn for_person(&self) -> impl Iterator<Item = &Question> {
+        self.questions.iter().flatten().filter(|q| q.is_theirs())
+    }
+
+    /// Something in this thread waits for the person's answer.
+    pub fn has_question(&self, thread: &str) -> bool {
+        self.for_person().any(|q| !q.offer && q.thread == thread)
     }
 
     pub fn put_automation(&mut self, a: Automation) {

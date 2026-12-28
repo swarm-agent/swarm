@@ -122,11 +122,17 @@ impl Computers {
         list
     }
 
-    /// The questions that are with the person, the oldest first, and offers after them.
+    /// The questions that are with the person, the oldest first, and offers after them: for the block and for voice mode.
+    /// One whose answer is on its way is none of them any more.
     pub fn questions<'a>(&'a self, cx: &'a App) -> There<'a, &'a Question> {
-        let mut list: Vec<_> = self.once(self.live(cx)).flat_map(|(on, w)| w.questions.iter().flatten().filter(|q| q.is_theirs()).map(move |q| (on, q))).collect();
+        let mut list: Vec<_> = self.once(self.live(cx)).flat_map(|(on, w)| w.for_person().filter(move |q| !on.read(cx).is_answering(&q.id)).map(move |q| (on, q))).collect();
         list.sort_by_key(|(_, q)| (q.offer, q.created));
         list
+    }
+
+    /// Those whose Swarm is too old for questions.
+    pub fn without_questions<'a>(&'a self, cx: &'a App) -> Vec<&'a Entity<Swarm>> {
+        self.live(cx).filter(|(on, w)| on.read(cx).loaded && w.questions.is_none()).map(|(on, _)| on).collect()
     }
 
     /// Those that wait for the person, those that work, the others.

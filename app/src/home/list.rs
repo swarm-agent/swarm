@@ -27,7 +27,8 @@ impl World {
         let since = now() - OLD;
         let own = self.sessions.iter().filter(|s| s.updated >= since || s.runs() || !s.waits.is_empty()).map(|s| if s.is_agent() { &s.chat } else { &s.id });
         let goals = self.goals.iter().flatten().filter(|g| g.is_open() && !g.waits.is_empty()).flat_map(|g| &g.threads).map(|h| &h.id);
-        own.chain(goals).map(String::as_str).collect()
+        let asks = self.for_person().filter(|q| !q.offer).map(|q| &q.thread);
+        own.chain(goals).chain(asks).map(String::as_str).collect()
     }
 }
 

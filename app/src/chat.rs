@@ -6,6 +6,7 @@ use gpui::{AnyElement, Context, Div, EntityInputHandler, Focusable, KeyDownEvent
 use crate::app::App;
 use crate::home::NARROW;
 use crate::kit::*;
+use crate::questions::Goes;
 use crate::reading::{Older, Part};
 use crate::select::{BUBBLE, Kind, words};
 use crate::state::{Live, Swarm};
@@ -66,7 +67,25 @@ fn happened(text: &str, companion: &str) -> Vec<String> {
         };
         Some(format!("“{}” {how}", title.replace("\\\"", "\"")))
     };
-    text.lines().filter_map(line).collect()
+    text.lines().filter_map(line).chain(asked(text)).collect()
+}
+
+/// Swarm tells who is asked, or was, about a question. What it is, and what became of it, is enough for a person.
+fn asked(text: &str) -> Vec<String> {
+    let mut lines = text.lines().peekable();
+    let mut all = vec![];
+    // Such as: The task s1, "Build the till", asks something.
+    let named = |l: &str, before: &str| l.split_once(", \"").filter(|(who, _)| who.starts_with(before)).map(|(_, rest)| rest.to_string());
+    while let Some(l) = lines.next() {
+        let from = named(l, "The task ").or_else(|| named(l, "The thread ")).and_then(|r| Some(r.split_once("\", asks something.")?.0.to_string()));
+        if let (Some(from), Some(q)) = (from, lines.peek().and_then(|l| l.strip_prefix("The question ")?.split_once(": "))) {
+            all.push(format!("“{}” asks: {}", from.replace("\\\"", "\""), q.1.trim_matches('"').replace("\\\"", "\"")));
+        } else if let Some((from, q)) = named(l, "The question ").as_deref().and_then(|r| r.split_once("\", that was with you: ")) {
+            let over = if lines.peek().is_some_and(|l| l.contains(" answered it")) { "was answered" } else { "was taken back" };
+            all.push(format!("The question of “{}” {over}: {}", from.replace("\\\"", "\""), q.trim_matches('"').replace("\\\"", "\"")));
+        }
+    }
+    all
 }
 
 /// What the Orchestrator did, in words a person uses. Reading many files is one line.
@@ -123,6 +142,11 @@ pub fn did(calls: &[Call], done: bool) -> Vec<String> {
             "set_automation" => lines.push(format!("{} an automation", if c.input["automation"].is_string() { say("Changed", "Changing") } else { say("Set up", "Setting up") })),
             "run_automation" => lines.push(say("Started an automation", "Starting an automation")),
             "remove_automation" => lines.push(say("Removed an automation", "Removing an automation")),
+            "ask" => lines.push(format!("{}: {}", say("Asked", "Asking"), field(c, "question"))),
+            "answer_question" => lines.push(say("Answered a question", "Answering a question")),
+            "pass_question" => lines.push(say("Passed a question on", "Passing a question on")),
+            "take_back" => lines.push(say("Took a question back", "Taking a question back")),
+            "offer_next" => lines.push(say("Offered what to do next", "Offering what to do next")),
             "remember" => lines.push(say("Made a note about you", "Making a note about you")),
             other => lines.push(other.replace('_', " ")),
         }
@@ -230,7 +254,11 @@ impl App {
             }
             match m.role.as_str() {
                 "user" => {
-                    parts.push((Part::Message(m.n), bubble(&m.text)));
+                    let to = self.answers_line(m, cx).map(|l| col().items_end().gap(px(4.)).child(l));
+                    parts.push((Part::Message(m.n), match to {
+                        Some(d) => d.child(bubble(&m.text)).into_any_element(),
+                        None => bubble(&m.text),
+                    }));
                     if let Some(x) = s.world().session(&s.open).filter(|x| x.taken() == Some(m.n) && !x.is_held()) {
                         parts.push((Part::Whose, self.whose_line(x, cx).into_any_element()));
                     }
@@ -354,7 +382,13 @@ impl App {
             return div().w_full().child(self.rests_line(cx));
         }
         // Something can also be said while it works.
-        let send = s.can_send() && s.example.is_none();
+        let goes = self.box_goes(cx);
+        let send = match &goes {
+            Goes::Answer(on, _) => on.read(cx).is_up(),
+            Goes::Nowhere(_) => false,
+            Goes::Message => s.can_send() && s.example.is_none(),
+        };
+        let label = if matches!(goes, Goes::Answer(..)) { "Answer" } else { "Send" };
         let (stop, open, there) = (s.running && s.is_up() && self.input.read(cx).is_empty(), s.open.clone(), self.swarm.clone());
         let width = space.width.min(px(COMPOSER_MAX));
         let narrow = width < px(NARROW);
@@ -375,7 +409,7 @@ impl App {
                 if stop {
                     d.child(button(&t, "stop", "Stop", false, true).on_click(cx.listener(move |_, _, _, cx| there.update(cx, |s, cx| s.halt(&open, false, cx)))))
                 } else {
-                    d.child(button(&t, "send", "Send", false, send).when(send, |d| d.on_click(cx.listener(|a, _, window, cx| a.send(window, cx)))))
+                    d.child(button(&t, "send", label, false, send).when(send, |d| d.on_click(cx.listener(|a, _, window, cx| a.send(window, cx)))))
                 }
             });
         let bar = col()
@@ -390,6 +424,7 @@ impl App {
             .bg(t.card)
             .border_1()
             .border_color(t.frame)
+            .children(self.goes_line(&goes, cx))
             .children(self.listening(&To::Box).map(|d| d.px(px(7.))))
             .children(self.voice_line(cx))
             .child(

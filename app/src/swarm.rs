@@ -260,24 +260,46 @@ pub struct GoalThread {
     pub id: String,
 }
 
-/// Something that somebody wants to know, with two choices, see "Questions" in docs/api.md.
+/// Something that an agent, an Orchestrator or the companion wants to know, or with `offer` two next steps. See "Questions"
+/// in docs/api.md.
 #[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Question {
     pub id: String,
-    /// The thread that it comes from, and what that was called then.
+    /// The chat that it comes from, and what that was called then.
     pub thread: String,
     pub title: String,
     pub text: String,
+    /// Two, the one that is recommended first.
     pub choices: Vec<String>,
-    /// What to do next: nobody waits for it.
+    /// Who asked cannot go on without the answer.
+    pub waits: bool,
     pub offer: bool,
     /// Who has it now.
     pub with: String,
-    /// open, answered or withdrawn
+    /// Who asked, and then everybody who got it.
+    pub way: Vec<Hand>,
     pub status: String,
+    pub why: String,
+    pub answer: Option<Answered>,
     pub created: i64,
     pub updated: i64,
+    pub ended: i64,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Hand {
+    pub who: String,
+    pub session: String,
+    pub title: String,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Answered {
+    pub by: String,
+    pub text: String,
 }
 
 impl Question {
@@ -477,6 +499,8 @@ pub struct Message {
     pub quiet: bool,
     /// Why a turn of the companion failed here.
     pub failed: String,
+    /// The ID of the question that this is the answer to.
+    pub answers: String,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -803,7 +827,7 @@ impl Api {
     /// is read comes with the stream.
     pub fn all(&self) -> Result<All, String> {
         let (sessions, seq) = self.sessions()?;
-        Ok(All { sessions, seq, projects: self.projects()?, settings: self.settings()?, automations: self.automations()?, now: self.now().ok(), goals: self.goals().ok(), questions: self.questions().ok(), designs: self.designs().ok() })
+        Ok(All { sessions, seq, projects: self.projects()?, settings: self.settings()?, automations: self.automations()?, now: self.now().ok(), goals: self.goals().ok(), questions: self.questions()?, designs: self.designs().ok() })
     }
 
     pub fn now(&self) -> Result<Now, String> {
@@ -814,13 +838,25 @@ impl Api {
         self.field("/goals", "goals")
     }
 
-    pub fn questions(&self) -> Result<Vec<Question>, String> {
-        self.field("/questions", "questions")
+    /// None from a Swarm that is too old to have any.
+    fn questions(&self) -> Result<Option<Vec<Question>>, String> {
+        match self.ask("GET", "/questions", None)? {
+            (404, _) => Ok(None),
+            got => {
+                let mut v: Value = Api::read(got, "/questions")?;
+                serde_json::from_value(v["questions"].take()).map(Some).map_err(|e| format!("Swarm's answer to /questions cannot be read: {e}"))
+            }
+        }
     }
 
-    /// The person's answer: a `choice` or a `text`.
+    /// The person's answer: a choice, or their own words.
     pub fn reply(&self, question: &str, body: Value) -> Result<Question, String> {
         self.call("POST", &format!("/questions/{question}/answer"), Some(body))
+    }
+
+    /// Puts an offer away.
+    pub fn put_away(&self, question: &str) -> Result<Question, String> {
+        self.call("POST", &format!("/questions/{question}/withdraw"), Some(json!({})))
     }
 
     /// Changes what is in it, or without an ID makes a new one.

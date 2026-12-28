@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use crate::state::now;
-use crate::swarm::{Ask, Automation, Call, Counts, Fill, Lead, Machine, Message, Project, Session, Through, Usage};
+use crate::swarm::{Ask, Automation, Call, Counts, Fill, Hand, Lead, Machine, Message, Project, Question, Session, Through, Usage};
 use crate::world::{HOUR, Hour, World, clock};
 
 const PROJECTS: [(&str, &str, &[&str]); 5] = [
@@ -88,6 +88,16 @@ fn world(server: bool) -> World {
     let busy: Vec<_> = w.busy().into_iter().map(|(_, x)| x.asks > 0).collect();
     let waits = busy.iter().filter(|asks| **asks).count();
     w.counts = Counts { working: busy.len() - waits, waits };
+    w.questions = Some(vec![]);
+    if let Some(x) = w.sessions.iter().find(|x| !server && x.kind == "chat" && !x.runs() && w.thread(x).asks == 0) {
+        let hand = |who: &str, session: &str| Hand { who: who.into(), session: session.into(), ..Default::default() };
+        let choices = vec!["Keep the old prices until Friday".into(), "Show the new ones now".into()];
+        let way = vec![hand("orchestrator", &x.id), hand("person", "")];
+        let q = Question { id: "example".into(), thread: x.id.clone(), title: x.title.clone(), text: "Which prices should the shop show this week?".into(), choices, waits: true, with: "person".into(), way, status: "open".into(), created: at - 120_000, updated: at - 120_000, ..Default::default() };
+        w.questions = Some(vec![q]);
+        w.counts.working -= (w.thread(x).runs() > 0) as usize;
+        w.counts.waits += 1;
+    }
     w.sessions.push(Session { id: if server { "companion-garage" } else { "companion" }.into(), kind: "companion".into(), title: "Companion".into(), status: "idle".into(), context: fill(148_000), messages: 2, since: at - 60_000, updated: at - 60_000, ..Default::default() });
     let auto = |i: usize, name: &str, project: usize, hours: i64, every: i64, state: &str, said: &str| Automation {
         id: format!("a{i}"),

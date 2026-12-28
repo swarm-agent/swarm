@@ -88,6 +88,7 @@ impl App {
         col()
             .child(line)
             .when_some(why, |d, why| d.child(row().pl(px(22.)).items_end().gap(px(6.)).child(small(&t, why).flex_1().min_w_0()).child(self.try_again(("again", i), on, cx))))
+            .when(s.is_up() && s.loaded && s.world().questions.is_none(), |d| d.child(small(&t, "Needs a newer Swarm before its questions can be shown").pl(px(22.))))
             .when(sure, |d| {
                 d.child(
                     col()

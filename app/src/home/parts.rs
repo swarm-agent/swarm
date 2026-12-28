@@ -140,6 +140,8 @@ impl App {
         let (runs, cost) = (if up { about.runs() } else { 0 }, if about.cost > 0 { dollars(about.cost) } else { String::new() });
         let end = match () {
             _ if up && about.asks > 0 => sign(&t, State::Asks),
+            // Not the sign of a command that waits.
+            _ if up && on.read(cx).world().has_question(&x.id) => sign(&t, State::Waiting),
             _ if runs > 0 => sign(&t, State::Working),
             _ => small(&t, brief(x.updated)).flex_none(),
         };
@@ -233,8 +235,11 @@ impl App {
     pub fn foot(&self, mut space: Size<Pixels>, cx: &Context<Self>) -> Div {
         let pad = px(28.);
         space.width = (space.width - pad * 2.).max(px(0.));
+        // Whatever waits, the box stays in sight.
+        let most = (space.height - px(260.)).max(px(120.));
+        let above = div().id("above-box").w_full().max_h(most).overflow_y_scroll().child(self.known_first(cx).children(self.questions(space.width, cx)));
         row().flex_none().justify_center().px(pad).pb(px(20.)).pt(px(4.)).child(
-            self.known_first(cx).child(self.composer(space, cx)).children(self.using(cx)),
+            col().w_full().min_w_0().max_w(px(COMPOSER_MAX)).gap(px(10.)).child(above).child(self.composer(space, cx)).children(self.using(cx)),
         )
     }
 

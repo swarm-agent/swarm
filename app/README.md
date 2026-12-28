@@ -35,12 +35,22 @@ In **3 threads working** a thread counts if its Orchestrator or one of its agent
 Pip beside the line shows how it is: he listens, thinks and speaks with it, works while something works, waves when something waits for you, is
 glad for a moment when all has ended well, and has trouble if it failed or its Swarm does not answer. After 5 minutes in which nothing happens, or after a stop, he sleeps.
 
-What waits for you is each command that needs your OK and each open goal that says so; a goal with such a command in one of its threads counts once. While there is any, the line never says that nothing needs you or that all is done.
+What waits for you is each command that needs your OK, each thread with a question for you, and each open goal that says so; a goal with such a command or question in one of its threads counts once. While there is any, the line never says that nothing needs you or that all is done.
 For a goal he waves for 5 minutes, and not while the companion works or answers you. After that he stands there awake, and the line still says it.
 
 The companion also begins by itself when one of its threads ends or needs something. If there is nothing to report, you see only that it worked. Otherwise what it says stands in its conversation,
 and its line has a mark until you have seen it. In voice mode with it, that is read aloud once nobody has spoken for 1.5 seconds and nothing is being thought about. After a stop it begins nothing by itself until you
 write to it. If that or something else holds it back, the reason stands above its box. A risky command that waits in one of its threads can be allowed or refused from its conversation too.
+
+**Questions** stand above the box to write in: from which thread and computer, what is asked, and two choices. A click on one is the answer, and the question is gone on every computer and in every window.
+They are there in the thread that asks, in the conversation of the companion and where a new thread begins, from all computers. In any other thread each is one line, and a click on it opens it there. With more than one, the others are always lines above the one with its choices.
+A thread that asks has a **?** in the list and is never hidden as an old one.
+
+The box says at its top what it does. In the thread that asks, what you write is the answer, until you click **Write a message instead**. Everywhere else it is a message, until you click **Answer in your own words**. The first letter decides: a question that comes while you write changes nothing.
+If the question is over before you send your answer, it goes nowhere, and you can make it a message. If an answer does not arrive or comes too late, that is said with your words.
+
+**What next?** is the same block in a thread in which something is done, with two next steps. It waits for nobody and is counted nowhere. **Not now** puts it away, and so does any message there. Voice mode asks aloud in place of the block, from the same list, so what is answered in one is gone in the other.
+Neither is ever the OK for a risky command, which stands above them in its own card. A server with an older Swarm says at the bottom right that it needs a newer one.
 
 **What it looks like** you choose in the settings, under "Companion": one of twelve, or your own with another body, colors, finish, eyes, headwear and hands. Its name is there too, and is not part of what it looks like: Enter keeps it, as after a double click. "Describe one" asks the companion for one.
 Copy gives its text to share, and Paste puts on one that you got. The last ten are kept, to go back.
@@ -671,6 +681,7 @@ environment for agents that work on Swarm has
 | `src/shown.rs` | scrolls so that what was opened is in view |
 | `src/signin.rs` | waiting for the browser after a sign-in on a page |
 | `src/permit.rs` | Auto or Bypass, and the commands that wait for you |
+| `src/questions.rs` | questions and "What next" above the box, and whether the box holds an answer or a message, in `box_goes` alone |
 | `src/home` | the main screen: threads on the left, the open one in the middle, its agents on the right; automations, usage and settings |
 | `src/home/computers.rs` | the list of computers, adding and removing a server, and where a new thread goes |
 | `src/home/providers.rs` | the list of providers, and the field for a key |

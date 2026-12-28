@@ -61,7 +61,7 @@ impl App {
             None if self.companion.awaited => "Say something to your companion",
             None => "Say what you want done, in any project",
         };
-        let hint = hint.to_string();
+        let hint = self.answer_hint(cx).unwrap_or_else(|| hint.to_string());
         self.input.update(cx, |i, _| i.set_placeholder(hint));
         let cx = &*cx;
         let s = self.swarm.read(cx);
