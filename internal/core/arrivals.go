@@ -131,12 +131,6 @@ func (t *Tx) tellsOf(a *wire.Automation, last int64) error {
 	return err
 }
 
-// still says whether tasks work that an automation led its chat to.
-func (t *Tx) still(a wire.Automation) (busy bool, err error) {
-	err = t.row("select exists(select 1 from sessions where (status='running' or waits<>'') and kind='task' and chat=? and instr(led,?)>0)", a.Chat, a.ID).Scan(&busy)
-	return
-}
-
 // led names the automations that led to what a session does.
 func (t *Tx) led(session string) ([]string, error) {
 	var list string

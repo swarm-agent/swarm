@@ -430,12 +430,12 @@ func nullable(s string) any {
 
 // Create makes a session. The same key gives back the same session.
 func (c *Core) Create(ctx context.Context, in wire.NewSession) (wire.Session, error) {
-	return c.create(ctx, in, "", nil)
+	return c.create(ctx, in, nil)
 }
 
-// create makes a session, for an automation if it says so. What also does is saved in
+// create makes a session. What also does is saved in
 // the same go, or nothing is.
-func (c *Core) create(ctx context.Context, in wire.NewSession, automation string, also func(*Tx, string) error) (s wire.Session, err error) {
+func (c *Core) create(ctx context.Context, in wire.NewSession, also func(*Tx, string) error) (s wire.Session, err error) {
 	switch in.Kind {
 	case "":
 	case wire.Chat:
@@ -474,7 +474,7 @@ func (c *Core) create(ctx context.Context, in wire.NewSession, automation string
 				return err
 			}
 		}
-		s = wire.Session{ID: newID("s"), Kind: in.Kind, Title: in.Title, Model: in.Model, Effort: in.Effort, Repo: in.Repo, Automation: automation, Status: wire.Idle, Created: t.now, Updated: t.now}
+		s = wire.Session{ID: newID("s"), Kind: in.Kind, Title: in.Title, Model: in.Model, Effort: in.Effort, Repo: in.Repo, Status: wire.Idle, Created: t.now, Updated: t.now}
 		if err := t.newSession(s, in.Key, base); err != nil || also == nil {
 			return err
 		}
@@ -567,6 +567,9 @@ func (c *Core) StopAll(ctx context.Context, chat string) (stopped int, err error
 		}
 		if some {
 			if err := c.SetSetting(ctx, wire.Setting{Key: Pause, Value: json.RawMessage(`{"paused":true}`)}); err != nil {
+				return 0, err
+			}
+			if err := c.forgetWanted(ctx); err != nil {
 				return 0, err
 			}
 		}

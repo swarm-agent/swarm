@@ -93,14 +93,13 @@ type Agent struct {
 }
 
 // Automation starts work by itself when it is time, or with After when work went into a
-// project's branch. With a project, each run is a task there. With Same, its chat goes on.
-// Otherwise each run is a new chat, which can start tasks.
+// project's branch. All runs go on in its Chat: each is a turn there, which can start tasks, or
+// with a project a task of that chat.
 type Automation struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
 	Note        string   `json:"note"`           // what to do
-	Chat        string   `json:"chat,omitempty"` // where it was made; it hears about news and trouble
-	Same        bool     `json:"same,omitempty"`
+	Chat        string   `json:"chat,omitempty"` // the thread that it runs in, where it was made. Without one its first run makes one, for all runs
 	Project     string   `json:"project,omitempty"`
 	Folder      string   `json:"folder,omitempty"` // needed if the project has several
 	Environment string   `json:"environment,omitempty"`
@@ -113,12 +112,13 @@ type Automation struct {
 	Until       int64    `json:"until,omitempty"` // it ends then
 	Most        int      `json:"most"`            // runs in a day
 	Paused      bool     `json:"paused,omitempty"`
-	Why         string   `json:"why,omitempty"` // why it paused itself, left out its last turn, or with After why work waits for its run
-	Runs        int      `json:"runs"`          // so far
-	Today       int      `json:"today"`         // runs on Day
+	Soon        bool     `json:"soon,omitempty"` // the person wants a run, and it begins once the chat is idle
+	Why         string   `json:"why,omitempty"`  // why it paused itself, left out its last turn, or why the next run waits
+	Runs        int      `json:"runs"`           // so far
+	Today       int      `json:"today"`          // runs on Day
 	Day         string   `json:"day,omitempty"`
 	Failed      int      `json:"failed,omitempty"`  // runs in a row
-	Last        string   `json:"last,omitempty"`    // the session of the last run; empty with Same
+	Last        string   `json:"last,omitempty"`    // the task of the last run; empty if that was a turn of the chat. Of an older run it can be a chat
 	LastAt      int64    `json:"last_at,omitempty"` // when it began
 	State       string   `json:"state,omitempty"`   // of the last run: running, failed, stopped, quiet, news or question
 	Said        string   `json:"said,omitempty"`    // what the last run ended with
@@ -136,7 +136,6 @@ const (
 type AutomationChange struct {
 	Name        *string   `json:"name,omitempty"`
 	Note        *string   `json:"note,omitempty"`
-	Same        *bool     `json:"same,omitempty"`
 	Project     *string   `json:"project,omitempty"`
 	Folder      *string   `json:"folder,omitempty"`
 	Environment *string   `json:"environment,omitempty"`

@@ -13,15 +13,14 @@ import (
 
 // What a chat leaves for later: automations, and what to remember in every chat.
 var laterTools = []tools.Tool[*bench]{
-	tools.New("set_automation", "Make work start by itself, at set times or with after_work_in each time finished work went into a project's branch, or change an automation by its ID. With a project, each run is a task there. Without one, each run is a new chat like this, which can start several tasks. With here, this chat goes on: for a reminder or to keep an eye on something. Not for hearing about tasks: that happens by itself.",
+	tools.New("set_automation", "Make work start by itself, at set times or with after_work_in each time finished work went into a project's branch, or change an automation by its ID. It belongs to this chat, and all its runs go on here: each is a turn of this chat that begins by itself and can start tasks, or with a project a task of this chat there. A run waits while the chat is busy. Also for a reminder or to keep an eye on something. Not for hearing about tasks: that happens by itself.",
 		`{"type":"object","properties":{
 			"automation":{"type":"string","description":"its ID, to change it; then give only what changes"},
 			"name":{"type":"string","description":"a few words"},
-			"note":{"type":"string","description":"what each run does, written for somebody who knows nothing of this chat"},
-			"project":{"type":"string"},
+			"note":{"type":"string","description":"what each run does, written so that it is clear without this chat"},
+			"project":{"type":"string","description":"if one agent there can do all of a run"},
 			"folder":{"type":"string","description":"needed if the project has several"},
 			"environment":{"type":"string"},
-			"here":{"type":"boolean"},
 			"after_work_in":{"type":"string","description":"a project, instead of any time: a run starts after tasks brought work into its branch, and is told which. What goes in shortly after each other is one run, and its own work never starts it again"},
 			"wait_minutes":{"type":"integer","description":"with after_work_in: it starts when nothing more went in for so long; 2 if left out"},
 			"at":{"type":"string","description":"the first time, as 2026-01-31 09:00; left out, it is one interval from now"},
@@ -60,7 +59,10 @@ var laterTools = []tools.Tool[*bench]{
 			if err != nil {
 				return "", err
 			}
-			return "Started " + a.Name + ". You hear here if there is something to know.", nil
+			if a.Soon {
+				return a.Name + " begins as soon as its chat is idle.", nil
+			}
+			return "Started " + a.Name + " in its chat.", nil
 		}),
 	tools.New("remove_automation", "Remove an automation. To stop it for a while, pause it with set_automation.", oneAutomation,
 		func(ctx context.Context, b *bench, in struct{ Automation string }) (string, error) {
@@ -101,7 +103,6 @@ func setAutomation(ctx context.Context, b *bench, in struct {
 
 	After  string `json:"after_work_in"`
 	Wait   *int64 `json:"wait_minutes"`
-	Here   *bool
 	Every  *int64 `json:"every_minutes"`
 	Days   *[]string
 	Most   *int `json:"most_runs_a_day"`
@@ -128,7 +129,7 @@ func setAutomation(ctx context.Context, b *bench, in struct {
 	}
 	var a wire.Automation
 	if in.Automation != "" {
-		ch := wire.AutomationChange{Name: given(in.Name), Note: given(in.Note), Same: in.Here, Project: given(in.Project), Folder: given(in.Folder), Environment: given(in.Environment),
+		ch := wire.AutomationChange{Name: given(in.Name), Note: given(in.Note), Project: given(in.Project), Folder: given(in.Folder), Environment: given(in.Environment),
 			After: given(in.After), Wait: given(wait), At: given(at), Days: in.Days, Until: given(until), Most: in.Most, Paused: in.Paused}
 		if in.Every != nil {
 			ch.Every = &every
@@ -141,9 +142,9 @@ func setAutomation(ctx context.Context, b *bench, in struct {
 			}
 			at = time.Now().UnixMilli() + every
 		}
-		a = wire.Automation{Name: in.Name, Note: in.Note, Chat: b.chat.ID, Same: in.Here != nil && *in.Here, Project: in.Project, Folder: in.Folder, Environment: in.Environment,
+		a = wire.Automation{Name: in.Name, Note: in.Note, Chat: b.chat.ID, Project: in.Project, Folder: in.Folder, Environment: in.Environment,
 			After: in.After, Wait: wait, At: at, Every: every, Until: until}
-		if a.Name == "" && a.Same {
+		if a.Name == "" {
 			a.Name, _, _ = strings.Cut(strings.TrimSpace(in.Note), "\n")
 			a.Name = strings.ToValidUTF8(a.Name[:min(60, len(a.Name))], "")
 		}
@@ -197,13 +198,14 @@ func (b *bench) automation(ctx context.Context, a wire.Automation) (string, erro
 		}
 		return "a project that was removed"
 	}
-	kind := "a new chat each time"
-	if a.Same && a.Chat == b.chat.ID {
-		kind = "goes on in this chat"
-	} else if a.Same {
-		kind = "goes on in another chat"
-	} else if a.Project != "" {
-		kind = "a task in " + name(a.Project)
+	kind := "runs in the chat " + a.Chat
+	if a.Chat == b.chat.ID {
+		kind = "runs in this chat"
+	} else if a.Chat == "" {
+		kind = "gets a chat with its next run"
+	}
+	if a.Project != "" {
+		kind += ", each time a task in " + name(a.Project)
 	}
 	s := fmt.Sprintf("%s %q, %s, ", a.ID, a.Name, kind)
 	if a.After != "" {
@@ -213,6 +215,8 @@ func (b *bench) automation(ctx context.Context, a wire.Automation) (string, erro
 		}
 	}
 	switch {
+	case a.Soon:
+		s += "next as soon as its chat is idle"
 	case a.After != "" && a.At == 0 && !a.Paused:
 		s += "nothing to start for now"
 	case a.At == 0 && a.After == "":

@@ -69,7 +69,7 @@ impl World {
         t
     }
 
-    /// Threads and runs of automations in which something works, the busiest first.
+    /// Threads in which something works, the busiest first.
     pub fn busy(&self) -> Vec<(&Session, Thread)> {
         let mut list: Vec<_> = self.sessions.iter().filter(|s| s.kind == "chat").map(|s| (s, self.thread(s))).filter(|(_, t)| t.runs() > 0).collect();
         list.sort_by_key(|(s, t)| (std::cmp::Reverse(t.asks), std::cmp::Reverse(t.runs()), -s.updated));

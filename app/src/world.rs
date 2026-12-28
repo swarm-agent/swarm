@@ -192,7 +192,7 @@ impl World {
     }
 
     /// The conversations with the Orchestrator, last changed first.
-    /// What the person began. The runs of automations are on their page.
+    /// What the person began. Chats that were runs of automations, before all runs went on in one thread, are on their page.
     pub fn threads(&self) -> Vec<&Session> {
         let mut list: Vec<_> = self.sessions.iter().filter(|s| s.kind == "chat" && s.automation.is_empty()).collect();
         list.sort_by_key(|s| -s.updated);

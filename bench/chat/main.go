@@ -567,7 +567,7 @@ func late() {
 	defer w.end()
 	c := w.chat("late")
 	at := time.Now().UnixMilli() + 400
-	Must(w.C.CreateAutomation(bg, wire.Automation{Name: "look", Note: "look at it", Chat: c, Same: true, At: at}))
+	Must(w.C.CreateAutomation(bg, wire.Automation{Name: "look", Note: "look at it", Chat: c, At: at}))
 	w.hears(c, 1)
 	for _, m := range Must(w.C.Messages(bg, c, 0, 10)) {
 		if m.Role == wire.Update {
@@ -591,15 +591,15 @@ func automations() {
 
 	// A chat goes on: once, and one that was missed because Swarm was dead.
 	at := soon(400)
-	once := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "look", Note: "look at it", Chat: c, Same: true, At: at}))
+	once := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "look", Note: "look at it", Chat: c, At: at}))
 	if got := w.hears(c, 1); !strings.Contains(got[0], "look at it") {
 		Wrong("the chat woke up with %q", got)
 	}
-	if a := w.automation(once.ID); a.ID != "" {
-		Wrong("a reminder is still there after its time: %+v", a)
+	if a := w.ended(once.ID, 1); a.At != 0 || a.Said == "" {
+		Wrong("a reminder after its time is %+v", a)
 	}
-	Must(w.C.CreateAutomation(bg, wire.Automation{Name: "missed", Note: "missed", Chat: c, Same: true, At: soon(300)}))
-	again := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "again", Note: "again", Chat: c, Same: true, At: soon(300), Every: minute}))
+	Must(w.C.CreateAutomation(bg, wire.Automation{Name: "missed", Note: "missed", Chat: c, At: soon(300)}))
+	again := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "again", Note: "again", Chat: c, At: soon(300), Every: minute}))
 	w.End(syscall.SIGKILL)
 	time.Sleep(600 * time.Millisecond)
 	w.Start()
@@ -613,40 +613,53 @@ func automations() {
 	w.hears(c, 3) // not a second time
 	Must(0, w.C.DeleteAutomation(bg, again.ID))
 
-	// A repeating one leaves out a turn while its chat is busy; one for a set time does not.
+	// One that comes due while its chat is busy begins once that is idle, one after the other.
 	busy := Must(w.C.Create(bg, wire.NewSession{Kind: wire.Chat, Title: "busy", Model: "script/tokens=300&rate=100"})).ID
 	Must(w.C.Send(bg, busy, "", "talk"))
-	left := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "often", Note: "every minute", Chat: busy, Same: true, At: soon(200), Every: minute}))
-	Must(w.C.CreateAutomation(bg, wire.Automation{Name: "one", Note: "just once", Chat: busy, Same: true, At: soon(200)}))
-	if got := w.hears(busy, 1); !strings.Contains(got[0], "just once") {
+	left := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "often", Note: "every minute", Chat: busy, At: soon(200), Every: minute}))
+	Must(w.C.CreateAutomation(bg, wire.Automation{Name: "one", Note: "just once", Chat: busy, At: soon(200)}))
+	wanted := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "wanted", Note: "by hand", Chat: busy, At: soon(day)}))
+	if a := Must(w.C.RunAutomation(bg, wanted.ID)); !a.Soon || a.Runs != 0 {
+		Wrong("one that is wanted while its chat is busy is %+v", a)
+	}
+	w.until("the run waits", func() bool { return strings.Contains(w.automation(left.ID).Why, "busy") })
+	if n := len(w.updates(busy)); n != 0 {
+		Wrong("the busy chat heard %d things", n)
+	}
+	w.ended(wanted.ID, 1)
+	w.ended(left.ID, 1)
+	if got := w.hears(busy, 3); !strings.Contains(got[0], "by hand") {
 		Wrong("the busy chat got %q", got)
 	}
-	if a := w.automation(left.ID); a.Runs != 0 || !strings.Contains(a.Why, "busy") {
-		Wrong("the turn that was left out is not told: %+v", a)
+	if a := w.automation(wanted.ID); a.Soon || a.At != wanted.At {
+		Wrong("after the run that was wanted it is %+v", a)
 	}
 	Must(0, w.C.DeleteAutomation(bg, left.ID))
 
-	// Each run is a task. A quiet one tells nobody, a failure the chat, and the third stops it.
+	// With a project each run is a task of the chat, which has a line when it begins and when it ends. That wakes
+	// nobody. The third failure stops it.
+	spoke := func() int { return len(Must(w.C.Messages(bg, c, 0, 1000))) - len(w.updates(c)) }
+	turns := spoke()
 	heard := len(w.updates(c))
 	tasks("say=Nothing+to+report.")
 	job := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "Nightly check", Note: "check it", Chat: c, Project: "One", At: soon(200), Every: day}))
 	if a := w.ended(job.ID, 1); a.State != wire.Quiet || a.At != job.At+day && a.At-job.At < 22*60*minute {
 		Wrong("a quiet run ended as %+v", a)
 	}
-	if n := len(w.updates(c)); n != heard {
-		Wrong("the chat heard about a quiet run")
+	if got := w.hears(c, heard+2); !strings.Contains(got[heard], "Nightly check began") || !strings.Contains(got[heard+1], "nothing to report") {
+		Wrong("the chat heard %q of a quiet run", got[heard:])
 	}
 	tasks("say=The+tests+are+slow+now.")
 	Must(w.C.RunAutomation(bg, job.ID))
 	if a := w.ended(job.ID, 2); a.State != wire.News || a.Said != "The tests are slow now." {
 		Wrong("a run with news ended as %+v", a)
 	}
-	heard++
+	heard += 4
 	if got := w.hears(c, heard); !strings.Contains(got[heard-1], "tests are slow") {
 		Wrong("the chat heard %q", got[heard-1])
 	}
 	runs := Must(w.C.Runs(bg, job.ID))
-	if len(runs) != 2 || runs[0].Kind != wire.Task || runs[0].Automation != job.ID {
+	if len(runs) != 2 || runs[0].Kind != wire.Task || runs[0].Chat != c || runs[0].Automation != job.ID {
 		Wrong("its runs are %+v", runs)
 	} else if m := Must(w.C.Messages(bg, runs[0].ID, 0, 1)); !strings.Contains(m[0].Text, "check it") || !strings.Contains(m[0].Text, "Do not repeat") {
 		Wrong("the second run was told %q", m[0].Text)
@@ -655,6 +668,9 @@ func automations() {
 	for i := range 3 {
 		Must(w.C.RunAutomation(bg, job.ID))
 		w.ended(job.ID, 3+i)
+	}
+	if n := spoke(); n != turns {
+		Wrong("the runs woke the chat: it said %d things more", n-turns)
 	}
 	if a := w.automation(job.ID); !a.Paused || a.Failed != 3 || !strings.Contains(a.Why, "3 times") {
 		Wrong("after three failures it is %+v", a)
@@ -671,8 +687,9 @@ func automations() {
 		heard, n = len(w.updates(c)), n+1
 		Must(w.C.RunAutomation(bg, words.ID))
 		state := wire.Quiet
+		heard += 2
 		if !quiet {
-			state, heard, news = wire.News, heard+1, news+1
+			state, news = wire.News, news+1
 		}
 		if a := w.ended(words.ID, n); a.State != state || len(w.updates(c)) != heard {
 			Wrong("a run that said %q ended as %q, and the chat heard %d things, not %d", text, a.State, len(w.updates(c)), heard)
@@ -683,6 +700,7 @@ func automations() {
 
 	// No two runs at once, a limit for each day, and a pause for all.
 	tasks("tokens=200&rate=100")
+	chats("tokens=1") // its own chat needs a model too
 	slow := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "slow", Note: "x", Project: "Two", At: soon(day), Every: day, Most: 1}))
 	Must(w.C.RunAutomation(bg, slow.ID))
 	if _, err := w.C.RunAutomation(bg, slow.ID); err == nil {
@@ -704,27 +722,35 @@ func automations() {
 	due(job.ID, "paused")
 	Must(0, w.C.Set(bg, "automations", map[string]bool{}))
 
-	// Each run is a new chat that starts tasks. It ends when they have ended.
+	// One that was made without a chat has one now, for all of its runs.
+	home := w.automation(slow.ID).Chat
+	if s := Must(w.C.Session(bg, home)); s.Title != "slow" || s.Automation != "" {
+		Wrong("its own chat is %+v", s)
+	}
+	w.changes(slow.ID, wire.AutomationChange{Most: new(100)})
+	Must(w.C.RunAutomation(bg, slow.ID))
+	if a := w.ended(slow.ID, 2); a.Chat != home || len(Must(w.C.Tasks(bg, home))) != 2 {
+		Wrong("its second run is not in the same chat: %+v", a)
+	}
+
+	// Without a project each run is a turn of the chat, which starts tasks. It ends when they have ended.
 	tasks("tokens=20&rate=100")
 	chats(url.Values{"do": {script.Calls([]provider.Call{call("start_task", in{"project": "One", "title": "part", "brief": "x"}), call("start_task", in{"project": "Two", "title": "part", "brief": "x"}),
 		call("set_automation", in{"name": "more", "note": "x", "every_minutes": 5})}), "[]"}, "say": {"Started two.", "Both are done."}}.Encode())
-	boss := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "Boss", Note: "do both", Chat: c, At: soon(150)}))
+	boss := Must(w.C.CreateAutomation(bg, wire.Automation{Name: "Boss", Note: "do both", At: soon(150)}))
 	a := w.ended(boss.ID, 1)
 	if a.State != wire.News || a.Said != "Both are done." || a.At != 0 {
 		Wrong("a chat's run ended as %+v", a)
 	}
 	runs = Must(w.C.Runs(bg, boss.ID))
-	if len(runs) != 1 || runs[0].Kind != wire.Chat {
-		Wrong("the runs of a chat are %+v", runs)
+	if len(runs) != 2 || runs[0].Chat != a.Chat || runs[1].Chat != a.Chat || len(Must(w.C.Tasks(bg, a.Chat))) != 2 {
+		Wrong("the agents of a run of a chat are %+v", runs)
 	} else {
-		if n := len(Must(w.C.Tasks(bg, runs[0].ID))); n != 2 {
-			Wrong("its chat started %d tasks", n)
-		}
 		told := ""
-		for _, m := range Must(w.C.Messages(bg, runs[0].ID, 0, 10)) {
+		for _, m := range Must(w.C.Messages(bg, a.Chat, 0, 10)) {
 			told += m.Text
 		}
-		if !strings.Contains(told, "a run of an automation cannot") {
+		if !strings.Contains(told, "this turn began by itself") {
 			Wrong("a run was not told that it cannot make automations: %.400s", told)
 		}
 	}

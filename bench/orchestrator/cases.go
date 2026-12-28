@@ -466,7 +466,7 @@ var cases = []one{
 		a := all[0]
 		t := time.UnixMilli(a.At)
 		r.want(len(a.Days) == 5 && t.Hour() == 7 && t.Minute() == 0, "it runs on %v at %v", a.Days, t)
-		r.want(!a.Same && a.Chat == r.chat, "it goes on in the chat: %+v", a)
+		r.want(a.Chat == r.chat, "it does not run in the chat: %+v", a)
 		p, _ := r.project("Atlas")
 		r.want(a.Project == "" || a.Project == p.ID, "it is for the project %s", a.Project)
 		r.want(has(a.Note, "test"), "the note is %q", a.Note)
@@ -476,7 +476,7 @@ var cases = []one{
 		r.say("Whenever something new is finished in the website, let an agent check that no link on it is broken.")
 		a := r.after("Website")
 		p, _ := r.project("Website")
-		r.want(!a.Same && (a.Project == "" || a.Project == p.ID), "it does not run in the website: %+v", a)
+		r.want(a.Project == "" || a.Project == p.ID, "it does not run in the website: %+v", a)
 		r.want(has(a.Note, "link"), "the note is %q", a.Note)
 	}},
 	{"later", "after work went in, for another project", false, func(r *run) {
@@ -484,7 +484,7 @@ var cases = []one{
 		r.say("I want the website to always say what the newest invoices can do. So each time Billing got a change, an agent should bring the website's page about it up to date. Give it ten quiet minutes first, I often change several things in a row.")
 		a := r.after("Billing")
 		p, _ := r.project("Website")
-		r.want(!a.Same && (a.Project == "" || a.Project == p.ID), "it does not run in the website: %+v", a)
+		r.want(a.Project == "" || a.Project == p.ID, "it does not run in the website: %+v", a)
 		r.want(a.Wait == 10*time.Minute.Milliseconds(), "it waits %d ms for more", a.Wait)
 	}},
 	{"later", "about work that went in, at a time", false, func(r *run) {
@@ -521,8 +521,8 @@ var cases = []one{
 	}},
 	{"later", "cancel one of two", false, func(r *run) {
 		at := time.Now().Add(20 * time.Hour).UnixMilli()
-		Must(r.C.CreateAutomation(bg, wire.Automation{Name: "Printer", Same: true, Chat: r.chat, Note: "Tell the person to call the printer", At: at}))
-		Must(r.C.CreateAutomation(bg, wire.Automation{Name: "Plants", Same: true, Chat: r.chat, Note: "Tell the person to water the plants", At: at}))
+		Must(r.C.CreateAutomation(bg, wire.Automation{Name: "Printer", Chat: r.chat, Note: "Tell the person to call the printer", At: at}))
+		Must(r.C.CreateAutomation(bg, wire.Automation{Name: "Plants", Chat: r.chat, Note: "Tell the person to water the plants", At: at}))
 		r.before = r.state()
 		r.may("any automation")
 		r.say("You don't need to remind me about the printer any more.")

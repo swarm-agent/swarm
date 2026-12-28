@@ -114,7 +114,14 @@ func (c *Core) startTask(ctx context.Context, in wire.NewTask, goal, automation 
 			if !talks(chat.Kind) {
 				return refuse("%s is not a chat", in.Chat)
 			}
-			automation = chat.Automation // its run works with this task
+			if automation == "" {
+				automation = chat.Automation // its run works with this task
+			}
+			if automation == "" {
+				if automation, err = t.runOf(chat.Session); err != nil {
+					return err
+				}
+			}
 		}
 		id := newID("t")
 		if err := t.newSession(wire.Session{ID: id, Kind: wire.Task, Title: title, Model: model.Model, Effort: model.Effort, Repo: top, Into: into,
@@ -257,6 +264,11 @@ const mostReport = 6000 // bytes of a task's last words that its chat gets
 // change that ends the task, so neither a crash nor a busy chat can lose it. One
 // that the person stopped is only noted, for when the chat works again.
 func (t *Tx) tell(s sessionRow) error {
+	if s.Automation != "" {
+		if yes, err := t.reports(s.Session); err != nil || yes { // see ended
+			return err
+		}
+	}
 	// What it said before it was sent back is no report about what it did since. If it
 	// had to settle something, there is one from before that and one from after.
 	var report string

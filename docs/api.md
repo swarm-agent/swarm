@@ -37,8 +37,8 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/tasks?chat=ID&limit=100` | tasks, of one chat or of all |
 | `POST /v1/tasks` `{key, chat, project, folder, environment, title, brief, model, effort, minutes}` | starts a task. `folder` is needed if the project has several. With `chat`, that chat hears when it ends, and once if it works for longer than `minutes`, 30 if left out |
 | `POST /v1/chats/{id}/take` `{tasks}` | gives tasks to this chat |
-| `GET /v1/automations`, `POST /v1/automations` `{name, note, chat, same, project, folder, environment, after, wait, at, every, days, until, most}`, `PATCH /v1/automations/{id}`, `DELETE /v1/automations/{id}` | work that starts by itself; `every` is in milliseconds, 0 means once, and `days` are such as `mon`. With `after` it starts after work went into a project; see [Automations](#automations) and `wire.Automation` |
-| `POST /v1/automations/{id}/run`, `GET /v1/automations/{id}/runs` | start a run now; the newest 50 runs, as sessions |
+| `GET /v1/automations`, `POST /v1/automations` `{name, note, chat, project, folder, environment, after, wait, at, every, days, until, most}`, `PATCH /v1/automations/{id}`, `DELETE /v1/automations/{id}` | work that starts by itself; `every` is in milliseconds, 0 means once, and `days` are such as `mon`. With `after` it starts after work went into a project; see [Automations](#automations) and `wire.Automation` |
+| `POST /v1/automations/{id}/run`, `GET /v1/automations/{id}/runs` | start a run now, or once its chat is idle: then `soon` is true; the newest 50 agents that its runs started, as sessions, and chats that were runs before all went on in one |
 | `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value. `orchestrator` and `tasks` are `{model, effort}` for new chats and new tasks, `{}` leaves the choice to Swarm; `provider` is the name of the [provider in use](providers.md#the-provider-in-use): a `PUT` empties `orchestrator`, `tasks` and `checks`, and says no if that one is not ready or a command of an agent asks; `remembered` is the list of what every chat knows; `permissions` is `"auto"` or `"bypass"`, and `checks` is the model that looks at commands, see [agents.md](agents.md); `dev` is [dev mode](#dev-mode); `hear` and `speak` are for [voice](#hearing-and-speaking); `companion_name` is [what the companion is called](#the-companion); `pinned:` with the ID of a chat behind it is `true` while the person has that chat pinned, and `false` or missing if not. Swarm only keeps that one, so an older one does too. A client may keep its own under its name |
 | `GET /v1/sessions/{id}/shortened` | where the model got the conversation in short, as `shortened`, oldest first; see [How full the model is](#how-full-the-model-is) |
 | `GET /v1/sessions/{id}/steps?after=0&limit=200` | the finished steps of a session with a number above `after`: model, time, tokens, cost |
@@ -304,7 +304,8 @@ A turn is everything that follows one message: it begins at the `step` of a mess
 
 Totals can be split by `day`, `hour`, `project`, `chat`, `kind`, `session`, `provider`, `model`,
 `served`, `place`, `result`, `paid` and `automation`, also by several with commas. `plan_nanos` is the part
-of `cost_nanos` that a plan covers, and `unpriced` counts the steps that are missing in it.
+of `cost_nanos` that a plan covers, and `unpriced` counts the steps that are missing in it. By `automation` only the agents that its runs started count,
+not what was said in its thread.
 
 With Auto, a model's look at a command of an agent is counted too: as a step of that session with
 the `result` `check` and a number below zero. So are the notes that make a [long conversation](providers.md#a-conversation-that-gets-too-long)
@@ -370,7 +371,7 @@ It is not in `GET /v1/sessions`, but its `session` events come like all others, 
 - `name` in `GET /v1/companion` is the same. A Swarm from before has no `name` there: then do not offer to change it, as it would keep the setting and do nothing with it.
 
 **How things are.** `working` is how much works and `waits` how much waits for the person to allow a risky command. A thread counts with all its tasks as
-one, and only in `waits` if anything in it waits. A run of an automation, an agent without a chat and each task of the companion count one by one. The companion counts only
+one, and only in `waits` if anything in it waits. An agent without a chat and each task of the companion count one by one. The companion counts only
 if it waits itself. When a number changes, the event `counts` has both: `{"working": 2, "waits": 1}`. Load `GET /v1/companion` once and follow from its `seq`.
 
 **What wakes it.** A thread that it began has ended and nothing in it works any more, has failed, waits for the person to allow a risky command, or works
@@ -496,6 +497,11 @@ A design with the name of Pip or of one that is kept, but another text, is refus
 Commands of agents can neither follow with `draws=true` nor answer. Nothing but the companion itself can ask for a drawing.
 
 ## Automations
+
+All runs go on in its `chat`, the one where it was made. Without one, or if there is none with that ID any more, the next run makes one, and from
+then on `chat` names it. Each run is a turn there, or with `project` a task of that chat. A run that is due while the chat is `running` begins once
+that is idle, and `why` says so meanwhile. `state` and `said` are how the last run ended, and `last` is its task if it had a project.
+[orchestrator.md](orchestrator.md#automations) says the rest.
 
 By the clock, an automation has `at`, its next time, and `every`, `days` and `until`. With `after`, the ID of
 a project (a name or nickname is taken too), it starts after work went into the branch of that project and has none

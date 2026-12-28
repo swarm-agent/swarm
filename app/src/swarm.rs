@@ -304,7 +304,6 @@ pub struct Automation {
     pub name: String,
     pub note: String,
     pub chat: String,
-    pub same: bool,
     pub project: String,
     /// The project whose work starts it, in place of the clock.
     pub after: String,
@@ -322,6 +321,8 @@ pub struct Automation {
     pub today: i64,
     pub day: String,
     pub paused: bool,
+    /// The person wants a run, and it begins once its thread is idle.
+    pub soon: bool,
     pub why: String,
     pub last: String,
     pub last_at: i64,

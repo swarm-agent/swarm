@@ -28,8 +28,8 @@ func paid() {
 	w.plays(id, nil, quietly)
 	kinds := []string{
 		w.makes(wire.Automation{Name: "Task", Chat: c, After: "One", Project: "Two", Wait: 1}),
-		w.makes(wire.Automation{Name: "New chat", Chat: c, After: "One", Wait: 1}),
-		w.makes(wire.Automation{Name: "Same chat", Chat: c, After: "One", Same: true, Wait: 1}),
+		w.makes(wire.Automation{Name: "Own chat", After: "One", Wait: 1}),
+		w.makes(wire.Automation{Name: "Same chat", Chat: c, After: "One", Wait: 1}),
 	}
 	pays := func(how string) string {
 		s := Must(w.C.Create(bg, wire.NewSession{Title: how, Model: "script/tokens=1&rate=1000&paid=" + how + "&as=anthropic/claude-opus-5-6&in=10&out=10"})).ID

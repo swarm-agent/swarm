@@ -132,7 +132,7 @@ impl Computers {
         list
     }
 
-    /// Threads and runs of automations in which something works, the busiest first.
+    /// Threads in which something works, the busiest first.
     pub fn busy<'a>(&'a self, cx: &'a App) -> There<'a, (&'a Session, Thread)> {
         let mut list: Vec<_> = self.live(cx).flat_map(|(on, w)| w.busy().into_iter().map(move |x| (on, x))).collect();
         list.sort_by_key(|(_, (x, t))| (Reverse(t.asks), Reverse(t.runs()), -x.updated));

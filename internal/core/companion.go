@@ -260,7 +260,7 @@ func (c *Core) startThread(ctx context.Context, in wire.NewThread, lead *wire.Le
 	if err != nil {
 		return wire.Session{}, err
 	}
-	s, err := c.create(ctx, wire.NewSession{Key: in.Key, Kind: wire.Chat, Title: title, Model: in.Model, Effort: in.Effort}, "", func(t *Tx, id string) error {
+	s, err := c.create(ctx, wire.NewSession{Key: in.Key, Kind: wire.Chat, Title: title, Model: in.Model, Effort: in.Effort}, func(t *Tx, id string) error {
 		if _, err := t.exec("update sessions set minutes=? where id=?", cmp.Or(in.Minutes, mostTogether), id); err != nil {
 			return err
 		}

@@ -1,5 +1,5 @@
 //! Work that starts by itself: what there is, what starts it and when, how it went, and the
-//! switches for it. New ones are made by asking for them in a thread.
+//! switches for it. New ones are made by asking for them in a thread, and all runs go on there.
 
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, Entity, FontWeight, div, px};
@@ -61,10 +61,12 @@ impl Automation {
     /// When the next run begins, in a few words.
     fn next(&self, all_paused: bool) -> String {
         match () {
+            _ if self.soon => "Waits for its thread".into(),
             _ if !self.lives() => "Ended".into(),
             _ if self.paused => "Off".into(),
             _ if all_paused => "Paused".into(),
-            _ if self.after.is_empty() => format!("Next: {}", until(self.at)),
+            _ if self.after.is_empty() && self.at > now() => format!("Next: {}", until(self.at)),
+            _ if self.after.is_empty() => if self.why.is_empty() { "Starting now" } else { "Waits for its thread" }.into(),
             _ if self.new == 0 || self.at == 0 => "Waits for new work".into(),
             _ if !self.held(false).is_empty() => "Held up".into(),
             _ if self.at <= now() => "Starting now".into(),
@@ -98,13 +100,11 @@ impl Automation {
             false => (
                 format!("Starts after work went into {}", name(&self.after).unwrap_or_else(gone)),
                 match self.project.as_str() {
-                    "" => "in a new thread".into(),
-                    p if p == self.after => String::new(),
+                    p if p.is_empty() || p == self.after => String::new(),
                     p => format!("works in {}", name(p).unwrap_or_else(gone)),
                 },
             ),
         };
-        let place = if self.same { "in its thread".into() } else { place };
         if place.is_empty() { start } else { format!("{start} · {place}") }
     }
 
@@ -293,8 +293,13 @@ impl App {
                     cx.notify();
                 })))
             });
+        let (to_thread, thread) = (on.clone(), a.chat.clone());
+        let buttons = row()
+            .flex_none()
+            .when(!sure && !a.chat.is_empty(), |d| d.child(link(&t, ("thread", i), "Open thread").on_click(cx.listener(move |x, _, window, cx| x.open(&to_thread, &thread, window, cx)))))
+            .when(real, |d| d.child(buttons));
         let runs = &s.runs.1;
-        col().when(i > 0, |d| d.border_t_1().border_color(t.line)).child(row().px(px(16.)).py(px(12.)).gap(px(12.)).when(!s.is_up(), |d| d.opacity(0.55)).child(head).when(real, |d| d.child(buttons))).when(open, |d| {
+        col().when(i > 0, |d| d.border_t_1().border_color(t.line)).child(row().px(px(16.)).py(px(12.)).gap(px(12.)).when(!s.is_up(), |d| d.opacity(0.55)).child(head).child(buttons)).when(open, |d| {
             d.child(
                 col()
                     .pl(px(40.))
@@ -304,9 +309,9 @@ impl App {
                     .child(small(&t, a.note.clone()).text_color(t.muted))
                     .when(!a.after.is_empty(), |d| d.child(small(&t, format!("A run begins when no more work went in for {}, and at the latest {} after the first.", span(a.wait), span(5 * a.wait)))))
                     .when(a.said.trim().chars().count() > 90 || a.said.trim().contains('\n'), |d| d.child(prose(&t, &a.said, false)))
-                    .children(w.automated.iter().find(|u| u.group.get("automation") == Some(&a.id)).map(|u| small(&t, format!("{} at list price in the last 30 days", dollars(u.cost_nanos)))))
+                    .children(w.automated.iter().find(|u| u.group.get("automation") == Some(&a.id)).map(|u| small(&t, format!("{} at list price in the last 30 days, without what was said in its thread", dollars(u.cost_nanos)))))
                     .child(match runs.is_empty() {
-                        true => small(&t, if a.same { "It goes on in its thread, so its runs are there." } else { "No runs to show." }),
+                        true => small(&t, "Its runs are in its thread. None of them started an agent yet."),
                         false => col().children(runs.iter().take(20).map(|r| self.agent_row("run", on, r, cx))),
                     }),
             )

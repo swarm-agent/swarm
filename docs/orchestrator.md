@@ -61,7 +61,7 @@ suggestion is a new call with all of it.
 - A task that works for longer than 30 minutes, or the `minutes` it was started with, is reported to its chat once, with
   where the time went: the model thinking, commands, and waiting. It goes on undisturbed, and the
   chat decides: let it go on, narrow it, or stop it. The time of all its turns counts, also while it waits, but not while
-  its finished work goes in. A task without a chat, such as a run of an automation, is reported to nobody.
+  its finished work goes in. A task without a chat is reported to nobody.
 - Briefs are short, under 1,500 characters: the goal, what counts as done, and what cannot be found in the code. They ask for no whole
   tests, series of measurements or research of small misses, unless the person asked for tests: see [Testing](agents.md#testing).
 - It sends no work back only because a proof is missing, but says what is not proven. It never stops or holds back an agent for a check,
@@ -81,11 +81,19 @@ existing chat's or task's model for its next step, without changing these settin
 ## Automations
 
 An automation starts work by itself: when it is time, or after finished work went into a
-project's branch. It has a name, a note of what to do, and one of three ways to run:
+project's branch. It has a name and a note of what to do, and it belongs to the chat in which it was
+made. All of its runs go on there, so everything about it can be followed in one place:
 
-- with a project, each run is a task there;
-- with `same`, its chat goes on, for a reminder or to keep an eye on something;
-- otherwise each run is a new chat, which can start several tasks.
+- Each run is a turn of that chat, which begins by itself and can start several tasks. They are tasks of the chat, and their
+  ends wake it as always. What it says last is what came of the run.
+- With a project, each run is one task there. It belongs to the chat too, which has a line when it begins and one with
+  what came of it. These lines do not wake the chat. If somebody sent that task a message, its end wakes the chat like that of any task.
+- **A busy chat.** A run that comes due while the chat works begins once that is idle, one run after the other. It is
+  not left out, and neither is one that you start then: `soon` says that it waits. If several of its times go by, it is still one run.
+- **Without a chat**, such as one that was made over the API, it gets one with its first run, for all runs.
+
+A chat can have several automations. Before, each run could be a chat of its own, or a task without a chat. Those stay as they are and are on the page
+Automations, below the automation. Its next run goes on in the chat where it was made.
 
 By the clock it runs once, at a fixed interval, or on chosen days at one time. What was missed while
 Swarm was off is done once and not made up for. Each run and the next time are saved
@@ -93,19 +101,19 @@ together, so a crash never doubles or loses one.
 
 - **Quiet.** A run ends with what the person has to know, or with "Nothing to report." and no other word: with
   anything else beside it, it is news. Only
-  news, questions and failures reach the person: on the desktop, on the page Automations, and
-  as a line in the chat where it was made. That line does not wake the chat. As long as the automation can run
+  news, questions and failures reach the person on the desktop. The chat and the page Automations show how every run
+  ended, and the page leads to the chat. As long as the automation can run
   again, also while it is paused, the app has that chat [at the top of its threads](../app/README.md#the-list-of-threads).
-- **No repeats.** Each run is told what the last one ended with.
-- **Limits.** Runs of one automation never overlap; a run counts until its work is in. If it
-  is a chat, that means every task that it started, wherever that is now, and every task that it took over
-  from another chat, until one takes it away again. There are at most 24 runs a day unless it says otherwise. After three failures in a row it pauses.
+- **No repeats.** A run in the chat sees there what the last one ended with, and one in a project is told.
+- **Limits.** Runs of one automation never overlap; a run counts until its work is in. That
+  means every task that it started, wherever that is now, and every task of its chat that it sent a message or brought in. A time that
+  comes while such a task still works, and the chat does not, is left out. There are at most 24 runs a day unless it says otherwise. After three failures in a row it pauses.
   Nothing starts for five hours after a step of an agent that cost money although there is a plan. Only the provider
   that would answer counts, not another one, and never hearing and speaking. A turn
   by the clock that is left out says why. The setting `automations` `{"paused":true}` stops all.
 - **Who may make them.** The Orchestrator, in answer to the person, also without being asked
   for one if it serves what they want. A run of an automation can never make, change or start
-  one.
+  one: a turn that began by itself cannot, until the person writes into it.
 
 ### After work went in
 
@@ -129,17 +137,17 @@ runs work in can be different.
   went in, or when you start one or let a paused automation go on.
 - **Run now** takes along everything that waits.
 - **It never starts itself.** Swarm keeps for every task which automations led to it, and its
-  work starts none of these. Led to it means: it is a run; a run's chat started it, sent it a message or
+  work starts none of these. Led to it means: it is a run; a run started it, sent it a message or
   brought it in; or it is such a task of a run that began because of this work. So two automations that
   watch each other's work both run once for yours and then stop. If work of yours and of such a run
-  begin a run together, its work counts as led by both. A task that you started and that a run's chat only takes
+  begin a run together, its work counts as led by both. A task that you started and that a run only takes
   over stays yours, and its work counts. If the run also sends it a message or brings it in, what goes in then
   is the run's, with all that is not in yet. Once that is in, the next message decides anew: after one of yours
   the work is yours again. Tasks that a run started stay the run's.
-- **With `same`** the runs are turns of a chat that you also use. What counts is what began the turn:
+- **You can use the chat too.** What counts there is what began the turn:
   the automation, the end of a task that it led to, or you. A message of yours into a turn that is still working does
   not change whose turn it is. The next run waits until the chat is idle and the tasks of the last one are in.
-- **What it does not see.** The line with news of a run does not wake its chat. If the chat reads it
+- **What it does not see.** The line with news of a run in a project does not wake its chat. If the chat reads it
   in a turn that something else began and then starts a task because of it, that work counts as new.
   So does what a run does past Swarm, such as a task that it starts with a command. The limit of runs a
   day is there for this.

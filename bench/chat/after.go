@@ -79,9 +79,9 @@ func (w *world) changes(id string, ch wire.AutomationChange) wire.Automation {
 
 // told is what each run of an automation was told, the oldest first.
 func (w *world) told(a wire.Automation) (list []string) {
-	if a.Same {
+	if a.Project == "" {
 		for _, u := range w.updates(a.Chat) {
-			if strings.Contains(u, a.ID) && strings.Contains(u, " is due.") {
+			if strings.Contains(u, a.ID) && strings.Contains(u, " began. ") {
 				list = append(list, u)
 			}
 		}
@@ -327,7 +327,7 @@ func afterInput(w *world, c string) {
 	w.no(c, "set_automation", in{"name": "x", "note": "x", "after_work_in": "One", "every_minutes": 60}, "not both")
 	w.no(c, "set_automation", in{"name": "x", "note": "x", "after_work_in": "Nobody"}, "no project")
 	w.no(c, "set_automation", in{"name": "x", "note": "x", "at": time.UnixMilli(at).Format("2006-01-02 15:04"), "wait_minutes": 5}, "waits for more")
-	said := w.yes(c, "set_automation", in{"name": "tool", "note": "x", "project": "Two", "after_work_in": "one", "wait_minutes": 5}, "a task in Two", "starts when work went into One", "5m0s", "nothing to start for now")
+	said := w.yes(c, "set_automation", in{"name": "tool", "note": "x", "project": "Two", "after_work_in": "one", "wait_minutes": 5}, "each time a task in Two", "starts when work went into One", "5m0s", "nothing to start for now")
 	id = strings.Fields(said)[1]
 	w.work("One", "listed")
 	w.yes(c, "automations", in{}, id, "new work in it: 1")
@@ -517,9 +517,9 @@ func loops() {
 	Must(w.C.UpdateProject(bg, "One", wire.ProjectChange{ByHand: &no}))
 	w.chatsWith(plays(steps{{call("take_tasks", in{"tasks": []string{sent.ID, kept.ID}})},
 		{call("start_task", in{"project": "One", "title": "part", "brief": "x"}), call("message_task", in{"task": sent.ID, "text": "go on"}), call("merge_task", in{"task": kept.ID})}}))
-	id = w.makes(wire.Automation{Name: "Chat", Chat: c, After: "One", Wait: 1})
+	id = w.makes(wire.Automation{Name: "Chat", After: "One", Wait: 1})
 	s := w.work("One", "for a chat")
-	list := Must(w.C.Tasks(bg, w.ended(id, 1).Last))
+	list := Must(w.C.Tasks(bg, w.ended(id, 1).Chat))
 	for _, t := range list { // those that it did not start can end after the run
 		w.in(t.ID)
 	}
@@ -558,7 +558,7 @@ func loops() {
 		return steps{{call("start_task", in{"project": "One", "title": title, "brief": "x"})}}
 	}
 	here := Must(w.C.Create(bg, wire.NewSession{Kind: wire.Chat, Title: "here", Model: plays(starts("of the run"), nil, nil, starts("of the person"))})).ID
-	id = w.makes(wire.Automation{Name: "Here", Chat: here, Same: true, After: "One", Wait: 1})
+	id = w.makes(wire.Automation{Name: "Here", Chat: here, After: "One", Wait: 1})
 	s = w.work("One", "begins")
 	w.waits(id, 1, 0, "")
 	for end := time.Now().Add(time.Minute); len(Must(w.C.Tasks(bg, here))) == 0 && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
@@ -597,8 +597,8 @@ func lost() {
 	w.chatsWith(plays())
 	ids := []string{ // Runs gives 50, and none of them can have more
 		w.makes(wire.Automation{Name: "Task", Chat: c, After: "One", Project: "One", Wait: 20, Most: 1000}),
-		w.makes(wire.Automation{Name: "Chat", Chat: c, After: "One", Wait: 20, Most: 1000}),
-		w.makes(wire.Automation{Name: "Here", Chat: w.chat("here"), Same: true, After: "One", Wait: 20, Most: 1000}),
+		w.makes(wire.Automation{Name: "Chat", After: "One", Wait: 20, Most: 1000}),
+		w.makes(wire.Automation{Name: "Here", Chat: w.chat("here"), After: "One", Wait: 20, Most: 1000}),
 	}
 	for i := range kills {
 		for j := range each {
@@ -649,7 +649,7 @@ func lost() {
 			Wrong("after the kills it is %+v", a)
 		}
 		// One run at a time, also over a kill.
-		if runs := Must(w.C.Runs(bg, id)); !a.Same {
+		if runs := Must(w.C.Runs(bg, id)); a.Project != "" {
 			for i := range len(runs) - 1 {
 				if runs[i].Created < runs[i+1].Since {
 					Wrong("two runs of %s worked at once", a.Name)
