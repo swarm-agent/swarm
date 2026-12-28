@@ -133,9 +133,10 @@ It ends with **GOOD**, **BAD** and why, or **NOT CHECKED** and why. Only GOOD ex
 - A new step goes into `works` only if a person would say "the app is broken" without it. All of `works` stays under half a minute.
 - Only what is in the commit is tested. It is built in `~/.cache/swarm-check`, which is kept, so only what changed is built. The
   first time takes minutes. Checks on one computer use it one after the other.
-- Every commit that `@{upstream}` of this folder does not have is published. A private key, a token, or the home folder of a
-  user in one is BAD, also in a message, and also if a later commit removes it. It names file, line and commit, never the
-  value. Names in examples, such as `/home/me` and `/home/you`, are fine: the list is in `cmd/check/lines.go`.
+- Every commit that `@{upstream}` of this folder does not have is published. A private key, a token, a password in
+  an address, a private mail address, the name of a tailnet, or the home folder of a user in one is BAD, also in a message,
+  and also if a later commit removes it. It names file, line and commit, never the value. Names in examples, such as
+  `/home/me`, `user:password@host` and hosts like `example.com`, are fine: the lists are in `cmd/check/lines.go`.
 - It needs what `bench/app` needs. If `$SWARM_NOT_CHECKED` names a file, NOT CHECKED also writes there why.
 
 `go run ./bench/app works` does the same with the folder as it is, and keeps a picture of every step.
