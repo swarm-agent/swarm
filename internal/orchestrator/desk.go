@@ -175,7 +175,9 @@ func (b *bench) borrowed(ctx context.Context, call provider.Call) error {
 	}
 	var in map[string]any
 	json.Unmarshal(call.Input, &in) // what it cannot read the tool refuses
-	delete(in, "forget")
+	for _, goes := range []string{"forget", "forget_about", "words"} {
+		delete(in, goes)
+	}
 	if call.Name == "edit" {
 		delete(in, "old") // it goes
 	}

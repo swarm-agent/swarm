@@ -289,25 +289,52 @@ func weighed(list, shown []learnedItem, now int64) {
 // ForgetLearned takes an entry off, and all others that are about the same thing: a model judges which. Nothing is gone before that is
 // known, so a kill leaves no half of it. What could not be judged goes if it only shares words with it: rather too much than too little.
 func (c *Core) ForgetLearned(ctx context.Context, id string) (out wire.Forgotten, err error) {
+	out, _, err = c.lose(ctx, id, "")
+	return out, err
+}
+
+// ForgetAbout is that for a thing that the person asks the companion to forget. words are theirs, from one of the last things that they
+// said to it: so nothing that it read is a reason. rough says that not all could be judged.
+func (c *Core) ForgetAbout(ctx context.Context, thing, words string) (out wire.Forgotten, rough bool, err error) {
+	if theirs, _, err := c.Begun(ctx, false); err != nil {
+		return out, false, err
+	} else if !theirs {
+		return out, false, refuse("the person did not begin this turn. Only they can have something forgotten")
+	}
+	if thing, err = line("what to forget", thing, mostKept); err != nil {
+		return out, false, err
+	}
+	said, err := c.texts("select text from messages where session=? and role='user' order by n desc limit 3", c.companion)
+	if err != nil {
+		return out, false, err
+	}
+	w := plain(words)
+	if plain(thing) == "" || w == "" || !slices.ContainsFunc(said, func(s string) bool { return strings.Contains(" "+plain(s)+" ", " "+w+" ") }) {
+		return out, false, refuse("nothing was forgotten: say what, and give the words with which the person asked for it now, exactly as they stand in their message")
+	}
+	return c.lose(ctx, "", thing)
+}
+
+// lose is for an entry, or without an ID for what the companion was asked to forget.
+func (c *Core) lose(ctx context.Context, id, about string) (out wire.Forgotten, rough bool, err error) {
 	ctx = context.WithoutCancel(ctx) // they asked for it, also if the app is closed meanwhile
 	l := c.learning()
-	var thing learnedItem
 	var others []learnedItem
 	seen := map[string]bool{id: true}
 	for _, p := range l.parts() {
 		for _, i := range *p {
 			if i.ID == id {
-				thing = i
+				about = i.Text
 			} else if !seen[i.ID] {
 				seen[i.ID] = true
 				others = append(others, i)
 			}
 		}
 	}
-	if thing.ID == "" {
-		return out, notThere{fmt.Errorf("nothing with the ID %s is learned", id)}
+	if about == "" {
+		return out, false, notThere{fmt.Errorf("nothing with the ID %s is learned", id)}
 	}
-	stays, goes, asked := c.alsoAbout(ctx, thing.Text, others)
+	stays, goes, asked := c.alsoAbout(ctx, about, others)
 	err = c.write(ctx, nil, func(t *Tx) error {
 		for _, a := range asked {
 			if err := c.learnCosts(t, a); err != nil {
@@ -322,7 +349,9 @@ func (c *Core) ForgetLearned(ctx context.Context, id string) (out wire.Forgotten
 		for _, p := range l.parts() {
 			had := len(went)
 			*p = slices.DeleteFunc(*p, func(i learnedItem) bool {
-				if i.ID != id && !goes[i.ID] && (stays[i.ID] == i.Text || !i.speaksOf(thing.Text, p == &l.Own)) {
+				judged := i.ID == id || goes[i.ID] || stays[i.ID] == i.Text
+				rough = rough || !judged
+				if i.ID != id && !goes[i.ID] && (judged || !i.speaksOf(about, p == &l.Own)) {
 					return false
 				}
 				went[i.ID] = true
@@ -334,10 +363,12 @@ func (c *Core) ForgetLearned(ctx context.Context, id string) (out wire.Forgotten
 				out.Learned += len(went) - had
 			}
 		}
-		l.acted(t.now)
+		if l.acted(t.now); id == "" {
+			l.Hushed = -1
+		}
 		return t.saveLearning(l)
 	})
-	return out, err
+	return out, rough, err
 }
 
 // alsoAbout has a model judge which entries are about a thing. stays has the text of each that is not, by its ID. What is in neither was

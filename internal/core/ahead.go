@@ -243,9 +243,13 @@ func (c *Core) record(ctx context.Context, s wire.Session, notes string, old []t
 	}
 	old = old[first:]
 	// What is older than the last time that they corrected or forgot something is read apart, so that nothing of it gets into the memory.
-	since := slices.IndexFunc(old, func(m told) bool { return m.at > l.Since })
+	// So is the rest of the turn in which they asked the companion for that.
+	since := slices.IndexFunc(old, func(m told) bool { return m.at > l.Since && l.Hushed >= 0 && m.n >= l.Hushed })
 	if since < 0 {
 		since = len(old)
+	}
+	for l.Hushed > 0 && since > 0 && old[since-1].by == provider.User && old[since-1].at > l.Since { // that began the next turn
+		since--
 	}
 	for i, part := range [][]told{old[:since], old[since:]} {
 		var lines []string

@@ -59,7 +59,7 @@ Swarm reads what you write and keeps two things about you, without you asking:
 - **A picture of now**, a few short lines, what matters most first. The companion is told it in each turn. A model writes it, and each time it weighs all of it against your new words: it changes, joins and removes lines.
 - **What you did**, a diary with dates, also of long ago. The companion looks things up in it with `look_back`, by words or by time, and finds what was said itself with `search_threads`. It [keeps itself right](#how-both-keep-themselves-right).
 
-You see the picture in the settings of the app, under "What the companion learned by itself", each line with when and where you wrote it. You can put it right, have it forgotten, or turn all of it off. Below it, **What you did** opens the diary, the newest first: you can look for words in it, and put right or forget each entry in the same way. Programs get both from the [API](api.md#what-it-learned).
+You see the picture in the settings of the app, under "What the companion learned by itself", each line with when and where you wrote it. You can put it right, have it forgotten, or turn all of it off. To have something forgotten you can also just [ask the companion](#how-both-keep-themselves-right). Below it, **What you did** opens the diary, the newest first: you can look for words in it, and put right or forget each entry in the same way. Programs get both from the [API](api.md#what-it-learned).
 
 - **How soon.** At once: what you wrote in threads and is not in the picture yet, the companion is told word for word with your next message to it, the newest 20 messages and 600 bytes of each. A server has 3 seconds to say what you wrote there; if it does not, the companion is told so.
   The picture follows when you have written nothing for two minutes, or after 20 minutes.
@@ -69,7 +69,7 @@ You see the picture in the settings of the app, under "What the companion learne
 - **A thread that is not about you**, such as one in which another AI writes through the API, can be kept out: the setting `unlearned:` with the ID of the thread, on its own computer. What came from it is forgotten, and nothing in it is read while the setting is on, also not later. If something came from this thread and another one together, all of it goes.
 - **It is not your word.** It is kept apart from what you had it remember, and learning never changes that. If newer words of yours go against one of those notes, the companion sees it and asks you. What it learned
   counts as no answer to a question and as no permission. Swarm refuses it in a message to a thread, a goal, an answer, a [file](files.md) and `remember` if it stands there word for word and you never said it to the companion. Put in other words Swarm
-  cannot know it, and only the companion's rules forbid it. `remember` works for the companion only in a turn that you began.
+  cannot know it, and only the companion's rules forbid it. `remember` works for the companion only in a turn that you began, also to have something forgotten.
 - **Who gets it.** Only the companion here. No other computer, no thread, no event and no command of an agent. In a turn that [news](#news) began, what came from another computer than the one
   that these are about is left out.
 - **What you put right** holds over all that you wrote before, also to the companion, until you write something newer.
@@ -91,7 +91,7 @@ by itself when something seems to be missing, before it asks you or says that it
   it may write it, as there it counts as its own words. The model is told to leave out what describes you, and permissions and keys. A line in which Swarm recognises a key is not kept.
 - **News, tools and other computers.** What they said is kept only as what they said; that is up to the model. If anything of another computer was in what was read, all entries made of it are only found in a turn that you began. News from another computer lets it
   see none of this memory.
-- **Forgotten stays forgotten.** When you have something forgotten in the settings, what is about the same leaves this memory [too](#how-both-keep-themselves-right). Nothing that was said before that, or before you put something right, goes into it any more.
+- **Forgotten stays forgotten.** When you have something forgotten, in the settings or by asking the companion, what is about the same leaves this memory [too](#how-both-keep-themselves-right). Nothing that was said before that, or before you put something right, goes into it any more. If you asked the companion, that is so for all of that turn, also its answer.
   What was said stays in the conversation and its notes, as before.
 - **Off** is the same switch as for learning: then nothing is kept and nothing is found. A thread that is kept out takes the entries with it that name its ID.
 - **Seeing it.** `GET /v1/learned/kept` gives it, and an entry can be put right or forgotten like one of the diary. In the settings of the app it is under **The companion's notes on its work**, below **What you did**. When you have something forgotten there, the app says how many of these entries went too.
@@ -105,8 +105,10 @@ A model does it for the diary and for what the companion keeps, and you have not
   An entry that shares no word with anything new is not looked at again. So what still holds is not lost by judging it over and over, but something stale can stay when the newer entry says it in quite other words.
 - **What you put right** no run changes or takes out. Something newer stands beside it.
 - **Other computers.** If anything from another computer was among the entries of a run on what the companion keeps, all that this run writes counts as from there too. A line of the diary keeps the computers of all that it was made of.
-- **Having something forgotten.** A model gets it and all other entries, of the picture, the diary and what the companion keeps, and says which are about the same. They go in one step with it, also those that you put right, and what it is unsure of goes too. This also runs while learning is off.
+- **Having something forgotten.** Ask the companion, in your own words, or click **Forget** at an entry in the settings: both do the same. A model gets it and all other entries, of the picture, the diary and what the companion keeps, and says which are about the same. They go in one step with it, also those that you put right, and what it is unsure of goes too. This also runs while learning is off.
   If the model does not answer clearly within 40 seconds, what it did not judge goes by words: of what the companion keeps, all that has one of the longer words of it, and of the rest what has at least half of them. That is mostly too much.
+- **Asking the companion** works only in a turn that you began, and Swarm wants the words with which you asked, from one of your last three messages to it: news, a thread, a file or a tool is no reason. It takes what you had it remember about that out too, and says how it went, also if words had to decide. It does not ask which entries.
+  What was said stays: your messages and its answers in this conversation and its notes, and threads, goals and files. So the companion can still come across it there.
 
 ## Its name
 
