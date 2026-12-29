@@ -116,7 +116,7 @@ impl App {
     }
 
     pub fn name(&self) -> Div {
-        row().h(px(30.)).px(px(6.)).gap(px(9.)).child(mark(20.)).child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).child("Swarm"))
+        row().h(px(30.)).px(px(6.)).gap(px(9.)).child(mark(&self.theme, 20.)).child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).child("Swarm"))
     }
 
     /// Says quietly that something is not on this PC.

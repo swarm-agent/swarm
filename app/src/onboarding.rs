@@ -25,7 +25,7 @@ impl App {
         let s = self.swarm.read(cx);
         let (ready, fresh, found) = (s.is_ready(), s.messages.is_empty() && s.sending.is_none(), s.folders.as_ref().map(Vec::len));
         let wide = window.viewport_size().width;
-        let mut talk = col().w(wide - px(56.)).min_w_0().max_w(px(720.)).gap(px(18.)).child(mark(38.)).child(
+        let mut talk = col().w(wide - px(56.)).min_w_0().max_w(px(720.)).gap(px(18.)).child(mark(&t, 38.)).child(
             col().gap(px(8.)).child(title(&t, "Hi, I'm your Orchestrator")).child(body(&t, "You tell me what you want done, in any of your projects. I give the work to agents, many at once, and come back when it is finished.")),
         );
         talk = talk.child(if ready { body(&t, "I think with this:") } else { body(&t, if s.agent(Role::Orchestrator).0.model.is_empty() { "First I need an AI to think with. One is enough.".into() } else { s.needs() }) }).child(self.providers(&self.swarm, true, cx));

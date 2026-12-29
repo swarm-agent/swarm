@@ -76,6 +76,7 @@ Remove Swarm in `chrome://extensions`, and run `swarm chrome off`.
       page.js         what runs inside a page
       asking.js       the window that asks, and its queue
       helper.js       the line to the helper
+      icon*.svg       what the icons are drawn from, and how; not in the plugin
     internal/chrome/  the helper, and installing
 
 - Chrome starts the helper, `swarm chrome-helper`, for this plugin alone, by its ID. It opens no port. It connects to the Swarm here and through it to those on servers, or holds these connections itself while none runs here.

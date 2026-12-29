@@ -121,7 +121,7 @@ impl App {
             },
             servers => working(&t, "way", format!("Connecting to {}", servers.iter().map(|on| self.all.name(on, cx)).collect::<Vec<_>>().join(", "))),
         };
-        col().size_full().items_center().justify_center().gap(px(20.)).px(px(28.)).child(mark(42.)).child(div().max_w(px(560.)).child(what)).into_any_element()
+        col().size_full().items_center().justify_center().gap(px(20.)).px(px(28.)).child(mark(&t, 42.)).child(div().max_w(px(560.)).child(what)).into_any_element()
     }
 
     pub fn ask_server(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -141,7 +141,7 @@ impl App {
     fn start(&self, space: Size<Pixels>, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
         let s = self.swarm.read(cx);
-        let page = col().w_full().items_center().gap(px(12.)).px(px(28.)).py(px(20.)).child(mark(42.));
+        let page = col().w_full().items_center().gap(px(12.)).px(px(28.)).py(px(20.)).child(mark(&t, 42.));
         let page = if s.is_up() && !s.providers.is_empty() && !s.is_ready() && s.example.is_none() {
             page.child(body(&t, s.needs())).child(div().w_full().max_w(px(640.)).child(self.providers(&self.swarm, false, cx)))
         } else {

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" role="img" aria-label="Swarm">
+<!-- Draws icon16.png. After a change, in this folder: resvg icon16.svg icon16.png (cargo install resvg) -->
+<rect width="16" height="16" rx="4" fill="#1f62e8"/>
+<g transform="translate(1 2) scale(0.203125)">
+<path fill-rule="evenodd" fill="#fff" d="M64 0L52.08 44.13L19.87 11.92Z"/>
+<path fill-rule="evenodd" fill="#fff" d="M16.59 15.32L12.11 31.92L0 19.81ZM48.68 47.41L44.19 64L32.08 51.89ZM32.63 31.37L28.15 47.96L16.04 35.85Z"/>
+</g>
+</svg>

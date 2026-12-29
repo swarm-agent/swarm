@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img" aria-label="Swarm">
+<!-- Draws icon48.png. After a change, in this folder: resvg icon48.svg icon48.png (cargo install resvg) -->
+<rect width="48" height="48" rx="12" fill="#1f62e8"/>
+<g transform="translate(4 7) scale(0.578125)">
+<path fill="#fff" d="M63.55 .45L59.91 12.23L51.77 4.09ZM50.64 4.52L47.07 16.04L39.12 8.09ZM59.48 13.36L55.91 24.88L47.96 16.93Z"/>
+<path fill="#fff" d="M37.61 8.71L34.21 19.71L26.61 12.11ZM46.45 17.55L43.05 28.55L35.45 20.95ZM55.29 26.39L51.89 37.39L44.29 29.79ZM24.48 13L21.31 23.24L14.24 16.17ZM33.32 21.84L30.15 32.08L23.08 25.01ZM42.16 30.68L38.99 40.92L31.92 33.85ZM51 39.52L47.83 49.76L40.76 42.69Z"/>
+<path fill="#b5dfff" d="M11.23 17.41L8.38 26.62L2.02 20.26ZM20.07 26.25L17.22 35.46L10.86 29.1ZM28.91 35.09L26.06 44.3L19.7 37.94ZM37.75 43.93L34.9 53.14L28.54 46.78ZM46.59 52.77L43.74 61.98L37.38 55.62Z"/>
+</g>
+</svg>

@@ -4,10 +4,11 @@ use std::ops::Range;
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{Animation, AnimationExt, AnyElement, App, canvas, Div, ElementId, FontWeight, HighlightStyle, Hsla, Pixels, SharedString, Stateful, UnderlineStyle, div, font, pulsating_between, px, rgb};
+use gpui::{Animation, AnimationExt, AnyElement, App, canvas, Div, ElementId, FontWeight, HighlightStyle, Pixels, SharedString, Stateful, UnderlineStyle, div, font, pulsating_between, px, rgb};
 
 use crate::attached::Attached;
 use crate::block::{Copy, changes, frame};
+use crate::icons::icon;
 use crate::leads::{To, file_at, files_of, within};
 use crate::select::{Kind, Words, words};
 use crate::table::table;
@@ -294,11 +295,11 @@ pub fn ago(at: i64) -> String {
     }
 }
 
-/// Swarm's mark. It is drawn here because GPUI 0.2.2 swaps red and blue in SVG pictures.
-pub fn mark(size: f32) -> Div {
-    let sky = |o: f32| Hsla::from(rgb(0x87ceeb)).opacity(o);
-    let ring = |d: Div, part: f32, o: f32| div().flex_none().flex().items_center().justify_center().size(px(size * part)).rounded(px(size * part / 4.)).bg(sky(o)).child(d);
-    ring(ring(ring(div().size(px(size * 0.33)).rounded(px(size * 0.075)).bg(sky(0.85)), 0.55, 0.6), 0.78, 0.35), 1., 0.15)
+/// Swarm's logo. Each of its colors is a picture of its own, because GPUI takes only the shape of those in `icons`.
+pub fn mark(t: &Theme, size: f32) -> Div {
+    let tip = if t.is_dark() { 0xc4e8ff } else { 0x1238a0 };
+    let part = |(name, color)| icon(name, size, rgb(color).into()).absolute().top_0().left_0();
+    div().relative().flex_none().size(px(size)).children([("logo-tip", tip), ("logo-middle", 0x2f7bff), ("logo-last", 0x56b0f7)].map(part))
 }
 
 /// How wide `cut` has to be to show all of a text.
