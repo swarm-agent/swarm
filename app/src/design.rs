@@ -16,7 +16,7 @@ use crate::avatar::{Life, State};
 macro_rules! looks {
     ($($name:literal)*) => {
         const ALL: usize = [$($name),*].len();
-        pub const READY: [&str; ALL] = [$(include_str!(concat!("looks/", $name, ".txt"))),*];
+        pub const READY: [&str; ALL] = [$(include_str!(concat!("looks/", $name, ".txt")).trim_ascii_end()),*];
         const SMALL: [[&[u8]; 2]; ALL] = [$([include_bytes!(concat!("looks/", $name, "-dark.png")), include_bytes!(concat!("looks/", $name, "-light.png"))]),*];
     };
 }
