@@ -255,13 +255,10 @@ func (c *Core) startThread(ctx context.Context, in wire.NewThread, lead *wire.Le
 	if in.Minutes < 0 || in.Minutes > mostMinutes {
 		return wire.Session{}, refuse("minutes is from 1 to %d, or 0 for the usual %d", mostMinutes, mostTogether)
 	}
-	title, err := line("the title", in.Title, 200)
-	if err == nil {
-		err = noSecret(title, in.Text)
-	}
-	if err != nil {
+	if err := noSecret(in.Title, in.Text); err != nil {
 		return wire.Session{}, err
 	}
+	title := titled(in.Title)
 	s, err := c.create(ctx, wire.NewSession{Key: in.Key, Kind: wire.Chat, Title: title, Model: in.Model, Effort: in.Effort}, func(t *Tx, id string) error {
 		if _, err := t.exec("update sessions set minutes=? where id=?", cmp.Or(in.Minutes, mostTogether), id); err != nil {
 			return err

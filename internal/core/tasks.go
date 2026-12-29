@@ -101,10 +101,7 @@ func (c *Core) startTask(ctx context.Context, in wire.NewTask, goal, automation 
 	if err := c.providers.Check(model.Model); err != nil {
 		return s, Refused{err}
 	}
-	title, err := line("the title", in.Title, 200)
-	if err != nil {
-		return s, err
-	}
+	title := titled(in.Title)
 	err = c.write(ctx, nil, func(t *Tx) error {
 		if in.Key != "" {
 			old, err := scanSession(t.row(sessionCols+" where key=?", in.Key))

@@ -27,7 +27,7 @@ var taskTools = []tools.Tool[*bench]{
 			"project":{"type":"string","description":"name or nickname"},
 			"folder":{"type":"string","description":"which repository, if the project has several"},
 			"environment":{"type":"string"},
-			"title":{"type":"string","description":"a few words"},
+			"title":{"type":"string","description":"four to five words that say exactly what is being done: somebody who sees only this line has to understand it"},
 			"brief":{"type":"string","description":"the goal, what counts as done, and what it cannot find in the code; under 1,500 characters"},
 			"minutes":{"type":"integer","description":"leave it out, unless the work clearly needs more than 30 or the person named a time: you are told once if it works for longer"}},
 		"required":["project","title","brief"],"additionalProperties":false}`,

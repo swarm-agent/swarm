@@ -225,7 +225,7 @@ var threadTools = []tools.Tool[*bench]{
 		}),
 	tools.New("start_thread", "Begin a thread with its first message. It works at once, and you hear when it has ended.",
 		`{"type":"object","properties":{
-			"title":{"type":"string","description":"a few words"},
+			"title":{"type":"string","description":"four to five words that say exactly what is being done: somebody who sees only this line has to understand it"},
 			"text":{"type":"string","description":"what the person wants and what counts as done; it knows the projects, but nothing of this conversation"},
 			"goal":{"type":"string","description":"ID of the goal that it is for"},
 			"minutes":{"type":"integer","description":"you are told once if it works for longer; 60 if left out"},

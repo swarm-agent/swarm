@@ -129,6 +129,7 @@ func holds(list []string, s string) bool {
 // Limits keep a card a card: the Orchestrator reads all of them all the time.
 const (
 	mostName  = 60
+	mostTitle = 200
 	mostAbout = 400
 	mostNote  = 600
 	mostList  = 40
@@ -145,6 +146,15 @@ func short(what, s string, most int) error {
 func line(what, s string, most int) (string, error) {
 	s = strings.Join(strings.Fields(s), " ")
 	return s, short(what, s, most)
+}
+
+// titled is the title of new work as one line. One that is too long is cut: no work fails because of it.
+func titled(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > mostTitle {
+		s = strings.ToValidUTF8(s[:mostTitle], "") + "…"
+	}
+	return s
 }
 
 func noSecret(texts ...string) error {
