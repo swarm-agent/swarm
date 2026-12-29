@@ -190,6 +190,9 @@ ran and passed. Each other one is **FAILED** or **NOT RUN**, with the reason, an
 - **Nothing private**: every file and the archive's own notes are searched with the list in `internal/keys`, also inside the
   programs. It names file and place, never the value. What only looks like a value is shown with the reason: the name of a
   source file, or texts of the source that Go put side by side. A value that a library brings along is a find too.
+  Only a mail address in `LICENSES.txt` is none if the whole text around it is, word for word, a license file that the library named there was
+  published with, or one in `cmd/licenses/kept`. The test compares it with the modules and crates themselves, by the checksums in `go.sum` and
+  `app/Cargo.lock`, and for the standard library of Rust with the page that comes with the compiler.
   Rust writes the folder of the build into the app, so build it with `RUSTFLAGS="--remap-path-prefix=$HOME=/build"`.
 - **The app works**: what `go run ./bench/app works` does, with the two packed programs.
 - **It installs**: the real `install.sh` on a fresh Ubuntu 24.04, without a desktop and with one. `swarm` and the app start and say the version in `internal/api/version.txt`.

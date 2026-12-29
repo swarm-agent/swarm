@@ -26,10 +26,15 @@ func (r *release) private(ctx context.Context) error {
 	type kind struct{ what, part, looks string }
 	count, first := map[kind]int{}, map[kind]int{}
 	var order []kind
+	var failed error
+	pub := &published{of: map[string]map[string]string{}}
 	for _, p := range r.parts {
 		texts(p.data, func(text string, at int) {
 			for _, f := range keys.InProgram(text) {
 				k := kind{f.What, p.name, src.explain(text, f)}
+				if k.looks == "" && p.name == licenses && f.What == mail && failed == nil {
+					k.looks, failed = pub.explain(ctx, p.data, at+f.From)
+				}
 				if count[k]++; count[k] == 1 {
 					order, first[k] = append(order, k), at+f.From
 				}
@@ -44,6 +49,9 @@ func (r *release) private(ctx context.Context) error {
 		} else {
 			fmt.Printf("  no find: what looks like %s, %s\n", line, k.looks)
 		}
+	}
+	if failed != nil { // then nobody showed that the addresses may be there, so they are finds
+		bad = append(bad, errors.New(failed.Error()))
 	}
 	return errors.Join(bad...)
 }
