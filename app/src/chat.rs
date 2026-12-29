@@ -1,14 +1,16 @@
 //! The conversation with the Orchestrator, as every screen shows it.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, EntityInputHandler, FocusHandle, Focusable, KeyDownEvent, Pixels, Size, div, px};
+use gpui::{AnyElement, Context, Div, ElementId, EntityInputHandler, FocusHandle, Focusable, KeyDownEvent, Pixels, Size, div, px};
 
 use crate::app::App;
+use crate::computers::key;
 use crate::home::NARROW;
 use crate::kit::*;
 use crate::leads;
 use crate::questions::Goes;
 use crate::reading::{Older, Part, Reading};
+use crate::seen::Seen;
 use crate::select::{BUBBLE, Kind};
 use crate::state::{Live, Swarm};
 use crate::swarm::{Call, Message, Shortened};
@@ -444,7 +446,8 @@ impl App {
             .map(|d| if self.is_voiced(cx) { d.child(div().flex_none().w(px(38.))) } else { d.child(self.microphone(cx)) })
             .map(|d| {
                 if stop {
-                    d.child(button(&t, "stop", "Stop", false, true).on_click(cx.listener(move |_, _, _, cx| there.update(cx, |s, cx| s.halt(&open, false, cx)))))
+                    let of = ElementId::Name(format!("stop-{}", key(&there, &open)).into());
+                    d.child(Seen::new(of, button(&t, "stop", "Stop", false, true), cx.listener(move |_, _, _, cx| there.update(cx, |s, cx| s.halt(&open, false, cx)))))
                 } else {
                     d.child(button(&t, "send", label, false, send).on_click(cx.listener(|a, _, window, cx| a.send(window, cx))))
                 }

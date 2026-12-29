@@ -51,7 +51,7 @@ If the question is over before you send your answer, it goes nowhere, and you ca
 
 **A command for you** is one that an AI cannot run itself, because it needs you at a terminal, such as with `sudo` or for a sign-in. It is a block of its own, right above the questions and in the same places: from which thread, why, and all of the command. A long one scrolls. The computer it runs on stands beside the buttons, or right above them where the middle is narrow, and while it runs in the line that says so. A name that is too long loses its middle, and all of it is under the mouse. What nobody could see in it stands there in red, such as `<U+3164>`, `<tab>` or `·` for a space at the end of a line.
 
-- **Run in a terminal** opens your own terminal program, and the command begins there at once. On a server the terminal goes there with `ssh -t`. Only this click does that: not the voice, a key, or what you write, which stays a message. A block that has been in sight for less than 0.8 seconds takes no such click, as that was meant for what was there before.
+- **Run in a terminal** opens your own terminal program, and the command begins there at once. On a server the terminal goes there with `ssh -t`. Only this click does that: not the voice, a key, or what you write, which stays a message. A button that has been in sight in its place for less than 0.8 seconds takes no such click, as that was meant for what was there before.
 - **The AI gets** what the terminal shows and how it ended, but not a password that you type at a hidden prompt. If you run a **Copy** yourself, it does not hear of that.
 - **Don't run it** tells the AI so.
 - **While it runs** the block says since when, and then how it ended, until you click **OK**, for 10 minutes at most. To end a command, close its terminal.
@@ -144,7 +144,7 @@ No button for that is in a line, and none comes up under the mouse: a click anyw
 
 All runs of an automation are in its thread, each with the time when it began, and what came of it. The page Automations shows how the last one went.
 
-**Archive** shows the archived threads of all computers in the middle, last changed first: a click on one opens it, and **Unarchive** puts it back. That is also at the top of an archived thread while it is open.
+**Archive** shows the archived threads of all computers in the middle, last changed first: a click on one opens it, and **Unarchive** puts it back. That is also at the top of an archived thread while it is open. The second click of a double click on it does not take out the next one, which has just come up under the mouse.
 **Archive** in the menu of a thread puts it there, and stops and deletes nothing. The thread is then not in the list, also if it is pinned, except while something in it works, waits for you, or has work that cannot go in yet.
 When you write in it or to one of its agents, it is unarchived. The Swarm of the thread keeps it like a pin, as the setting `archived:<thread ID>`, so it cannot be changed while that Swarm does not answer.
 
@@ -175,6 +175,7 @@ bottom right are the computers, with what keeps one from being reached.
   not count as running, and nothing can be sent there.
 - **Enter never does nothing.** What is in the box goes to the conversation on the screen, or a line in the box says why it was not sent, such as that the computer did not answer yet, and the words stay. The line is there until they are gone, also when the reason is over. Nothing is sent later by itself.
   If the app goes over to another companion while something is in the box, that line says so, and Enter counts again after a second: until then it could still mean the one before. If the open companion begins to rest, the words stand in place of the box, with a way to the one that works.
+- **Stop** comes in the place of **Send** while something works and the box is empty. It takes a click once it has been in sight there for 0.8 seconds, so a double click on Send, or Enter and a click, sends once and stops nothing.
 - Nothing is sent twice by itself. A message that got no answer is in the box again, or in the thread
   if it had arrived; sent again it arrives once. If something else is in the box by then, it stands above the box, with **Send it again**.
 - If a provider needs a program there to sign in, the app shows the command for it. Starting with the computer is only for this PC.
@@ -922,6 +923,7 @@ environment for agents that work on Swarm has
 | `src/permit.rs` | Auto or Bypass, and the commands that wait for you |
 | `src/chrome.rs` | that a thread asks for your Chrome or uses it, ending that, and installing the plugin |
 | `src/questions.rs` | questions and "What next" above the box, and whether the box holds an answer or a message, in `box_goes` alone |
+| `src/seen.rs` | a button that comes up in the place of something else, and takes no click before it was in sight for 0.8 seconds |
 | `src/given.rs` | the commands that an AI gives you to run, above the box: the block, and the click that runs one |
 | `src/terminal.rs` | which terminal program this PC has, and opening it with such a command. It knows no window |
 | `src/home` | the main screen: threads on the left, the open one in the middle, its agents on the right; automations, usage and settings |

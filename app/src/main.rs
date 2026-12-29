@@ -51,6 +51,7 @@ mod reading;
 mod reel;
 mod remote;
 mod request;
+mod seen;
 mod select;
 mod shown;
 mod soft;

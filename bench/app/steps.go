@@ -611,6 +611,7 @@ func (p *person) stops() {
 	was = p.look()
 	p.shows("how the agent goes on writing", middle, was)
 	p.workingModel(chat.ID)
+	time.Sleep(time.Second) // Stop takes no click before a person can have read it
 	p.click(stopIt)
 	p.agentOf(chat.ID, "was not stopped", func(t wire.Session) bool { return t.Status == wire.Stopped })
 	// The Orchestrator hears of the stop, and has nothing more to do.

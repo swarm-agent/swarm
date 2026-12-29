@@ -12,6 +12,7 @@ use crate::app::App;
 use crate::computers::{There, key};
 use crate::icons::icon;
 use crate::kit::*;
+use crate::seen::Seen;
 use crate::state::{Swarm, now};
 use crate::swarm::{Automation, Session};
 use crate::world::{OLD, State, World, clock, dollars};
@@ -216,12 +217,13 @@ impl App {
 
     /// The way out of the archive. None if the thread is not in it, or its Swarm cannot keep that now. `place` tells the buttons
     /// for one thread apart.
-    pub fn take_out(&self, place: &str, on: &Entity<Swarm>, x: &Session, cx: &Context<Self>) -> Option<Stateful<Div>> {
+    pub fn take_out(&self, place: &str, on: &Entity<Swarm>, x: &Session, cx: &Context<Self>) -> Option<Seen> {
         let s = on.read(cx);
         let name = ElementId::Name(format!("archive-{place}-{}", key(on, &x.id)).into());
         let (to, id) = (on.clone(), x.id.clone());
         (s.is_up() && s.is_archived(&x.id)).then(|| {
-            small_chip(&self.theme, name, "Unarchive").on_click(cx.listener(move |_, _, _, cx| {
+            // The next one comes up in its place.
+            Seen::new(name.clone(), small_chip(&self.theme, name, "Unarchive"), cx.listener(move |_, _, _, cx| {
                 cx.stop_propagation(); // the row opens the thread
                 to.update(cx, |s, cx| s.archive(&id, false, cx));
             }))

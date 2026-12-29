@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use futures::channel::oneshot;
 use gpui::prelude::*;
@@ -15,6 +15,7 @@ use crate::app::App;
 use crate::block::{Copy, frame};
 use crate::computers::key;
 use crate::kit::*;
+use crate::seen::Seen;
 use crate::select::{Kind, words};
 use crate::soft::soft_ends;
 use crate::state::{Swarm, now};
@@ -28,9 +29,6 @@ const COMMAND: f32 = 210.;
 const ENDED: i64 = 10 * 60_000;
 /// So long after its terminal opened a command should have begun, here and on a server.
 const BEGINS: [Duration; 2] = [Duration::from_secs(6), Duration::from_secs(20)];
-
-/// A block that is in sight for less time takes no click to run: it was meant for what was there before.
-const SEEN: Duration = Duration::from_millis(800);
 
 /// With less room than this for the computer beside the buttons, it stands above them.
 const PLACE: f32 = 190.;
@@ -52,10 +50,9 @@ pub struct Given {
     shown: RefCell<Option<Shown>>,
 }
 
-/// The command that is in sight, since when, and how far down it is.
+/// The command that is in sight, and how far down it is.
 struct Shown {
     of: String,
-    since: Instant,
     scroll: ScrollHandle,
 }
 
@@ -166,7 +163,7 @@ impl App {
         let (s, there) = (on.read(cx), self.all.there(on, cx));
         let mut shown = self.given.shown.borrow_mut();
         if shown.as_ref().is_none_or(|s| s.of != of) {
-            *shown = Some(Shown { of: of.clone(), since: Instant::now(), scroll: ScrollHandle::new() });
+            *shown = Some(Shown { of: of.clone(), scroll: ScrollHandle::new() });
         }
         let scroll = shown.as_ref().map(|s| s.scroll.clone()).unwrap_or_default();
 
@@ -226,12 +223,15 @@ impl App {
             }
         };
         let mut foot: Vec<(&str, Stateful<Div>)> = vec![];
+        // What a click on the first of them does, if that runs the command.
+        let mut runs = None;
         match r.state.as_str() {
             "waits" => {
                 if !elsewhere {
                     let (to, id) = (on.clone(), q.id.clone());
                     let label = if matches!(tried, Some(Try::Wrong(_) | Try::Opened(_, true))) { "Try again" } else { "Run in a terminal" };
-                    foot.push((label, button(&t, name("run"), label, true, may && !opens).when(may && !opens, |d| d.on_click(cx.listener(move |a, _, _, cx| a.run_given(&to, &id, cx))))));
+                    foot.push((label, button(&t, name("run"), label, true, may && !opens)));
+                    runs = (may && !opens).then(|| cx.listener(move |a, _, _, cx| a.run_given(&to, &id, cx)));
                 }
                 let (to, id, label) = (on.clone(), q.id.clone(), "Don't run it");
                 foot.push((label, button(&t, name("no"), label, false, s.is_up()).when(s.is_up(), |d| d.on_click(cx.listener(move |a, _, _, cx| a.answer_question(&to, &id, 2, "", cx))))));
@@ -265,7 +265,13 @@ impl App {
                 .child(small(&t, what))
                 .child(small(&t, short).text_color(t.text).font_weight(FontWeight::BOLD))
                 .when_some(full, |d, full| d.tooltip(self.tip(&full)));
-            let buttons = row().flex_wrap().gap(gap).children(foot.into_iter().map(|(_, b)| b.h(px(34.)).when(!beside, |d| d.px(px(12.)))));
+            let buttons = row().flex_wrap().gap(gap).children(foot.into_iter().map(|(_, b)| {
+                let b = b.h(px(34.)).when(!beside, |d| d.px(px(12.)));
+                match runs.take() {
+                    Some(run) => Seen::new(name("run"), b, run).into_any_element(),
+                    None => b.into_any_element(),
+                }
+            }));
             if beside { buttons.child(place) } else { col().items_start().gap(px(6.)).child(place).child(buttons) }
         });
         let lines = match r.command.trim_end().lines().count() {
@@ -289,8 +295,7 @@ impl App {
         let s = on.read(cx);
         let of = key(on, id);
         let opens = matches!(self.given.tries.get(&of), Some(Try::Opens | Try::Opened(_, false)));
-        let seen = self.given.shown.borrow().as_ref().is_some_and(|s| s.of == of && s.since.elapsed() >= SEEN);
-        if opens || !seen || !s.is_up() || !s.world().question(id).is_some_and(Question::waits_to_run) {
+        if opens || !s.is_up() || !s.world().question(id).is_some_and(Question::waits_to_run) {
             return;
         }
         let (place, id, begins) = (s.place.clone(), id.to_string(), BEGINS[s.place.server.is_some() as usize]);
