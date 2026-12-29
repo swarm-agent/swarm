@@ -59,6 +59,8 @@ pub fn host(text: &str) -> Option<String> {
 struct There {
     id: String,
     address: String,
+    /// What the companion calls it. An older Swarm does not say it.
+    name: String,
     state: String,
     why: String,
     home: PathBuf,
@@ -160,6 +162,8 @@ struct All {
     /// Who holds the connections now, if anybody does.
     at: Option<Api>,
     seats: HashMap<String, Seat>,
+    /// What the companion of this PC calls each server.
+    names: HashMap<String, String>,
     /// The person took them out, and that is not in the list yet.
     removed: HashSet<String>,
 }
@@ -197,6 +201,11 @@ impl Ways {
 
     fn all(&self) -> MutexGuard<'_, All> {
         self.all.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What the companion of this PC calls a server. None if an older Swarm runs here, or nothing was heard yet.
+    pub fn called(&self, address: &str) -> Option<String> {
+        self.all().names.get(address).cloned()
     }
 
     /// Takes a server out of the list.
@@ -285,6 +294,7 @@ impl Ways {
     fn hear(&self, at: &Api, list: Vec<There>, first: bool) {
         let mut all = self.all();
         all.at = Some(at.clone());
+        all.names = list.iter().filter(|c| !c.name.is_empty()).map(|c| (c.address.clone(), c.name.clone())).collect();
         all.removed.retain(|a| list.iter().any(|c| c.address == *a));
         let mut remove = vec![];
         for c in &list {

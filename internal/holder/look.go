@@ -24,7 +24,7 @@ func (h *Holder) Looks() ([]Look, <-chan struct{}) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var list []Look
-	used := map[string]bool{}
+	names := h.names()
 	for _, s := range h.all {
 		if s.gone {
 			l := Look{ID: s.ID, Old: s.old, Gone: true}
@@ -34,18 +34,30 @@ func (h *Holder) Looks() ([]Look, <-chan struct{}) {
 			list = append(list, l)
 			continue
 		}
-		name := called(s.Address)
-		for n := 2; used[strings.ToLower(name)]; n++ {
-			name = fmt.Sprint(called(s.Address), " ", n)
-		}
-		used[strings.ToLower(name)] = true
-		l := Look{ID: s.ID, Name: name, Old: s.old}
+		l := Look{ID: s.ID, Name: names[s], Old: s.old}
 		if s.way != nil && !s.old {
 			l.To = looker{s.way.to}
 		}
 		list = append(list, l)
 	}
 	return list, h.change
+}
+
+// names gives each computer in the list a name that no other one has. h.mu is held.
+func (h *Holder) names() map[*server]string {
+	names, used := map[*server]string{}, map[string]bool{}
+	for _, s := range h.all {
+		if s.gone {
+			continue
+		}
+		name := called(s.Address)
+		for n := 2; used[strings.ToLower(name)]; n++ {
+			name = fmt.Sprint(called(s.Address), " ", n)
+		}
+		used[strings.ToLower(name)] = true
+		names[s] = name
+	}
+	return names
 }
 
 // called is the short name of an address: "box" for you@box.example.com. One that is only a number says too much.

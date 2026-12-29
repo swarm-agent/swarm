@@ -62,7 +62,7 @@ pub fn places(address: &str, folder: &str) -> Vec<String> {
     all
 }
 
-fn decoded(path: &str) -> Option<String> {
+pub fn decoded(path: &str) -> Option<String> {
     let mut out = vec![];
     let mut rest = path.as_bytes();
     while let [c, after @ ..] = rest {

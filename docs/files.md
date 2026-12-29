@@ -18,7 +18,7 @@ There is no tool that builds something. All of them are told in a few lines that
 If `files` itself is a link, Swarm does not use it and says so in `wrong`. A command of an agent can follow any link, as it can everywhere.
 
 **In a turn that news from another computer began** the companion can neither read nor write here: see [companion.md](companion.md#news). It never reaches the files of
-another computer. What it wrote here in a turn that you began stays, like [its own words](companion.md#what-is-left-open) in a goal or a note.
+another computer, but it can [show them to you](companion.md#files-of-a-server). What it wrote here in a turn that you began stays, like [its own words](companion.md#what-is-left-open) in a goal or a note.
 
 ## A file from an MCP server
 

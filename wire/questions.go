@@ -11,7 +11,7 @@ type Question struct {
 	// Choices are the two answers that the one who asked thought of, the one that it recommends first. Own words are always possible too.
 	Choices []string `json:"choices"`
 	// Files are what somebody has to look at to answer: paths in the folder for files of the computer that it was asked on, with slashes.
-	// Each was there then, and can be gone since.
+	// Each was there then, and can be gone since. Only in a question of the companion one can be on another computer: see FarFile.
 	Files  []string `json:"files,omitempty"`
 	Waits  bool     `json:"waits,omitempty"` // the one who asked cannot go on without the answer
 	Offer  bool     `json:"offer,omitempty"` // what to do next: nobody waits, and it goes when the person writes something else there

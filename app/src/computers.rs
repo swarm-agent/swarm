@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use gpui::{App, Entity};
 
 use crate::home::Thread;
+use crate::leads::Far;
 use crate::remote::Line;
 use crate::state::Swarm;
 use crate::swarm::{Automation, Counts, Goal, Question, Session, Usage};
@@ -63,6 +64,16 @@ impl Computers {
     /// By the name that `ssh` knows it by; "" is this PC.
     pub fn find(&self, name: &str, cx: &App) -> Option<&Entity<Swarm>> {
         self.all.iter().find(|on| on.read(cx).place.server.as_deref().unwrap_or("") == name)
+    }
+
+    /// The servers as the companion of this PC calls them, for the files there that it names: see leads.rs.
+    pub fn called(&self, cx: &App) -> Vec<Far> {
+        let far = |on: &Entity<Swarm>| {
+            let s = on.read(cx);
+            let name = s.place.ways.as_ref()?.called(s.place.server.as_deref()?)?;
+            Some(Far { name, on: on.clone(), folder: s.files.folder.clone() })
+        };
+        self.servers().iter().filter_map(far).collect()
     }
 
     /// Its name, in short if no other one is called the same then.

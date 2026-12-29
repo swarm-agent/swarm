@@ -240,10 +240,12 @@ impl App {
         let s = self.swarm.read(cx);
         let mut parts: Vec<(Part, AnyElement)> = vec![];
         leads::begin(s.place.server.is_none(), &self.swarm, &s.files.folder);
+        // Only what the companion of this PC says can name a file on another computer.
+        let others = if self.swarm == *self.all.here() && s.world().session(&s.open).is_some_and(|x| x.is_companion()) { self.all.called(cx) } else { vec![] };
         let select = &self.reading.select;
         let written = |l: &Live| {
             select.written(Part::Text(l.step), l.text.trim());
-            (Part::Text(l.step), prose(&t, ("text", l.step as u64), l.text.trim(), true).into_any_element())
+            (Part::Text(l.step), leads::naming(&others, || prose(&t, ("text", l.step as u64), l.text.trim(), true)).into_any_element())
         };
         let mut lives = s.lives().peekable();
         self.reading.select.of(&s.open, t);
@@ -314,7 +316,7 @@ impl App {
                 "assistant" => {
                     if !m.text.trim().is_empty() {
                         self.reading.select.written(Part::Text(m.step), m.text.trim());
-                        parts.push((Part::Text(m.step), div().child(prose(&t, ("text", m.step as u64), m.text.trim(), false)).children(self.read_button(m.n, &m.text, cx)).into_any_element()));
+                        parts.push((Part::Text(m.step), div().child(leads::naming(&others, || prose(&t, ("text", m.step as u64), m.text.trim(), false))).children(self.read_button(m.n, &m.text, cx)).into_any_element()));
                     }
                     if !m.failed.is_empty() {
                         parts.push((Part::Failed(m.n), small_words(&t, m.failed.clone()).text_color(t.err).into_any_element()));
@@ -370,12 +372,17 @@ impl App {
             parts.insert(at, (Part::Cards, shown));
         }
         let (paths, wanted) = leads::end();
-        if !wanted.is_empty() {
-            let (on, folder) = (self.swarm.clone(), s.files.folder.clone());
+        for w in wanted {
             // Not while this frame is made.
-            cx.spawn(async move |_, cx| {
-                let me = on.clone();
-                let _ = on.update(cx, |s, cx| s.asked(cx, move |api| leads::look_in(&api, &wanted, &folder), move |_, got, _| _ = got.map(|l| leads::found_in(&me, l))).detach());
+            cx.spawn(async move |this, cx| {
+                let me = w.on.clone();
+                let look = move |api| leads::look_in(&api, &w.addresses, &w.folder);
+                let asked = w.on.update(cx, |s, cx| s.asked(cx, look, move |_, got, _| _ = got.map(|l| leads::found_in(&me, l))));
+                if let Ok(asked) = asked {
+                    asked.await;
+                    // One on another computer is not in what this window looks at.
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                }
             })
             .detach();
         }

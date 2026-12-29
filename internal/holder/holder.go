@@ -222,7 +222,9 @@ func (h *Holder) Add(name string, known bool) (wire.Server, error) {
 	if known {
 		err = h.keeps(s)
 	}
-	return s.Server, err
+	one := s.Server
+	one.Name = h.names()[s]
+	return one, err
 }
 
 // keeps notes that a computer has answered. h.mu is held.
@@ -368,10 +370,12 @@ func (h *Holder) Follow(ctx context.Context, f func([]wire.Server) error) error 
 func (h *Holder) List() ([]wire.Server, <-chan struct{}) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	list := []wire.Server{}
+	list, names := []wire.Server{}, h.names()
 	for _, s := range h.all {
 		if !s.gone {
-			list = append(list, s.Server)
+			one := s.Server
+			one.Name = names[s]
+			list = append(list, one)
 		}
 	}
 	return list, h.change

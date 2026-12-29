@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
+	"strings"
 
 	"swarm/internal/afar"
 	"swarm/internal/tools"
@@ -20,6 +22,9 @@ const sayNotSaid = "nobody said these words to you, so this is not an answer tha
 var questionTools = []tools.Tool[*bench]{
 	tools.New("ask", "Ask for a decision about the work that nobody has answered yet. It goes to who has to answer, and the answer comes to you by itself. They see the question and both choices, so do not repeat them in your text.", tools.AskSchema,
 		func(ctx context.Context, b *bench, in tools.AskInput) (string, error) {
+			if err := b.placed(ctx, in.Files); err != nil {
+				return "", err
+			}
 			q, err := b.core.Ask(ctx, wire.NewQuestion{From: b.chat.ID, Text: in.Question, Choices: in.Choices, Files: in.Files, Waits: in.Waits})
 			if err != nil {
 				return "", err
@@ -115,6 +120,29 @@ var questionTools = []tools.Tool[*bench]{
 			}
 			return "Offered. The person sees both steps, so do not repeat them.", nil
 		}),
+}
+
+// placed makes sure that each file of a question that is said to be on another computer names one that this turn is about, as the
+// app knows it.
+func (b *bench) placed(ctx context.Context, files []string) error {
+	for i, f := range files {
+		far, is := strings.CutPrefix(strings.TrimSpace(f), wire.FarFile)
+		if !is || b.chat.Kind != wire.Companion { // the core refuses it
+			continue
+		}
+		name, path, _ := strings.Cut(far, "/")
+		if n, err := url.PathUnescape(name); err == nil {
+			name = n
+		}
+		c, there, err := b.where(ctx, name)
+		if err != nil {
+			return err
+		}
+		if files[i] = path; there {
+			files[i] = wire.FarFile + c.Name + "/" + path
+		}
+	}
+	return nil
 }
 
 // asked finds a question that is with this chat, here or for the companion on another computer.

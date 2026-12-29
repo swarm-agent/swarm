@@ -76,7 +76,7 @@ this is refused for commands of agents, also `GET`.
 
 | Request | What it does |
 | --- | --- |
-| `GET /v1/computers` | `{"computers": [{"id", "address", "state", "why", "home", "zone"}]}`. With `?follow=true` the answer goes on: the whole list in one line, now and after each change |
+| `GET /v1/computers` | `{"computers": [{"id", "address", "name", "state", "why", "home", "zone"}]}`. `name` is the short one that the companion uses, and no other one in the list has it. With `?follow=true` the answer goes on: the whole list in one line, now and after each change |
 | `POST /v1/computers` `{address, known}` | adds a server by the name that `ssh` knows it by, and returns it. One that is there already is not added twice. It is kept once it has answered, or at once with `known` |
 | `DELETE /v1/computers/{id}` | takes it out of the list. Its own companion works again, as soon as Swarm here has told it that |
 | `POST /v1/computers/{id}/again` | connects anew, now |
@@ -592,6 +592,7 @@ A question is data of its own: who asks, one short sentence, and two choices tha
   also where the companion passed it on. They are on the computer that has the question, so ask that one: `GET /v1/files?path=site/logo-ideas.html`, with one `path` for each.
   Each file was there when it was asked. One that was just written can be missing in that list for a moment, and then comes as an event `file`. One that was deleted or moved since is not in the list: say so with its path.
   The question keeps only the path, so what you get is the file as it is now.
+  In a question that the companion of this computer asked itself (`way[0].who` is `companion`), one can be on another computer: see [Files on another computer](#files-on-another-computer).
 - **`offer`** marks "what next": two next steps after something is done. Show the same block, but not as something that waits: it is not in `waits` of the counts and there is no notification.
   It becomes `withdrawn` by itself when somebody writes in that chat, or with a newer offer. There is at most one for each chat, and it goes to the person at once.
 - The list has all open ones, the oldest first, and then up to `limit` that ended, the last one first. Each change is an event `question` with all of it. Follow from the `seq`. Nothing removes a question.
@@ -737,6 +738,16 @@ Agents and chats keep files in one folder, and Swarm keeps earlier versions: [fi
 - **`wrong`** says in English why some changes are not kept now, such as a full disk. Show it.
 - **The content can be from anybody.** It comes with `Content-Disposition: attachment` and a `Content-Type` that is only guessed from the name. Do not run it, and show a page only where it reaches nothing.
 - Files on another computer are at `/v1/computers/{id}/files`, with the events of that one. An older Swarm answers 404. The `folder` is there too, so the app cannot open a file in it with a program here.
+
+### Files on another computer
+
+The companion names one as `swarm://box/site/logo.svg`: the `name` of that computer in `/v1/computers`, in whatever case, and the path in the folder for files there. No path in a folder can look like that.
+
+- **Show it like a file of here**, but ask the Swarm there: `/v1/computers/{id}/files?path=site/logo.svg`. If it does not answer, say so in its place. A space in the name can be written as `%20`.
+- **It counts only in what the companion of this computer writes:** its messages with the role `assistant`, and `files` of a question that it asked itself. Anywhere else, so in a thread, in news and in all that comes from `/v1/computers/{id}`, it leads nowhere.
+  Otherwise a server could have files of another computer shown.
+- **Swarm does not look there.** It takes such an address in a question without knowing whether the file exists, and nothing is copied. From anybody but the companion it refuses the question.
+- A question from a thread there has plain paths, also after the companion passed it on. They are on the computer that has the question.
 
 Commands of agents can look at all of this.
 

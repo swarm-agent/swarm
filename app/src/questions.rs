@@ -11,6 +11,7 @@ use crate::chat::COMPOSER_MAX;
 use crate::computers::key;
 use crate::home::Page;
 use crate::kit::*;
+use crate::leads::asked_about;
 use crate::named::PLACE;
 use crate::soft::soft_ends;
 use crate::state::Swarm;
@@ -379,7 +380,7 @@ impl App {
             .gap(px(9.))
             .child(head)
             .child(div().w_full().min_w_0().text_size(px(15.)).line_height(px(22.)).font_weight(FontWeight::BOLD).child(plain(&t, q.text.clone())))
-            .children(self.files_of(on, q, inner))
+            .children(self.files_of(on, q, inner, cx))
             .children(above)
             .child(div().flex().gap(px(8.)).when(width < px(SIDE), |d| d.flex_col()).children(q.choices.iter().take(2).enumerate().map(|(i, c)| choice(i, c))))
             .children(self.not_arrived(on, q, cx))
@@ -387,7 +388,7 @@ impl App {
     }
 
     /// What there is to look at before one answers. However much it is, it takes no more than a part of the window, and scrolls.
-    fn files_of(&self, on: &Entity<Swarm>, q: &Question, inner: Pixels) -> Option<Div> {
+    fn files_of(&self, on: &Entity<Swarm>, q: &Question, inner: Pixels, cx: &gpui::App) -> Option<Div> {
         if q.files.is_empty() {
             return None;
         }
@@ -397,7 +398,11 @@ impl App {
         let wide = if q.files.len() > 1 && inner >= SIDE { ((inner - gap) / 2.).floor() } else { inner };
         let of = key(on, &q.id);
         let scroll = &self.questions.files[q.offer as usize];
+        // Only the companion of this PC can name one on another computer, and not who asked through it.
+        let own = on == self.all.here() && q.way.first().is_some_and(|h| h.who == "companion");
+        let others = if own { self.all.called(cx) } else { vec![] };
         let files = q.files.iter().enumerate().map(|(i, path)| {
+            let (on, path) = &asked_about(path, on, &others);
             let name = path.rsplit('/').next().unwrap_or(path);
             div().flex_none().w(px(wide)).child(Attached::new(&t, ("file", i), on.clone(), name, path).within(wide, high))
         });

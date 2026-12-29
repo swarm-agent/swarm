@@ -146,8 +146,8 @@ pub fn prose(t: &Theme, id: impl Into<ElementId>, text: &str, live: bool) -> Sta
                 continue;
             }
             Block::File(f) => match files_of(f.address) {
-                Some(on) => {
-                    all = all.child(next(div().child(Attached::new(t, ("file", n), on, f.name, f.address).after(std::mem::take(&mut apart)))));
+                Some((on, address)) => {
+                    all = all.child(next(div().child(Attached::new(t, ("file", n), on, f.name, &address).after(std::mem::take(&mut apart)))));
                     continue;
                 }
                 None => f.line.trim_end(),

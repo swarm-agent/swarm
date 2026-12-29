@@ -31,6 +31,17 @@ The companion lives in the Swarm on your PC and works from there on every server
 - **Once or not known.** Each start, message and new goal has a key. If the connection breaks in the middle, the PC sends it again for 30 seconds, and the server does it once. After that, or if Swarm on the PC is killed, the companion hears that it is not known and that it has to look first.
 - **In a turn that news began the companion also forgets the other computers.** What it read of them and news from them are left out of what the model gets, and a provider that keeps the conversation itself, such as Claude Code, begins with a new one. `go run ./bench/claudecode apart` shows that with the installed Claude Code and a played model.
 
+## Files of a server
+
+The companion shows you a file that lies in the [folder for files](files.md) of a server in its own conversation, and at a question that it asks. It writes `![Logo](swarm://box/site/logo.svg)`: the name of the computer, and the path in the folder there.
+
+- **The app gets it** from the Swarm there, as on its page for files. Nothing is copied. Neither the companion nor Swarm on the PC reads the file, and the server learns nothing of files on the PC.
+- **A click opens it beside the conversation**, with the computer that it is on. A link in a sentence does so too. If that computer cannot be reached, the card says so.
+- **Only the companion of your PC can name a computer.** In a thread, in news and in all else that comes from a server such an address leads nowhere, so a server cannot have files of the PC or of another server shown.
+- **Also when only [news](#news) from that server came in**, because showing changes nothing. In such a turn a question can only have files of that server.
+- **A question of a thread there** that the companion passes on keeps its files, as files of that server.
+- **The name is the one of now.** If you take off `box` while there is a `box 2`, that one is called `box` from then on, and an older message that named a file on `box` looks there.
+
 ## Tools of MCP servers
 
 The companion uses the tools of the [MCP servers](api.md#mcp-servers) on its own computer itself, for a quick look or a small thing that you asked for. What takes longer it gives to a thread, which [has them too](agents.md#tools-of-mcp-servers).

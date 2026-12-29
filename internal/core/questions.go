@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -204,7 +205,7 @@ func (c *Core) Ask(ctx context.Context, in wire.NewQuestion) (out wire.Question,
 	if err := noSecret(in.Text, choices[0], choices[1]); err != nil {
 		return out, err
 	}
-	shown, wrong := c.shown(in.Files)
+	shown, wrong := c.shown(in.Files, in.From == c.companion)
 	err = c.write(ctx, nil, func(t *Tx) error {
 		if in.Key != "" {
 			if old, err := questionRows(t.conn, "key=?", in.Key); err != nil || len(old) > 0 {
@@ -287,13 +288,26 @@ func (c *Core) Ask(ctx context.Context, in wire.NewQuestion) (out wire.Question,
 }
 
 // shown gives the paths in the folder for files of what a question is about. It looks at the disk, as Swarm can have yet to notice a
-// file that was just written.
-func (c *Core) shown(paths []string) (list []string, err error) {
+// file that was just written. Only the companion can name one on another computer. Nobody here looks there: the app does.
+func (c *Core) shown(paths []string, companion bool) (list []string, err error) {
 	if len(paths) > mostAttached {
 		return nil, refuse("a question has at most %d files. Give those that matter most, or one page that shows all", mostAttached)
 	}
 	s := c.Shelf("")
 	for _, given := range paths {
+		if far, is := strings.CutPrefix(strings.TrimSpace(given), wire.FarFile); is {
+			on, p, _ := strings.Cut(far, "/")
+			if !companion {
+				return nil, refuse("nothing was asked, because only the companion can name a file on another computer. Give files of this one, by their path in the folder for files, %s", s.Dir())
+			}
+			if p = strings.TrimPrefix(p, "/"); on == "" || p == "." || !fs.ValidPath(p) {
+				return nil, refuse("nothing was asked, because %q names no file on another computer. That is %sbox/site/logo.svg for site/logo.svg in the folder for files on box", given, wire.FarFile)
+			}
+			if !slices.Contains(list, wire.FarFile+far) {
+				list = append(list, wire.FarFile+far)
+			}
+			continue
+		}
 		p := strings.TrimPrefix(strings.TrimSpace(given), "$SWARM_FILES/")
 		if !filepath.IsAbs(p) {
 			p = filepath.Join(s.Dir(), p)
@@ -358,7 +372,7 @@ func (q *questionRow) asks() string {
 	text := fmt.Sprintf("%s %s, %q, asks something. %s\nThe question %s: %q\n1. %q (it recommends this)\n2. %q",
 		who, from.Session, from.Title, how, q.ID, q.Text, q.Choices[0], q.Choices[1])
 	if len(q.Files) > 0 {
-		text += fmt.Sprintf("\nIt is about these files, in the folder for files on the computer %s: %q. They stay with the question when you pass it on.", q.Place, q.Files)
+		text += fmt.Sprintf("\nIt is about these files, in the folder for files on the computer that it was asked on: %q. They stay with the question when you pass it on.", q.Files)
 	}
 	return text
 }

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, Entity, EntityId, SharedString, Window};
 
-use crate::attached::{Filed, places};
+use crate::attached::{Filed, decoded, places};
 use crate::files::File;
 use crate::opening;
 use crate::providers::open_page;
@@ -52,19 +52,47 @@ impl PartialEq for Kept {
     }
 }
 
+/// Begins the address of a file on another computer, "swarm://box/site/logo.svg": the name of that one, and the path in its folder for
+/// files. No path in a folder can look like that. See FarFile in wire/servers.go.
+const FAR: &str = "swarm://";
+
+/// Another computer, as the companion of this PC calls it, and its folder for files as far as that is known.
+#[derive(Clone)]
+pub struct Far {
+    pub name: String,
+    pub on: Entity<Swarm>,
+    pub folder: String,
+}
+
+/// The computer that such an address names, and the path there.
+fn far<'a>(address: &str, all: &'a [Far]) -> Option<(&'a Far, String)> {
+    let (name, path) = address.strip_prefix(FAR)?.split_once('/')?;
+    let name = decoded(name)?.to_lowercase();
+    all.iter().find(|f| f.name.to_lowercase() == name).map(|f| (f, path.to_string()))
+}
+
 /// After so long it is looked up again whether a file is there.
 const FRESH: Duration = Duration::from_secs(5);
 /// So long the file says under the mouse how it was opened.
 const SAID: Duration = Duration::from_secs(10);
+
+/// Addresses that have to be looked up in the folder for files of one Swarm.
+pub struct Wanted {
+    pub on: Entity<Swarm>,
+    pub folder: String,
+    pub addresses: Vec<String>,
+}
 
 thread_local! {
     /// The text that is made now is of Swarm on this PC. A path on a server is none here.
     static HERE: Cell<bool> = const { Cell::new(false) };
     /// Whose conversation it is, and its folder for files as far as that is known.
     static WHOSE: RefCell<Option<(Entity<Swarm>, String)>> = const { RefCell::new(None) };
+    /// The other computers, only while a text of the companion of this PC is made: nothing else can name one.
+    static OTHERS: RefCell<Vec<Far>> = const { RefCell::new(vec![]) };
     /// The file there that each address leads to, and when that was asked.
     static KEPT: RefCell<HashMap<(EntityId, String), (Option<Kept>, Instant)>> = RefCell::default();
-    static WANTED: RefCell<Vec<String>> = const { RefCell::new(vec![]) };
+    static WANTED: RefCell<Vec<Wanted>> = const { RefCell::new(vec![]) };
     /// Whether each path is a file, and when that was asked.
     static FILES: RefCell<HashMap<String, (bool, Instant)>> = RefCell::default();
     static ASKED: RefCell<Vec<String>> = const { RefCell::new(vec![]) };
@@ -89,16 +117,41 @@ pub fn begin(here: bool, on: &Entity<Swarm>, folder: &str) {
     WHOSE.set(Some((on.clone(), folder.to_string())));
 }
 
-/// After it: the paths in it that have to be looked up on this PC, and those in the folder for files.
-pub fn end() -> (Vec<String>, Vec<String>) {
+/// Makes a text in which these other computers can be named. That is only for what the companion of this PC wrote: a thread, or a server,
+/// must lead nobody to the files of another computer.
+pub fn naming<T>(others: &[Far], make: impl FnOnce() -> T) -> T {
+    OTHERS.set(others.to_vec());
+    let made = make();
+    OTHERS.take();
+    made
+}
+
+/// The computer that has a file of a question, and the address there. `on` has the question, and `others` are those that it can name.
+pub fn asked_about(address: &str, on: &Entity<Swarm>, others: &[Far]) -> (Entity<Swarm>, String) {
+    far(address, others).map_or((on.clone(), address.to_string()), |(f, path)| (f.on.clone(), path))
+}
+
+/// After it: the paths in it that have to be looked up on this PC, and those in a folder for files.
+pub fn end() -> (Vec<String>, Vec<Wanted>) {
     HERE.set(false);
     WHOSE.set(None);
     (ASKED.take(), WANTED.take())
 }
 
-/// Who has the file that a conversation shows. None elsewhere, or if it is certain that it lies outside of the folder for files.
-pub fn files_of(address: &str) -> Option<Entity<Swarm>> {
-    WHOSE.with_borrow(|w| w.as_ref().filter(|(_, folder)| folder.is_empty() || !places(address, folder).is_empty()).map(|(on, _)| on.clone()))
+/// Who has the file that a conversation shows, its folder, and the address there. None elsewhere, or if it is certain that it lies
+/// outside of the folder for files.
+fn whose(address: &str) -> Option<(Entity<Swarm>, String, String)> {
+    let (on, folder, address) = if address.starts_with(FAR) {
+        OTHERS.with_borrow(|all| far(address, all).map(|(f, path)| (f.on.clone(), f.folder.clone(), path)))?
+    } else {
+        WHOSE.with_borrow(|w| w.as_ref().map(|(on, folder)| (on.clone(), folder.clone(), address.to_string())))?
+    };
+    (folder.is_empty() || !places(&address, &folder).is_empty()).then_some((on, folder, address))
+}
+
+/// The same, for a card.
+pub fn files_of(address: &str) -> Option<(Entity<Swarm>, String)> {
+    whose(address).map(|(on, _, address)| (on, address))
 }
 
 /// Looks for all of these at once. Nothing if that Swarm is too old for files.
@@ -122,21 +175,22 @@ pub fn found_in(on: &Entity<Swarm>, all: Vec<(String, Option<(File, String)>)>) 
 
 /// The file in the folder for files that a link leads to, once that is known.
 fn kept(address: &str) -> Option<Kept> {
-    WHOSE.with_borrow(|w| {
-        let (on, folder) = w.as_ref()?;
-        if places(address, folder).is_empty() {
-            return None;
+    let (on, folder, address) = whose(address)?;
+    if places(&address, &folder).is_empty() {
+        return None;
+    }
+    KEPT.with_borrow_mut(|k| {
+        let key = (on.entity_id(), address.clone());
+        let (to, asked) = k.get(&key).cloned().unzip();
+        let to = to.flatten();
+        if asked.is_none_or(|a| a.elapsed() > FRESH) {
+            k.insert(key, (to.clone(), Instant::now()));
+            WANTED.with_borrow_mut(|w| match w.iter_mut().find(|w| w.on == on) {
+                Some(w) => w.addresses.push(address),
+                None => w.push(Wanted { on, folder, addresses: vec![address] }),
+            });
         }
-        KEPT.with_borrow_mut(|k| {
-            let key = (on.entity_id(), address.to_string());
-            let (to, asked) = k.get(&key).cloned().unzip();
-            let to = to.flatten();
-            if asked.is_none_or(|a| a.elapsed() > FRESH) {
-                k.insert(key, (to.clone(), Instant::now()));
-                WANTED.with_borrow_mut(|w| w.push(address.into()));
-            }
-            to
-        })
+        to
     })
 }
 
