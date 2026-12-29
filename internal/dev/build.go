@@ -132,9 +132,18 @@ func (u *Updater) step(ctx context.Context, what, dir string, env []string, args
 	return "", blame{fmt.Errorf("%s:\n%s", what, strings.TrimSpace(text))}
 }
 
-// tryDatabase lets the new Swarm update and check a copy of the database.
+const trial = "trial"
+
+// IsTrial says whether a folder is the one where tryDatabase lets this Swarm try a database. The Swarm that calls it can be an
+// older one, so the folder is what tells it.
+func IsTrial(dir string) bool {
+	return filepath.Base(dir) == trial && filepath.Base(filepath.Dir(dir)) == "dev"
+}
+
+// tryDatabase lets the new Swarm update a copy of the database and look what that broke. Files are not copied, as they can be
+// many gigabytes: see core.Trial.
 func (u *Updater) tryDatabase(ctx context.Context, check func(dir string) error) (from, to int, err error) {
-	at := u.home.file("trial")
+	at := u.home.file(trial)
 	defer os.RemoveAll(at)
 	if err := errors.Join(os.RemoveAll(at), os.Mkdir(at, 0o700)); err != nil {
 		return 0, 0, err

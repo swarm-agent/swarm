@@ -37,8 +37,8 @@ func (r *run) keepsFiles(pictures string) {
 	}
 }
 
-func (p *person) findsFiles() {
-	p.swarm = filepath.Join(p.home, ".swarm")
+// programs are those that show files. They note what they get.
+func (p *person) programs() {
 	apps := filepath.Join(p.home, ".local", "share", "applications")
 	need(0, os.MkdirAll(apps, 0o700))
 	list := "[Default Applications]\n"
@@ -48,6 +48,11 @@ func (p *person) findsFiles() {
 		list += kind + "=" + name + ".desktop\n"
 	}
 	need(0, os.WriteFile(filepath.Join(apps, "mimeapps.list"), []byte(list), 0o600))
+}
+
+func (p *person) findsFiles() {
+	p.swarm = filepath.Join(p.home, ".swarm")
+	p.programs()
 
 	here := p.serves(p.swarm, "Done.")
 	defer here.End(syscall.SIGTERM)

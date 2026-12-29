@@ -18,8 +18,8 @@ Commands of agents cannot do this.
    work, it asks again after half an hour. That needs no login.
 2. If its version is higher than the one that runs, Swarm loads `swarm-linux-x86_64.tar.gz`. Up to v0.1.59 releases are of
    an older Swarm, and never taken. A release that GitHub does not mark as the latest, such as a pre-release, is not seen.
-3. The checksum has to be right, the new programs have to start and say the right version, and the new Swarm updates and
-   checks a copy of the database. Only then it is offered.
+3. The checksum has to be right, the new programs have to start and say the right version, and the new Swarm
+   [updates a copy of the database](dev.md#the-try-on-a-copy). Only then it is offered.
 4. With the click it is tried on a copy of the database once more. Then everything is as [in dev mode](dev.md#what-happens): what
    runs has 10 seconds to end, and the new Swarm has to answer within 30 seconds and go on for three more. If not, the old
    one comes back with the database from before, and says why. The app opens its new version by itself.
@@ -59,5 +59,6 @@ refuses one that says anything else than `swarm 0.2.1 (release)`:
 
 The archive has `swarm` and `swarm-app` at its top. The app has to be a new build too, or only Swarm is replaced.
 
-`go run ./bench/app update` goes through all of it with releases that lie on this computer, also with one that does not start.
+`go run ./bench/app update` goes through all of it with releases that lie on this computer, also with one that does not start,
+and with a file whose old version is gone from the disk. What the person has before, and has to have afterwards, is in `bench/kit/lived.go`, for any test.
 The code is `internal/dev/release.go`.

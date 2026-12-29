@@ -464,7 +464,11 @@ func check(dir string) error {
 		return err
 	}
 	defer l.Close()
-	bad, err := core.Check(dir)
+	look := core.Check
+	if dev.IsTrial(dir) {
+		look = core.Trial
+	}
+	bad, err := look(dir)
 	if err != nil {
 		return err
 	}

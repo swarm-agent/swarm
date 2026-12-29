@@ -28,25 +28,29 @@ import (
 )
 
 // updating is a Swarm that was installed ready-built and goes over to newer releases, which a server on this
-// computer has: docs/updates.md. The person has a project, a thread, an agent and a changed setting before.
+// computer has: docs/updates.md. The person has all that a real one has before: a project, threads, an agent, a changed setting, and what
+// kit.Lived says.
 var updating = []doing{
 	{"first start of 0.2.0", (*person).firstStart},
 	{"first project", (*person).firstProject},
 	{"new thread", (*person).newThread},
 	{"an agent's work goes into the project", (*person).task},
+	{"what a real person has", (*person).lives},
 	{"no release, a broken download, no network", (*person).nothingComes},
 	{"one click goes over while an agent works", (*person).goesOver},
 	{"a release that does not start", (*person).comesBackFrom},
+	{"the content of an old version is missing", (*person).goesOverWithout},
 	{"close the window of the new app", (*person).closesNew},
 }
 
-// The programs of the three releases, and what a server on this computer has of them.
+// The programs of the releases, and what a server on this computer has of them.
 type releases struct {
 	mu     sync.Mutex
 	latest string
 	files  map[string][]byte // by their address
 	made   map[string]string // the folder with the programs of a version
 	server *httptest.Server
+	lived  *Lived // what the person has
 }
 
 var shelf *releases
@@ -92,8 +96,8 @@ func (r *releases) publish(version string, broken bool) {
 	r.files[at], r.files[at+".sha256"], r.latest = file, []byte(sum), version
 }
 
-// makeReleases builds 0.2.0 as the code is, 0.2.1 whose database has one step more, and 0.2.2 which has one more again
-// and ends as soon as it has opened it. What is different in them is only in these builds.
+// makeReleases builds 0.2.0 as the code is, 0.2.1 whose database has one step more, 0.2.2 which has one more again
+// and ends as soon as it has opened it, and 0.2.3 which has one more and runs. What is different in them is only in these builds.
 func makeReleases(tmp string) *releases {
 	r := &releases{files: map[string][]byte{}, made: map[string]string{}}
 	change := func(file, old, new string) (path, text string) {
@@ -103,7 +107,7 @@ func makeReleases(tmp string) *releases {
 		}
 		return Must(filepath.Abs(file)), strings.Replace(b, old, new, 1)
 	}
-	for i, version := range []string{"0.2.0", "0.2.1", "0.2.2"} {
+	for i, version := range []string{"0.2.0", "0.2.1", "0.2.2", "0.2.3"} {
 		dir := filepath.Join(tmp, version)
 		Must(0, os.Mkdir(dir, 0o700))
 		replace := map[string]string{}
@@ -208,6 +212,7 @@ type had struct {
 	projects, messages string
 	learns             bool // the setting that was changed
 	database, pid      int
+	lived              string // see kit.Lived
 }
 
 // has looks at it, with what was said in that thread.
@@ -218,6 +223,7 @@ func (p *person) has(thread string) (h had) {
 	h.messages = strings.Join(append(p.messages(thread, "user"), p.messages(thread, "assistant")...), "\n")
 	var learns bool
 	p.setting(wire.Learning, &learns)
+	h.lived = need(shelf.lived.Now())
 	h.learns, h.pid = learns, need(p.C.Status(bg)).PID
 	db := need(sql.Open("sqlite", "file:"+p.swarm+"/swarm.db?mode=ro&_pragma=busy_timeout(5000)"))
 	defer db.Close()
@@ -231,6 +237,34 @@ func (p *person) looksNow() {
 		r := need(p.C.Status(bg)).Release
 		return r != nil && r.State != wire.DevLooks && r.State != wire.ReleaseLoads
 	})
+}
+
+func (p *person) lives() {
+	p.programs()
+	shelf.lived = need(Live(p.C, p.swarm, "Shop"))
+}
+
+// opens has the window show the newest version of the file.
+func (p *person) opens() {
+	seen := len(p.log("shown"))
+	p.goTo("files", toFiles)
+	p.still()
+	second := image.Rect(page.Min.X+60, 345, page.Max.X-60, 420)
+	p.until("the page does not have both files", func() bool { return p.look().ink(second) >= least(second) })
+	p.click(findFile.Sub(image.Pt(0, 34))) // with one computer there is a line less above it than in findsFiles
+	p.write("shop")
+	p.until("the page does not have only the file that was looked for", func() bool { return p.look().ink(second) == 0 })
+	p.still()
+	p.click(firstFile)
+	p.until("the file was not opened", func() bool { return len(p.log("shown")) > seen })
+	if got, want := last(p.log("shown")[seen:]), "editor "+shelf.lived.Plan; strings.TrimSpace(got) != want {
+		fail("%q was opened, and not %q", got, want)
+	}
+	if p.all != "" {
+		p.keep(p.all, "the file after an update")
+	}
+	p.key("Escape")
+	p.still()
 }
 
 func (p *person) nothingComes() {
@@ -331,24 +365,35 @@ func (p *person) allThere(before had, database int) {
 	p.say("Are you still there?")
 }
 
-func (p *person) goesOver() {
+func (p *person) goesOver() { p.goesTo("0.2.0", "0.2.1", "over.txt", 1) }
+
+// goesOverWithout goes over once the content of an old version is gone. That is no fault of the new Swarm.
+func (p *person) goesOverWithout() {
+	back := need(shelf.lived.Lose())
+	p.goesTo("0.2.1", "0.2.3", "without.txt", 2)
+	need(0, back())
+}
+
+// goesTo takes a release that changes the database in so many steps.
+func (p *person) goesTo(now, version, file string, steps int) {
 	before := p.has(p.thread)
 	p.ended = nil // the app ends once the new one shows the same
-	chat := p.clicksUpdate("0.2.0", "0.2.1", "over.txt")
-	p.long("Swarm 0.2.1 does not run", func() bool { return p.runs("0.2.1") })
+	chat := p.clicksUpdate(now, version, file)
+	p.long("Swarm "+version+" does not run", func() bool { return p.runs(version) })
 	p.long("the new app did not open by the same click, or the old one is still there", func() bool {
-		return len(p.running("swarm-app", "0.2.1")) == 1 && len(p.running("swarm-app", "0.2.0")) == 0
+		return len(p.running("swarm-app", version)) == 1 && len(p.running("swarm-app", now)) == 0
 	})
 	if pid := need(p.C.Status(bg)).PID; pid != before.pid {
 		fail("Swarm was process %d and is %d", before.pid, pid)
 	}
-	p.comesIn(chat, "over.txt")
+	p.comesIn(chat, file)
 	p.long("Swarm does not say that it is the newest one", func() bool {
 		r := need(p.C.Status(bg)).Release
-		return r != nil && r.Runs == "0.2.1" && r.State == wire.DevNewest
+		return r != nil && r.Runs == version && r.State == wire.DevNewest
 	})
 	p.still()
-	p.allThere(before, before.database+1)
+	p.opens()
+	p.allThere(before, before.database+steps)
 }
 
 func (p *person) comesBackFrom() {
@@ -378,6 +423,6 @@ func (p *person) comesBackFrom() {
 // closesNew closes an app that the one before it has started.
 func (p *person) closesNew() {
 	p.key("alt+F4")
-	p.until("the app did not end", func() bool { return len(p.running("swarm-app", "0.2.1")) == 0 })
+	p.until("the app did not end", func() bool { return len(p.running("swarm-app", "0.2.3")) == 0 })
 	p.until("Swarm still counts the app as connected", func() bool { return need(p.C.Status(bg)).Clients == 0 })
 }

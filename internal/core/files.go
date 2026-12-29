@@ -827,13 +827,16 @@ func (c *Core) FileContent(ctx context.Context, id string, n, aside int64) (name
 	}
 }
 
+// contents are all that has to be in the folder versions.
+const contents = "select hash,size from versions where hash<>'' union select hash,size from aside"
+
 // checkFiles finds versions whose content is not whole.
 func checkFiles(dir string, r *sql.DB) (bad []string, err error) {
 	f, err := files.Open(dir)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.Query("select hash,size from versions where hash<>'' union select hash,size from aside")
+	rows, err := r.Query(contents)
 	if err != nil {
 		return nil, err
 	}

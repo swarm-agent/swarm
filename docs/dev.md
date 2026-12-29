@@ -21,7 +21,7 @@ The person also gets a notification when a commit was not taken, if Swarm runs w
    The first time takes minutes and about 2 GB, later ones seconds. This needs `go`, and `cargo` for the app. A
    `go` that is older than `go.mod` asks for fetches that version by itself, unless `GOTOOLCHAIN=local` is set: then the build says which one it needs. The
    app is built only if there is one beside the program. The build takes a turn like a command of an agent, but waits for it no longer than 10 seconds.
-3. The new Swarm updates and checks a copy of the database.
+3. The new Swarm [updates a copy of the database](#the-try-on-a-copy).
 4. From now on no step of a model and no command begins. What runs has 10 seconds to end by itself. Then Swarm ends
    the rest and becomes the new program.
 5. If the new Swarm answers within 30 seconds and goes on for three more, the new programs get the place of the old
@@ -29,6 +29,16 @@ The person also gets a notification when a commit was not taken, if Swarm runs w
 
 The programs from before stay in `~/.swarm/dev/old` until the next time, and the database from before too if it was updated.
 An app that runs on the same computer sees its new program by itself and [offers to open it](../app/README.md#a-newer-build).
+
+## The try on a copy
+
+The new Swarm gets a copy of the database in `~/.swarm/dev/trial`, looks for damage in it, updates it, and looks again. It is refused only if it
+cannot update or read it, or if something is broken that was not before. Damage from before is in the old Swarm too, and a newer one can be what
+repairs it. What cannot be compared does not count: a question that the old database has no answer to, such as one about a new column,
+and what cannot be read before either because the file of the database is damaged.
+
+Files, their versions and pictures are not copied, as they can be many gigabytes, and not looked for. `swarm check` does look for them, and says all
+that is wrong. The new program does this because of the folder it is given, so an older Swarm, which only calls `swarm check`, gets it too.
 
 ## What becomes of the work
 
@@ -104,5 +114,6 @@ keeps that database in `~/.swarm/dev/failed-...`.
 | `internal/dev/plan.go`, `arrive.go` | going over and back, also when it was cut off |
 | `internal/dev/watch.go` | the process that looks from outside |
 | `internal/dev/database.go` | the copy to try, and the way back |
+| `internal/core/trial.go` | what the new Swarm does with that copy |
 | `internal/dev/release.go` | the same for a ready-built Swarm, with a release in place of a commit: [updates.md](updates.md) |
 | `internal/core/hold.go` | nothing begins any more, and what runs has a moment to end |

@@ -435,8 +435,7 @@ func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
 	// synchronous=FULL and fullfsync: a write is confirmed only when the disk has it.
 	// wal_autocheckpoint: up to 16 MB wait in the log, as most pages change again soon and are
 	// then copied into the database only once. After a crash they are read from the log.
-	dsn := "file:" + filepath.Join(dir, "swarm.db") +
-		"?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=fullfsync(1)&_pragma=busy_timeout(5000)&_pragma=journal_size_limit(67108864)&_pragma=wal_autocheckpoint(4000)"
+	dsn := fileOf(dir) + "?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=fullfsync(1)&_pragma=busy_timeout(5000)&_pragma=journal_size_limit(67108864)&_pragma=wal_autocheckpoint(4000)"
 	if wdb, err = sql.Open("sqlite", dsn); err != nil {
 		return
 	}
@@ -496,40 +495,37 @@ func Opens(dir string) error {
 	return known(v)
 }
 
-// Check reads the whole database and reports anything broken.
-func Check(dir string) ([]string, error) {
-	w, wdb, r, err := openDB(dir)
-	if err != nil {
-		return nil, err
-	}
-	defer wdb.Close()
-	defer w.Close()
-	defer r.Close()
-	var bad []string
-	rows, err := r.Query(`
-		select integrity_check from pragma_integrity_check where integrity_check <> 'ok'
-		union all select 'session '||id||' counts '||messages||' messages but has '||(select count(*) from messages where session=s.id)
-			from sessions s where messages <> (select count(*) from messages where session=s.id)
-		union all select 'session '||id||' counts '||steps||' steps but has '||(select count(*) from steps where session=s.id and n>0)
-			from sessions s where steps <> (select count(*) from steps where session=s.id and n>0)
-		union all select 'the cost of session '||id||' is not that of its steps' from sessions s
-			where (cost,unpriced) <> (select coalesce(sum(cost),0), count(*)-count(cost) from steps where session=s.id)
-		union all select distinct 'session '||p.session||' has leftover text of finished step '||p.step
-			from partial p join sessions s on s.id=p.session where p.step <= s.steps
-		union all select 'the totals of session '||session||' are not those of its steps' from (
-			select * from (select ended/900000*900000, session, model, served, place, result, paid, count(*), sum(input), sum(cache_read), sum(cache_write), sum(output), coalesce(sum(cost),0), count(*)-count(cost)
-				from steps group by 1,2,3,4,5,6,7 except select * from usage)
-			union select * from (select * from usage except select ended/900000*900000, session, model, served, place, result, paid, count(*), sum(input), sum(cache_read), sum(cache_write), sum(output), coalesce(sum(cost),0), count(*)-count(cost)
-				from steps group by 1,2,3,4,5,6,7))
-		union all select 'session '||h.session||' was made shorter up to the answer of step '||h.before||', which is not there' from shorter h
-			where not exists(select 1 from messages where session=h.session and step=h.before and role='assistant')
-		union all select 'automation '||id||' counts '||coalesce(json_extract(body,'$.new'),0)||' new pieces of work but has '||(select count(*) from arrivals where automation=a.id)
-			from automations a where coalesce(json_extract(body,'$.new'),0) <> (select count(*) from arrivals where automation=a.id)
-		union all select 'session '||session||' has '||asked||' calls in step '||step||' but '||answered||' answers' from (
-			select m.session, m.step, json_array_length(m.calls) asked, case when s.steps=m.step then s.pending else 0 end pending,
-				(select count(*) from messages r where r.session=m.session and r.step=m.step+1 and r.role='tools') answered
-			from messages m join sessions s on s.id=m.session where m.role='assistant' and m.calls <> '')
-			where asked <> answered+pending`)
+func fileOf(dir string) string { return "file:" + filepath.Join(dir, "swarm.db") }
+
+// damage has questions about a database. Each answer is something broken in it.
+var damage = []string{
+	`select integrity_check from pragma_integrity_check where integrity_check <> 'ok'`,
+	`select 'session '||id||' counts '||messages||' messages but has '||(select count(*) from messages where session=s.id)
+		from sessions s where messages <> (select count(*) from messages where session=s.id)`,
+	`select 'session '||id||' counts '||steps||' steps but has '||(select count(*) from steps where session=s.id and n>0)
+		from sessions s where steps <> (select count(*) from steps where session=s.id and n>0)`,
+	`select 'the cost of session '||id||' is not that of its steps' from sessions s
+		where (cost,unpriced) <> (select coalesce(sum(cost),0), count(*)-count(cost) from steps where session=s.id)`,
+	`select distinct 'session '||p.session||' has leftover text of finished step '||p.step
+		from partial p join sessions s on s.id=p.session where p.step <= s.steps`,
+	`select 'the totals of session '||session||' are not those of its steps' from (
+		select * from (select ended/900000*900000, session, model, served, place, result, paid, count(*), sum(input), sum(cache_read), sum(cache_write), sum(output), coalesce(sum(cost),0), count(*)-count(cost)
+			from steps group by 1,2,3,4,5,6,7 except select * from usage)
+		union select * from (select * from usage except select ended/900000*900000, session, model, served, place, result, paid, count(*), sum(input), sum(cache_read), sum(cache_write), sum(output), coalesce(sum(cost),0), count(*)-count(cost)
+			from steps group by 1,2,3,4,5,6,7))`,
+	`select 'session '||h.session||' was made shorter up to the answer of step '||h.before||', which is not there' from shorter h
+		where not exists(select 1 from messages where session=h.session and step=h.before and role='assistant')`,
+	`select 'automation '||id||' counts '||coalesce(json_extract(body,'$.new'),0)||' new pieces of work but has '||(select count(*) from arrivals where automation=a.id)
+		from automations a where coalesce(json_extract(body,'$.new'),0) <> (select count(*) from arrivals where automation=a.id)`,
+	`select 'session '||session||' has '||asked||' calls in step '||step||' but '||answered||' answers' from (
+		select m.session, m.step, json_array_length(m.calls) asked, case when s.steps=m.step then s.pending else 0 end pending,
+			(select count(*) from messages r where r.session=m.session and r.step=m.step+1 and r.role='tools') answered
+		from messages m join sessions s on s.id=m.session where m.role='assistant' and m.calls <> '')
+		where asked <> answered+pending`,
+}
+
+func ask(r *sql.DB, question string) (bad []string, err error) {
+	rows, err := r.Query(question)
 	if err != nil {
 		return nil, err
 	}
@@ -541,8 +537,25 @@ func Check(dir string) ([]string, error) {
 		}
 		bad = append(bad, s)
 	}
-	if err := rows.Err(); err != nil {
+	return bad, rows.Err()
+}
+
+// Check reads the whole database and reports anything broken.
+func Check(dir string) ([]string, error) {
+	w, wdb, r, err := openDB(dir)
+	if err != nil {
 		return nil, err
+	}
+	defer wdb.Close()
+	defer w.Close()
+	defer r.Close()
+	var bad []string
+	for _, q := range damage {
+		more, err := ask(r, q)
+		if err != nil {
+			return nil, err
+		}
+		bad = append(bad, more...)
 	}
 	more, err := checkPictures(filepath.Join(dir, "pictures"), r)
 	if err != nil {
