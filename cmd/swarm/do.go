@@ -129,6 +129,10 @@ func show(ctx context.Context, c *client.Client, id string, n int, seq int64) er
 func answer(dir, id string, allow bool) error {
 	ctx := context.Background()
 	c := client.New(dir)
+	if strings.HasPrefix(id, "q") && !allow { // what swarm run would run
+		_, err := c.AnswerQuestion(ctx, id, wire.NewAnswer{Choice: 2})
+		return err
+	}
 	list, _, err := c.Sessions(ctx, 1000)
 	if err != nil {
 		return err

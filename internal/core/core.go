@@ -69,6 +69,9 @@ type Core struct {
 
 	open map[string]questionRow // the open questions, the same
 
+	opened    time.Time
+	terminals map[string]int // how many terminals say that they run a command, by its question; under mu, see handed.go
+
 	mu      sync.Mutex
 	runs    map[string]*run
 	lanes   map[string]chan struct{} // for each repository: who lands work there now
@@ -115,7 +118,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	place, _ := os.Hostname()
 	c := &Core{w: w, wdb: wdb, r: r, album: album, providers: providers, workshop: workshop, desk: desk, tell: tell, place: place, ops: make(chan *op, 1024),
 		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), bell: make(chan struct{}, 1), happened: make(chan struct{}, 1), runs: map[string]*run{}, lanes: map[string]chan struct{}{}, free: make(chan struct{}), asked: map[string]chan struct{}{}, waiting: map[string]chan struct{}{},
-		later: map[string]*Live{}, quiet: map[string]bool{}, Deliver: make(chan struct{}, 1), Free: make(chan struct{}, 1)}
+		opened: time.Now(), terminals: map[string]int{}, later: map[string]*Live{}, quiet: map[string]bool{}, Deliver: make(chan struct{}, 1), Free: make(chan struct{}, 1)}
 	if held {
 		c.held = make(chan struct{})
 	}

@@ -175,6 +175,15 @@ func (c *Core) Ask(ctx context.Context, in wire.NewQuestion) (out wire.Question,
 	if in.Text, err = line("the question", in.Text, mostAsk); err != nil {
 		return out, err
 	}
+	if in.Command != "" {
+		if in.Text == "" || in.Choices != nil || in.Offer {
+			return out, refuse("a command for the person has one short line on why, and no choices")
+		}
+		if err := showable(in.Command); err != nil {
+			return out, err
+		}
+		in.Choices = runChoices
+	}
 	if in.Text == "" || len(in.Choices) != 2 {
 		return out, refuse("a question is one short sentence with two choices, the one that you recommend first")
 	}
@@ -219,6 +228,9 @@ func (c *Core) Ask(ctx context.Context, in wire.NewQuestion) (out wire.Question,
 		if err != nil {
 			return err
 		}
+		if in.Command != "" { // nobody else can run it
+			next = wire.Hand{Who: wire.ByPerson, At: t.now}
+		}
 		if in.Offer {
 			if !talks(s.Kind) || next.Who != wire.ByPerson {
 				return refuse("only who speaks with the person offers what to do next. Say it at the end of your answer")
@@ -232,7 +244,7 @@ func (c *Core) Ask(ctx context.Context, in wire.NewQuestion) (out wire.Question,
 				return err
 			}
 			for _, q := range open { // it did not hear that it had asked, as Swarm ended just then
-				if q.Text == in.Text {
+				if q.Text == in.Text && (q.Run == nil && in.Command == "" || q.Run != nil && q.Run.Command == in.Command) {
 					out = q.Question
 					return nil
 				}
@@ -256,6 +268,9 @@ func (c *Core) Ask(ctx context.Context, in wire.NewQuestion) (out wire.Question,
 		}
 		q := questionRow{Question: wire.Question{ID: newID("q"), Thread: thread.ID, Title: thread.Title, Place: c.place, Text: in.Text, Choices: choices, Waits: in.Waits, Offer: in.Offer,
 			Way: []wire.Hand{{Who: who, Session: s.ID, Title: s.Title, At: t.now}}, Status: wire.QuestionOpen, Created: t.now}, key: in.Key}
+		if in.Command != "" {
+			q.Run = &wire.Run{Command: in.Command, State: wire.RunWaits}
+		}
 		if err := t.give(&q, next); err != nil {
 			return err
 		}
@@ -278,7 +293,11 @@ func (t *Tx) give(q *questionRow, to wire.Hand) error {
 	switch {
 	case to.Who == wire.ByPerson:
 		if !q.Offer {
-			t.tellings = append(t.tellings, telling{cmp.Or(q.Title, "Swarm") + " asks", q.Text})
+			what := " asks"
+			if q.Run != nil {
+				what = " needs you to run a command"
+			}
+			t.tellings = append(t.tellings, telling{cmp.Or(q.Title, "Swarm") + what, q.Text})
 		}
 		return nil
 	case q.news != "":
@@ -464,12 +483,14 @@ func (c *Core) reply(ctx context.Context, id, by string, in wire.NewAnswer, afar
 			if a.By == wire.Companion {
 				m.Role = wire.Companion
 			}
-		} else if q.Way[0].Who == wire.Companion {
-			if b, err := t.joined(); err != nil {
+		} else if err := t.rests(&q); err != nil {
+			return err
+		}
+		if q.Run != nil {
+			if err := q.declines(in.Choice); err != nil {
 				return err
-			} else if b.by != "" {
-				return refuse(sayRests)
 			}
+			q.Run.State = wire.RunDeclined
 		}
 		if in.Choice > 0 {
 			a.Text = q.Choices[in.Choice-1]
@@ -647,6 +668,9 @@ func (c *Core) Withdraw(ctx context.Context, id, from, why string) (out wire.Que
 		}
 		if q.Status == wire.QuestionAnswered {
 			return q.over()
+		}
+		if q.Status == wire.QuestionOpen && q.Run != nil && q.Run.State == wire.RunGoes {
+			return refuse("the person runs it right now. How it ends comes to you by itself")
 		}
 		if q.Status == wire.QuestionOpen {
 			err = t.withdraw(&q, why)

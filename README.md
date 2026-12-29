@@ -19,6 +19,7 @@ for your OK, unless you choose Bypass.
     swarm chat          # talk to the Orchestrator
     swarm do "fix the failing test"   # or one agent, in this folder
     swarm allow         # risky commands that wait for you; swarm allow ID lets one run
+    swarm run ID        # run a command that an agent cannot, such as with sudo; it hears how it ended
     swarm usage         # tokens and cost by day; --session ID shows one agent turn by turn
     swarm chrome        # let threads ask to use your own Chrome; see docs/chrome-plugin.md
     swarm status
@@ -46,6 +47,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `internal/work` | gives each agent its place, and shares out turns and disk space |
 | `internal/repo` | an agent's own copy of a repository |
 | `internal/run` | runs commands, with a limit on memory, and ends all that they started |
+| `internal/terminal` | runs a command in the person's terminal, and keeps what it shows but not what is typed |
 | `internal/permit` | which commands run at once, and which wait for the person |
 | `internal/tools` | what an agent can do; one file for each tool |
 | `internal/provider` | the one way to an AI; one folder for each provider |

@@ -142,6 +142,7 @@ After a kill at either end the same packet comes again with the same number, and
 
 - **A question is news.** It lets the companion do nothing on any other computer. If something has to be done elsewhere because of it, the companion asks you, and your answer begins a turn of yours.
 - **Nothing hangs on the companion.** What it neither answers nor passes on goes to you when its turn is over. If it does not come to it within two minutes, or your PC is off, the server gives it to you by itself.
+- **A command that only you can run**, such as with `sudo`, comes to you directly from the thread that needs it, and runs on the computer of that thread. The companion gives you one only for this computer: see [Commands for the person](api.md#commands-for-the-person).
 - **Different versions.** If Swarm on the PC is older, its companion has no tools for a question: the news says that it needs a newer Swarm, and the question goes to you. If the server is older, nobody can ask there.
 
 ## Joining and taking off

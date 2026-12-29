@@ -32,6 +32,8 @@ type Place interface {
 	// Ask asks a question for the agent and gives its ID. TakeBack takes one of its own back, or without an ID the only one.
 	Ask(ctx context.Context, question string, choices []string, waits bool) (string, error)
 	TakeBack(ctx context.Context, question string) error
+	// Give gives the person a command to run themselves, and gives its ID, with which TakeBack takes it back.
+	Give(ctx context.Context, command, why string, waits bool) (string, error)
 	// Browser is the person's Chrome, as far as they allow it.
 	Browser() Chrome
 	// NotDone notes that the agent ends without having finished.
@@ -67,7 +69,7 @@ type Answer struct {
 }
 
 // Task is what an agent on a task has.
-var Task = append([]Tool[Place]{Lend(Read, "", reader), Lend(Search, "", reader), Lend(Edit, "", writer), Lend(Write, "", writer), bash, wait, ask, takeBack}, Browses(Place.Browser)...)
+var Task = append([]Tool[Place]{Lend(Read, "", reader), Lend(Search, "", reader), Lend(Edit, "", writer), Lend(Write, "", writer), bash, wait, ask, takeBack, give}, Browses(Place.Browser)...)
 
 func reader(p Place) Reader { return p }
 func writer(p Place) Writer { return p }

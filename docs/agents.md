@@ -154,7 +154,7 @@ This is about Swarm being killed. If the power fails, what a command did in the 
 ## Who speaks
 
 A command of an agent can ask Swarm how things are, except for the [goals](api.md#goals) of the person, the [questions](api.md#questions), the person's [Chrome](api.md#the-persons-chrome), what the companion says and what it [learned](api.md#what-it-learned). It can change nothing there, with Auto and with Bypass: write to a
-chat, a task or the companion, start or stop an agent, answer a command or a question that waits, or change a setting. This also holds for the
+chat, a task or the companion, start or stop an agent, answer a command or a question that waits, run a command that was given to the person, or change a setting. This also holds for the
 command `swarm`, and for what a command leaves running. There is no key or password that it could copy:
 
 - **A mark.** Swarm lowers a limit for itself that Linux no longer uses, the number of file locks. All that Swarm starts gets the
@@ -162,7 +162,8 @@ command `swarm`, and for what a command leaves running. There is no key or passw
   At each request, Swarm asks the system which process is at the other end, and refuses one with the mark. See `internal/run/mark_linux.go`.
 - **Services.** What `systemd-run --user` starts as a service has no mark, because systemd starts it. Swarm refuses it by what
   systemd says about it, also if the person started it. With `--scope` it works for the person. Desktops start apps in such services too, with
-  names that begin with `app-`, and those are let in.
+  names that begin with `app-`, or with `dbus-` if a message starts the app, and those are let in. A terminal with a unit file of its own, such as GNOME Terminal, is let in too.
+- **What the person runs for an agent** with [`swarm run`](api.md#commands-for-the-person) gets the same mark before it begins, as an AI wrote it. The mark stays on all that it starts, such as a `tmux`.
 - **Other computers.** A command cannot even look at them through this Swarm: all of `/v1/computers` is refused. Nor can it pass for the companion of another computer: all below `/v1/afar` is refused too. See [companion.md](companion.md).
 - **The database.** While Swarm runs, another program that wants to write hears `database is locked`. One that tries until it gets in between two
   changes is noticed at once: its messages, answers, settings, goals, questions, the character and name of the companion, what it learned and for whom it works are undone, and the person gets a notification. See `internal/core/own.go`.
@@ -171,7 +172,7 @@ A Swarm that an agent starts in a folder of its own, such as for a test, takes t
 
 **What stays open.** A command runs as the same user as the app, so one that wants out can still
 
-- have another program start something for it: a service with a name that begins with `app-` or with a unit file, a scheduled job, `ssh` to
+- have another program start something for it: a service with a name that begins with `app-` or `dbus-`, or with a unit file, a scheduled job, `ssh` to
   this computer, a terminal such as `tmux` that is open, or a line in a shell profile that runs when the person opens a terminal. The first of these takes one line
 - type and click in the app on a desktop with X11, or change the app or a terminal in memory where the system allows that
   (`kernel.yama.ptrace_scope` is 0; on Ubuntu it is 1)
@@ -237,7 +238,7 @@ built and checked with `go vet`, never run on a Mac. From the code, this is diff
 
 ## Adding a tool
 
-An agent asks with `ask` and takes a question back with `take_back`: see [Questions](api.md#questions). It works in the person's Chrome with `use_browser`, `browser` and `leave_browser`: see [chrome.md](chrome.md).
+An agent asks with `ask` and takes a question back with `take_back`: see [Questions](api.md#questions). What needs the person at a terminal, such as `sudo`, it gives them with `give_command`: see [Commands for the person](api.md#commands-for-the-person). It works in the person's Chrome with `use_browser`, `browser` and `leave_browser`: see [chrome.md](chrome.md).
 
 Write one file in `internal/tools`, make the tool with `New`, and add it to the list
 `Task` in `tools.go`. A tool does nothing by itself: it asks its `Place`, which knows the agent's folders. If it runs something, `Judged` in

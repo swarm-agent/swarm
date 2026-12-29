@@ -54,7 +54,11 @@ const usage = `swarm runs AI agents in parallel.
                  It works in its own copy; the result is a new branch. With
                  --session ID it is a message to an agent that worked before
   swarm allow    let an agent run the risky command that it waits with: swarm allow ID, or
-                 swarm allow all. Without an ID it shows what waits. swarm refuse says no
+                 swarm allow all. Without an ID it shows what waits. swarm refuse says no,
+                 also to a command that you should run yourself
+  swarm run      run the command that an agent gave you, because it needs you, such as for sudo:
+                 swarm run ID, in a terminal. Without an ID it shows what waits. The agent hears
+                 how it ended and what it showed. --stay waits for Enter at the end
   swarm usage    tokens and cost at list price, by day: swarm usage --days 7 --by project,model
                  --by takes day, hour, project, chat, kind, session, provider, model,
                  served, place, result, paid and automation. With --session ID it is one agent, turn by turn
@@ -99,6 +103,7 @@ func main() {
 	session := f.String("session", "", "")
 	by := f.String("by", "day", "")
 	days := f.Int("days", 30, "")
+	stay := f.Bool("stay", false, "")
 	asJSON := f.Bool("json", false, "")
 	if os.Args[1] != "deliver" && os.Args[1] != "hold" { // they have options of their own
 		f.Parse(os.Args[2:])
@@ -113,6 +118,13 @@ func main() {
 		err = do(*dir, *model, *effort, *session, strings.Join(f.Args(), " "))
 	case "allow", "refuse":
 		err = answer(*dir, f.Arg(0), os.Args[1] == "allow")
+	case "run":
+		var code int
+		if code, err = runGiven(*dir, f.Arg(0), *stay); err == nil {
+			os.Exit(code)
+		}
+	case "run-marked": // only swarm run starts this
+		err = runMarked(*dir, f.Arg(0))
 	case "usage":
 		if *session != "" {
 			err = turns(*dir, *session)

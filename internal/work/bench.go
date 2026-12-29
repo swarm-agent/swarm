@@ -93,6 +93,11 @@ func (b *bench) Ask(ctx context.Context, question string, choices []string, wait
 	return q.ID, err
 }
 
+func (b *bench) Give(ctx context.Context, command, why string, waits bool) (string, error) {
+	q, err := b.job.Ask(ctx, wire.NewQuestion{Text: why, Command: command, Waits: waits})
+	return q.ID, err
+}
+
 func (b *bench) Browser() tools.Chrome { return b.job.Browser }
 
 func (b *bench) TakeBack(ctx context.Context, question string) error {

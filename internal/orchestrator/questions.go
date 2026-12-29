@@ -93,6 +93,14 @@ var questionTools = []tools.Tool[*bench]{
 			}
 			return "Taken back.", nil
 		}),
+	tools.New("give_command", tools.GiveAbout, tools.GiveSchema,
+		func(ctx context.Context, b *bench, in tools.GiveInput) (string, error) {
+			q, err := b.core.Ask(ctx, wire.NewQuestion{From: b.chat.ID, Text: in.Why, Command: in.Command, Waits: in.Waits})
+			if err != nil {
+				return "", err
+			}
+			return tools.Given(q.ID, in.Waits), nil
+		}),
 	tools.New("offer_next", "Offer the person two next steps, after something that they wanted is done. Nobody waits for it, and it goes when they write something else.",
 		`{"type":"object","properties":{
 			"text":{"type":"string","description":"one short sentence above the two, such as: The shop is online. What next?"},

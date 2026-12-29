@@ -327,7 +327,7 @@ func (b *bench) astray(ctx context.Context, call provider.Call) error {
 	json.Unmarshal(call.Input, &in) // what it cannot read is not there
 	there := false
 	switch call.Name {
-	case "ask", "offer_next", "take_back": // these only reach the person, and answer_question and pass_question look themselves
+	case "ask", "offer_next", "take_back", "give_command": // these only reach the person, and answer_question and pass_question look themselves
 		there = true
 	case "answer_question", "pass_question":
 		_, _, there, _ = b.asked(ctx, in.Question)

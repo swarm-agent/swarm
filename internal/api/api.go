@@ -215,7 +215,7 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	companion(c, on, byAgent)
 	goals(c, on, byAgent)
 	learned(c, on, byAgent)
-	questions(c, on, byAgent)
+	questions(c, m, on, byAgent)
 	afar(c, on)
 	designs(c, on)
 	files(c, m, on)

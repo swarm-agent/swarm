@@ -14,6 +14,7 @@ type Question struct {
 	Offer   bool     `json:"offer,omitempty"` // what to do next: nobody waits, and it goes when the person writes something else there
 	With    string   `json:"with,omitempty"`  // who has it now: the last one of Way. Empty once it is not open any more
 	Way     []Hand   `json:"way"`             // who asked, and then everybody who got it, one after the other
+	Run     *Run     `json:"run,omitempty"`   // it is no question, but a command that only the person can run, and Text says why
 	Status  string   `json:"status"`          // QuestionOpen, QuestionAnswered or QuestionWithdrawn
 	Why     string   `json:"why,omitempty"`   // it was withdrawn, for the person
 
@@ -68,6 +69,7 @@ type NewQuestion struct {
 	Choices []string `json:"choices"` // two
 	Waits   bool     `json:"waits,omitempty"`
 	Offer   bool     `json:"offer,omitempty"`
+	Command string   `json:"command,omitempty"` // for the person to run in a terminal; then Text says why, and there are no choices
 }
 
 // NewAnswer has one of the choices or own words, not both.

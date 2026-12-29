@@ -11,6 +11,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/companion` | the companion, how many work and how many wait for the person; see [The companion](#the-companion) |
 | `GET /v1/goals?limit=100`, `POST /v1/goals`, `PATCH /v1/goals/{id}` | what the person wants to get done; see [Goals](#goals) |
 | `GET /v1/questions?limit=100`, `POST /v1/questions/{id}/answer` `{key, choice}` or `{key, text}` | what is asked, and the person's answer; see [Questions](#questions) |
+| `POST /v1/questions/{id}/run` `{key}`, `POST /v1/questions/{id}/ran` | a terminal of the person runs a command for the one who asked; see [Commands for the person](#commands-for-the-person) |
 | `GET /v1/learned`, `GET /v1/learned/did`, `GET /v1/learned/kept`, `PATCH`, `DELETE /v1/learned/{id}` | what the companion learned about the person by itself, and how the person puts that right or has it forgotten; see [What it learned](#what-it-learned) |
 | `GET /v1/files`, `GET /v1/files/{id}`, `GET /v1/files/{id}/versions/{n}` | the files of agents and chats, with tags and every earlier version; see [Files](#files) |
 | `GET /v1/designs`, `POST /v1/designs` `{text}` or `{id}` | the character of the companion and the last ones before it; see [Its character](#its-character) |
@@ -615,13 +616,57 @@ What the one who asks and the ones in between do has requests too, but an app do
 
 | Request | What it does |
 | --- | --- |
-| `POST /v1/questions` `{key, from, text, choices, waits, offer}` | the session `from` asks. `text` has at most 300 bytes and each choice 120. A session can have three open questions |
+| `POST /v1/questions` `{key, from, text, choices, waits, offer, command}` | the session `from` asks. With `command`, `text` says why, and there are no choices. `text` has at most 300 bytes and each choice 120. A session can have three open questions |
 | `POST /v1/questions/{id}/pass` `{from}` | the session `from`, which has it now, passes it on |
 | `POST /v1/questions/{id}/withdraw` `{from, why}` | the session `from`, which asked, takes it back |
 
 There is no request for an answer of an Orchestrator or the companion: each answer that comes over the API is the person's.
 
 **An older Swarm** answers `GET /v1/questions` with 404. Then say that this computer needs a newer Swarm before its questions can be shown. Commands of agents can neither read, ask nor answer questions with these requests.
+
+### Commands for the person
+
+What an agent, an Orchestrator or the companion cannot run itself, because it needs the person at a terminal, it gives them with the tool `give_command`: `sudo`, or a sign-in. That is a [question](#questions) with `run` in it, so
+it comes in the same list and event, counts in `waits`, and is taken back in the same way. It goes to the person at once, also from a task.
+
+    {"id": "q…", "thread": "s…", "title": "Shop", "place": "my-pc", "text": "Signs you in to Google Cloud, so that I can read the logs", "choices": ["Run it in a terminal", "I do not run it"],
+      "run": {"command": "gcloud auth login", "state": "waits"}, "with": "person", "status": "open", …}
+
+- **Show** all of `run.command` with its line breaks, `text` as the reason, and the computer whose list it is from: it runs there. Say that the AI gets what the terminal shows.
+- **To run it**, open a terminal with the program that a Swarm leaves in its folder, after a real click of the person and never by itself: `~/.swarm/program run --stay ID` here (with `--dir` before the ID for another folder than `~/.swarm`), and
+  `ssh -t NAME '~/.swarm/program run --stay ID'` for another computer. That terminal must not be started by Swarm itself or a command of an agent, and not with `systemd-run` as a service: it would be [refused](agents.md#who-speaks). `--stay` waits for Enter at the end,
+  so that the window does not close before it was read. `swarm run` without an ID lists what waits.
+- **Not to run it** is the answer `{"choice": 2}`, or own words, for example that they did it elsewhere. `{"choice": 1}` is refused with 400 and runs nothing: only a terminal does. `swarm refuse ID` declines too.
+- **It runs once.** Any second terminal is refused, also after the end. For another try the AI has to give it again.
+
+`run.state` says how it is. The question stays `open` while it is `waits` or `running`, and `running` can be neither answered nor taken back: to end it, the person closes the terminal.
+
+| `state` | |
+| --- | --- |
+| `waits` | nobody has begun it |
+| `running` | it runs in a terminal since `started` |
+| `ended` | it came to its end by itself. `code` is the exit code, and is missing for 0: only that means that it worked |
+| `declined` | the person said no, or something else |
+| `closed`, `killed` | the terminal was closed, or it was killed. Nobody knows how far it got |
+| `lost` | Swarm lost the terminal, for example because `swarm run` was killed |
+
+After its end the question is `answered`, by the `person`, and `answer.text` says in one sentence how it ended. The one who asked gets that as an `update` with the command, the exit code and what the terminal showed, and goes on: `answer.message` is
+its number. Only the first 10 and the last 5 KB of a long output are in there, and [keys that Swarm knows](providers.md#keys) are left out. If it was `declined`, the message is the answer of the person, as with any question. If an agent
+was stopped while its command ran, the question is `withdrawn` then, the command runs on, and the agent reads how it ended when it goes on.
+
+- **What is typed** goes through `swarm run` and is not kept. What the terminal repeats of it on the screen is left out as `(typed)`, also a password that was typed before the prompt was there. If a program itself writes what was typed, as some do that edit the line, the AI gets that.
+- **What runs** has the mark of agents' commands, for it was an AI that wrote it: it cannot answer, allow or run anything as the person. What it runs with `sudo` has more rights than that, and could take the mark off.
+- **It begins** in the home folder, in `bash` as after a sign-in.
+- **After a turn that such an end began** the companion has the limits of any news, as the person wrote nothing to it.
+
+An app needs no more than that. `swarm run` itself uses two requests, which commands of agents and the companion of another computer cannot:
+
+| Request | What it does |
+| --- | --- |
+| `POST /v1/questions/{id}/run` `{key}` | says that this terminal runs it, with a new `key`, and gives the question as a line. **The answer stays open** as long as the terminal is there: if the client ends it, the command is `lost`. If Swarm ends it, because it starts again, the same `key` goes on within 30 seconds |
+| `POST /v1/questions/{id}/ran` `{key, state, code, output}` | how it ended: `ended`, `closed` or `killed`. Twice is once. It also puts right what was `lost` |
+
+It works only on Linux. An older Swarm knows no `run`, and an older app shows such a question with its two choices, of which only the second one works.
 
 ### Its character
 

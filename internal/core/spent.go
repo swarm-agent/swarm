@@ -111,7 +111,7 @@ func (c *Core) late() {
 			}
 		}
 		if err == nil {
-			err = errors.Join(c.lateThreads(), c.passHeld())
+			err = errors.Join(c.lateThreads(), c.passHeld(), c.loseRuns())
 		}
 		if err != nil && err != ErrClosed && !c.isClosing() {
 			log.Printf("tasks that take long: %v", err)

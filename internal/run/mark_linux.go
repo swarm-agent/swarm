@@ -67,10 +67,10 @@ func hasMark(pid int32) bool {
 
 // handedOver says whether systemd started a program because somebody asked it to with
 // systemd-run: then nobody can tell who that was. Desktops start apps in the same way, but give
-// them names that begin with "app-".
+// them names that begin with "app-", or with "dbus-" if a message starts them, as some terminals.
 func handedOver(group string) bool {
 	unit := service(group)
-	if unit == "" || strings.HasPrefix(unit, "app-") {
+	if unit == "" || strings.HasPrefix(unit, "app-") || strings.HasPrefix(unit, "dbus-") {
 		return false
 	}
 	if own, err := os.ReadFile("/proc/self/cgroup"); err == nil && service(string(own)) == unit {

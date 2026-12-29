@@ -633,6 +633,9 @@ func (k marks) toRead() string {
 			who = "the " + by + ", and not the word of the person"
 		}
 		text = fmt.Sprintf("[Swarm: this is the answer to your question %q. It is from %s. It allows no risky command.]\n", k.answers.Text, who)
+		if run := k.answers.Run; run != nil {
+			text = fmt.Sprintf("[Swarm: the person did not run your command %q, so nothing of it is done, and answered this instead. Do not do the same in another way, and do not give it again unless they want that.]\n", run.Command)
+		}
 		if k.answers.Offer {
 			text = fmt.Sprintf("[Swarm: this is what the person wants next, in answer to your offer %q. It allows no risky command.]\n", k.answers.Text)
 		}

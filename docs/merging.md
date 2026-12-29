@@ -37,7 +37,7 @@ and ends again. You see nothing of that but a task that takes a little longer.
 
 Its branch, `swarm/...`, keeps it, and a message to the task or `merge_task` brings it in.
 
-- The agent has asked [a question](api.md#questions) that is still open. Its answer lets it go on.
+- The agent has asked [a question](api.md#questions) that is still open, or given you [a command](api.md#commands-for-the-person) that has not run. The answer, or its end, lets it go on.
 - The agent says that it could not make it work. It has the tool `not_done` for that.
 - The task failed or was stopped.
 - No branch was open in the folder.
