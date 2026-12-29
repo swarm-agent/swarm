@@ -86,7 +86,7 @@ type Core struct {
 	voices  sync.WaitGroup    // who is heard or spoken to now
 	learned string            // see learn.go; only the writer changes it
 	learnt  learning          // what is in it
-	learns  sync.WaitGroup    // ends when nothing is learned any more
+	learns  sync.WaitGroup    // ends when nothing is learned or made shorter ahead any more
 
 	// Deliver gets something when work went into a branch, or when the delivering of a project
 	// was changed; see delivery.go.
@@ -181,6 +181,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	go c.again()
 	go c.attend()
 	c.learns.Go(c.learn)
+	c.learns.Go(c.ahead)
 	return c, nil
 }
 

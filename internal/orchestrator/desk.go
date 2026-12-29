@@ -151,7 +151,7 @@ func (b *bench) borrowed(ctx context.Context, call provider.Call) error {
 	if b.chat.Kind != wire.Companion {
 		return nil
 	}
-	would := "count as the word of the person there"
+	would, own := "count as the word of the person there", false
 	switch {
 	case mcp.Calls(call):
 		if theirs, _, err := b.core.Begun(ctx, false); err != nil {
@@ -166,7 +166,10 @@ func (b *bench) borrowed(ctx context.Context, call provider.Call) error {
 		} else if !theirs {
 			return errors.New("the person did not begin this turn. What is remembered of them changes only when they say so to you")
 		}
-	case slices.Contains([]string{"start_thread", "write_thread", "add_goal", "change_goal", "finish_goal", "answer_question", "write", "edit"}, call.Name): // agents and threads read the files too
+		own = true
+	case slices.Contains([]string{"add_goal", "change_goal", "finish_goal", "answer_question"}, call.Name):
+		own = true
+	case slices.Contains([]string{"start_thread", "write_thread", "write", "edit"}, call.Name): // agents and threads read the files too
 	default:
 		return nil
 	}
@@ -176,9 +179,9 @@ func (b *bench) borrowed(ctx context.Context, call provider.Call) error {
 	if call.Name == "edit" {
 		delete(in, "old") // it goes
 	}
-	item, err := b.core.Borrowed(ctx, textsIn(in)...)
+	item, err := b.core.Borrowed(ctx, own, textsIn(in)...)
 	if err == nil && item != "" {
-		err = fmt.Errorf("nothing was done: this has something that you learned by yourself, %q, and it would %s. Leave it out, or ask them first if it matters", item, would)
+		err = fmt.Errorf("nothing was done: this has something that is only in your own memory, %q, and it would %s. Leave it out, or ask them first if it matters", item, would)
 	}
 	return err
 }

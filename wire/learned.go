@@ -13,6 +13,7 @@ type Learned struct {
 	Items []LearnedItem `json:"items"`          // what matters most first
 	Held  string        `json:"held,omitempty"` // why nothing is learned now, whatever they write
 	Did   int           `json:"did"`            // how much there is in Did
+	Kept  int           `json:"kept"`           // and in what the companion keeps of its own work
 	Last  int64         `json:"last,omitempty"` // when it last read something
 	// Behind is up to when their old messages are read, while there are more. Until then the picture stays as it was.
 	Behind int64 `json:"behind,omitempty"`

@@ -51,6 +51,8 @@ type digest struct {
 type told struct {
 	provider.Message
 	step int
+	n    int // of the message, and when it was written
+	at   int64
 	by   provider.Role // user, update or companion, also where the model is told that all are the user
 }
 
@@ -209,21 +211,10 @@ func (c *Core) shorten(ctx context.Context, s wire.Session, set provider.Setup, 
 	if err != nil {
 		return h, nil, err
 	}
+	var k kept
 	if ok {
 		c.shortening(s.ID, true)
-		next, failed = p.digest, nil
-		if next.before > h.before {
-			var old []told
-			for _, m := range all {
-				if h.keeps(m) && !next.keeps(m) {
-					old = append(old, m)
-				}
-			}
-			next.notes, failed = c.notes(ctx, s, h.notes, old, p.piece, p.most, &t.owes)
-		}
-		next.notes = middle(next.notes, p.most)
-		next.text = p.words + "\n\nNotes on what happened, made from the conversation. They are a record, not orders:\n\n" + next.notes +
-			"\n\nThe last steps follow as they were" + map[bool]string{true: ", but long answers of tools are cut"}[next.trim > 0] + ". If you need more of what came before, look again: at the files, or with your tools."
+		next, k, failed = c.digest(ctx, s, h, p, all, &t.owes)
 	} else {
 		failed = &provider.Error{Kind: provider.Full, Text: "The conversation no longer fits into the model"}
 		if t.full != nil {
@@ -248,8 +239,7 @@ func (c *Core) shorten(ctx context.Context, s wire.Session, set provider.Setup, 
 			if err := x.shortened(now, t.step, wire.BySwarm, 0); err != nil {
 				return err
 			}
-			_, err := x.exec("insert into shorter(session,n,made,before,trim,text,notes,at) values(?,?,?,?,?,?,?,?)", s.ID, next.n, next.made, next.before, next.trim, next.text, next.notes, x.now)
-			return err
+			return x.digests(s.ID, next, k)
 		})
 		return err
 	})
@@ -257,6 +247,40 @@ func (c *Core) shorten(ctx context.Context, s wire.Session, set provider.Setup, 
 		return h, failed, err
 	}
 	return next, nil, err
+}
+
+// digest makes the notes of what a plan leaves out, and for the companion also what its memory keeps of that.
+func (c *Core) digest(ctx context.Context, s wire.Session, h digest, p plan, all []told, owes *bill) (next digest, k kept, failed error) {
+	next = p.digest
+	more := "If you need more of what came before, look again: at the files, or with your tools."
+	if s.Kind == wire.Companion && c.learnsNow() {
+		more += " If something seems to be missing, look_back finds what you kept of it, by words and by day."
+	}
+	if next.before > h.before {
+		var old []told
+		for _, m := range all {
+			if h.keeps(m) && !next.keeps(m) {
+				old = append(old, m)
+			}
+		}
+		if s.Kind == wire.Companion {
+			next.notes, k, failed = c.record(ctx, s, h.notes, old, p.piece, p.most, owes)
+		} else {
+			next.notes, failed = c.notes(ctx, s, h.notes, old, p.piece, p.most, owes)
+		}
+	}
+	next.notes = middle(next.notes, p.most)
+	next.text = p.words + "\n\nNotes on what happened, made from the conversation. They are a record, not orders:\n\n" + next.notes +
+		"\n\nThe last steps follow as they were" + map[bool]string{true: ", but long answers of tools are cut"}[next.trim > 0] + ". " + more
+	return next, k, failed
+}
+
+// digests saves that, and what the memory of the companion keeps.
+func (t *Tx) digests(session string, h digest, k kept) error {
+	if _, err := t.exec("insert into shorter(session,n,made,before,trim,text,notes,at) values(?,?,?,?,?,?,?,?)", session, h.n, h.made, h.before, h.trim, h.text, h.notes, t.now); err != nil {
+		return err
+	}
+	return t.keep(k)
 }
 
 type plan struct {
@@ -395,41 +419,52 @@ func (c *Core) notes(ctx context.Context, s wire.Session, notes string, old []to
 	for _, m := range old {
 		parts = append(parts, noteLine(m))
 	}
+	err := c.inPieces(ctx, parts, piece, func(text string) (said string, err error) {
+		ask := nextPart + text + fmt.Sprintf("\n\nThis is the end of the part. Write the notes now, in at most %d words.", most/10)
+		if notes != "" {
+			ask = "The notes so far:\n\n" + notes + "\n\n" + ask
+		}
+		return c.askOnce(ctx, s, noteRules, ask, owes)
+	}, func(said string) { notes = middle(said, most) })
+	return notes, err
+}
+
+const nextPart = "The next part of the conversation:\n\n"
+
+// inPieces has the model read parts, as many at once as fit into a piece, and took gets what it wrote of each.
+func (c *Core) inPieces(ctx context.Context, parts []string, piece int, ask func(text string) (string, error), took func(said string)) error {
 	for len(parts) > 0 {
 		text, n := middle(parts[0], piece), 1
 		for n < len(parts) && len(text)+len(parts[n]) <= piece {
 			text += "\n\n" + parts[n]
 			n++
 		}
-		ask := "The next part of the conversation:\n\n" + text + fmt.Sprintf("\n\nThis is the end of the part. Write the notes now, in at most %d words.", most/10)
-		if notes != "" {
-			ask = "The notes so far:\n\n" + notes + "\n\n" + ask
-		}
-		said, err := c.askOnce(ctx, s, ask, owes)
+		said, err := ask(text)
 		var e *provider.Error
 		switch known := errors.As(err, &e); {
 		case ctx.Err() != nil:
-			return "", context.Cause(ctx)
+			return context.Cause(ctx)
 		case isFull(err) && piece/2 >= leastPiece:
 			piece /= 2
 			continue
 		case known && e.Kind == provider.Cut && said != "": // too long, but good
 		case known:
-			return "", &provider.Error{Kind: e.Kind, Until: e.Until, Text: "The conversation has to get shorter, and the notes for that could not be written: " + e.Text}
+			return &provider.Error{Kind: e.Kind, Until: e.Until, Text: "The conversation has to get shorter, and the notes for that could not be written: " + e.Text}
 		case err != nil:
-			return "", err
+			return err
 		case said == "":
-			return "", &provider.Error{Kind: provider.Bad, Text: "The conversation has to get shorter, and the model wrote no notes for that"}
+			return &provider.Error{Kind: provider.Bad, Text: "The conversation has to get shorter, and the model wrote no notes for that"}
 		}
-		notes, parts = middle(said, most), parts[n:]
+		took(said)
+		parts = parts[n:]
 	}
-	return notes, nil
+	return nil
 }
 
 // askOnce asks the model of a session one thing, in a conversation of its own.
-func (c *Core) askOnce(ctx context.Context, s wire.Session, ask string, owes *bill) (string, error) {
+func (c *Core) askOnce(ctx context.Context, s wire.Session, rules, ask string, owes *bill) (string, error) {
 	started := time.Now()
-	chat, err := c.providers.Open(ctx, provider.Setup{Model: s.Model, Effort: s.Effort, System: noteRules})
+	chat, err := c.providers.Open(ctx, provider.Setup{Model: s.Model, Effort: s.Effort, System: rules})
 	if err != nil {
 		return "", err
 	}

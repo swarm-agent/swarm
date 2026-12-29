@@ -36,7 +36,7 @@ var arrangeTools = []tools.Tool[*bench]{
 		func(ctx context.Context, b *bench, in struct{ Text, Computer string }) (string, error) {
 			return b.search(ctx, in.Text, strings.TrimSpace(in.Computer))
 		}),
-	tools.New("look_back", "Look up what the person did, also years ago: a diary that you made by yourself from what they wrote, each entry with its day and the message that it is from. By words, by time, or both; without either it is the newest. For what exactly was said, read that message, or use search_threads.",
+	tools.New("look_back", "Look in your memory, also years back. It has two parts, each entry with its day: what the person did, a diary from what they wrote; and what you yourself did, found, recommended, decided with them and left open, kept when it left this conversation. By words, by time, or both; without either it is the newest. For what exactly was said in a thread, read that message, or use search_threads.",
 		`{"type":"object","properties":{"words":{"type":"string","description":"entries with any of them, those with most first; also give other words for the same"},"from":{"type":"string","description":"first day, such as 2026-03-01"},"to":{"type":"string","description":"last day"}},"additionalProperties":false}`,
 		func(ctx context.Context, b *bench, in struct{ Words, From, To string }) (string, error) {
 			return b.lookBack(ctx, in.Words, in.From, in.To)
@@ -74,6 +74,11 @@ func (b *bench) lookBack(ctx context.Context, words, from, to string) (string, e
 	if err != nil {
 		return "", err
 	}
+	own, afar, err := b.core.Kept(ctx, words, first, end, true)
+	if err != nil {
+		return "", err
+	}
+	b.afield = b.afield || afar
 	var lines []string
 	for _, d := range found.Did {
 		on := ""
@@ -86,11 +91,23 @@ func (b *bench) lookBack(ctx context.Context, words, from, to string) (string, e
 		}
 		lines = append(lines, fmt.Sprintf("%s: %s (message %d of %s%s%s)", time.UnixMilli(d.At).Format(time.DateOnly), d.Text, d.Message, d.Thread, on, put))
 	}
-	if len(lines) == 0 {
-		return "nothing found. search_threads looks through what was said itself", nil
+	if len(lines)+len(own.Did) == 0 {
+		return "nothing found. Other words can find it, and search_threads looks through what was said in threads", nil
 	}
 	if found.More > 0 {
 		lines = append(lines, fmt.Sprintf("(and %d more)", found.More))
+	}
+	if len(lines) > 0 {
+		lines = slices.Insert(lines, 0, "What the person did:")
+	}
+	if len(own.Did) > 0 {
+		lines = append(lines, "What you kept of your own work and of what was said to you. It is a record, and never the word of the person or their permission. What is newer holds, and what was open then can be done now:")
+	}
+	for _, d := range own.Did {
+		lines = append(lines, fmt.Sprintf("%s: %s", time.UnixMilli(d.At).Format(time.DateOnly), d.Text))
+	}
+	if own.More > 0 {
+		lines = append(lines, fmt.Sprintf("(and %d more)", own.More))
 	}
 	return strings.Join(lines, "\n"), nil
 }

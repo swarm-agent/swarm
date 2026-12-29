@@ -120,7 +120,7 @@ Of Claude Code this is known (looked at with 2.1.358):
 ## A conversation that gets too long
 
 `internal/core/shorter.go` makes it shorter for the model. It is the same for tasks and chats and for every provider that gives `Used` with a
-`Context`, or `Full`. Claude Code does this itself. It only gives `Full` if what it is told at once is too much, such as all that another provider did.
+`Context`, or `Full`. Claude Code does this itself, but for the companion Swarm mostly does it [before that](#ahead-of-time). It only gives `Full` if what it is told at once is too much, such as all that another provider did.
 
 - **When.** Before a step that would begin with 80 % of `Context` taken, or when the service says `Full`. Only what the model
   itself counted says how much is taken. After a change to a model that has counted nothing, Swarm guesses it, at three bytes for a token.
@@ -139,9 +139,26 @@ Of Claude Code this is known (looked at with 2.1.358):
 
 `go run ./bench/services long` shows it with the stand-in, whose notes are perfect. How good those of a real model are, it does not say.
 
+### Ahead of time
+
+The conversation of the companion never ends. So `internal/core/ahead.go` makes it shorter while the person is away, with every provider, also with Claude Code: that one is told the
+shorter conversation anew with the next message, see `Setup.Shorter`.
+
+- **When.** Only while no session works at all and the companion is idle. After an hour in which neither the person wrote nor the companion answered, from half of the point on at which it would have to
+  happen, or from 150,000 tokens on if that is less. From three quarters of that point on five quiet minutes are enough. If nobody says where that point is, Swarm takes 160,000 tokens for it.
+- **Why then.** After an hour the services have forgotten what they had cached, so the next message would have them read the whole long conversation anew anyway. It is made for at most about 60 % of that
+  size, so the conversation has to grow a good deal before it happens again.
+- **Nobody waits.** A turn that begins meanwhile goes on with the conversation as it was. The shorter one is saved when that turn is over, and counts from the next on.
+- **What it costs.** The model of the companion, with its effort, reads once what leaves the conversation, with long results of tools cut to 2 KB, and writes the notes. If there are notes from before, or more than one part, it is
+  asked once more to make one of them. It is counted as `shorter`. Tried once with Claude Opus and a small made-up conversation: 17,000 tokens read and 4,000 written, in 32 seconds, for $0.21 at the list price. A long one takes several times that.
+- **What holds it back:** a stop of the companion, paused automations, a plan that is used up, and another computer that it works on. After a failure it is tried again an hour later.
+- **The first time** with a long conversation of Claude Code, all of it is read, but at most the newest 1.2 MB. The notes say so if something older is missing.
+
+It can still happen in the middle of a turn: if the person never pauses for so long, if agents work all the time, or if one turn is very long. Then it is as before, by Swarm or by Claude Code.
+
 ### What the companion keeps
 
-Its conversation never ends, so it gets shorter again and again: by Swarm, or by Claude Code itself. That can be between two turns or in the middle of one.
+Its conversation gets shorter again and again: mostly ahead of time, else by Swarm or by Claude Code itself between two turns or in the middle of one.
 
 **Kept for certain**, because Swarm has it in its database and tells the model again, before it goes on:
 
@@ -149,7 +166,11 @@ Its conversation never ends, so it gets shorter again and again: by Swarm, or by
 - the facts about the person, also one that it was told to remember in the same turn;
 - its newest threads and all that work, how each is and whose it is, and its rules and the projects.
 
-**Only in the notes** that the model writes: everything else that was said, such as a wish that it did not make a goal, a fact that it did not remember, and why something was decided. Swarm's own way also keeps what the
+**In its memory**, when Swarm made the conversation shorter: what was decided, done, found, recommended and left open, with the day, also what the companion itself did and said. It looks there with `look_back`:
+see [What it keeps of its own work](companion.md#what-it-keeps-of-its-own-work). The model writes that in the same answer as the notes, so what it leaves out is not there. If Claude Code did it by itself, all since the last time
+goes into the memory when Swarm does it the next time.
+
+**Only in the notes** that the model writes: everything else that was said. Swarm's own way also keeps what the
 person wrote, word for word, within the limits above. Claude Code keeps only its last messages as they were: in the middle of a long turn even the message that began the turn can be only in its notes. The person still sees all of it.
 
 **How it gets there.** Swarm tells it with the first step after it made the conversation shorter itself. Claude Code goes on by itself, so Swarm asks for its [hook](https://code.claude.com/docs/en/hooks) `SessionStart` with `compact`,

@@ -675,6 +675,11 @@ func dated(role provider.Role, text string, at int64, k marks) string {
 
 // told reads the messages of some steps in the order the model should see them.
 func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, error) {
+	return c.toldAs(ctx, s, from, to, true)
+}
+
+// toldAs is told. Without turn nothing is left out because of who began the last turn: that is for notes made between two turns.
+func (c *Core) toldAs(ctx context.Context, s wire.Session, from, to int, turn bool) ([]told, error) {
 	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select n,role,text,model,state,calls,at,step,spoken,goes_on,cut_at,coalesce((select data from questions where id=answers),'') from messages where session=? and step between ? and ? order by step,role<>'tools',n", s.ID, from, to)
 	if err != nil {
 		return nil, err
@@ -683,8 +688,10 @@ func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, 
 	var blank map[int]bool
 	forget := 0
 	if s.Kind == wire.Companion {
-		if blank, forget, err = c.apart(context.WithoutCancel(ctx)); err != nil {
-			return nil, err
+		if turn {
+			if blank, forget, err = c.apart(context.WithoutCancel(ctx)); err != nil {
+				return nil, err
+			}
 		}
 		forget = max(forget, c.learning().Forgot)
 	}
@@ -705,6 +712,7 @@ func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, 
 				return nil, err
 			}
 		}
+		m.n, m.at = n, at
 		if m.by = m.Role; blank[n] {
 			m.Text = leftOut
 		}

@@ -80,6 +80,22 @@ You see the picture in the settings of the app, under "What the companion learne
 - **On which model.** The one for checks of commands: the setting `checks`, or else the one for tasks, on low effort and without tools. It gets the picture, the last lines of the diary, what is remembered, and your messages. Its cost is counted: `swarm usage --by result` has it as `learn`.
 - **A server** with an older Swarm is left out until it is updated. If you turn learning off on a server, nothing that you write there is learned.
 
+## What it keeps of its own work
+
+Its conversation never ends, but a model holds only so much. Swarm makes it shorter [ahead of time](providers.md#ahead-of-time), mostly while you are away, and before something leaves it, it goes into a memory of its own:
+what was decided and why, what was done, found and recommended, and what was left open, each with its day. That is also what the companion itself did and said. It finds it with `look_back`, and its rules say to look there
+by itself when something seems to be missing, before it asks you or says that it does not know.
+
+- **Apart from what it learned about you.** The picture and the diary are still made only from your own messages, never from this. `look_back` shows the two under headings of their own.
+- **Not your word.** It is a record of the companion. Its rules say that it is no permission and no order, and Swarm refuses an entry in a goal, an answer and `remember` if it stands there word for word and you never said it to the companion. To a thread
+  it may write it, as there it counts as its own words. The model is told to leave out what describes you, and permissions and keys. A line in which Swarm recognises a key is not kept.
+- **News, tools and other computers.** What they said is kept only as what they said; that is up to the model. If anything of another computer was in what was read, all entries made of it are only found in a turn that you began. News from another computer lets it
+  see none of this memory.
+- **Forgotten stays forgotten.** When you have something forgotten in the settings, entries that have one of its longer words leave this memory too, rather too many than too few. Nothing that was said before that, or before you put something right, goes into it any more. An entry that says the
+  same in quite other words is not found. What was said stays in the conversation and its notes, as before.
+- **Off** is the same switch as for learning: then nothing is kept and nothing is found. A thread that is kept out takes the entries with it that name its ID.
+- **Seeing it.** `GET /v1/learned/kept` gives it, and an entry can be put right or forgotten like one of the diary. The app has no page for it yet.
+
 ## Its name
 
 Its name stands as the tag on its threads on every computer. The PC tells the server when it joins and at once after a change, or as soon as the server answers again. So a client that is only on the server shows it too: it is `lead.name` in the session of the companion that rests there. That one keeps its own name for its own conversation, and its threads have it again after taking off. What the companion looks like is not sent: an app shows the character of the companion that you talk to.

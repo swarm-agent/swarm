@@ -11,7 +11,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/companion` | the companion, how many work and how many wait for the person; see [The companion](#the-companion) |
 | `GET /v1/goals?limit=100`, `POST /v1/goals`, `PATCH /v1/goals/{id}` | what the person wants to get done; see [Goals](#goals) |
 | `GET /v1/questions?limit=100`, `POST /v1/questions/{id}/answer` `{key, choice}` or `{key, text}` | what is asked, and the person's answer; see [Questions](#questions) |
-| `GET /v1/learned`, `GET /v1/learned/did`, `PATCH`, `DELETE /v1/learned/{id}` | what the companion learned about the person by itself, and how the person puts that right or has it forgotten; see [What it learned](#what-it-learned) |
+| `GET /v1/learned`, `GET /v1/learned/did`, `GET /v1/learned/kept`, `PATCH`, `DELETE /v1/learned/{id}` | what the companion learned about the person by itself, and how the person puts that right or has it forgotten; see [What it learned](#what-it-learned) |
 | `GET /v1/files`, `GET /v1/files/{id}`, `GET /v1/files/{id}/versions/{n}` | the files of agents and chats, with tags and every earlier version; see [Files](#files) |
 | `GET /v1/designs`, `POST /v1/designs` `{text}` or `{id}` | the character of the companion and the last ones before it; see [Its character](#its-character) |
 | `GET /v1/sessions?limit=100` | sessions without the companion, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
@@ -547,7 +547,7 @@ The companion [learns by itself](companion.md#what-it-learns-by-itself) from wha
 
     GET /v1/learned
     {"seq": 812, "on": true, "items": [{"id": "l…", "text": "Wants small commits", "at": 1798451885179, "thread": "s…", "message": 12,
-      "computer": "c…", "name": "box"}], "did": 214, "last": 1798451890000, "cost_nanos": 41000000}
+      "computer": "c…", "name": "box"}], "did": 214, "kept": 96, "last": 1798451890000, "cost_nanos": 41000000}
 
     GET /v1/learned/did?text=tea+shop&from=1772402400000&to=1780261200000
     {"did": [{"id": "l…", "text": "Sold the tea shop", …}], "more": 3}
@@ -555,6 +555,8 @@ The companion [learns by itself](companion.md#what-it-learns-by-itself) from wha
 - `items` is the picture of the person now, what matters most first, at most 25 lines of at most 300 bytes each.
 - `did` is how much there is of what they did. `GET /v1/learned/did` gives that, the newest first and at most 60, and in `more` how many fit too. `from` and `to` are milliseconds and can be left out: go on with the `at` of the last one plus 1 as `to`, and leave out those that you have, as several can be from the same moment.
   With `text`, those with any of the words, and those with most of them first; then no `to` leads to the rest.
+- `GET /v1/learned/kept` gives in the same way what the companion [keeps of its own work](companion.md#what-it-keeps-of-its-own-work), and `kept` is how much there is. It is no word of the person and not about them, so show it apart from `did`.
+  `thread` is the companion, and `message` the one in its conversation that it is from. `PATCH` and `DELETE` take these too.
 - `at`, `thread` and `message` say when and where they last wrote what it was learned from. `computer` is the ID in `/v1/computers` and `name` what that one was called; both are missing for
   this one. Open the thread there, or say only the name if it is no longer in the list.
 - `PATCH` `{"text": "…"}` puts a line or something they did right and returns it, with `corrected`, the time. `DELETE` forgets it. After either, nothing that the person wrote before it is read for learning any more.

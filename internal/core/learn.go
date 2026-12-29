@@ -61,6 +61,7 @@ type learning struct {
 	Items []learnedItem `json:"items,omitempty"` // the picture
 	Draft []learnedItem `json:"draft,omitempty"` // the same, or a newer one while old messages are still read
 	Did   []learnedItem `json:"did,omitempty"`
+	Own   []learnedItem `json:"own,omitempty"` // no part of what is learned: what the companion itself did and found, see ahead.go
 	// Since: nothing that they wrote before counts. Acts goes up when the person changes something, so that a run that is under way
 	// then changes nothing.
 	Since int64 `json:"since,omitempty"`
@@ -86,7 +87,9 @@ type learnedItem struct {
 }
 
 // parts are all that hold items.
-func (l *learning) parts() []*[]learnedItem { return []*[]learnedItem{&l.Items, &l.Draft, &l.Did} }
+func (l *learning) parts() []*[]learnedItem {
+	return []*[]learnedItem{&l.Items, &l.Draft, &l.Did, &l.Own}
+}
 
 // acted is the person correcting or forgetting something, or turning it off or on.
 func (l *learning) acted(now int64) { l.Since, l.Stale, l.Acts, l.Behind = now, true, l.Acts+1, 0 }
@@ -155,7 +158,7 @@ func (c *Core) keptOut() map[string]bool {
 // unlearn takes off what came from such a thread. The other words that were read stay read.
 func (c *Core) unlearn(ctx context.Context) error {
 	marks, l := c.keptOut(), c.learning()
-	if !slices.ContainsFunc(slices.Concat(l.Items, l.Draft, l.Did), func(i learnedItem) bool { return i.outOf(marks) }) {
+	if !slices.ContainsFunc(slices.Concat(l.Items, l.Draft, l.Did, l.Own), func(i learnedItem) bool { return i.outOf(marks) }) {
 		return nil
 	}
 	return c.write(ctx, nil, func(t *Tx) error {
@@ -172,6 +175,11 @@ func (c *Core) unlearn(ctx context.Context) error {
 }
 
 func (i learnedItem) outOf(marks map[string]bool) bool {
+	for key, on := range marks {
+		if id, ok := strings.CutPrefix(key, wire.Unlearned); ok && on && id != "" && strings.Contains(i.Text, id) {
+			return true
+		}
+	}
 	return marks[wire.Unlearned+i.Thread] || slices.ContainsFunc(i.From, func(at string) bool {
 		_, thread, _ := strings.Cut(at, "/")
 		return marks[wire.Unlearned+thread]
@@ -646,7 +654,7 @@ func (c *Core) Learned(ctx context.Context) (out wire.Learned, err error) {
 		for _, i := range l.Items {
 			out.Items = append(out.Items, i.LearnedItem)
 		}
-		out.Did, out.Behind, out.Last, out.Failed = len(l.Did), l.Behind, l.Last, l.Failed
+		out.Did, out.Kept, out.Behind, out.Last, out.Failed = len(l.Did), len(l.Own), l.Behind, l.Last, l.Failed
 		if out.Held, err = t.heldBack(a.Model); err != nil {
 			return err
 		}
@@ -670,16 +678,21 @@ func (c *Core) Did(ctx context.Context, words string, from, to int64, told bool)
 			return out, err
 		}
 	}
+	return c.lookIn(c.learning().Did, words, from, to, func(i learnedItem) bool { return theirs || i.only(news.From) }), nil
+}
+
+// lookIn finds the entries of a list for Did and Kept.
+func (c *Core) lookIn(list []learnedItem, words string, from, to int64, may func(learnedItem) bool) (out wire.Did) {
 	look, fits, marks := strings.Fields(plain(words)), map[string]int{}, c.keptOut()
 	out.Did = []wire.LearnedItem{}
-	for _, i := range c.learning().Did {
+	for _, i := range list {
 		text := plain(i.Text)
 		for _, w := range look {
 			if strings.Contains(text, w) {
 				fits[i.ID]++
 			}
 		}
-		if i.At >= from && (to == 0 || i.At < to) && (theirs || i.only(news.From)) && (len(look) == 0 || fits[i.ID] > 0) && !i.outOf(marks) {
+		if i.At >= from && (to == 0 || i.At < to) && may(i) && (len(look) == 0 || fits[i.ID] > 0) && !i.outOf(marks) {
 			out.Did = append(out.Did, i.LearnedItem)
 		}
 	}
@@ -688,7 +701,7 @@ func (c *Core) Did(ctx context.Context, words string, from, to int64, told bool)
 	})
 	out.More = max(len(out.Did)-mostDid, 0)
 	out.Did = out.Did[:len(out.Did)-out.More]
-	return out, nil
+	return out
 }
 
 // CorrectLearned is the person putting an item right, and ForgetLearned taking one off, of the picture or of what they did.
@@ -699,7 +712,7 @@ func (c *Core) CorrectLearned(ctx context.Context, id, text string) (out wire.Le
 	if err = errors.Join(err, noSecret(text)); err != nil {
 		return out, err
 	}
-	err = c.changeLearned(ctx, id, func(list []learnedItem, i int, now int64) []learnedItem {
+	err = c.changeLearned(ctx, id, false, func(list []learnedItem, i int, now int64) []learnedItem {
 		list[i].Text, list[i].Corrected = text, now
 		out = list[i].LearnedItem
 		return list
@@ -708,10 +721,10 @@ func (c *Core) CorrectLearned(ctx context.Context, id, text string) (out wire.Le
 }
 
 func (c *Core) ForgetLearned(ctx context.Context, id string) error {
-	return c.changeLearned(ctx, id, func(list []learnedItem, i int, _ int64) []learnedItem { return slices.Delete(list, i, i+1) })
+	return c.changeLearned(ctx, id, true, func(list []learnedItem, i int, _ int64) []learnedItem { return slices.Delete(list, i, i+1) })
 }
 
-func (c *Core) changeLearned(ctx context.Context, id string, do func(list []learnedItem, i int, now int64) []learnedItem) error {
+func (c *Core) changeLearned(ctx context.Context, id string, forget bool, do func(list []learnedItem, i int, now int64) []learnedItem) error {
 	return c.write(ctx, nil, func(t *Tx) error {
 		l, err := t.learning()
 		if err != nil {
@@ -720,6 +733,10 @@ func (c *Core) changeLearned(ctx context.Context, id string, do func(list []lear
 		found := false
 		for _, p := range l.parts() {
 			if i := slices.IndexFunc(*p, func(i learnedItem) bool { return i.ID == id }); i >= 0 {
+				if forget && p != &l.Own { // what they do not want known must not stay there in the words of the companion
+					about := (*p)[i].Text
+					l.Own = slices.DeleteFunc(l.Own, func(o learnedItem) bool { return o.speaksOf(about) })
+				}
 				*p, found = do(*p, i, t.now), true
 			}
 		}
@@ -833,14 +850,19 @@ func (c *Core) tellSince(ctx context.Context, l learning, theirs bool, from stri
 }
 
 // Borrowed finds something learned that stands in one of these texts word for word, and that the person never said to the companion
-// themselves. For the picture that is also without its first word.
-func (c *Core) Borrowed(ctx context.Context, texts ...string) (string, error) {
+// themselves. For the picture that is also without its first word. With own it also finds what the companion keeps of its own work: that
+// may go to a thread, which knows it as the words of the companion, but not to where it would count as those of the person.
+func (c *Core) Borrowed(ctx context.Context, own bool, texts ...string) (string, error) {
 	var theirs []string
 	has := func(list []string, words string) bool {
 		return slices.ContainsFunc(list, func(s string) bool { return strings.Contains(" "+plain(s)+" ", " "+words+" ") })
 	}
 	l := c.learning()
-	for n, i := range slices.Concat(l.Items, l.Did) {
+	list := slices.Concat(l.Items, l.Did)
+	if own {
+		list = append(list, l.Own...)
+	}
+	for n, i := range list {
 		words := strings.Fields(plain(i.Text))
 		if n < len(l.Items) && len(words) >= 4 {
 			words = words[1:]
