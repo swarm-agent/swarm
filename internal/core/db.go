@@ -5,7 +5,9 @@ package core
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -452,8 +454,7 @@ func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
 	if err = w.QueryRowContext(ctx, "pragma user_version").Scan(&v); err != nil {
 		return
 	}
-	if v > len(schema) {
-		err = fmt.Errorf("this database was made by a newer Swarm (version %d, this one knows %d)", v, len(schema))
+	if err = known(v); err != nil {
 		return
 	}
 	for ; v < len(schema); v++ {
@@ -468,6 +469,31 @@ func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
 	r.SetMaxOpenConns(8)
 	r.SetMaxIdleConns(8)
 	return
+}
+
+func known(v int) error {
+	if v > len(schema) {
+		return fmt.Errorf("this database was made by a newer Swarm (version %d, this one knows %d)", v, len(schema))
+	}
+	return nil
+}
+
+// Opens says whether this Swarm could open the database of a folder, also while another one uses it. It changes nothing.
+func Opens(dir string) error {
+	path := filepath.Join(dir, "swarm.db")
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	var v int
+	if err := db.QueryRow("pragma user_version").Scan(&v); err != nil {
+		return err
+	}
+	return known(v)
 }
 
 // Check reads the whole database and reports anything broken.

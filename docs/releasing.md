@@ -12,7 +12,7 @@ It is for one person, on Ubuntu 24.04 or newer with x86-64, and needs no sudo. O
 | `~/.local/lib/swarm-agents` | `swarm`, `swarm-app` and the licenses. Whoever updates them by itself puts both there |
 | `~/.local/bin/swarm` | leads to `swarm` there |
 | `~/.local/share/applications/swarm.desktop` | the app among the programs, with a picture in `~/.local/share/icons` |
-| `~/.bashrc` | one line, only if a terminal does not look into `~/.local/bin` |
+| `~/.bashrc` | one line, only if the person's shell is bash and does not look into `~/.local/bin`. With another shell the installer names the command with its full path |
 
 - Everything is fetched, compared with its checksum, unpacked and started once before anything gets its place. If something
   is wrong until then, nothing has changed. The checksum is from the same place as the file: it finds a damaged download, and not somebody who took over the repository.
@@ -27,13 +27,33 @@ It is for one person, on Ubuntu 24.04 or newer with x86-64, and needs no sudo. O
 That is every version up to v0.1.59.
 
 - **With a window or in a terminal**, in `/usr/local/share/swarm`: its command is called `swarm` too, so the installer stops and says
-  how to remove it. Nothing of it is changed.
+  how to remove it. Nothing of it is changed. Once it is gone, a link `~/.local/bin/swarm` that still leads into that folder is
+  replaced, and the installer says so. Any other file or link there stops it.
 - **On a server**, in `/opt/swarm`: both can be there at once. It has no command `swarm`, other names for its services, and nothing in `~/.swarm`.
 - **Its updates** do not take a new release, because they look for `swarm-v0.2.0-linux-amd64.tar.gz`, which must never be in one. The one with a window
   will offer the update and then say that this file is missing. The one on a server says that it cannot read which release is
   newest, and goes on. For that, the release has to be made for a branch and not for the number of a commit: the workflow and the steps by hand do so.
 - **Its command** `curl -fsSL https://swarmagent.dev/install | sudo bash` leads to `containers/headless/app/install.sh` on `main`.
   There is now a text that says how the new one is installed.
+
+## A Swarm that you built, as the service
+
+It can run as `swarm-agents` with the same `~/.swarm` when the ready-built one is installed. Nothing of it is changed or stopped, and until you go over:
+
+- The installed app and the command talk to the one that runs, because only one can use the folder.
+- It is no release, so the app offers no **Update** and `swarm update` says no.
+- At the next sign-in it is the one that starts.
+
+The installer says so, with the line that goes over. It is for a service from `swarm autostart on`; for one that was changed by hand the installer says what to put into its file:
+
+    ~/.local/lib/swarm-agents/swarm autostart on && ~/.local/lib/swarm-agents/swarm dev off && systemctl --user restart swarm-agents
+
+- Threads, settings and all else in `~/.swarm` stay, and work goes on as [after an update](dev.md#what-becomes-of-the-work). Dev mode has to be off, or it would
+  put its own builds in the place of the release.
+- **From an older one** the database is updated at the start. Unlike with **Update** it is not tried on a copy before, and no copy is
+  kept, so the older one cannot open it any more.
+- **From a newer one** do not go over: wait for a release that has its commit. If its database is newer, `swarm autostart on` refuses before
+  anything has changed. If only its code is newer, nothing notices that. `swarm status` says which commit runs.
 
 ## Making the files
 

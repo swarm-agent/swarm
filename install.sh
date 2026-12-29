@@ -9,7 +9,7 @@
 #   ~/.local/lib/swarm-agents                   the programs swarm and swarm-app
 #   ~/.local/bin/swarm                          leads there, for a terminal
 #   ~/.local/share/applications/swarm.desktop   the app among the programs, with a picture in ~/.local/share/icons
-#   ~/.bashrc                                   one line, if a terminal does not look into ~/.local/bin yet
+#   ~/.bashrc                                   one line, if your shell is bash and does not look into ~/.local/bin yet
 #
 # ~/.swarm, where Swarm keeps everything, is never touched. See docs/releasing.md.
 # All of it is in functions and the last line calls them, so half a download of this file does nothing.
@@ -48,6 +48,12 @@ clean() {
 
 ours() { [ "$(readlink "$link" 2>/dev/null)" = "$lib/swarm" ]; }
 
+# left says whether the link is one of the old Swarm, which is gone: it leads into its folder, and nothing is there.
+left() {
+	[ -L "$link" ] && [ ! -e "$link" ] || return 1
+	case $(readlink -m "$link") in /usr/local/share/swarm/*) ;; *) return 1 ;; esac
+}
+
 # take_away removes only what this script made.
 take_away() {
 	if ours; then rm -f "$link"; fi
@@ -65,6 +71,35 @@ running() {
 		"$lib"/*) case $(tr '\0' ' ' <"$p/cmdline" 2>/dev/null) in *" daemon "*) say "${p#/proc/}" ;; esac ;;
 		esac
 	done
+}
+
+# another prints what to do about a Swarm from somewhere else, such as one that the person built, that runs as the
+# service with the same ~/.swarm. It changes nothing.
+another() {
+	systemctl --user --quiet is-active swarm-agents.service 2>/dev/null || return 0
+	pid=$(systemctl --user show swarm-agents.service -p MainPID --value 2>/dev/null) || return 0
+	other=$(readlink "/proc/$pid/exe" 2>/dev/null) || return 0
+	other=${other% (deleted)}
+	case $other in "$lib"/*) return 0 ;; esac
+	case "$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null)" in
+	*" --dir $HOME/.swarm "*) ;;
+	*" --dir"* | *" -dir"*) return 0 ;; # they share nothing
+	esac
+	say ""
+	is="The app will show the Swarm that runs now as the service swarm-agents, $other, which gets no releases and starts again when you sign in: unless that one is newer than this release,"
+	mine='~/.local/lib/swarm-agents/swarm'
+	# swarm autostart writes the file anew, so what somebody changed in it would be lost.
+	if grep -qs '^# Made by swarm autostart$' "$unit" && [ "$(grep -c '^Environment' "$unit")" = 1 ] &&
+		grep -qE '^ExecStart="[^"]*" "daemon" "--notify" "--dir" "[^"]*"$' "$unit"; then
+		say "$is go over with this line, which keeps ~/.swarm and turns dev mode off:"
+		say ""
+		say "  $mine autostart on && $mine dev off && systemctl --user restart swarm-agents"
+	else
+		say "$is put $lib/swarm in its place in the file that systemctl --user cat swarm-agents shows, and go over with this line, which keeps ~/.swarm and turns dev mode off:"
+		say ""
+		say "  systemctl --user daemon-reload && $mine dev off && systemctl --user restart swarm-agents"
+	fi
+	say ""
 }
 
 fits() {
@@ -95,7 +130,7 @@ Remove it first, which it does itself, with sudo:
 Its settings and data stay in /etc/swarmd and /var/lib/swarmd. The new Swarm does not read them. Then run this again.'
 	fi
 	if [ -e "$link" ] || [ -L "$link" ]; then
-		ours || stop "there is another $link, which this did not make. Nothing was changed. Move it away if you do not need it, and run this again."
+		ours || left || stop "there is another $link, which this did not make. Nothing was changed. Move it away if you do not need it, and run this again."
 	fi
 	at=$(command -v swarm || true)
 	case $at in
@@ -167,6 +202,8 @@ install() {
 	mkdir -p "$(dirname "$link")"
 	if [ ! -e "$lib/swarm" ]; then fresh=yes; fi
 	mv -f "$new/files/swarm" "$lib/swarm"
+	old=
+	if left; then old=$(readlink "$link"); fi
 	ln -sfn "$lib/swarm" "$link"
 	if [ -n "$app" ]; then
 		mkdir -p "$(dirname "$entry")" "$(dirname "$picture")"
@@ -186,13 +223,20 @@ install() {
 		mv -f "$new/entry" "$entry"
 	fi
 	mv -f "$new/files/LICENSE" "$new/files/LICENSES.txt" "$lib/"
-	shell=
-	case :$PATH: in
-	*:"$HOME/.local/bin":*) ;;
-	*)
-		shell=new
-		grep -qsxF "$line" "$HOME/.bashrc" || printf '%s\n' "$line" >>"$HOME/.bashrc"
+	# What a new terminal finds depends on the person's shell. The line in .bashrc is only for bash.
+	in=yes
+	case :$PATH: in *:"$HOME/.local/bin":*) ;; *) in= ;; esac
+	where="In a terminal"
+	command=swarm
+	person=${SHELL:-$(getent passwd "$(id -u)" | cut -d: -f7)}
+	case ${person##*/} in
+	bash)
+		if [ -z "$in" ]; then
+			where="In a new terminal"
+			grep -qsxF "$line" "$HOME/.bashrc" || printf '%s\n' "$line" >>"$HOME/.bashrc"
+		fi
 		;;
+	*) if [ -z "$in" ] || grep -qsxF "$line" "$HOME/.bashrc"; then command=$link; fi ;;
 	esac
 	fresh=
 
@@ -205,11 +249,12 @@ install() {
 		say "Swarm is updated from $before to $version."
 	fi
 	if [ -n "$app" ]; then
-		say "Open Swarm among your programs. In a ${shell:+new }terminal the command is swarm."
+		say "Open Swarm among your programs. $where the command is $command."
 	else
 		say "This computer has no desktop, so only the command swarm was installed, without the app."
-		say "In a ${shell:+new }terminal, swarm daemon starts it and swarm says what else there is."
+		say "$where, $command daemon starts it and $command says what else there is."
 	fi
+	if [ -n "$old" ]; then say "The link $link was left from the old Swarm and led to $old, which is gone, so it was replaced."; fi
 	command -v git >/dev/null || say "Swarm needs git, which is missing. This installs it, with sudo because it is for the whole computer: sudo apt install git"
 	on=$(running | head -n 1)
 	if [ -n "$on" ]; then
@@ -220,10 +265,11 @@ install() {
 		elif [ -n "$app" ]; then
 			say "If you want it now: close the app, run kill $on, and open the app again."
 		else
-			say "If you want it now: run kill $on, and then swarm daemon."
+			say "If you want it now: run kill $on, and then $command daemon."
 		fi
 		say "What is being worked on then goes on by itself."
 	fi
+	another
 	say "Again is an update. To remove it: $again -s -- --remove"
 }
 

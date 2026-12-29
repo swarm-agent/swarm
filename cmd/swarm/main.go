@@ -358,6 +358,11 @@ func daemon(dir, home, releases string, scripted, notify bool, standIn string, p
 func autostart(dir, want string) error {
 	switch want {
 	case "on", "off":
+		if want == "on" { // or it would fail at each sign-in, in place of the one that works
+			if err := core.Opens(dir); err != nil {
+				return fmt.Errorf("this Swarm cannot use %s, so nothing was changed: %w", dir, err)
+			}
+		}
 		if err := desktop.SetStarts(want == "on", "daemon", "--notify", "--dir", dir); err != nil {
 			return err
 		}
