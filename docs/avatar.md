@@ -80,5 +80,6 @@ A design can come from anybody, so it is checked before it is drawn. If somethin
 - The only loop is `for (var i = 0; i < 8; i++)`, with fixed numbers and at most 32 rounds. An array has at most 64 parts, and `a[i]` needs a fixed number or the counter of such a loop.
 - One look at it takes at most 4,000 steps. The shapes of Swarm take 100 to 700.
 - Then it is tried on graphics of its own, first with a tiny picture. It must have something solid, no distance or color that is not a number, and take at most 8 times as long as Pip.
+- Both are measured in turns at the same moment, and the best of several tries counts, so a busy computer is no reason. What was too slow all the same is tried again later. Swarm's own characters are never refused for that.
 
 `cargo run --release --example designs -- wear FILE` in `app` shows one in a window, or says what is wrong with it.

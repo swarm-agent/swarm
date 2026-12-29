@@ -770,6 +770,8 @@ The companion has a body that moves. It is Pip until you choose another characte
   The companion tries a design with these: Swarm asks the app over the live stream, and `App::draw` in `src/companion.rs` answers, also while the window is behind others. What it puts on then is worn in every client, as if the person had chosen it.
   `avatar_check.rs` beside `avatar.wgsl` reads the shape before any graphics see it, and `blade_avatar.rs` tries it on a device of its own.
   Pip is only compiled there and not judged: when he was, and 24 windows began at once without a graphics card, he was too slow for every one of them and never came. Now he came to all, after 70 seconds.
+  None of the eighteen is judged for its speed, and they get all the time that they need. `design.rs` knows them by their exact shape, not by a name. One of anybody else is compared with Pip: both are drawn in turns, and only if it is
+  still too slow after a second is it refused. What Swarm keeps and was too slow, or where the graphics broke off, is tried again after 3 seconds, and then after twice as long each time.
 - Another character does not jump in: the one that is seen turns into it, in 0.75 seconds. `put_on` in `src/avatar.rs` begins that, and `blade_shift.rs` with `shift.wgsl` beside `avatar.wgsl` draws it.
   It only knows the pictures of both, so it works between any two and is compiled once, beside the window. What was seen last stays as a picture, also in the middle of another turn, and the new one goes on moving in its state.
   Each picture becomes a field of 64 by 64: how far every place is from the edge of the figure. The edge goes from one to the other and takes the dots along, so there is one figure all the time. In the middle it is a smooth mass without a face.

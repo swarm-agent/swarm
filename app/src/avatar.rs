@@ -318,7 +318,7 @@ impl Avatar {
                             a.wear(design::READY[0], cx).detach_and_log_err(cx);
                         }
                     });
-                    return Err(why);
+                    return Err(why.into());
                 }
             };
             let _ = this.update(cx, |a, cx| {

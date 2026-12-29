@@ -126,10 +126,55 @@ impl AvatarLook {
     }
 }
 
+/// Whose a shape is. Whoever calls has to know that from the shape itself, not from what somebody says of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AvatarFrom {
+    /// The program, and it reaches so far. The first one is what the others are measured by.
+    First(f32),
+    /// The program. If it is slow the computer is, so it gets all the time that it needs.
+    Program,
+    /// Anybody.
+    Stranger,
+}
+
+/// Why there is no such character.
+#[derive(Clone, Debug)]
+pub struct AvatarRefusal {
+    /// In plain words, for whoever made it.
+    pub why: String,
+    /// The graphics were too slow for it or broke off, so another time it can be right.
+    pub later: bool,
+}
+
+impl AvatarRefusal {
+    #[allow(dead_code)] // not every platform draws it
+    pub(crate) fn later(why: impl Into<String>) -> Self {
+        Self { why: why.into(), later: true }
+    }
+}
+
+impl From<String> for AvatarRefusal {
+    fn from(why: String) -> Self {
+        Self { why, later: false }
+    }
+}
+
+impl From<&str> for AvatarRefusal {
+    fn from(why: &str) -> Self {
+        why.to_string().into()
+    }
+}
+
+impl From<AvatarRefusal> for String {
+    fn from(refusal: AvatarRefusal) -> Self {
+        refusal.why
+    }
+}
+
 /// Whoever can draw avatars here.
 pub(crate) trait AvatarMaker: Send + Sync {
-    fn make(&self, shape: &AvatarShape, known: Option<f32>) -> Result<AvatarLook, String>;
-    fn pictures(&self, shape: &AvatarShape, pictures: &[AvatarPicture]) -> Result<Vec<(Duration, Vec<u8>)>, String>;
+    fn make(&self, shape: &AvatarShape, from: AvatarFrom) -> Result<AvatarLook, AvatarRefusal>;
+    fn pictures(&self, shape: &AvatarShape, from: AvatarFrom, pictures: &[AvatarPicture]) -> Result<Vec<(Duration, Vec<u8>)>, AvatarRefusal>;
     fn shift_took(&self, side: f32) -> Option<Duration>;
 }
 
@@ -145,15 +190,15 @@ pub const AVATAR_STACK: usize = 64 << 20;
 
 /// Lets the graphics get ready for this one. That can take seconds, so call it from a thread of its own. First the
 /// shape is checked, and tried on a device of its own, where it can do no harm; if anything is wrong with it, the error
-/// says what, for whoever made it. Only for a shape that belongs to the program `known` says its reach, and it is not tried.
-pub fn make_avatar(shape: &AvatarShape, known: Option<f32>) -> Result<AvatarLook, String> {
-    MAKER.get().ok_or(NOBODY)?.make(shape, known)
+/// says what, for whoever made it. One that belongs to the program is not judged.
+pub fn make_avatar(shape: &AvatarShape, from: AvatarFrom) -> Result<AvatarLook, AvatarRefusal> {
+    MAKER.get().ok_or(NOBODY)?.make(shape, from)
 }
 
 /// Draws these on no screen: for each how long it took and the dots, 4 bytes from red to alpha, line by line. It checks and tries the shape
 /// first, as [`make_avatar`] does, and takes as long.
-pub fn avatar_pictures(shape: &AvatarShape, pictures: &[AvatarPicture]) -> Result<Vec<(Duration, Vec<u8>)>, String> {
-    MAKER.get().ok_or(NOBODY)?.pictures(shape, pictures)
+pub fn avatar_pictures(shape: &AvatarShape, from: AvatarFrom, pictures: &[AvatarPicture]) -> Result<Vec<(Duration, Vec<u8>)>, AvatarRefusal> {
+    MAKER.get().ok_or(NOBODY)?.pictures(shape, from, pictures)
 }
 
 /// So long one picture on the way from one character to another takes if it is so many dots wide, beside that of the new one.

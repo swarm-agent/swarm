@@ -3,11 +3,11 @@
 //! It can come from anybody: what is wrong with it comes back in plain words, and nothing of it is drawn.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use futures::channel::oneshot;
-use gpui::{AVATAR_STACK, AvatarLook, AvatarPicture, AvatarShape, RenderImage, Rgba, avatar_pictures, make_avatar, rgb};
+use gpui::{AVATAR_STACK, AvatarFrom, AvatarLook, AvatarPicture, AvatarRefusal, AvatarShape, RenderImage, Rgba, avatar_pictures, make_avatar, rgb};
 
 use crate::avatar::{Life, State};
 
@@ -218,7 +218,7 @@ fn key_of(line: &str) -> &str {
 }
 
 /// Does this beside the thread that draws. It takes up to some seconds.
-fn beside<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> impl Future<Output = Result<T, String>> + 'static {
+fn beside<T: Send + 'static>(work: impl FnOnce() -> Result<T, AvatarRefusal> + Send + 'static) -> impl Future<Output = Result<T, AvatarRefusal>> + 'static {
     let (done, answer) = oneshot::channel();
     let begun = std::thread::Builder::new().name("avatar".into()).stack_size(AVATAR_STACK).spawn(move || {
         let _ = done.send(work());
@@ -230,20 +230,26 @@ fn beside<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + '
 }
 
 /// Checks this text and lets the graphics get ready for it. All places that show the same one share it.
-pub fn make(text: &str) -> impl Future<Output = Result<Arc<Worn>, String>> + 'static {
+pub fn make(text: &str) -> impl Future<Output = Result<Arc<Worn>, AvatarRefusal>> + 'static {
     let text = text.to_string();
     beside(move || made(&text))
 }
 
-fn made(text: &str) -> Result<Arc<Worn>, String> {
+/// Whether the program has exactly this shape itself. Its name says nothing, anybody can write one.
+fn from(shape: &AvatarShape) -> AvatarFrom {
+    static OURS: LazyLock<Vec<AvatarShape>> = LazyLock::new(|| READY.iter().filter_map(|t| Some(Design::read(t).ok()?.shape)).collect());
+    if OURS.contains(shape) { AvatarFrom::Program } else { AvatarFrom::Stranger }
+}
+
+fn made(text: &str) -> Result<Arc<Worn>, AvatarRefusal> {
     static PIP: Mutex<Option<Arc<Worn>>> = Mutex::new(None);
     static MADE: Mutex<Option<HashMap<String, Weak<Worn>>>> = Mutex::new(None);
     let design = Design::read(text)?;
-    // Pip comes before all others: how long he takes says what is slow. He stays, so he is there at once if they are not.
+    // Pip comes before all others: they are measured by him. He stays, so he is there at once if they are not.
     let mut pip = PIP.lock().unwrap_or_else(|e| e.into_inner());
     if pip.is_none() {
         let first = Design::read(READY[0])?;
-        let look = make_avatar(&first.shape, Some(REACH))?;
+        let look = make_avatar(&first.shape, AvatarFrom::First(REACH))?;
         *pip = Some(Arc::new(Worn { text: READY[0].into(), design: first, look }));
     }
     if let Some(pip) = pip.as_ref().filter(|_| text == READY[0]) {
@@ -257,7 +263,7 @@ fn made(text: &str) -> Result<Arc<Worn>, String> {
     if let Some(worn) = made.get(text).and_then(Weak::upgrade) {
         return Ok(worn);
     }
-    let look = make_avatar(&design.shape, None)?;
+    let look = make_avatar(&design.shape, from(&design.shape))?;
     let worn = Arc::new(Worn { text: text.into(), design, look });
     made.insert(text.to_string(), Arc::downgrade(&worn));
     Ok(worn)
@@ -265,11 +271,11 @@ fn made(text: &str) -> Result<Arc<Worn>, String> {
 
 /// Draws some pictures of this text on no screen, and says how long each took. It is checked first, as with [`make`], and
 /// nobody wears it afterwards. An app with a window has to run, because its graphics are asked.
-pub fn draw(text: &str, pictures: impl FnOnce(&Worn) -> Vec<AvatarPicture> + Send + 'static) -> impl Future<Output = Result<Vec<(Duration, Vec<u8>)>, String>> + 'static {
+pub fn draw(text: &str, pictures: impl FnOnce(&Worn) -> Vec<AvatarPicture> + Send + 'static) -> impl Future<Output = Result<Vec<(Duration, Vec<u8>)>, AvatarRefusal>> + 'static {
     let text = text.to_string();
     beside(move || {
         let worn = made(&text)?;
-        avatar_pictures(&worn.design.shape, &pictures(&worn))
+        avatar_pictures(&worn.design.shape, from(&worn.design.shape), &pictures(&worn))
     })
 }
 

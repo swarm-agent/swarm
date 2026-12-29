@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{ClipboardItem, Context, Entity, EntityId, RenderImage, Task};
+use gpui::{AvatarRefusal, ClipboardItem, Context, Entity, EntityId, RenderImage, Task};
 use serde_json::{Value, json};
 
 use crate::app::App;
@@ -20,7 +20,8 @@ use crate::swarm::{CUT, Manner, SILENT};
 /// So long after the last change it is kept, and after the last letter.
 const LET_GO: Duration = Duration::from_millis(1200);
 const WRITTEN: Duration = Duration::from_secs(3);
-/// If Swarm did not answer it is asked again after this.
+/// If Swarm did not answer it is asked again after this. So long after the graphics were too slow for what Swarm has it is tried
+/// again too, and then after twice as long each time.
 const AGAIN: Duration = Duration::from_secs(3);
 
 /// Who wants a character.
@@ -30,6 +31,13 @@ enum By {
     /// The person chose all of it. This goes to Swarm if it can be drawn.
     Choice(Value),
     Swarm,
+}
+
+/// What Swarm has cannot be shown here: its text, why, and how long it waited before it was tried again.
+struct Refused {
+    text: String,
+    why: String,
+    wait: Duration,
 }
 
 pub struct Character {
@@ -47,8 +55,8 @@ pub struct Character {
     keep: Task<()>,
     queue: VecDeque<Value>,
     sending: bool,
-    /// What Swarm has cannot be shown here: its text, and why.
-    refused: Option<(String, String)>,
+    refused: Option<Refused>,
+    again: Task<()>,
     /// The computer whose companion was seen as it is there. Only after that a change to it is one.
     met: Option<EntityId>,
     /// What came of the last thing that the person did, and whether that is bad.
@@ -56,7 +64,8 @@ pub struct Character {
     /// The body that takes the place of a shape, if the person is sure.
     pub sure: Option<&'static str>,
     pub fields: Option<Fields>,
-    /// Small pictures of those that are not Swarm's, on a dark or a light ground. None is one that cannot be drawn.
+    /// Small pictures of those that are not Swarm's, on a dark or a light ground. None is one that could not
+    /// be drawn since the page was opened.
     stills: HashMap<(String, bool), Option<Arc<RenderImage>>>,
     drawing: bool,
 }
@@ -75,6 +84,7 @@ impl Character {
             queue: VecDeque::new(),
             sending: false,
             refused: None,
+            again: Task::ready(()),
             met: None,
             note: None,
             sure: None,
@@ -158,7 +168,7 @@ impl App {
         if c.making && c.text == kept {
             return;
         }
-        if c.refused.as_ref().is_some_and(|r| r.0 == kept) {
+        if c.refused.as_ref().is_some_and(|r| r.text == kept) {
             c.met = Some(on);
             return;
         }
@@ -195,23 +205,30 @@ impl App {
         cx.notify();
     }
 
-    fn dressed(&mut self, made: Result<Arc<Worn>, String>, by: By, cx: &mut Context<Self>) {
+    fn dressed(&mut self, made: Result<Arc<Worn>, AvatarRefusal>, by: By, cx: &mut Context<Self>) {
         let c = &mut self.character;
         let worn = match made {
             Ok(worn) => worn,
-            Err(why) => {
+            Err(AvatarRefusal { why, later }) => {
                 // All stay who they were.
                 let wanted = std::mem::replace(&mut c.text, c.worn.as_ref().map_or(READY[0].into(), |w| w.text.clone()));
                 match by {
-                    By::Swarm => c.refused = Some((wanted.clone(), why)),
+                    By::Swarm => {
+                        let wait = c.refused.as_ref().filter(|r| r.text == wanted).map_or(AGAIN, |r| r.wait * 2);
+                        c.refused = Some(Refused { text: wanted.clone(), why, wait });
+                        if later {
+                            self.dress_again(wanted.clone(), wait, cx);
+                        }
+                    }
                     _ => c.note = Some((format!("This cannot be shown: {why}"), true)),
                 }
-                if c.worn.is_none() && wanted != READY[0] {
+                if self.character.worn.is_none() && wanted != READY[0] {
                     self.dress(READY[0].into(), By::Swarm, cx);
                 }
                 return cx.notify();
             }
         };
+        c.refused.take_if(|r| r.text == worn.text);
         let other = c.worn.as_ref().is_some_and(|w| w.design.is_another(&worn.design));
         c.worn = Some(worn.clone());
         let turns = other
@@ -243,6 +260,27 @@ impl App {
         }
         self.wear_kept(cx);
         cx.notify();
+    }
+
+    /// The graphics can have been busy with something else. If Swarm still has this one then, it is put on as soon as it can be drawn.
+    fn dress_again(&mut self, text: String, wait: Duration, cx: &mut Context<Self>) {
+        self.character.again = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(wait).await;
+                let done = this.update(cx, |a, cx| {
+                    if a.character.making || a.character.is_changing() {
+                        return false;
+                    }
+                    if a.character.refused.as_ref().is_some_and(|r| r.text == text) && a.kept(cx).is_none_or(|k| k == text) {
+                        a.dress(text.clone(), By::Swarm, cx);
+                    }
+                    true
+                });
+                if done.unwrap_or(true) {
+                    return;
+                }
+            }
+        });
     }
 
     /// Another value for one line of the design.
@@ -369,6 +407,7 @@ impl App {
         }
         self.page = page;
         if matches!(page, Page::Character | Page::Settings) {
+            self.character.stills.retain(|_, s| s.is_some()); // the graphics can have been busy
             self.draw_stills(cx);
         }
     }
@@ -390,7 +429,7 @@ impl App {
     /// What the page says below the character, and whether it is bad.
     pub fn character_note(&self) -> Option<(String, bool)> {
         let c = &self.character;
-        let refused = c.refused.as_ref().map(|(text, why)| {
+        let refused = c.refused.as_ref().map(|Refused { text, why, .. }| {
             let name = text.lines().find_map(|l| l.strip_prefix("name:")).map_or("The one that was put on", str::trim);
             (format!("{name} cannot be shown here, so this one stays: {why}"), true)
         });
