@@ -31,7 +31,8 @@ touch internal/api/version.txt # Cargo goes by the date, and one from before wou
 (cd app && CARGO_TARGET_DIR=$PWD/target/ready CARGO_PROFILE_RELEASE_STRIP=true CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/build"$'\x1f'"--remap-path-prefix=$PWD=/build/app" \
 	cargo build --release --locked)
 cp "$out/release/swarm-app" "$out/files/swarm-app"
-cp LICENSE app/src/finished/LICENSES.txt "$out/files/"
+cp LICENSE "$out/files/"
+go run ./cmd/licenses "$out/files/swarm" "$out/release/swarm-app.d" >"$out/files/LICENSES.txt" # stops if one is missing
 cp chrome/icon128.png "$out/files/swarm.png"
 
 # fits stops if a program needs something that Ubuntu 24.04 does not have: a newer glibc than

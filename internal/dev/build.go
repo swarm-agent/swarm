@@ -29,6 +29,12 @@ func next(program string) string { return program + ".next" }
 
 func app(program string) string { return filepath.Join(filepath.Dir(program), "swarm-app") }
 
+// licenses are the files of a release that lie beside its programs, for all that is built into them.
+func licenses(program string) []string {
+	folder := filepath.Dir(program)
+	return []string{filepath.Join(folder, "LICENSE"), filepath.Join(folder, "LICENSES.txt")}
+}
+
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 
 // build makes the programs of a commit, tries them, and puts them beside the old ones.

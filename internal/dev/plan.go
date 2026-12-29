@@ -69,7 +69,11 @@ func (h home) save(p plan, phase string) error {
 
 // tidy removes what an update leaves. The plan goes first: without it nothing else counts.
 func (h home) tidy(program string) {
-	for _, path := range []string{h.file(planFile), h.file(whyFile), h.file(endFile), h.file(saidFile), next(program), next(app(program))} {
+	all := []string{h.file(planFile), h.file(whyFile), h.file(endFile), h.file(saidFile), next(program), next(app(program))}
+	for _, path := range licenses(program) {
+		all = append(all, next(path))
+	}
+	for _, path := range all {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			log.Printf("dev mode: %v", err)
 		}
@@ -98,6 +102,13 @@ func (h home) settle(p plan) error {
 	}
 	if err := errors.Join(give(p.Program, p.Swarm), give(app(p.Program), p.App)); err != nil {
 		return err
+	}
+	for _, path := range licenses(p.Program) {
+		if exists(next(path)) {
+			if err := move(next(path), path); err != nil {
+				return err
+			}
+		}
 	}
 	if !p.Kept { // the old program can use the database of now
 		os.Remove(h.file("old", "swarm.db"))

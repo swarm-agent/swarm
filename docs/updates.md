@@ -58,6 +58,7 @@ refuses one that says anything else than `swarm 0.2.1 (release)`:
     go build -trimpath -ldflags "-X swarm/internal/dev.release=0.2.1" -o swarm ./cmd/swarm
 
 The archive has `swarm` and `swarm-app` at its top. The app has to be a new build too, or only Swarm is replaced.
+`LICENSE` and `LICENSES.txt` in it take the place of those beside the programs, if there are some.
 
 `go run ./bench/app update` goes through all of it with releases that lie on this computer, also with one that does not start,
 and with a file whose old version is gone from the disk. What the person has before, and has to have afterwards, is in `bench/kit/lived.go`, for any test.

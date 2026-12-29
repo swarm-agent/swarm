@@ -222,3 +222,4 @@ ran and passed. Each other one is **FAILED** or **NOT RUN**, with the reason, an
 
 Apache-2.0, see [LICENSE](LICENSE). `app/patches` holds changed copies of two libraries with their own licenses,
 and `app/src/finished` a model of others: see [LICENSES.txt](app/src/finished/LICENSES.txt), which also has the license of what takes the echo out.
+A release has the licenses of all that is built into its programs in `LICENSES.txt`: `cmd/licenses` makes it from what is really built in, and `release.sh` stops if one is missing.

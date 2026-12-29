@@ -190,7 +190,7 @@ func (u *Updater) load(ctx context.Context, version string) (l loaded, err error
 	})
 }
 
-// unpack takes the two programs out of the archive, and nothing else that may be in it.
+// unpack takes the two programs and their licenses out of the archive, and nothing else that may be in it.
 func (u *Updater) unpack(l loaded, to string) error {
 	if got, err := sum(u.archive()); err != nil || got != l.sum {
 		return errors.Join(err, errors.New("what was loaded is not on the disk any more as it was"))
@@ -208,21 +208,24 @@ func (u *Updater) unpack(l loaded, to string) error {
 		return blame{err}
 	}
 	missing := map[string]bool{"swarm": true, "swarm-app": true}
-	for t := tar.NewReader(z); len(missing) > 0; {
+	take := map[string]os.FileMode{"swarm": 0o755, "swarm-app": 0o755, "LICENSE": 0o644, "LICENSES.txt": 0o644}
+	for t := tar.NewReader(z); ; {
 		h, err := t.Next()
+		if err == io.EOF && len(missing) == 0 {
+			return nil
+		}
 		if err != nil {
-			return blame{fmt.Errorf("the release does not have both programs: %w", err)}
+			return blame{fmt.Errorf("the release does not have both programs, or is damaged: %w", err)}
 		}
 		name := path.Clean(h.Name)
-		if !missing[name] || h.Typeflag != tar.TypeReg || h.Size > mostLoaded {
+		if take[name] == 0 || h.Typeflag != tar.TypeReg || h.Size > mostLoaded {
 			continue
 		}
-		if err := whole(filepath.Join(to, name), 0o755, func(f *os.File) error { _, err := io.Copy(f, t); return err }); err != nil {
+		if err := whole(filepath.Join(to, name), take[name], func(f *os.File) error { _, err := io.Copy(f, t); return err }); err != nil {
 			return err
 		}
 		delete(missing, name)
 	}
-	return nil
 }
 
 // try looks whether a loaded release works here, without touching what runs. Its programs lie in
@@ -474,6 +477,14 @@ func (u *Updater) take(ctx context.Context, version string) bool {
 	if err == nil && exists(app(u.program)) {
 		b.App, err = u.placeApp(filepath.Join(at, "swarm-app"))
 	}
+	for _, path := range licenses(u.program) {
+		// Only where the installer has put them: elsewhere nobody would know what they belong to.
+		if from := filepath.Join(at, filepath.Base(path)); err == nil && exists(path) && exists(from) {
+			if err = copyFile(from, next(path)); err == nil {
+				err = os.Chmod(next(path), 0o644)
+			}
+		}
+	}
 	if err == nil && ctx.Err() == nil {
 		if err = u.prepare(b); err == nil {
 			u.core.Hold(endTime)
@@ -482,6 +493,9 @@ func (u *Updater) take(ctx context.Context, version string) bool {
 	}
 	os.Remove(next(u.program))
 	os.Remove(next(app(u.program)))
+	for _, path := range licenses(u.program) {
+		os.Remove(next(path))
+	}
 	var its blame
 	switch {
 	case ctx.Err() != nil:
