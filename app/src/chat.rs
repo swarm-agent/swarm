@@ -239,7 +239,7 @@ impl App {
         let t = self.theme;
         let s = self.swarm.read(cx);
         let mut parts: Vec<(Part, AnyElement)> = vec![];
-        leads::begin(s.place.server.is_none());
+        leads::begin(s.place.server.is_none(), &self.swarm, &s.files.folder);
         let select = &self.reading.select;
         let written = |l: &Live| {
             select.written(Part::Text(l.step), l.text.trim());
@@ -369,7 +369,16 @@ impl App {
             let shown = self.cards(cx).into_any_element();
             parts.insert(at, (Part::Cards, shown));
         }
-        let paths = leads::end();
+        let (paths, wanted) = leads::end();
+        if !wanted.is_empty() {
+            let (on, folder) = (self.swarm.clone(), s.files.folder.clone());
+            // Not while this frame is made.
+            cx.spawn(async move |_, cx| {
+                let me = on.clone();
+                let _ = on.update(cx, |s, cx| s.asked(cx, move |api| leads::look_in(&api, &wanted, &folder), move |_, got, _| _ = got.map(|l| leads::found_in(&me, l))).detach());
+            })
+            .detach();
+        }
         if !paths.is_empty() {
             let there = cx.background_executor().spawn(async move { leads::look_up(paths) });
             cx.spawn(async move |this, cx| {

@@ -89,7 +89,7 @@ impl Version {
     }
 }
 
-pub(super) fn much(bytes: u64) -> String {
+pub fn much(bytes: u64) -> String {
     let b = bytes as f64;
     match bytes {
         1 => "1 byte".into(),

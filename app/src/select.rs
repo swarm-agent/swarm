@@ -11,7 +11,7 @@ use std::rc::Rc;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, AnyTooltip, App, AvailableSpace, Bounds, ClipboardItem, CursorStyle, Element, ElementId, FocusHandle, GlobalElementId, HighlightStyle, Hitbox, HitboxBehavior, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, ScrollHandle, ScrollWheelEvent, SharedString, Size, Style, TextRun, Window, WrappedLine, div, fill, point, px, size,
+    Pixels, Point, ScrollHandle, ScrollWheelEvent, SharedString, Size, Style, TextRun, Window, WrappedLine, canvas, div, fill, point, px, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -456,34 +456,68 @@ impl Words {
     }
 
     fn listen(&self, origin: Point<Pixels>, laid: Rc<Laid>, hitbox: Hitbox, placed: &Placed, window: &mut Window) {
-        let (links, select, shown) = (self.links.clone(), placed.of.as_ref().map(|o| o.0.clone()), placed.link);
-        let find = Rc::new(move |at: Point<Pixels>, window: &Window| {
+        let (links, select) = (self.links.clone(), placed.of.as_ref().map(|o| o.0.clone()));
+        let find = move |at: Point<Pixels>, window: &Window| {
             let free = hitbox.is_hovered(window) && !select.as_ref().is_some_and(|s| s.is_busy(at));
             under(&links, &laid, at - origin).filter(|_| free).map(|(n, _)| (n, links[n].1.clone()))
-        });
-        let at = find.clone();
-        window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, _| {
-            if phase.bubble() && at(e.position, window).map(|l| l.0) != shown {
-                window.refresh();
-            }
-        });
-        let at = find.clone();
-        // Before the thread hears of it, which then begins to select.
-        window.on_mouse_event(move |e: &MouseDownEvent, phase, window, _| {
-            if phase.capture() && let Some((_, to)) = at(e.position, window) {
-                let one = e.button == MouseButton::Left && e.click_count == 1 && !e.modifiers.shift;
-                DOWN.set(one.then_some((to, e.position)));
-            }
-        });
-        window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
-            if !phase.capture() || e.button != MouseButton::Left {
-                return;
-            }
-            let Some((_, to)) = pressed(e.position).and_then(|down| find(e.position, window).filter(|l| l.1 == down)) else { return };
-            DOWN.set(None);
-            to.open(window, cx);
-        });
+        };
+        clicks(find, placed.link, window);
     }
+}
+
+/// Opens what `find` says is at the mouse, by its number. `shown` is the one that this frame shows there.
+fn clicks(find: impl Fn(Point<Pixels>, &Window) -> Option<(usize, To)> + 'static, shown: Option<usize>, window: &mut Window) {
+    let find = Rc::new(find);
+    let at = find.clone();
+    window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, _| {
+        if phase.bubble() && at(e.position, window).map(|l| l.0) != shown {
+            window.refresh();
+        }
+    });
+    let at = find.clone();
+    // Before the thread hears of it, which then begins to select.
+    window.on_mouse_event(move |e: &MouseDownEvent, phase, window, _| {
+        if phase.capture() && let Some((_, to)) = at(e.position, window) {
+            let one = e.button == MouseButton::Left && e.click_count == 1 && !e.modifiers.shift;
+            DOWN.set(one.then_some((to, e.position)));
+        }
+    });
+    window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
+        if !phase.capture() || e.button != MouseButton::Left {
+            return;
+        }
+        let Some((_, to)) = pressed(e.position).and_then(|down| find(e.position, window).filter(|l| l.1 == down)) else { return };
+        DOWN.set(None);
+        to.open(window, cx);
+    });
+}
+
+/// Lies over something, as its last child, that leads somewhere as a whole. Text in it can still be selected.
+pub fn leads(t: Theme, to: To) -> impl IntoElement {
+    let about = to.clone();
+    let place = move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+        let select = here();
+        if let Some(s) = &select {
+            s.0.borrow_mut().areas.push((bounds, about.clone()));
+        }
+        let (hitbox, mouse) = (window.insert_hitbox(bounds, HitboxBehavior::Normal), window.mouse_position());
+        let over = hitbox.bounds.contains(&mouse) && window.content_mask().bounds.contains(&mouse) && !select.as_ref().is_some_and(|s| s.is_busy(mouse));
+        if over {
+            window.set_tooltip(AnyTooltip { view: cx.new(|_| Tip(t, vec![about.about()])).into(), mouse_position: mouse, check_visible_and_update: Rc::new(|_, _, _| true) });
+        }
+        (hitbox, select, over)
+    };
+    let draw = move |_: Bounds<Pixels>, (hitbox, select, over): (Hitbox, Option<Select>, bool), window: &mut Window, _: &mut App| {
+        if over && to.opens() {
+            window.set_cursor_style(CursorStyle::PointingHand, &hitbox);
+        }
+        let find = move |at: Point<Pixels>, window: &Window| {
+            let free = hitbox.is_hovered(window) && !select.as_ref().is_some_and(|s| s.is_busy(at));
+            free.then(|| (0, to.clone()))
+        };
+        clicks(find, over.then_some(0), window);
+    };
+    canvas(place, draw).absolute().top_0().left_0().size_full()
 }
 
 /// The link on which the button went down, if the mouse did not go away from there: whoever pulls
@@ -604,6 +638,8 @@ struct State {
     shown: Option<((usize, usize), (usize, usize))>,
     drag: Option<Drag>,
     blocks: Vec<Bounds<Pixels>>,
+    /// What leads somewhere as a whole.
+    areas: Vec<(Bounds<Pixels>, To)>,
     /// The message under the mouse, which can be copied with one click.
     over: Option<Part>,
     copied: bool,
@@ -788,6 +824,7 @@ impl Select {
         let mut s = self.0.borrow_mut();
         s.pieces.clear();
         s.blocks.clear();
+        s.areas.clear();
         s.parts.clear();
         HERE.set(Some(self.clone()));
     }

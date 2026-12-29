@@ -72,7 +72,7 @@ impl Made {
 
 /// What the app can do with a file, by its name.
 #[derive(Clone, Copy, PartialEq)]
-enum Kind {
+pub enum Kind {
     Picture,
     Drawing,
     Markdown,
@@ -83,7 +83,22 @@ enum Kind {
     Other,
 }
 
-fn kind(path: &str) -> Kind {
+impl Kind {
+    /// Whether one with so many bytes is shown.
+    pub fn fits(self, size: u64) -> bool {
+        size <= match self {
+            Kind::Picture => MOST_PICTURE,
+            Kind::Drawing => MOST_DRAWING,
+            Kind::Markdown => MOST_MARKDOWN,
+            Kind::Text => MOST_TEXT,
+            Kind::Page => MOST_PAGE,
+            // It is read in pieces while it plays, so nothing is too large, and of another kind nothing is read.
+            Kind::Video | Kind::Other => u64::MAX,
+        }
+    }
+}
+
+pub fn kind(path: &str) -> Kind {
     match opening::known(path) {
         ["image/svg+xml", ..] => Kind::Drawing,
         ["image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/bmp" | "image/tiff" | "image/vnd.microsoft.icon"] => Kind::Picture,
@@ -290,13 +305,17 @@ impl Beside {
     }
 }
 
+/// Not in the window: a large one takes long.
+pub fn picture_of(bytes: Vec<u8>, kind: Kind, draw: impl FnOnce(Vec<u8>) -> Result<Arc<RenderImage>, String>) -> Result<Picture, String> {
+    if kind == Kind::Drawing { picture::drawn(bytes, draw) } else { picture::read(&bytes) }
+}
+
 /// Reads a version and makes of it what can be shown.
 fn see(api: &Api, id: &str, v: &Version, kind: Kind, draw: impl FnOnce(Vec<u8>) -> Result<Arc<RenderImage>, String>) -> Result<What, String> {
     let mut got = vec![];
     api.content(id, v, &mut got)?;
     let picture = match kind {
-        Kind::Drawing => picture::drawn(got, draw),
-        Kind::Picture => picture::read(&got),
+        Kind::Drawing | Kind::Picture => picture_of(got, kind, draw),
         _ => {
             let text = std::str::from_utf8(&got).ok().filter(|t| !t.contains('\0'));
             return Ok(match text {
@@ -473,14 +492,10 @@ impl Swarm {
         let (v, kind) = (b.version().clone(), kind(&b.file.path));
         let at_once = match kind {
             _ if v.deleted => Some(What::Reading),
-            Kind::Page => (v.size > MOST_PAGE).then_some(What::TooLarge),
+            _ if !kind.fits(v.size) => Some(What::TooLarge),
             Kind::Other => Some(What::Not("This kind of file cannot be shown here.".into())),
-            // It is read in pieces while it plays, so nothing is too large.
             Kind::Video => api.map(|api| What::Video(Video::new(api, &b.file.id, &v))),
-            Kind::Picture => (v.size > MOST_PICTURE).then_some(What::TooLarge),
-            Kind::Drawing => (v.size > MOST_DRAWING).then_some(What::TooLarge),
-            Kind::Markdown => (v.size > MOST_MARKDOWN).then_some(What::TooLarge),
-            Kind::Text => (v.size > MOST_TEXT).then_some(What::TooLarge),
+            _ => None,
         };
         if let Some(what) = at_once {
             return b.what = what;

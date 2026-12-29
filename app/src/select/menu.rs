@@ -69,6 +69,9 @@ impl State {
 
     /// Where the link at a point leads.
     fn link_at(&self, p: Point<Pixels>) -> Option<&To> {
+        if let Some((_, to)) = self.areas.iter().find(|(b, _)| b.contains(&p)) {
+            return Some(to);
+        }
         let x = self.pieces.iter().find(|x| !x.links.is_empty() && x.bounds.contains(&p))?;
         let (n, _) = under(&x.links, x.laid.as_ref()?, p - x.bounds.origin)?;
         Some(&x.links[n].1)
@@ -81,6 +84,7 @@ impl State {
             all.push(("Copy", Offer::Copy(self.text(from, to))));
         }
         match self.link_at(p) {
+            Some(To::Kept(k)) => all.push(("Copy path", Offer::Copy(k.full.to_string()))),
             Some(To::File(path)) => all.push(("Copy path", Offer::Copy(path.to_string()))),
             Some(To::Page(address) | To::Nowhere(address)) => all.push(("Copy link address", Offer::Copy(address.to_string()))),
             None => {}

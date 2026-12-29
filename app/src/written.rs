@@ -11,8 +11,17 @@ pub enum Block<'a> {
     Note(&'static Note, String),
     /// Its rows, the head first. All have as many cells as the head.
     Table(Vec<Vec<String>>),
+    /// A file that is shown there, alone in its line.
+    File(Attached<'a>),
     /// Any other line, also an empty one.
     Line(&'a str),
+}
+
+pub struct Attached<'a> {
+    pub name: &'a str,
+    pub address: &'a str,
+    /// All of it, for where no file can be shown.
+    pub line: &'a str,
 }
 
 pub struct Note {
@@ -111,6 +120,9 @@ impl<'a> Iterator for Blocks<'a> {
             }
             return Some(Block::Note(note, text));
         }
+        if let Some(file) = attached(line) {
+            return Some(Block::File(file));
+        }
         if !self.is_head(l) {
             return Some(Block::Line(line));
         }
@@ -130,10 +142,27 @@ impl<'a> Iterator for Blocks<'a> {
     }
 }
 
-/// The beginning of a fence or of a note, which is no text.
+/// The file that is all of a line, "![its name](its path)".
+fn attached(line: &str) -> Option<Attached<'_>> {
+    let (name, after) = line.trim().strip_prefix("![")?.split_once("](")?;
+    let address = match target(after) {
+        Some((address, rest)) => Some(address).filter(|_| rest.trim().is_empty())?,
+        // With a space in it, and without the signs around it that this needs.
+        None => after.strip_suffix(')').filter(|a| !a.contains(['(', ')', '<', '>', '"']))?.trim(),
+    };
+    let own = |c| name.contains(c);
+    if address.is_empty() || own('[') || own(']') || is_page(address) || address.starts_with("www.") || address.starts_with("data:") {
+        return None;
+    }
+    let name = if name.trim().is_empty() { address.rsplit('/').next().unwrap_or(address) } else { name.trim() };
+    Some(Attached { name, address, line })
+}
+
+/// The beginning of a fence, of a note or of a file, which is no text.
 fn is_half(l: &str) -> bool {
     let quoted = l.strip_prefix('>').map(str::trim_start);
-    matches!(l, "`" | "``" | "~" | "~~") || quoted.is_some_and(|q| matches!(q, "" | "[") || q.starts_with("[!") && !q.contains(']'))
+    let file = l.strip_prefix("![").is_some_and(|f| f.split_once(']').is_none_or(|(_, a)| a.is_empty() || a.starts_with('(') && !a.contains(')')));
+    file || matches!(l, "`" | "``" | "~" | "~~" | "!") || quoted.is_some_and(|q| matches!(q, "" | "[") || q.starts_with("[!") && !q.contains(']'))
 }
 
 impl Blocks<'_> {

@@ -6,6 +6,7 @@ use std::time::Duration;
 use gpui::{Context, Task};
 use serde::Deserialize;
 
+use crate::attached::Filed;
 use crate::state::Swarm;
 use crate::swarm::Api;
 
@@ -195,6 +196,10 @@ fn good(id: &str) -> bool {
     !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
+fn asked_at(paths: &[String]) -> String {
+    paths.iter().map(|p| format!("&path={}", p.bytes().map(|b| format!("%{b:02X}")).collect::<String>())).collect()
+}
+
 impl Api {
     /// One page of files, deleted ones too: all, or with a session only those of it. None from a Swarm that is too old.
     pub fn some_files(&self, session: &str, limit: usize, after: Option<&File>) -> Result<Option<List>, String> {
@@ -234,12 +239,20 @@ impl Api {
     pub fn files_at(&self, paths: &[String]) -> Result<Vec<File>, String> {
         let mut all = vec![];
         for some in paths.chunks(SOME) {
-            let asked: String = some.iter().map(|p| format!("&path={}", p.bytes().map(|b| format!("%{b:02X}")).collect::<String>())).collect();
-            let got: List = self.call("GET", &format!("/files?limit={MOST}{asked}"), None)?;
+            let got: List = self.call("GET", &format!("/files?limit={MOST}{}", asked_at(some)), None)?;
             // One that does not know paths gives all files.
             all.extend(got.files.into_iter().filter(|f| some.contains(&f.path)));
         }
         Ok(all)
+    }
+
+    /// The same with those that were deleted, and with the folder. None from a Swarm that is too old.
+    pub fn kept_at(&self, paths: &[String]) -> Result<Option<List>, String> {
+        let path = format!("/files?deleted=true&limit={MOST}{}", asked_at(paths));
+        match self.ask("GET", &path, None)? {
+            (404, _) => Ok(None),
+            got => Api::read(got, "/files").map(Some),
+        }
     }
 
     /// The content of a version.
@@ -301,6 +314,7 @@ impl Swarm {
     /// Something may have been missed, or nothing was read yet. Nobody needs the files before the page was open once.
     pub fn files_again(&mut self, cx: &mut Context<Self>) {
         self.made_again(cx);
+        cx.emit(Filed::Again);
         self.files.old = false;
         if self.files.shown || self.files.read {
             self.read_files(cx);
@@ -344,6 +358,7 @@ impl Swarm {
     /// The stream told of a file.
     pub fn file_changed(&mut self, seq: i64, x: File, cx: &mut Context<Self>) {
         self.made_changed(seq, &x, cx);
+        cx.emit(Filed::Changed(x.clone()));
         let f = &mut self.files;
         if f.reading {
             f.early.push((seq, x));

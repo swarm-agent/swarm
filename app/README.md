@@ -235,8 +235,11 @@ The settings have the [MCP servers](../docs/api.md#mcp-servers) of the chosen co
 - **A link** is its name, underlined, and one click opens it in the browser. So is an address that stands alone, also one that begins with www., in code within a line, in what you or the companion
   wrote, in questions and in the small lines about what happened. Its address is shown under the mouse. Only http and https are opened, and www. as https: another link is only its name, with the address under the mouse.
   An address that was cut off with "…" is none.
+- **A file from [the folder for files](../docs/files.md)** is shown where `![Logo ideas](site/logo-ideas.html)` stands alone in a line, with its path in that folder or all of its path, and `<` and `>` around one with spaces. A picture is seen as a picture, at most 420 wide and 300 high, with its name below.
+  Any other is a card with its kind, its size and its name. One click opens it at the right, beside the conversation, also if another thread made it. So does a link to it, `[the plan](plans/shop.md)`, and its path is under the mouse. The Swarm of the conversation is asked for it, also on a server.
+  A file that is not there, was deleted, is too large, or whose computer does not answer says so on its card, and one that changes is shown as it is now. A picture is read once it comes near to what is in sight, kept small, and freed a minute after it is far from that, or when something else is open.
 - **The full path of a file** on this PC, from / or ~/ on, is a link too, also as `code` or behind a name. A click opens it as [the page Files](#files) does, which never runs it, and what came of that is shown under the mouse. A path with a space
-  in it has to be all of a piece of code. Folders, links and files that are not there are only text, and so are all paths in a conversation on a server. Whether a file is there is looked up again after 5 seconds, when the conversation changes.
+  in it has to be all of a piece of code. Folders, links and files that are not there are only text, and so are all paths in a conversation on a server. One in the folder for files opens at the right instead, as above, and with a name before it, `[the plan](/…/plans/shop.md)`, also from a server. Whether a file is there is looked up again after 5 seconds, when the conversation changes.
 - **A table** can have lines at its sides or not. Its text wraps where there is little room, and where not even the words fit beside each
   other, each row is a list with the heads of the columns beside the cells.
 - **A block** of code or of a command, between two lines of ``` or ~~~, has a frame. At its top is what stands after the first line of signs, such as the language or the file, and **Copy**, always in sight, which copies only what is in the block.
@@ -244,8 +247,9 @@ The settings have the [MCP servers](../docs/api.md#mcp-servers) of the chosen co
 - **A note** is a quote that begins with `> [!NOTE]`, `[!TIP]` or `[!IMPORTANT]`, and with `[!WARNING]` or `[!CAUTION]` it warns. It has a line at its side and can have all the others in it.
 - **A checklist** is a list with `- [ ]` and `- [x]`. Its boxes only show how it is.
 - All of them are common Markdown, so an older app shows them as text. What the models are told of them is `internal/core/blocks.go`, one text for the companion, Orchestrators and agents.
+- **The card of a file** is `Attached` in `src/attached.rs`. It takes the Swarm that has the file, so it can stand anywhere in the app.
 - **A new kind of block** is a variant of `Block` in `src/written.rs`, shown in `prose` in `src/kit.rs` with `frame` from `src/block.rs`, which takes its name and its buttons. `src/aloud.rs` says what of it is heard. Then it gets its line in `internal/core/blocks.go`.
-- While an answer is being written, half a link, half a table or half a block looks like a whole one already. That link opens once all of its address is there.
+- While an answer is being written, half a link, half a table or half a block looks like a whole one already. That link opens once all of its address is there, and a file comes once its line is whole.
 - In a block of code nothing of this counts, and in code within a line only addresses and paths.
 - **No line begins with a mark** that belongs to the word before it, such as ? or a closing bracket or quote, also if that word is bold, code or a link, and none ends with an opening one. That is so for every text that wraps in the app,
   because it is in `patches`: `Marks` in `line_wrapper.rs` of GPUI, which took such a mark for a word of its own. Only where not even one word fits, or for a long row of nothing but marks, a line can still begin with one.
@@ -269,7 +273,7 @@ As long as there are older ones, the top says so. In a thread that you took over
 - **The microphone** beside **Send** begins to listen with a click. Another click or Escape ends it, and the last words still come. They appear
   in the box at the cursor while you speak, paler while they are only a guess, and what was typed stays. A line at the top of the box
   says that it listens, with bars for how loud it is. Nothing is sent by itself. Sending, or leaving the threads, ends it too.
-- **Read aloud** is below each finished answer, and stops it as well. Only one thing is read at a time. Blocks of code, changes and what is shown as a table are left out, notes and points are said without their signs,
+- **Read aloud** is below each finished answer, and stops it as well. Only one thing is read at a time. Blocks of code, changes and what is shown as a table are left out, of a file that is shown its name is said, notes and points are said without their signs,
   of a link only the name is said, of a bare address the site, and of a path in code the file.
 - The Swarm of the open thread does both if it can, else another connected one that can. The next one is only asked when nobody is connected or chosen there, or it
   does not answer, and not when a limit was reached or something else went wrong.

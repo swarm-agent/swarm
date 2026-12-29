@@ -6,8 +6,9 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{Animation, AnimationExt, AnyElement, App, canvas, Div, ElementId, FontWeight, HighlightStyle, Hsla, Pixels, SharedString, Stateful, UnderlineStyle, div, font, pulsating_between, px, rgb};
 
+use crate::attached::Attached;
 use crate::block::{Copy, changes, frame};
-use crate::leads::{To, file_at, within};
+use crate::leads::{To, file_at, files_of, within};
 use crate::select::{Kind, Words, words};
 use crate::table::table;
 use crate::written::{Block, blocks, link as link_at, point};
@@ -106,7 +107,7 @@ pub fn busy(t: &Theme, id: impl Into<ElementId>) -> AnyElement {
         .into_any_element()
 }
 
-/// Text of a model: paragraphs, points, **bold**, `code`, links, tables, notes and blocks of code.
+/// Text of a model: paragraphs, points, **bold**, `code`, links, tables, notes, files and blocks of code.
 /// `id` is one that nothing beside it has, and `live` is text that is still being written.
 pub fn prose(t: &Theme, id: impl Into<ElementId>, text: &str, live: bool) -> Stateful<Div> {
     // Not a column of GPUI: that one measures all of its text again and again.
@@ -143,6 +144,13 @@ pub fn prose(t: &Theme, id: impl Into<ElementId>, text: &str, live: bool) -> Sta
                 apart = false;
                 continue;
             }
+            Block::File(f) => match files_of(f.address) {
+                Some(on) => {
+                    all = all.child(next(div().child(Attached::new(t, ("file", n), on, f.name, f.address).after(std::mem::take(&mut apart)))));
+                    continue;
+                }
+                None => f.line.trim_end(),
+            },
             Block::Line(l) => l.trim_end(),
         };
         let inner = l.trim_start();

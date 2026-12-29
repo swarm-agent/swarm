@@ -20,6 +20,20 @@ pub struct Picture {
     pub moves: bool,
 }
 
+impl Picture {
+    /// The same with at most so many dots to each side.
+    pub fn smaller(self, most: u32) -> Picture {
+        let size = self.image.size(0);
+        let (w, h) = (size.width.0 as u32, size.height.0 as u32);
+        if w.max(h) <= most {
+            return self;
+        }
+        let Some(dots) = RgbaImage::from_raw(w, h, self.image.as_bytes(0).unwrap_or_default().to_vec()) else { return self };
+        let dots = DynamicImage::from(dots).thumbnail(most, most).into_rgba8();
+        Picture { image: Arc::new(RenderImage::new(vec![Frame::new(dots)])), ..self }
+    }
+}
+
 pub fn read(bytes: &[u8]) -> Result<Picture, String> {
     let wrong = |e: image::ImageError| e.to_string();
     let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;

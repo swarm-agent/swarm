@@ -311,6 +311,7 @@ pub enum Told {
 }
 
 impl EventEmitter<Told> for Swarm {}
+impl EventEmitter<crate::attached::Filed> for Swarm {}
 
 fn take(found: &Mutex<Option<Daemon>>) -> Option<Daemon> {
     found.lock().unwrap_or_else(|e| e.into_inner()).take()

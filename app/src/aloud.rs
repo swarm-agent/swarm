@@ -1,15 +1,15 @@
 //! What to say of a written answer. Nobody wants to hear code, tables or addresses, so blocks of
-//! code, changes and tables are left out, points and notes are said without their signs, a link is its name, and the path of a file is the file. No words
+//! code, changes and tables are left out, a file that is shown is its name, points and notes are said without their signs, a link is its name, and the path of a file is the file. No words
 //! are added: the answer can be in any language.
 
 use crate::written::{Block, blocks, link, point};
 
-/// Whether there is something to see in it that nobody hears: code, a table or a link.
+/// Whether there is something to see in it that nobody hears: code, a table, a file or a link.
 pub fn leaves_out(text: &str) -> bool {
     blocks(text, false).any(|b| match b {
         Block::Line(l) => l.char_indices().any(|(i, c)| matches!(c, '[' | '!' | '<' | 'h' | 'w') && link(&l[i..], l[..i].ends_with(char::is_alphanumeric), false).is_some()),
         Block::Note(_, text) => leaves_out(&text),
-        Block::Code(..) | Block::Table(_) => true,
+        Block::Code(..) | Block::Table(_) | Block::File(_) => true,
     })
 }
 
@@ -18,6 +18,7 @@ pub fn aloud(text: &str) -> impl Iterator<Item = String> {
     blocks(text, false).flat_map(|b| match b {
         Block::Line(l) => said(l).into_iter().collect(),
         Block::Note(_, text) => aloud(&text).collect(),
+        Block::File(f) => said(file(f.name)).into_iter().collect(),
         Block::Code(..) | Block::Table(_) => vec![],
     })
 }
