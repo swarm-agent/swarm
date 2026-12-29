@@ -292,7 +292,7 @@ impl App {
     /// They have their width in numbers: without it their text is first measured as if it had no room, and they get as high as that.
     pub fn known_first(&self, width: Pixels, cx: &Context<Self>) -> Div {
         let s = self.swarm.read(cx);
-        col().w(width).gap(px(10.)).child(self.asks(cx)).children(self.chrome_line(cx)).children(self.companion_rests(cx)).children(self.no_way(&self.swarm, cx))
+        col().w(width).gap(px(10.)).child(self.asks(width, cx)).children(self.chrome_line(cx)).children(self.companion_rests(cx)).children(self.no_way(&self.swarm, cx))
             .when(!s.model_problem.is_empty(), |d| d.child(small_words(&self.theme, s.model_problem.clone()).text_color(self.theme.err)))
             .children(self.talk_trouble(cx))
             .children(self.lost_lines(cx))

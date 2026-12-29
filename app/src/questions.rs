@@ -10,6 +10,7 @@ use crate::chat::COMPOSER_MAX;
 use crate::computers::key;
 use crate::home::Page;
 use crate::kit::*;
+use crate::named::PLACE;
 use crate::state::Swarm;
 use crate::swarm::{Message, Question};
 
@@ -18,6 +19,12 @@ const LINES: f32 = 116.;
 
 /// The two choices are beside each other from this width on.
 const SIDE: f32 = 440.;
+
+/// With less room than this for the computer beside the other ways to answer, these go below the choices.
+const LEAST: f32 = 140.;
+
+/// Before the name of the computer at the choices.
+const ASKED: &str = "Asked on";
 
 /// Where the person had what is in the box go.
 #[derive(Clone, PartialEq)]
@@ -218,13 +225,12 @@ impl App {
         }
     }
 
-    /// Who asks: the thread, with the agent if it is one. And the rest of that sentence, with the computer.
-    pub fn who_asks(&self, on: &Entity<Swarm>, q: &Question, cx: &Context<Self>) -> (String, String) {
+    /// Who asks: the thread, with the agent if it is one.
+    pub fn who_asks(&self, on: &Entity<Swarm>, q: &Question, cx: &Context<Self>) -> String {
         let w = on.read(cx).world();
         let thread = w.session(&q.thread).map(|x| if x.is_companion() { w.companion_name() } else { x.name() }).unwrap_or_else(|| q.title.clone());
         let agent = q.way.first().filter(|h| h.who == "agent" && h.session != q.thread).map(|h| format!(", the agent “{}”,", h.title)).unwrap_or_default();
-        let place = if self.all.is_mixed(cx) { format!(" on {}", self.all.there(on, cx)) } else { String::new() };
-        (format!("{thread}{agent}"), format!("asks{place}"))
+        format!("{thread}{agent}")
     }
 
     /// All that is asked, above the box: one with its choices, and each other one in a line that opens it.
@@ -243,8 +249,9 @@ impl App {
         if asked.is_empty() && late.is_empty() && old.is_empty() {
             return None;
         }
+        let mixed = self.all.is_mixed(cx);
         let list = others.iter().enumerate().map(|(i, (on, q))| {
-            let (who, asks) = self.who_asks(on, q, cx);
+            let who = self.who_asks(on, q, cx);
             let of = key(on, &q.id);
             row()
                 .id(("asked", i))
@@ -256,7 +263,12 @@ impl App {
                 .hover(move |s| s.bg(t.hover))
                 .when(i > 0, |d| d.border_t_1().border_color(t.line))
                 .child(div().flex_none().text_size(px(13.)).font_weight(FontWeight::BOLD).text_color(t.accent).child("?"))
-                .child(cut(13.5, format!("{who} {asks}: {}", q.text)))
+                .child(cut(13.5, format!("{who} asks: {}", q.text)))
+                .map(|d| match mixed {
+                    true if width >= px(SIDE) => d.child(self.named(("asked-place", i), on, "on", width * 0.3, cx)),
+                    true => d.tooltip(self.tip(&format!("Asked on {}", on.read(cx).place.server.as_deref().unwrap_or("this PC")))),
+                    false => d,
+                })
                 .child(small(&t, "Answer").flex_none().text_color(t.accent))
                 .on_click(cx.listener(move |a, _, _, cx| {
                     a.questions.open = Some(of.clone());
@@ -285,7 +297,7 @@ impl App {
 
     fn question(&self, on: &Entity<Swarm>, q: &Question, width: Pixels, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        let (who, asks) = self.who_asks(on, q, cx);
+        let who = self.who_asks(on, q, cx);
         let of = key(on, &q.id);
         let name = |what: &str| gpui::ElementId::Name(format!("{what}-{of}").into());
         let here = self.is_from_here(on, q, cx);
@@ -295,7 +307,7 @@ impl App {
                 let (to, thread) = (on.clone(), q.thread.clone());
                 let from = div().id(name("from")).min_w_0().max_w(width * 0.45).truncate().text_size(px(13.)).font_weight(FontWeight::BOLD).child(who);
                 let from = from.when(!here, |d| d.cursor_pointer().hover(move |s| s.text_color(t.accent)).on_click(cx.listener(move |a, _, window, cx| a.open(&to, &thread, window, cx))));
-                row().gap(px(6.)).child(div().flex_none().text_size(px(13.)).font_weight(FontWeight::BOLD).text_color(t.accent).child("?")).child(from).child(small(&t, asks).flex_1().min_w_0().truncate()).child(small(&t, if q.waits { "Waits for your answer" } else { "Goes on meanwhile" }).flex_none())
+                row().gap(px(6.)).child(div().flex_none().text_size(px(13.)).font_weight(FontWeight::BOLD).text_color(t.accent).child("?")).child(from).child(small(&t, "asks").flex_1().min_w_0().truncate()).child(small(&t, if q.waits { "Waits for your answer" } else { "Goes on meanwhile" }).flex_none())
             }
         };
         let choice = |i: usize, text: &String| {
@@ -320,20 +332,35 @@ impl App {
         };
         let answers = matches!(self.box_goes(cx), Goes::Answer(o, id) if o == *on && id == q.id);
         let id = q.id.clone();
+        // With more than one computer, the one that asks stands right above the choices, and the other ways to answer beside it if there is room.
+        let named = !q.offer && self.all.is_mixed(cx);
+        let (inner, gap) = (width - px(30.), px(12.));
+        let whole = self.named_width(on, ASKED, cx);
+        let left = |said: &str| inner - gap - wide(&t, 13., said, cx);
+        let fits = |long: &'static str, short: &'static str| if !named || left(long) >= whole.min(px(PLACE)) { long } else { short };
+        // In voice mode it is said, see asked.rs.
+        let said = if self.is_voiced(cx) {
+            fits("Or say your answer.", "Or say it.")
+        } else if answers {
+            fits("Or write your own answer below.", "Or write below.")
+        } else {
+            fits("Answer in your own words", "Own words")
+        };
+        let beside = named && left(said) >= whole.min(px(LEAST));
         let foot = match q.offer {
             true => {
                 let on = on.clone();
                 let away = link(&t, name("away"), "Not now").on_click(cx.listener(move |_, _, _, cx| on.update(cx, |s, cx| s.put_away(&id, cx))));
                 row().gap(px(8.)).child(small(&t, "Or write what you want.").flex_1()).child(away)
             }
-            // There it is said, see asked.rs.
-            false if self.is_voiced(cx) => row().child(small(&t, "Or say your answer.")),
-            false if answers => row().child(small(&t, "Or write your own answer below.")),
+            false if answers || self.is_voiced(cx) => row().child(small(&t, said)),
             false => {
                 let to = of.clone();
-                row().ml(px(-8.)).child(link(&t, name("own"), "Answer in your own words").text_color(t.accent).on_click(cx.listener(move |a, _, window, cx| a.aim_box(Aim::Answer(to.clone()), window, cx))))
+                row().when(!beside, |d| d.ml(px(-8.))).child(link(&t, name("own"), said).when(beside, |d| d.px(px(0.)).py(px(0.))).text_color(t.accent).on_click(cx.listener(move |a, _, window, cx| a.aim_box(Aim::Answer(to.clone()), window, cx))))
             }
         };
+        let place = named.then(|| self.named(name("place"), on, ASKED, if beside { left(said) } else { inner }, cx));
+        let (above, below) = if beside { (Some(row().justify_between().children(place).child(foot.flex_none())), None) } else { (place.map(|p| row().child(p)), Some(foot)) };
         panel(&t)
             // Not all there is: then its text is measured first as if it had no room, and the block gets as high as that.
             .w(width)
@@ -342,9 +369,10 @@ impl App {
             .gap(px(9.))
             .child(head)
             .child(div().w_full().min_w_0().text_size(px(15.)).line_height(px(22.)).font_weight(FontWeight::BOLD).child(plain(&t, q.text.clone())))
+            .children(above)
             .child(div().flex().gap(px(8.)).when(width < px(SIDE), |d| d.flex_col()).children(q.choices.iter().take(2).enumerate().map(|(i, c)| choice(i, c))))
             .children(self.not_arrived(on, q, cx))
-            .child(foot)
+            .children(below)
     }
 
     /// The person's answer to it that Swarm did not confirm.

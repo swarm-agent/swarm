@@ -15,6 +15,7 @@ use crate::app::App;
 use crate::block::{Copy, frame};
 use crate::computers::key;
 use crate::kit::*;
+use crate::named::PLACE;
 use crate::seen::Seen;
 use crate::select::{Kind, words};
 use crate::soft::soft_ends;
@@ -29,9 +30,6 @@ const COMMAND: f32 = 210.;
 const ENDED: i64 = 10 * 60_000;
 /// So long after its terminal opened a command should have begun, here and on a server.
 const BEGINS: [Duration; 2] = [Duration::from_secs(6), Duration::from_secs(20)];
-
-/// With less room than this for the computer beside the buttons, it stands above them.
-const PLACE: f32 = 190.;
 
 /// What came of a click.
 enum Try {
@@ -73,13 +71,6 @@ impl Run {
             _ => (format!("Swarm lost the terminal. {unknown} The AI was told."), false),
         }
     }
-}
-
-/// The name of a computer in so much room. If it is too long, its middle goes: names of servers often differ only at an end.
-fn shortened(name: &str, room: Pixels, wide: impl Fn(&str) -> Pixels) -> String {
-    let all: Vec<char> = name.chars().collect();
-    let part = |n: usize| all[..n.div_ceil(2)].iter().chain(&['…']).chain(&all[all.len() - n / 2..]).collect::<String>();
-    if wide(name) <= room { name.into() } else { (2..all.len()).rev().map(part).find(|s| wide(s) <= room).unwrap_or_else(|| part(all.len().min(2))) }
 }
 
 /// The command as it is shown, and where in it something stands for what nobody could see.
@@ -143,7 +134,7 @@ impl App {
                 .gap(px(8.))
                 .cursor_pointer()
                 .hover(move |s| s.bg(t.hover))
-                .child(cut(13.5, format!("{} {how}: {}", self.who_asks(on, q, cx).0, q.text)))
+                .child(cut(13.5, format!("{} {how}: {}", self.who_asks(on, q, cx), q.text)))
                 .child(small(&t, "Show").flex_none().text_color(t.accent))
                 .on_click(cx.listener(move |a, _, _, cx| {
                     a.questions.open = Some(of.clone());
@@ -252,19 +243,8 @@ impl App {
             let what = if r.is_over() { "Ran on" } else if elsewhere { "For" } else { "Runs on" };
             let (all, gap) = (width - px(26.), px(8.));
             let taken = foot.iter().fold(px(0.), |sum, (label, _)| sum + wide_bold(&t, 14.5, label, cx) + px(38.) + gap);
-            let bold = |text: &str| wide_bold(&t, 13., text, cx);
-            let before = wide(&t, 13., what, cx) + px(4.);
-            let beside = all - taken >= px(PLACE).min(before + bold(&there));
-            let short = shortened(&there, if beside { all - taken } else { all } - before, bold);
-            let full = s.place.server.clone().filter(|full| *full != short);
-            let place = row()
-                .id(name("place"))
-                .flex_none()
-                .gap(px(4.))
-                .whitespace_nowrap()
-                .child(small(&t, what))
-                .child(small(&t, short).text_color(t.text).font_weight(FontWeight::BOLD))
-                .when_some(full, |d, full| d.tooltip(self.tip(&full)));
+            let beside = all - taken >= px(PLACE).min(self.named_width(on, what, cx));
+            let place = self.named(name("place"), on, what, if beside { all - taken } else { all }, cx);
             let buttons = row().flex_wrap().gap(gap).children(foot.into_iter().map(|(_, b)| {
                 let b = b.h(px(34.)).when(!beside, |d| d.px(px(12.)));
                 match runs.take() {
@@ -287,7 +267,7 @@ impl App {
             .child(state)
             .children(self.not_arrived(on, q, cx))
             .children(foot);
-        frame(&t, format!("Command from {}{lines}", self.who_asks(on, q, cx).0.trim_end_matches(',')), buttons, inside).w(width)
+        frame(&t, format!("Command from {}{lines}", self.who_asks(on, q, cx).trim_end_matches(',')), buttons, inside).w(width)
     }
 
     /// The person clicked: their terminal opens, and this begins there.

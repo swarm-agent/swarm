@@ -60,7 +60,7 @@ const EDGE: Pixels = px(8.);
 /// One line of it, as in permit.rs.
 const LINE: Pixels = px(19.);
 /// The buttons below it, with the room above them.
-const BUTTONS: Pixels = px(46.);
+pub const BUTTONS: Pixels = px(46.);
 
 /// The commands that wait for an OK and are in sight, and since when each is at its place. A click counts only for one that the person had time to read, so all of the command counts here, and any move.
 #[derive(Clone, Default)]
@@ -100,15 +100,16 @@ impl InSight {
         s.picture += 1;
     }
 
-    /// Goes into the part with the command and its buttons, which has to be `relative`. Something `covered` is not in sight.
-    pub fn keep(&self, of: String, covered: bool) -> impl IntoElement + use<> {
+    /// Goes into the part with the command and its buttons, which has to be `relative`. So much is `below` the command there.
+    /// Something `covered` is not in sight.
+    pub fn keep(&self, of: String, below: Pixels, covered: bool) -> impl IntoElement + use<> {
         let sight = self.0.clone();
         canvas(
             move |all, window, _| {
                 let view = window.content_mask().bounds;
                 let seen = view.intersect(&all).size.height;
                 // The buttons are at its lower end. If there is no room for all of it, a line of the command has to do.
-                let enough = if all.size.height <= view.size.height { all.size.height - EDGE } else { BUTTONS + LINE };
+                let enough = if all.size.height <= view.size.height { all.size.height - EDGE } else { below + LINE };
                 let mut s = sight.borrow_mut();
                 if covered || seen < enough {
                     s.at.remove(&of);

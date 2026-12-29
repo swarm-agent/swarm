@@ -43,9 +43,10 @@ and its picture has a dot until you have seen it. In voice mode with it, that is
 write to it. If that or something else holds it back, the reason stands above its box. A risky command that waits in one of its threads can be allowed or refused from its conversation too.
 
 **A command that waits for your OK** takes a click on **Allow** or **Don't allow** only once you had time to read it: when it has been in sight at that place, with its buttons, for 0.8 seconds. That is counted for each command by itself, and anew when it moves, when the window changes or comes to the front, and when it was out of sight, such as scrolled away, below a menu or behind another page. A click that comes sooner does nothing, and the command waits on. So the second click of a double click never answers the command that comes under the mouse.
+With more than one computer, the one it runs on stands right at these buttons: beside them below the reason, or above them where the middle is narrow, and then the reason is above the command. A name that is too long loses its middle, and all of the address is under the mouse.
 
-**Questions** stand above the box to write in: from which thread and computer, what is asked, and two choices. A click on one is the answer, and the question is gone on every computer and in every window.
-They are there in the thread that asks, in the conversation of the companion and where a new thread begins, from all computers. In any other thread each is one line, and a click on it opens it there. With more than one, the others are always lines above the one with its choices.
+**Questions** stand above the box to write in: from which thread, what is asked, and two choices. With more than one computer, the one that asks stands right above the choices. A click on one is the answer, and the question is gone on every computer and in every window.
+They are there in the thread that asks, in the conversation of the companion and where a new thread begins, from all computers. In any other thread each is one line, and a click on it opens it there. Its computer is at the end of that line, or under the mouse where the middle is narrow. With more than one, the others are always lines above the one with its choices.
 A thread that asks has a **?** in the list and is never among the older ones.
 
 The box says at its top what it does. In the thread that asks, what you write is the answer, until you click **Write a message instead**. Everywhere else it is a message, until you click **Answer in your own words**. The first letter decides: a question that comes while you write changes nothing.
@@ -924,6 +925,7 @@ environment for agents that work on Swarm has
 | `src/signin.rs` | waiting for the browser after a sign-in on a page, of a provider or an MCP server |
 | `src/permit.rs` | Auto or Bypass, and the commands that wait for you |
 | `src/chrome.rs` | that a thread asks for your Chrome or uses it, ending that, and installing the plugin |
+| `src/named.rs` | the computer at the buttons of a command and at the choices of a question, so that it is in sight before a click |
 | `src/questions.rs` | questions and "What next" above the box, and whether the box holds an answer or a message, in `box_goes` alone |
 | `src/seen.rs` | a button that comes up in the place of something else, and takes no click before it was in sight for 0.8 seconds; and since when each command that waits for your OK is in sight |
 | `src/given.rs` | the commands that an AI gives you to run, above the box: the block, and the click that runs one |

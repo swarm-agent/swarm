@@ -36,6 +36,7 @@ mod learned;
 mod louder;
 mod mcp;
 mod mode;
+mod named;
 mod onboarding;
 mod opening;
 mod over;
