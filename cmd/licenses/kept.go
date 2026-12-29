@@ -43,7 +43,6 @@ var keep = []kept{
 	{"stacksafe", "Apache-2.0", "stacksafe.txt", "github.com/fast/stacksafe"},
 	{"svg_fmt", "MIT/Apache-2.0", "svg_fmt.txt", "github.com/nical/rust_debug"},
 	{"taffy", "MIT", "taffy.txt", "github.com/DioxusLabs/taffy"},
-	{"wayland-protocols-plasma", "MIT", "wayland-rs.txt", "github.com/smithay/wayland-rs"},
 	{"xim-ctext xim-parser", "MIT", "xim.txt", "github.com/Riey/xim-rs"},
 	{"zune-inflate", "MIT OR Apache-2.0 OR Zlib", "zune.txt", "github.com/etemesi254/zune-image"},
 }

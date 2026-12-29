@@ -75,7 +75,6 @@ wayland = [
     "wayland-client",
     "wayland-cursor",
     "wayland-protocols",
-    "wayland-protocols-plasma",
     "filedescriptor",
     "xkbcommon",
     "open",
@@ -415,11 +414,6 @@ features = [
     "staging",
     "unstable",
 ]
-optional = true
-
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.wayland-protocols-plasma]
-version = "0.2.0"
-features = ["client"]
 optional = true
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.x11-clipboard]
