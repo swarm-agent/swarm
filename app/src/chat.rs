@@ -6,9 +6,10 @@ use gpui::{AnyElement, Context, Div, EntityInputHandler, FocusHandle, Focusable,
 use crate::app::App;
 use crate::home::NARROW;
 use crate::kit::*;
+use crate::leads;
 use crate::questions::Goes;
 use crate::reading::{Older, Part, Reading};
-use crate::select::{BUBBLE, Kind, words};
+use crate::select::{BUBBLE, Kind};
 use crate::state::{Live, Swarm};
 use crate::swarm::{Call, Message, Shortened};
 use crate::talk::To;
@@ -236,6 +237,7 @@ impl App {
         let t = self.theme;
         let s = self.swarm.read(cx);
         let mut parts: Vec<(Part, AnyElement)> = vec![];
+        leads::begin(s.place.server.is_none());
         let select = &self.reading.select;
         let written = |l: &Live| {
             select.written(Part::Text(l.step), l.text.trim());
@@ -244,7 +246,7 @@ impl App {
         let mut lives = s.lives().peekable();
         self.reading.select.of(&s.open, t);
         let bubble = |text: &str| {
-            row().justify_end().child(div().min_w_0().max_w(px(460.)).px(px(BUBBLE)).py(px(10.)).rounded(t.round(14.)).bg(t.fill).border_1().border_color(t.frame).text_size(px(15.)).line_height(px(23.)).text_color(t.text).child(words(text.trim().to_string()).kind(Kind::Bubble))).into_any_element()
+            row().justify_end().child(div().min_w_0().max_w(px(460.)).px(px(BUBBLE)).py(px(10.)).rounded(t.round(14.)).bg(t.fill).border_1().border_color(t.frame).text_size(px(15.)).line_height(px(23.)).text_color(t.text).child(plain(&t, text.trim().to_string()).kind(Kind::Bubble))).into_any_element()
         };
         let mut show = None;
         let mut stopped = 0; // many can be stopped at once, and that is one line
@@ -364,6 +366,16 @@ impl App {
         if let Some(at) = show.filter(|_| s.cards.iter().any(|c| !c.added)) {
             let shown = self.cards(cx).into_any_element();
             parts.insert(at, (Part::Cards, shown));
+        }
+        let paths = leads::end();
+        if !paths.is_empty() {
+            let there = cx.background_executor().spawn(async move { leads::look_up(paths) });
+            cx.spawn(async move |this, cx| {
+                if leads::found(there.await) {
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                }
+            })
+            .detach();
         }
         let on = self.swarm.clone();
         let older = begins.map(|_| Box::new(move |cx: &mut gpui::App| on.update(cx, |s, cx| s.read_older(cx))) as Older);

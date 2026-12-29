@@ -78,7 +78,7 @@ fn site(link: &str) -> &str {
 
 /// "app/src/main.rs" is "main.rs". A command stays whole.
 fn file(name: &str) -> &str {
-    if name.contains("://") {
+    if name.contains("://") || name.starts_with("www.") {
         return site(name);
     }
     let path = !name.contains(char::is_whitespace) && name.contains('/');

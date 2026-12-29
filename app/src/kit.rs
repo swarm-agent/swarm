@@ -7,9 +7,10 @@ use gpui::prelude::*;
 use gpui::{Animation, AnimationExt, AnyElement, App, canvas, Div, ElementId, FontWeight, HighlightStyle, Hsla, Pixels, SharedString, Stateful, UnderlineStyle, div, font, pulsating_between, px, rgb};
 
 use crate::block::{Copy, changes, frame};
+use crate::leads::{To, file_at, within};
 use crate::select::{Kind, Words, words};
 use crate::table::table;
-use crate::written::{Block, blocks, is_page, link as link_at, point};
+use crate::written::{Block, blocks, link as link_at, point};
 
 pub use crate::theme::{MONO, Theme};
 
@@ -31,7 +32,15 @@ pub fn small(t: &Theme, text: impl Into<SharedString>) -> Div {
 
 /// The same in a thread, where it can be selected.
 pub fn small_words(t: &Theme, text: impl Into<SharedString>) -> Div {
-    div().text_size(px(13.)).line_height(px(19.)).text_color(t.faint).child(words(text))
+    div().text_size(px(13.)).line_height(px(19.)).text_color(t.faint).child(plain(t, text))
+}
+
+/// Text as it is, with the addresses in it to click.
+pub fn plain(t: &Theme, text: impl Into<SharedString>) -> Words {
+    let text = text.into();
+    let links = within(&text);
+    let marks = links.iter().map(|(r, _)| (r.clone(), linked(t))).collect();
+    words(text).marks(marks).links(links, *t)
 }
 
 pub fn body(t: &Theme, text: impl Into<SharedString>) -> Div {
@@ -174,14 +183,14 @@ pub fn styled(t: &Theme, line: &str, heavy: bool, live: bool) -> Words {
         if rest.is_empty() {
             let Some((from, address, _, after)) = open.take() else { break };
             if !address.is_empty() {
-                links.push((from..out.len(), SharedString::from(address.to_string())));
+                links.push((from..out.len(), To::of(address)));
             }
             rest = after;
             continue;
         }
         if open.is_none() && let Some(l) = link_at(rest, out.ends_with(char::is_alphanumeric), live) {
             // While it is written it looks like a link already, but leads nowhere yet.
-            let page = is_page(l.address) || !l.whole;
+            let page = !l.whole || To::of(l.address).opens();
             if l.name != l.address {
                 open = Some((out.len(), if l.whole { l.address } else { "" }, page, l.rest));
                 rest = l.name;
@@ -193,10 +202,18 @@ pub fn styled(t: &Theme, line: &str, heavy: bool, live: bool) -> Words {
                 let style = HighlightStyle { font_weight: (strong || heavy).then_some(FontWeight::BOLD), ..linked(t) };
                 marks.push((from..out.len(), style));
                 if l.whole {
-                    links.push((from..out.len(), l.address.to_string().into()));
+                    links.push((from..out.len(), To::of(l.address)));
                 }
             }
             rest = l.rest;
+            continue;
+        }
+        if open.is_none() && let Some(path) = file_at(rest, out.chars().next_back(), live) {
+            let from = out.len();
+            out.push_str(path);
+            marks.push((from..out.len(), HighlightStyle { font_weight: (strong || heavy).then_some(FontWeight::BOLD), ..linked(t) }));
+            links.push((from..out.len(), To::of(path)));
+            rest = &rest[path.len()..];
             continue;
         }
         let name = rest.strip_prefix('`').and_then(|i| i.split_once('`')).filter(|(name, _)| !name.is_empty());
@@ -208,6 +225,24 @@ pub fn styled(t: &Theme, line: &str, heavy: bool, live: bool) -> Words {
             code.push(from..out.len());
             color = Some(t.accent);
             rest = after;
+            let inner = if open.is_none() { within(name) } else { vec![] };
+            if !inner.is_empty() {
+                let font_weight = (strong || heavy).then_some(FontWeight::BOLD);
+                let mut at = from;
+                for (r, to) in inner {
+                    let r = from + r.start..from + r.end;
+                    if at < r.start {
+                        marks.push((at..r.start, HighlightStyle { font_weight, color, ..Default::default() }));
+                    }
+                    at = r.end;
+                    marks.push((r.clone(), HighlightStyle { font_weight, ..linked(t) }));
+                    links.push((r, to));
+                }
+                if at < out.len() {
+                    marks.push((at..out.len(), HighlightStyle { font_weight, color, ..Default::default() }));
+                }
+                continue;
+            }
         } else if let Some(after) = after {
             strong = !strong;
             rest = after;
@@ -230,7 +265,7 @@ pub fn styled(t: &Theme, line: &str, heavy: bool, live: bool) -> Words {
 
 /// A line below it, because code has the same color.
 fn linked(t: &Theme) -> HighlightStyle {
-    HighlightStyle { color: Some(t.accent), underline: Some(UnderlineStyle { thickness: px(1.), color: Some(t.accent.opacity(0.5)), wavy: false }), ..Default::default() }
+    HighlightStyle { color: Some(t.accent), underline: Some(UnderlineStyle { thickness: px(1.), color: Some(t.accent), wavy: false }), ..Default::default() }
 }
 
 pub fn count(n: usize, one: &str) -> String {

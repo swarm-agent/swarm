@@ -213,6 +213,9 @@ fn cells(l: &str) -> Vec<String> {
     all.into_iter().map(|c| c.trim().to_string()).collect()
 }
 
+/// At the end of an address or a path they belong to the words around it.
+const MARKS: [char; 9] = ['.', ',', ':', ';', '!', '?', '*', '_', '\''];
+
 pub struct Link<'a> {
     pub name: &'a str,
     pub address: &'a str,
@@ -239,10 +242,30 @@ pub fn link(text: &str, inside: bool, live: bool) -> Option<Link<'_>> {
     if inside || !is_page(text) && !text.starts_with("www.") {
         return None;
     }
-    let end = end(text, |c| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '|' | '`' | ']'));
-    let address = text[..end].trim_end_matches(['.', ',', ':', ';', '!', '?', '*', '_', '\'']);
+    let end = end(text, |c| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '|' | '`' | ']' | '…'));
+    let address = text[..end].trim_end_matches(MARKS);
+    if text[address.len()..].starts_with('…') {
+        return None; // it was cut there, so it would lead elsewhere
+    }
     let bare = matches!(address, "https://" | "http://" | "https" | "http" | "www");
     (!bare).then_some(Link { name: address, address, whole: !live || end < text.len(), rest: &text[address.len()..] })
+}
+
+/// The full path that a text begins with, after this letter. Without the line that can stand behind it, as in "main.rs:12".
+pub fn path(text: &str, before: Option<char>, live: bool) -> Option<&str> {
+    let begins = text.starts_with("~/") || text.starts_with('/') && !text.starts_with("//");
+    if !begins || before.is_some_and(|c| !c.is_whitespace() && !matches!(c, '(' | '[' | '"' | '\'' | '=' | ':' | '“' | '‘' | '„' | '«')) {
+        return None;
+    }
+    let end = end(text, |c| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '”' | '|' | '`' | ']' | '…'));
+    if live && end == text.len() || text[end..].starts_with('…') {
+        return None;
+    }
+    let mut path = text[..end].trim_end_matches(MARKS);
+    while let Some((p, _)) = path.rsplit_once(':').filter(|(_, n)| n.chars().all(|c| c.is_ascii_digit())) {
+        path = p;
+    }
+    Some(path)
 }
 
 /// Only these can be opened.

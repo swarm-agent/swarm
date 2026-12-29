@@ -202,8 +202,11 @@ The settings have the [MCP servers](../docs/api.md#mcp-servers) of the chosen co
 
 ## Answers
 
-- **A link** is its name, and a click opens it in the browser, as with an address that stands alone. Its address is shown under the mouse. Only http and
-  https are opened: another link is only its name, with the address under the mouse.
+- **A link** is its name, underlined, and one click opens it in the browser. So is an address that stands alone, also one that begins with www., in code within a line, in what you or the companion
+  wrote, in questions and in the small lines about what happened. Its address is shown under the mouse. Only http and https are opened, and www. as https: another link is only its name, with the address under the mouse.
+  An address that was cut off with "…" is none.
+- **The full path of a file** on this PC, from / or ~/ on, is a link too, also as `code` or behind a name. A click opens it as [the page Files](#files) does, which never runs it, and what came of that is shown under the mouse. A path with a space
+  in it has to be all of a piece of code. Folders, links and files that are not there are only text, and so are all paths in a conversation on a server. Whether a file is there is looked up again after 5 seconds, when the conversation changes.
 - **A table** can have lines at its sides or not. Its text wraps where there is little room, and where not even the words fit beside each
   other, each row is a list with the heads of the columns beside the cells.
 - **A block** of code or of a command, between two lines of ``` or ~~~, has a frame. At its top is what stands after the first line of signs, such as the language or the file, and **Copy**, always in sight, which copies only what is in the block.
@@ -213,7 +216,7 @@ The settings have the [MCP servers](../docs/api.md#mcp-servers) of the chosen co
 - All of them are common Markdown, so an older app shows them as text. What the models are told of them is `internal/core/blocks.go`, one text for the companion, Orchestrators and agents.
 - **A new kind of block** is a variant of `Block` in `src/written.rs`, shown in `prose` in `src/kit.rs` with `frame` from `src/block.rs`, which takes its name and its buttons. `src/aloud.rs` says what of it is heard. Then it gets its line in `internal/core/blocks.go`.
 - While an answer is being written, half a link, half a table or half a block looks like a whole one already. That link opens once all of its address is there.
-- In code nothing of this counts.
+- In a block of code nothing of this counts, and in code within a line only addresses and paths.
 - **No line begins with a mark** that belongs to the word before it, such as ? or a closing bracket or quote, also if that word is bold, code or a link, and none ends with an opening one. That is so for every text that wraps in the app,
   because it is in `patches`: `Marks` in `line_wrapper.rs` of GPUI, which took such a mark for a word of its own. Only where not even one word fits, or for a long row of nothing but marks, a line can still begin with one.
 - **Hebrew, Arabic** and what else is read from the right begins at the right, line by line, in answers, in what you write and in the box. The first letter of a line decides, but a name or two in English before it do not. Code and addresses stay from left to right, and so does a block of code.
@@ -853,6 +856,7 @@ environment for agents that work on Swarm has
 | `src/kit.rs` | small parts |
 | `src/chat.rs` | the conversation, and the box to write in with the model |
 | `src/reading.rs` | where you are in the conversation: at the end it follows, further up the text stays in place |
+| `src/leads.rs` | where a click on text leads: a page, or a file of this PC |
 | `src/select.rs` | text that wraps, and in a thread can be selected with the mouse and copied |
 | `src/bidi.rs` | a line with Hebrew or Arabic in it: where it wraps, and the order in which it is seen |
 | `src/voice.rs` | hearing and speaking with one Swarm after the other, without any window |

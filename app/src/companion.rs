@@ -14,7 +14,7 @@ use crate::design;
 use crate::home::sides::Side;
 use crate::home::{Page, sign};
 use crate::kit::*;
-use crate::select::{BUBBLE, Kind, words};
+use crate::select::{BUBBLE, Kind};
 use crate::spoken::{LINES, WORDS};
 use crate::state::Swarm;
 use crate::swarm::{Counts, Drawing, Session};
@@ -616,7 +616,7 @@ impl App {
     pub fn from_companion(&self, text: &str, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
         let name = self.swarm.read(cx).world().leader_name();
-        let text = div().min_w_0().max_w(px(460.)).px(px(BUBBLE)).py(px(10.)).rounded(t.round(14.)).border_1().border_color(t.accent.opacity(0.5)).text_size(px(15.)).line_height(px(23.)).text_color(t.text).child(words(text.trim().to_string()).kind(Kind::Bubble));
+        let text = div().min_w_0().max_w(px(460.)).px(px(BUBBLE)).py(px(10.)).rounded(t.round(14.)).border_1().border_color(t.accent.opacity(0.5)).text_size(px(15.)).line_height(px(23.)).text_color(t.text).child(plain(&t, text.trim().to_string()).kind(Kind::Bubble));
         col().items_end().gap(px(5.)).child(row().gap(px(7.)).child(self.face()).child(small(&t, name).text_color(t.accent))).child(text).into_any_element()
     }
 }

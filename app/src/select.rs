@@ -16,9 +16,8 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::bidi::{Mixed, begins_right, code_in, is_mixed};
 use crate::home::Tip;
 use crate::kit::Theme;
-use crate::providers::open_page;
+use crate::leads::To;
 use crate::reading::Part;
-use crate::written::is_page;
 
 /// Text as it is laid out: one line for each line break in it, each wrapped into rows.
 pub struct Laid {
@@ -251,7 +250,7 @@ pub struct Words {
     close: bool,
     tail: SharedString,
     kind: Kind,
-    links: Vec<(Range<usize>, SharedString)>,
+    links: Vec<(Range<usize>, To)>,
     /// What is code in it, and stays from left to right in Hebrew too.
     code: Vec<Range<usize>>,
     theme: Option<Theme>,
@@ -283,8 +282,8 @@ impl Words {
         self
     }
 
-    /// Where a click leads. The address is shown under the mouse, and only pages are opened.
-    pub fn links(mut self, links: Vec<(Range<usize>, SharedString)>, theme: Theme) -> Self {
+    /// Where a click leads. The address is shown under the mouse.
+    pub fn links(mut self, links: Vec<(Range<usize>, To)>, theme: Theme) -> Self {
         (self.links, self.theme) = (links, Some(theme));
         self
     }
@@ -381,7 +380,7 @@ pub struct Placed {
 
 thread_local! {
     /// The link on which the button went down, and where.
-    static DOWN: RefCell<Option<(SharedString, Point<Pixels>)>> = const { RefCell::new(None) };
+    static DOWN: RefCell<Option<(To, Point<Pixels>)>> = const { RefCell::new(None) };
 }
 
 impl Words {
@@ -426,7 +425,7 @@ impl Words {
         let free = window.content_mask().bounds.contains(&mouse) && !of.as_ref().is_some_and(|(s, _)| s.is_busy(mouse));
         let found = seen.as_ref().filter(|_| free).and_then(|(laid, _)| under(&self.links, laid, mouse - bounds.origin));
         if let Some(((n, b), t)) = found.zip(self.theme) {
-            let address = self.links[n].1.clone();
+            let address = self.links[n].1.about();
             window.set_tooltip(AnyTooltip { view: cx.new(|_| Tip(t, vec![address])).into(), mouse_position: bounds.origin + b.bottom_left(), check_visible_and_update: Rc::new(|_, _, _| true) });
         }
         Placed { of, seen, link: found.map(|f| f.0) }
@@ -434,7 +433,7 @@ impl Words {
 
     pub fn draw(&self, bounds: Bounds<Pixels>, placed: &Placed, window: &mut Window, cx: &mut App) {
         let Some((laid, hitbox)) = &placed.seen else { return };
-        if placed.link.is_some_and(|n| is_page(&self.links[n].1)) {
+        if placed.link.is_some_and(|n| self.links[n].1.opens()) {
             window.set_cursor_style(CursorStyle::PointingHand, hitbox);
         } else if placed.of.is_some() {
             window.set_cursor_style(CursorStyle::IBeam, hitbox);
@@ -467,30 +466,30 @@ impl Words {
         let at = find.clone();
         // Before the thread hears of it, which then begins to select.
         window.on_mouse_event(move |e: &MouseDownEvent, phase, window, _| {
-            if phase.capture() && let Some((_, address)) = at(e.position, window) {
+            if phase.capture() && let Some((_, to)) = at(e.position, window) {
                 let one = e.button == MouseButton::Left && e.click_count == 1 && !e.modifiers.shift;
-                DOWN.set(one.then_some((address, e.position)));
+                DOWN.set(one.then_some((to, e.position)));
             }
         });
         window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
             if !phase.capture() || e.button != MouseButton::Left {
                 return;
             }
-            let Some((_, address)) = pressed(e.position).and_then(|down| find(e.position, window).filter(|l| l.1 == down)) else { return };
+            let Some((_, to)) = pressed(e.position).and_then(|down| find(e.position, window).filter(|l| l.1 == down)) else { return };
             DOWN.set(None);
-            open_page(&address, cx);
+            to.open(window, cx);
         });
     }
 }
 
 /// The link on which the button went down, if the mouse did not go away from there: whoever pulls
 /// selects.
-fn pressed(at: Point<Pixels>) -> Option<SharedString> {
+fn pressed(at: Point<Pixels>) -> Option<To> {
     DOWN.with_borrow(|d| d.as_ref().filter(|(_, from)| (at.x - from.x).abs() + (at.y - from.y).abs() <= px(3.)).map(|d| d.0.clone()))
 }
 
 /// The number of the link at a point, and its row there.
-fn under(links: &[(Range<usize>, SharedString)], laid: &Laid, at: Point<Pixels>) -> Option<(usize, Bounds<Pixels>)> {
+fn under(links: &[(Range<usize>, To)], laid: &Laid, at: Point<Pixels>) -> Option<(usize, Bounds<Pixels>)> {
     links.iter().enumerate().find_map(|(n, (r, _))| Some((n, laid.marks(r).into_iter().find(|b| b.contains(&at))?)))
 }
 

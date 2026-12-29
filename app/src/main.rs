@@ -30,6 +30,7 @@ mod home;
 mod hotkey;
 mod icons;
 mod kit;
+mod leads;
 mod learned;
 mod louder;
 mod mcp;

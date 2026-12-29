@@ -40,6 +40,16 @@ func (p *person) linksAndTables() {
 	answers(bare + ". And more.")
 	p.click(at)
 	opens(bare)
+	for text, link := range map[string]string{"www.example.com/tea. And more.": "https://www.example.com/tea", "`" + bare + "` is code.": bare} {
+		answers(text)
+		p.click(at)
+		opens(link)
+	}
+	p.set("orchestrator", plays("Yes."))
+	p.say("Look at " + bare)
+	p.still()
+	p.click(image.Pt(p.composer().Max.X-40, 99)) // in the message of the person
+	opens(bare)
 	text := "[Read this](" + guide + " \"The guide\") and **more**."
 	answers(text)
 	p.pull(at, at.Add(image.Pt(40, 0))) // selects

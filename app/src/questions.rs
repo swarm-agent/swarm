@@ -10,7 +10,6 @@ use crate::chat::COMPOSER_MAX;
 use crate::computers::key;
 use crate::home::Page;
 use crate::kit::*;
-use crate::select::words;
 use crate::state::Swarm;
 use crate::swarm::{Message, Question};
 
@@ -346,7 +345,7 @@ impl App {
             .py(px(12.))
             .gap(px(9.))
             .child(head)
-            .child(div().w_full().min_w_0().text_size(px(15.)).line_height(px(22.)).font_weight(FontWeight::BOLD).child(words(q.text.clone())))
+            .child(div().w_full().min_w_0().text_size(px(15.)).line_height(px(22.)).font_weight(FontWeight::BOLD).child(plain(&t, q.text.clone())))
             .child(div().flex().gap(px(8.)).when(width < px(SIDE), |d| d.flex_col()).children(q.choices.iter().take(2).enumerate().map(|(i, c)| choice(i, c))))
             .children(wrong)
             .child(foot)
