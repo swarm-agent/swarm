@@ -181,18 +181,36 @@ ends() { # Swarm in the background
 entry=/home/me/.local/share/applications/swarm.desktop
 opens() { start gio launch $entry; }
 window() { me xdotool search --onlyvisible --class '^swarm$'; }
-drawn() { me xwd -root -silent >"$all/app.xwd" && python3 -I "$here/bench/install/picture.py" "$all/app.xwd" "$all/app.png"; }
+drawn() { me xwd -root -silent >"$all/app.xwd" && python3 -I "$here/bench/install/picture.py" "$all/app.xwd" "$all/app.png" "$@"; }
+# connected says whether Swarm itself counts a client that follows it, which the app does once it has read everything.
+connected() { (cd "$sys/home/me/.swarm" && curl -fs --max-time 5 --unix-socket swarm.sock http://swarm/v1/status) | python3 -I -c 'import json, sys; sys.exit(json.load(sys.stdin)["clients"] < 1)'; }
+# starting keeps what the app shows while it starts: one of another home, whose Swarm never answers.
+starting() {
+	local app
+	printf '#!/bin/sh\nexec sleep 60\n' >"$sys/tmp/never" && chmod +x "$sys/tmp/never"
+	rm -rf "$sys/tmp/starting" && mkdir "$sys/tmp/starting"
+	start env HOME=/tmp/starting SWARM_BIN=/tmp/never /home/me/.local/lib/swarm-agents/swarm-app
+	wait_for window
+	wait_for drawn
+	mv "$all/app.xwd" "$all/starting.xwd"
+	mv "$all/app.png" "$all/starting.png"
+	app=$(me xdotool getwindowpid "$(window)")
+	kill "$app"
+	while window >/dev/null; do sleep 0.2; done
+}
+past_start() { connected && drawn "$all/starting.xwd"; }
 opens_app() { # on a new screen
 	DISPLAY_IN=:$((RANDOM % 1000 + 1000))
 	start Xvfb $DISPLAY_IN -screen 0 1280x860x24 -nolisten tcp
 	wait_for me xdotool getdisplaygeometry
 	echo '# i3 config file (v4)' >"$sys/tmp/i3"
 	start i3 -c /tmp/i3
+	starting
 	opens
 	wait_for window
 	wait_for daemon
 	wait_for me /home/me/.local/bin/swarm status
-	wait_for drawn
+	wait_for past_start
 }
 
 installs() {
@@ -215,7 +233,7 @@ installs() {
 	me desktop-file-validate $entry || bad "the entry among the programs is wrong"
 	opens_app
 	runs_installed || bad "the app started another Swarm"
-	good "with a desktop: the app $version opens from the entry and starts Swarm; a picture is in $all/app.png"
+	good "with a desktop: the app $version opens from the entry, starts Swarm and gets past the start; a picture is in $all/app.png"
 }
 
 broken() { # downloads of the newer one
@@ -280,6 +298,7 @@ updates() {
 	wait_for daemon
 	wait_for me /home/me/.local/bin/swarm status
 	runs_installed || bad "the old one still runs"
+	wait_for past_start
 	[ "$(cat "$sys/home/me/.swarm/mine")" = mine ] || bad "the data is gone"
 	good "updated: what ran was left alone, the new one starts, and the data is still there"
 
