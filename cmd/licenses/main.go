@@ -35,6 +35,7 @@ const target = "x86_64-unknown-linux-gnu"
 // part is something of others that is built in.
 type part struct {
 	name, license string // license is what it says itself in a word, if it does
+	source        string // where its source code is, if its license wants that said
 	texts         []string
 }
 
@@ -261,6 +262,7 @@ func (l *list) rust() error {
 	var all struct {
 		Packages []struct {
 			Name, Version, License string
+			Source                 string
 			LicenseFile            string `json:"license_file"`
 			Manifest               string `json:"manifest_path"`
 		}
@@ -281,6 +283,12 @@ func (l *list) rust() error {
 		}
 		delete(in, name)
 		p := part{name: name, license: c.License}
+		if strings.Contains(c.License, "MPL") {
+			if !strings.HasSuffix(c.Source, "/crates.io-index") {
+				l.miss("the crate %s (%s) is not as crates.io has it, and its license wants its source code offered", name, c.License)
+			}
+			p.source = "https://crates.io/crates/" + c.Name + "/" + c.Version
+		}
 		dir := filepath.Dir(c.Manifest)
 		var top []string // one deeper down is only for what lies there
 		err := filepath.WalkDir(dir, func(path string, f fs.DirEntry, err error) error {
@@ -487,7 +495,7 @@ func (l *list) embedded(at string) {
 		if err != nil {
 			l.miss("%s: %v", at, err)
 		}
-		l.parts = append(l.parts, part{w.name, w.license, []string{t}})
+		l.parts = append(l.parts, part{name: w.name, license: w.license, texts: []string{t}})
 		return
 	}
 	l.miss("the file %s is built in, and nothing says whose it is", at)
@@ -524,6 +532,9 @@ func (l *list) write(to io.Writer) error {
 			says = " (" + p.license + ")"
 		}
 		fmt.Fprintf(w, "%s%s: %s\n", p.name, says, strings.Join(at, ", "))
+		if p.source != "" {
+			fmt.Fprintf(w, "    Its source code, unchanged: %s\n", p.source)
+		}
 	}
 	for i, t := range texts {
 		fmt.Fprintf(w, "\n%s\n%d. For %s\n\n%s\n", line, i+1, strings.Join(who[same(t)], ", "), t)
