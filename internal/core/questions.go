@@ -287,6 +287,10 @@ func (c *Core) Ask(ctx context.Context, in wire.NewQuestion) (out wire.Question,
 	return out, err
 }
 
+// onlyMade ends a refusal. Every connected computer can open what is in the folder, so nothing may lead a private file there. It is the
+// same for every path: where a file lies does not say whether it is private, as a project can have keys and links in it too.
+const onlyMade = "Only a file that was made for the person to look at may be copied there. Leave any other where it is, and ask without it"
+
 // shown gives the paths in the folder for files of what a question is about. It looks at the disk, as Swarm can have yet to notice a
 // file that was just written. Only the companion can name one on another computer. Nobody here looks there: the app does.
 func (c *Core) shown(paths []string, companion bool) (list []string, err error) {
@@ -313,13 +317,13 @@ func (c *Core) shown(paths []string, companion bool) (list []string, err error) 
 			p = filepath.Join(s.Dir(), p)
 		}
 		if !s.Has(p) {
-			return nil, refuse("nothing was asked, because %s is not in the folder for files, %s. Copy it there first, and then ask with the path of the copy", p, s.Dir())
+			return nil, refuse("nothing was asked, because %s is not in the folder for files, %s. "+onlyMade, p, s.Dir())
 		}
 		if p, err = s.in(p); err != nil {
 			return nil, err
 		}
 		if _, err := c.shelf.Look(p); err != nil {
-			return nil, refuse("nothing was asked, because there is no file %q in the folder for files, %s. Look for its right path, or put it there first, and then ask again", p, s.Dir())
+			return nil, refuse("nothing was asked, because there is no file %q in the folder for files, %s. Look for its right path, and then ask again. "+onlyMade, p, s.Dir())
 		}
 		if !slices.Contains(list, p) {
 			list = append(list, p)

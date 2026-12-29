@@ -18,7 +18,7 @@ type AskInput struct {
 const AskSchema = `{"type":"object","properties":{
 		"question":{"type":"string","description":"one short sentence that somebody understands who does not see your work"},
 		"choices":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":2,"description":"two answers of a few words, the one you recommend first. Own words are always possible too, so do not offer that"},
-		"files":{"type":"array","items":{"type":"string"},"maxItems":5,"description":"what the question is about, if it can be looked at, such as the page or the pictures to choose between: files in the folder for files, by their path in it or their full path. Whatever the person has to look at to decide belongs here, never only its path in the question. A file from elsewhere has to be copied there first"},
+		"files":{"type":"array","items":{"type":"string"},"maxItems":5,"description":"what the question is about, if it can be looked at, such as the page or the pictures to choose between: files in the folder for files, by their path in it or their full path. Whatever the person has to look at to decide belongs here, never only its path in the question. One that was made for the person and lies elsewhere has to be copied there first. Never copy any other file there, such as a private one"},
 		"waits":{"type":"boolean","description":"true if you can do nothing more without the answer"}},
 	"required":["question","choices"],"additionalProperties":false}`
 
