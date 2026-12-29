@@ -1,6 +1,8 @@
 //! Text that can be selected with the mouse and copied. `Words` is a piece of text that wraps
 //! at the width it really gets. Inside a thread each piece says where it is, and `Select` does
-//! the rest: what is chosen, across all pieces, and the small "Copy" under the mouse.
+//! the rest: what is chosen, across all pieces, the small "Copy" under the mouse, and the menu at it.
+
+mod menu;
 
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
@@ -9,10 +11,11 @@ use std::rc::Rc;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, AnyTooltip, App, AvailableSpace, Bounds, ClipboardItem, CursorStyle, Element, ElementId, FocusHandle, GlobalElementId, HighlightStyle, Hitbox, HitboxBehavior, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, ScrollHandle, SharedString, Size, Style, TextRun, Window, WrappedLine, div, fill, point, px, size,
+    Pixels, Point, ScrollHandle, ScrollWheelEvent, SharedString, Size, Style, TextRun, Window, WrappedLine, div, fill, point, px, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
+use self::menu::Menu;
 use crate::bidi::{Mixed, begins_right, code_in, is_mixed};
 use crate::home::Tip;
 use crate::kit::Theme;
@@ -418,7 +421,7 @@ impl Words {
         });
         let of = here().filter(|_| own).map(|s| {
             let laid = seen.as_ref().map(|s| s.0.clone());
-            let n = s.add(Piece { at: (Part::Passing, 0), text: self.text.clone(), lead: self.lead.clone(), apart: self.apart, beside: self.beside, close: self.close, tail: self.tail.clone(), kind: self.kind, laid, bounds });
+            let n = s.add(Piece { at: (Part::Passing, 0), text: self.text.clone(), lead: self.lead.clone(), apart: self.apart, beside: self.beside, close: self.close, tail: self.tail.clone(), kind: self.kind, links: self.links.clone(), laid, bounds });
             (s, n)
         });
         let mouse = window.mouse_position();
@@ -552,6 +555,7 @@ struct Piece {
     lead: SharedString,
     apart: bool,
     kind: Kind,
+    links: Vec<(Range<usize>, To)>,
     /// None out of view.
     laid: Option<Rc<Laid>>,
     bounds: Bounds<Pixels>,
@@ -571,6 +575,10 @@ struct Drag {
     clicks: usize,
     down: Point<Pixels>,
     moved: bool,
+    /// It went down on what is marked, here. That stays until the mouse pulls, which marks anew.
+    keeps: Option<(Spot, Range<usize>)>,
+    /// Then a click opens the menu, but not the click that closed it.
+    asks: bool,
 }
 
 /// Whoever is over this block has its own buttons there, and gets none for the message.
@@ -601,6 +609,9 @@ struct State {
     /// What was written in the message under the mouse, as it came.
     written: Option<(Part, String)>,
     button: Option<Bounds<Pixels>>,
+    menu: Option<Menu>,
+    /// The button that is down now closed it.
+    closed: bool,
 }
 
 #[derive(Clone, Default)]
@@ -701,10 +712,7 @@ impl State {
         if self.blocks.iter().any(|b| b.contains(&p)) {
             return None;
         }
-        let i = self.parts.partition_point(|x| x.1.bottom() <= p.y);
-        let (part, _) = self.parts.get(i).filter(|x| x.1.top() <= p.y)?;
-        let bubble = || self.pieces.iter().skip(self.pieces.partition_point(|x| x.bounds.bottom() <= p.y)).find(|x| x.at.0 == *part).is_some_and(|x| x.kind == Kind::Bubble);
-        (matches!(part, Part::Text(_)) || bubble()).then_some(*part)
+        self.message_at(p)
     }
 
     /// What the small button copies, and where its text is.
@@ -741,10 +749,10 @@ impl Select {
     }
 
     /// What the small button copies of a message: all of it, as it was written. For each frame, and
-    /// kept only of the message under the mouse.
+    /// kept only of the message under the mouse or of the menu.
     pub fn written(&self, part: Part, text: &str) {
         let mut s = self.0.borrow_mut();
-        if s.over == Some(part) {
+        if s.over == Some(part) || s.menu.as_ref().is_some_and(|m| m.wants(part)) {
             s.written = Some((part, text.to_string()));
         }
     }
@@ -752,7 +760,7 @@ impl Select {
     /// Something else than a link is meant at this point.
     fn is_busy(&self, at: Point<Pixels>) -> bool {
         let s = self.0.borrow();
-        s.drag.as_ref().is_some_and(|d| d.moved) || s.button.is_some_and(|b| b.contains(&at))
+        s.drag.as_ref().is_some_and(|d| d.moved) || s.menu.is_some() || s.button.is_some_and(|b| b.contains(&at))
     }
 
     /// What `parts` lays out belongs to this thread.
@@ -804,6 +812,11 @@ impl Select {
         // The text can also move under the mouse.
         s.reach(point(mouse.x, inside(mouse.y, view.top(), view.bottom())));
         s.button = None;
+        if let Some(t) = s.theme.filter(|_| s.menu.is_some()) {
+            drop(s);
+            self.show_menu(t, window, cx);
+            return None;
+        }
         if s.drag.is_some() {
             return None;
         }
@@ -858,7 +871,7 @@ impl Select {
             let (me, area) = (self.clone(), area.clone());
             move |window: &Window| {
                 let mut s = me.0.borrow_mut();
-                let now = if area.is_hovered(window) && s.drag.is_none() { s.over(window.mouse_position()) } else { None };
+                let now = if area.is_hovered(window) && s.drag.is_none() && s.menu.is_none() { s.over(window.mouse_position()) } else { None };
                 let new = now != s.over;
                 if new {
                     (s.over, s.copied) = (now, false);
@@ -871,9 +884,26 @@ impl Select {
             window.on_next_frame(|window, _| window.refresh());
         }
         let me = self.clone();
-        window.on_mouse_event(move |e: &MouseDownEvent, phase, window, _| {
+        window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
             let mut s = me.0.borrow_mut();
-            if !phase.bubble() || e.button != MouseButton::Left || s.button.is_some_and(|b| b.contains(&e.position)) {
+            if phase.capture() {
+                s.closed = false; // the menu hears of it after this
+            }
+            if !phase.bubble() || s.menu.is_some() {
+                return;
+            }
+            if e.button == MouseButton::Right && area.is_hovered(window) {
+                if !s.is_marked(e.position) {
+                    (s.chosen, s.shown) = (None, None);
+                }
+                s.drag = None;
+                drop(s);
+                me.ask(e.position, window, cx);
+                window.focus(&focus);
+                window.refresh();
+                return;
+            }
+            if e.button != MouseButton::Left || s.button.is_some_and(|b| b.contains(&e.position)) {
                 return;
             }
             if !area.is_hovered(window) {
@@ -884,11 +914,14 @@ impl Select {
             }
             let clicks = (e.click_count.max(1) - 1) % 3 + 1;
             if let Some(at) = s.hit(e.position, clicks) {
+                let link = pressed(e.position).is_some_and(|to| to.opens());
+                let keeps = (e.click_count == 1 && !e.modifiers.shift && !link && s.is_marked(e.position)).then(|| at.clone());
                 match &mut s.chosen {
+                    _ if keeps.is_some() => {}
                     Some(c) if e.modifiers.shift => c.to = at,
                     c => *c = Some(Chosen { from: at.clone(), to: at }),
                 }
-                s.drag = Some(Drag { clicks, down: e.position, moved: false });
+                s.drag = Some(Drag { clicks, down: e.position, moved: false, keeps, asks: !s.closed });
             }
             window.focus(&focus);
             window.refresh();
@@ -904,6 +937,9 @@ impl Select {
                     let far = |d: &Drag| (e.position.x - d.down.x).abs() + (e.position.y - d.down.y).abs() > px(3.);
                     if let Some(d) = &mut s.drag {
                         d.moved |= far(d);
+                        if let Some(at) = d.keeps.take_if(|_| d.moved) {
+                            s.chosen = Some(Chosen { from: at.clone(), to: at });
+                        }
                     }
                 } else {
                     me.0.borrow_mut().drag = None;
@@ -918,11 +954,22 @@ impl Select {
             if phase.bubble() && e.button == MouseButton::Left && me.0.borrow().drag.is_some() {
                 let mut s = me.0.borrow_mut();
                 s.reach(point(e.position.x, inside(e.position.y, view.top(), view.bottom())));
-                s.drag = None;
+                let asks = s.drag.take().is_some_and(|d| d.keeps.is_some() && d.asks);
                 drop(s);
+                if asks {
+                    me.ask(e.position, window, cx);
+                }
                 if let Some(text) = me.text() {
                     offer(text, cx);
                 }
+                window.refresh();
+            }
+        });
+        // It belongs to the text at the mouse, which goes away then.
+        let me = self.clone();
+        window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, _| {
+            let mut s = me.0.borrow_mut();
+            if phase.bubble() && s.menu.take_if(|m| !m.contains(e.position)).is_some() {
                 window.refresh();
             }
         });

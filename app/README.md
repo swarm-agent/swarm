@@ -222,6 +222,8 @@ The settings have the [MCP servers](../docs/api.md#mcp-servers) of the chosen co
 - **Hebrew, Arabic** and what else is read from the right begins at the right, line by line, in answers, in what you write and in the box. The first letter of a line decides, but a name or two in English before it do not. Code and addresses stay from left to right, and so does a block of code.
   In such a line the arrow keys go to the side that they point to. The columns of a table are still in the order from left to right.
 - **Copy** at an answer comes under the mouse, but not over a block, which has its own. It gives the answer as it was written, with all its signs. What is selected with the mouse is copied as it is shown, a table with its lines, and a block without its frame and name.
+- **A click on selected text**, left or right, opens a small menu at the mouse with **Copy**, and the text stays selected. A right click elsewhere offers what is there: **Copy message**, **Copy code**,
+  **Copy link address**, or **Copy path** for a file, and **Select all**. It is the same in what you wrote and in a file. A click elsewhere, the wheel or any key closes it, and Escape does nothing else then. A left click on a link opens the link, also if it is selected.
 
 ## Long threads
 
@@ -858,6 +860,7 @@ environment for agents that work on Swarm has
 | `src/reading.rs` | where you are in the conversation: at the end it follows, further up the text stays in place |
 | `src/leads.rs` | where a click on text leads: a page, or a file of this PC |
 | `src/select.rs` | text that wraps, and in a thread can be selected with the mouse and copied |
+| `src/select/menu.rs` | the small menu at the mouse in such a text |
 | `src/bidi.rs` | a line with Hebrew or Arabic in it: where it wraps, and the order in which it is seen |
 | `src/voice.rs` | hearing and speaking with one Swarm after the other, without any window |
 | `src/sound.rs` | the microphone and the loudspeaker: `src/sound_linux.rs` with ALSA, `src/sound_other.rs` says that there is none |
