@@ -556,11 +556,12 @@ The companion [learns by itself](companion.md#what-it-learns-by-itself) from wha
 - `did` is how much there is of what they did. `GET /v1/learned/did` gives that, the newest first and at most 60, and in `more` how many fit too. `from` and `to` are milliseconds and can be left out: go on with the `at` of the last one plus 1 as `to`, and leave out those that you have, as several can be from the same moment.
   With `text`, those with any of the words, and those with most of them first; then no `to` leads to the rest.
 - `GET /v1/learned/kept` gives in the same way what the companion [keeps of its own work](companion.md#what-it-keeps-of-its-own-work), and `kept` is how much there is. It is no word of the person and not about them, so show it apart from `did`.
-  `thread` is the companion, and `message` the one in its conversation that it is from. `PATCH` and `DELETE` take these too.
+  `thread` is the companion, and `message` the one in its conversation that it is from. `PATCH` and `DELETE` take these too. A Swarm that does not give `kept` keeps none yet.
 - `at`, `thread` and `message` say when and where they last wrote what it was learned from. `computer` is the ID in `/v1/computers` and `name` what that one was called; both are missing for
   this one. Open the thread there, or say only the name if it is no longer in the list.
-- `PATCH` `{"text": "…"}` puts a line or something they did right and returns it, with `corrected`, the time. `DELETE` forgets it. After either, nothing that the person wrote before it is read for learning any more.
-- `PUT /v1/settings/learning` `false` turns it off, and `true` on again. Without the setting it is on. While it is off nothing is learned and the companion is not told any of it. It stays here until it is forgotten.
+- `PATCH` `{"text": "…"}` puts a line or something they did right and returns it, with `corrected`, the time. `DELETE` forgets it. Of `items` and `did`, `text` has at most 300 bytes, and of `kept` 500, or as many as the entry has now.
+  `DELETE` gives `{"kept": 3}`: so many entries of what the companion keeps of its own work went too, because they have one of the longer words of what was forgotten. For an entry of `kept` itself it is 0, and an older Swarm says nothing. After either, nothing that the person wrote before it is read for learning any more.
+- `PUT /v1/settings/learning` `false` turns it off, and `true` on again. Without the setting it is on. While it is off nothing is learned, the companion is not told any of it, and nothing goes into `kept` or is found there. It stays here until it is forgotten.
 - `PUT /v1/settings/unlearned:{id}` `true` keeps a thread out: what came from it is forgotten within seconds, and nothing in it is read. Set it on the computer of the thread, before the memory first runs if you can. `false` lets what is written from then on count again.
 - `behind` is there while old messages are still read, and says up to when they are. The picture changes only after that.
 - `held` says why nothing is learned now, for the person. `last` is when it last read something, and `failed` why it learned nothing then.

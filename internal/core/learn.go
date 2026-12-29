@@ -706,13 +706,17 @@ func (c *Core) lookIn(list []learnedItem, words string, from, to int64, may func
 
 // CorrectLearned is the person putting an item right, and ForgetLearned taking one off, of the picture or of what they did.
 func (c *Core) CorrectLearned(ctx context.Context, id, text string) (out wire.LearnedItem, err error) {
-	if text, err = line("this", text, mostItem); err == nil && text == "" {
+	most, own := mostItem, c.learning().Own
+	if i := slices.IndexFunc(own, func(i learnedItem) bool { return i.ID == id }); i >= 0 {
+		most = max(mostKept, len(own[i].Text)) // one that was cut says so, and is a little longer
+	}
+	if text, err = line("this", text, most); err == nil && text == "" {
 		err = refuse("say what is right, or forget it")
 	}
 	if err = errors.Join(err, noSecret(text)); err != nil {
 		return out, err
 	}
-	err = c.changeLearned(ctx, id, false, func(list []learnedItem, i int, now int64) []learnedItem {
+	_, err = c.changeLearned(ctx, id, false, func(list []learnedItem, i int, now int64) []learnedItem {
 		list[i].Text, list[i].Corrected = text, now
 		out = list[i].LearnedItem
 		return list
@@ -720,22 +724,25 @@ func (c *Core) CorrectLearned(ctx context.Context, id, text string) (out wire.Le
 	return out, err
 }
 
-func (c *Core) ForgetLearned(ctx context.Context, id string) error {
-	return c.changeLearned(ctx, id, true, func(list []learnedItem, i int, _ int64) []learnedItem { return slices.Delete(list, i, i+1) })
+func (c *Core) ForgetLearned(ctx context.Context, id string) (out wire.Forgotten, err error) {
+	out.Kept, err = c.changeLearned(ctx, id, true, func(list []learnedItem, i int, _ int64) []learnedItem { return slices.Delete(list, i, i+1) })
+	return out, err
 }
 
-func (c *Core) changeLearned(ctx context.Context, id string, forget bool, do func(list []learnedItem, i int, now int64) []learnedItem) error {
-	return c.write(ctx, nil, func(t *Tx) error {
+// changeLearned also says how many entries of what the companion keeps of its own work went with one that is forgotten.
+func (c *Core) changeLearned(ctx context.Context, id string, forget bool, do func(list []learnedItem, i int, now int64) []learnedItem) (went int, err error) {
+	err = c.write(ctx, nil, func(t *Tx) error {
 		l, err := t.learning()
 		if err != nil {
 			return err
 		}
-		found := false
+		found, had := false, len(l.Own)
 		for _, p := range l.parts() {
 			if i := slices.IndexFunc(*p, func(i learnedItem) bool { return i.ID == id }); i >= 0 {
 				if forget && p != &l.Own { // what they do not want known must not stay there in the words of the companion
 					about := (*p)[i].Text
 					l.Own = slices.DeleteFunc(l.Own, func(o learnedItem) bool { return o.speaksOf(about) })
+					went = had - len(l.Own)
 				}
 				*p, found = do(*p, i, t.now), true
 			}
@@ -746,6 +753,7 @@ func (c *Core) changeLearned(ctx context.Context, id string, forget bool, do fun
 		l.acted(t.now)
 		return t.saveLearning(l)
 	})
+	return went, err
 }
 
 // forgets has the provider of the companion begin a new conversation, if the one that it keeps can have what the person corrected

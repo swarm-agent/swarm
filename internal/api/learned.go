@@ -42,7 +42,7 @@ func learned(c *core.Core, all func(pattern string, f func(r *http.Request) (any
 		return c.CorrectLearned(r.Context(), r.PathValue("id"), in.Text)
 	})
 	all("DELETE /v1/learned/{id}", func(r *http.Request) (any, error) {
-		return struct{}{}, c.ForgetLearned(r.Context(), r.PathValue("id"))
+		return c.ForgetLearned(r.Context(), r.PathValue("id"))
 	})
 }
 

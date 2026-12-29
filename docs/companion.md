@@ -94,7 +94,7 @@ by itself when something seems to be missing, before it asks you or says that it
 - **Forgotten stays forgotten.** When you have something forgotten in the settings, entries that have one of its longer words leave this memory too, rather too many than too few. Nothing that was said before that, or before you put something right, goes into it any more. An entry that says the
   same in quite other words is not found. What was said stays in the conversation and its notes, as before.
 - **Off** is the same switch as for learning: then nothing is kept and nothing is found. A thread that is kept out takes the entries with it that name its ID.
-- **Seeing it.** `GET /v1/learned/kept` gives it, and an entry can be put right or forgotten like one of the diary. The app has no page for it yet.
+- **Seeing it.** `GET /v1/learned/kept` gives it, and an entry can be put right or forgotten like one of the diary. In the settings of the app it is under **The companion's notes on its work**, below **What you did**. When you have something else forgotten there, the app says how many of these entries went too.
 
 ## Its name
 

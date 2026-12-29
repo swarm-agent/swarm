@@ -49,6 +49,11 @@ type LearnedChange struct {
 	Text string `json:"text"`
 }
 
+// Forgotten is what else went when the person had an item forgotten.
+type Forgotten struct {
+	Kept int `json:"kept"` // so many entries of what the companion keeps of its own work, as they share a word with it
+}
+
 // SaidAsked is the companion that works for this Swarm asking what the person wrote here, to learn from it.
 type SaidAsked struct {
 	By     string `json:"by"`

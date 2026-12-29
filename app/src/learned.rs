@@ -1,11 +1,11 @@
-//! What the companion learned about the person by itself, the picture of them now and the diary of what they did: getting it
-//! from Swarm, putting an entry right, having one forgotten, and turning it off. See "What it learned" in docs/api.md. The page of it is home/learned.rs.
+//! What the companion learned about the person by itself, the picture of them now the diary of what they did,
+//! and what it keeps of its own work: getting it from Swarm, putting an entry right, having one forgotten, and turning it off. See "What it learned" in docs/api.md. The page of it is home/learned.rs.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use gpui::{Context, Task};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::state::Swarm;
 use crate::swarm::{Api, SILENT};
@@ -18,6 +18,8 @@ pub struct Learned {
     pub items: Vec<Item>,
     /// How much there is of what they did. None from a Swarm that keeps no diary yet.
     pub did: Option<usize>,
+    /// How much there is of what the companion keeps of its own work. None from a Swarm that does not say it yet.
+    pub kept: Option<usize>,
     /// Up to when their old messages are read, while there are more.
     pub behind: i64,
     /// Why nothing is learned now.
@@ -44,7 +46,26 @@ pub struct Item {
     pub corrected: i64,
 }
 
-/// Some of what they did.
+/// Where an entry is.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Part {
+    /// The picture of the person now.
+    #[default]
+    Now,
+    /// The diary of what they did.
+    Did,
+    /// What the companion keeps of its own work. It is no word of the person and not about them.
+    Kept,
+}
+
+/// What else went with an entry that was forgotten. An older Swarm does not say it.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Forgotten {
+    kept: usize,
+}
+
+/// Some of what they did, or of what the companion keeps.
 #[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Did {
@@ -54,10 +75,10 @@ pub struct Did {
     pub more: usize,
 }
 
-/// So many entries of the diary are shown at first.
+/// So many entries of a diary are shown at first.
 const FEW: usize = 10;
 
-/// The diary while it is open.
+/// The diary, or what the companion keeps, while it is open.
 pub struct Diary {
     /// What is looked for in it. Empty for all.
     pub words: String,
@@ -65,6 +86,8 @@ pub struct Diary {
     pub most: usize,
     /// None until Swarm has answered.
     pub known: Option<Result<Did, String>>,
+    /// Which time this answer is from, see `Learning::leafed`.
+    from: u64,
 }
 
 /// What the app knows of it on one computer.
@@ -74,16 +97,18 @@ pub struct Learning {
     pub known: Option<Result<Option<Learned>, String>>,
     /// How often it was asked, and which time this answer is from.
     asked: (u64, u64),
-    /// None while it is closed.
-    pub diary: Option<Diary>,
-    /// As `asked`, for the diary.
-    leafed: (u64, u64),
+    /// Those that are open.
+    pub diaries: HashMap<Part, Diary>,
+    /// How often one of them was asked for.
+    leafed: u64,
     /// Its page is in sight.
     pub shown: bool,
     /// Why an entry could not be forgotten, or it could not be turned on or off.
     pub problem: String,
-    /// That was an entry of the diary.
-    pub problem_did: bool,
+    /// So many entries of what the companion keeps went with the last one that was forgotten.
+    pub went: usize,
+    /// Where that was, or the problem.
+    pub changed: Part,
     /// Why the last correction was not taken. Empty if it was.
     pub refused: String,
     /// The threads that were looked for, because they are named on the page.
@@ -99,18 +124,16 @@ impl Learning {
         self.known.as_mut()?.as_mut().ok()?.as_mut()
     }
 
-    /// The entry in the picture or in the diary.
-    fn drop_item(&mut self, id: &str) {
-        if let Some(l) = self.change() {
-            l.items.retain(|i| i.id != id);
-        }
-        if let Some(d) = self.did() {
-            d.did.retain(|i| i.id != id);
-        }
+    /// The entries that are loaded, of all parts.
+    fn lists(&mut self) -> impl Iterator<Item = &mut Vec<Item>> {
+        let now = self.known.iter_mut().flatten().flatten().map(|l| &mut l.items);
+        now.chain(self.diaries.values_mut().filter_map(|d| Some(&mut d.known.as_mut()?.as_mut().ok()?.did)))
     }
 
-    fn did(&mut self) -> Option<&mut Did> {
-        self.diary.as_mut()?.known.as_mut()?.as_mut().ok()
+    /// What was said about the last change is over.
+    pub fn quiet(&mut self) {
+        self.problem.clear();
+        self.went = 0;
     }
 
     pub fn is_too_old(&self) -> bool {
@@ -119,7 +142,7 @@ impl Learning {
 
     /// The way to Swarm was lost and is there again, and it can be a newer one.
     pub fn again(&mut self) {
-        self.problem.clear();
+        self.quiet();
         self.sought.clear();
     }
 }
@@ -133,12 +156,13 @@ impl Api {
         }
     }
 
-    /// What they did, at least so many if there are. Swarm gives some at a time.
-    fn did(&self, words: &str, most: usize) -> Result<Did, String> {
+    /// What they did or what the companion keeps, at least so many if there are. Swarm gives some at a time.
+    fn did(&self, part: Part, words: &str, most: usize) -> Result<Did, String> {
         let text: String = words.bytes().map(|b| format!("%{b:02X}")).collect();
+        let at = if part == Part::Kept { "kept" } else { "did" };
         let (mut all, mut to) = (Did::default(), 0);
         loop {
-            let got: Did = self.call("GET", &format!("/learned/did?text={text}&to={to}"), None)?;
+            let got: Did = self.call("GET", &format!("/learned/{at}?text={text}&to={to}"), None)?;
             let had = all.did.len();
             for x in got.did {
                 if all.did.iter().all(|o| o.id != x.id) {
@@ -171,36 +195,40 @@ impl Swarm {
     /// Something in it can be different.
     pub fn learned_changed(&mut self, cx: &mut Context<Self>) {
         self.look_at_learned(cx).detach();
-        self.look_at_did(cx);
+        for part in [Part::Did, Part::Kept] {
+            self.look_at_did(part, cx);
+        }
     }
 
-    pub fn open_diary(&mut self, open: bool, cx: &mut Context<Self>) {
-        self.learning.diary = open.then(|| Diary { words: String::new(), most: FEW, known: None });
-        self.look_at_did(cx);
+    pub fn open_diary(&mut self, part: Part, open: bool, cx: &mut Context<Self>) {
+        self.learning.diaries.remove(&part);
+        if open {
+            self.learning.diaries.insert(part, Diary { words: String::new(), most: FEW, known: None, from: self.learning.leafed });
+        }
+        self.look_at_did(part, cx);
         cx.notify();
     }
 
-    pub fn find_did(&mut self, words: &str, cx: &mut Context<Self>) {
-        let Some(d) = self.learning.diary.as_mut().filter(|d| d.words != words) else { return };
+    pub fn find_did(&mut self, part: Part, words: &str, cx: &mut Context<Self>) {
+        let Some(d) = self.learning.diaries.get_mut(&part).filter(|d| d.words != words) else { return };
         (d.words, d.most) = (words.to_string(), FEW);
-        self.look_at_did(cx);
+        self.look_at_did(part, cx);
     }
 
-    pub fn more_did(&mut self, cx: &mut Context<Self>) {
-        self.learning.diary.iter_mut().for_each(|d| d.most *= 2);
-        self.look_at_did(cx);
+    pub fn more_did(&mut self, part: Part, cx: &mut Context<Self>) {
+        self.learning.diaries.entry(part).and_modify(|d| d.most *= 2);
+        self.look_at_did(part, cx);
         cx.notify();
     }
 
-    fn look_at_did(&mut self, cx: &mut Context<Self>) {
-        let Some(d) = &self.learning.diary else { return };
+    fn look_at_did(&mut self, part: Part, cx: &mut Context<Self>) {
+        let Some(d) = self.learning.diaries.get(&part) else { return };
         let (words, most) = (d.words.clone(), d.most);
-        self.learning.leafed.0 += 1;
-        let n = self.learning.leafed.0;
-        self.asked(cx, move |api| api.did(&words, most), move |s, got, _| {
-            if n > s.learning.leafed.1 {
-                s.learning.leafed.1 = n;
-                s.learning.diary.iter_mut().for_each(|d| d.known = Some(got.clone()));
+        self.learning.leafed += 1;
+        let n = self.learning.leafed;
+        self.asked(cx, move |api| api.did(part, &words, most), move |s, got, _| {
+            if let Some(d) = s.learning.diaries.get_mut(&part).filter(|d| n > d.from) {
+                (d.from, d.known) = (n, Some(got));
             }
         })
         .detach();
@@ -214,9 +242,7 @@ impl Swarm {
             match got {
                 Ok(now) => {
                     s.learning.refused.clear();
-                    if let Some(old) = s.learning.change().and_then(|l| l.items.iter_mut().find(|i| i.id == now.id)) {
-                        *old = now;
-                    } else if let Some(old) = s.learning.did().and_then(|d| d.did.iter_mut().find(|i| i.id == now.id)) {
+                    if let Some(old) = s.learning.lists().flatten().find(|i| i.id == now.id) {
                         *old = now;
                     }
                 }
@@ -226,14 +252,17 @@ impl Swarm {
         })
     }
 
-    /// `did` is an entry of the diary.
-    pub fn forget_learned(&mut self, id: &str, did: bool, cx: &mut Context<Self>) {
-        self.learning.problem.clear();
-        self.learning.problem_did = did;
+    /// `part` is where the entry is.
+    pub fn forget_learned(&mut self, id: &str, part: Part, cx: &mut Context<Self>) {
+        self.learning.quiet();
+        self.learning.changed = part;
         let (id, path) = (id.to_string(), format!("/learned/{id}"));
-        self.asked(cx, move |api| api.call::<Value>("DELETE", &path, None), move |s, got, cx| {
+        self.asked(cx, move |api| api.call::<Forgotten>("DELETE", &path, None), move |s, got, cx| {
             match got {
-                Ok(_) => s.learning.drop_item(&id),
+                Ok(also) => {
+                    s.learning.went = also.kept;
+                    s.learning.lists().for_each(|l| l.retain(|i| i.id != id));
+                }
                 Err(why) => s.learning.problem = why,
             }
             s.learned_changed(cx);
@@ -243,8 +272,8 @@ impl Swarm {
 
     /// Shown at once.
     pub fn set_learning(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.learning.problem.clear();
-        self.learning.problem_did = false;
+        self.learning.quiet();
+        self.learning.changed = Part::Now;
         if let Some(l) = self.learning.change() {
             l.on = on;
             l.held.clear(); // why it is held back then comes with the answer

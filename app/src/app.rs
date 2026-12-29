@@ -377,7 +377,7 @@ impl App {
             on.update(cx, |s, cx| {
                 s.show_archive(page == Page::Archive, cx);
                 s.learning.shown = page == Page::Settings;
-                s.learning.diary = None;
+                s.learning.diaries.clear();
                 s.show_files(page == Page::Files, cx);
             });
         }
@@ -387,7 +387,7 @@ impl App {
         if page == Page::Settings {
             self.swarm.update(cx, |s, cx| s.look_at_providers(cx)).detach();
             self.companion_on(cx).clone().update(cx, |s, cx| {
-                s.learning.problem.clear();
+                s.learning.quiet();
                 s.look_at_learned(cx).detach();
             });
         }

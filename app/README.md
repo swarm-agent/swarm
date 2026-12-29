@@ -71,6 +71,8 @@ Copy gives its text to share, and Paste puts on one that you got. The last ten a
 **What it learned by itself** is in the settings right under "Companion": what Swarm [concluded about you](../docs/companion.md#what-it-learns-by-itself) from what you wrote, what matters most first, each with when, on which computer and in which thread you wrote it. A click on the thread opens it.
 **Correct** makes one a field, where Enter saves. If Swarm refuses the text, it says why and what you typed stays, also if something is learned meanwhile or you open another page. **Forget** takes one off for good. On and Off are above them, with what it has cost and why nothing is learned now, if so. While your old messages are still being read, it says up to when they are, and that a correction ends that.
 **What you did** below them opens the diary: the newest first with dates, ten at first and twice as many with each click on **Show older ones**. The field above it finds entries by words, those with most of them first. Correct and Forget are as in the picture. It is closed each time you open the settings.
+**The companion's notes on its work** below that opens in the same way what the companion [keeps of its own work](../docs/companion.md#what-it-keeps-of-its-own-work): what was decided, done, found, recommended and left open. Each says "noted by the companion", as you did not write it.
+If you forget something in the picture or the diary, notes that share one of its longer words go too, and the page says there how many. Off is also for these notes, which stands under the switch. With an older Swarm that does not keep them, this part is not there.
 It is about the one companion that works, whatever computer you choose below. What you asked to remember is another part, "What Swarm knows about you", and is of each computer: if another one is chosen, the page says which one to choose there.
 
 **Goals** are what you want to get done. The open ones stand above the conversation of the companion: where each stands, what waits for you, and its threads, which a click opens.
@@ -877,7 +879,7 @@ environment for agents that work on Swarm has
 | `src/home/list.rs` | the list of threads: automations, pinned ones, the others, hiding the old ones, and the archive |
 | `src/home/summary.rs` | with only the companion: the summary in place of the threads |
 | `src/home/goals.rs` | the goals of all computers above the conversation of the companion, and the form for one |
-| `src/learned.rs`, `src/home/learned.rs` | what the companion learned by itself, the picture and the diary: getting and changing it, and its part of the settings |
+| `src/learned.rs`, `src/home/learned.rs` | what the companion learned by itself, the picture, the diary and the notes on its own work: getting and changing it, and its part of the settings |
 | `src/home/voice.rs` | who hears and who speaks, in the settings |
 | `src/beside.rs`, `src/home/beside.rs` | the files of the open chat, and the one that is shown beside it |
 | `src/document.rs`, `src/picture.rs` | what a text or a picture from a file looks like |

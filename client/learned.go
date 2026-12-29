@@ -33,8 +33,9 @@ func (c *Client) CorrectLearned(ctx context.Context, id, text string) (i wire.Le
 	return
 }
 
-func (c *Client) ForgetLearned(ctx context.Context, id string) error {
-	return c.call(ctx, "DELETE", "/learned/"+url.PathEscape(id), nil, nil)
+func (c *Client) ForgetLearned(ctx context.Context, id string) (f wire.Forgotten, err error) {
+	err = c.call(ctx, "DELETE", "/learned/"+url.PathEscape(id), nil, &f)
+	return
 }
 
 func (a Afar) Said(ctx context.Context, in wire.SaidAsked) (s wire.Said, err error) {
