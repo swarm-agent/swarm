@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"swarm/internal/provider"
 	"swarm/wire"
@@ -23,7 +22,8 @@ import (
 //   - Nobody waits for it. A turn that begins meanwhile has the conversation as it was, and the shorter one counts from the next on.
 //   - That memory is of the companion's own work. It is apart from what it learned about the person, which is never made from it.
 //   - It is no word of the person. Tools refuse to pass it on as one, see Borrowed.
-//   - Nothing from before the person last corrected or forgot something goes into it, and what speaks of a thing that they forgot leaves it.
+//   - Nothing from before the person last corrected or forgot something goes into it, and what is about a thing that they forgot leaves it.
+//   - It is kept right as new things come, see tidy.go.
 //   - In a turn that the person did not begin it has only what was kept while nothing of another computer was in it.
 
 const (
@@ -309,19 +309,9 @@ func entries(memory, session, from string, part []told) (list []learnedItem) {
 		if err != nil || i < 0 || text == "" || noSecret(text) != nil {
 			continue
 		}
-		list = append(list, learnedItem{wire.LearnedItem{ID: newID("l"), Text: middle(text, mostKept), At: part[i].at, Thread: session, Message: n}, []string{from}})
+		list = append(list, learnedItem{LearnedItem: wire.LearnedItem{ID: newID("l"), Text: middle(text, mostKept), At: part[i].at, Thread: session, Message: n}, From: []string{from}})
 	}
 	return
-}
-
-// speaksOf says whether this has one of the longer words of another text. It rather finds too much.
-func (i learnedItem) speaksOf(text string) bool {
-	in, words := plain(i.Text), strings.Fields(plain(text))
-	long := slices.DeleteFunc(slices.Clone(words), func(w string) bool { return utf8.RuneCountInString(w) < 5 })
-	if len(long) == 0 {
-		long = words
-	}
-	return slices.ContainsFunc(long, func(w string) bool { return strings.Contains(in, w) })
 }
 
 // Kept looks in what the companion keeps of its own work, as Did does in the diary. afar says that something of it can be about
@@ -333,7 +323,7 @@ func (c *Core) Kept(ctx context.Context, words string, from, to int64, told bool
 			return out, false, err
 		}
 	}
-	out = c.lookIn(c.learning().Own, words, from, to, func(i learnedItem) bool {
+	out = c.lookIn(c.learning().Own, words, from, to, told, func(i learnedItem) bool {
 		if theirs || news.From == "" && i.only("") {
 			afar = afar || !i.only("")
 			return true

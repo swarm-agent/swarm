@@ -57,7 +57,7 @@ The companion uses the tools of the [MCP servers](api.md#mcp-servers) on its own
 Swarm reads what you write and keeps two things about you, without you asking:
 
 - **A picture of now**, a few short lines, what matters most first. The companion is told it in each turn. A model writes it, and each time it weighs all of it against your new words: it changes, joins and removes lines.
-- **What you did**, a diary with dates, also of long ago. The companion looks things up in it with `look_back`, by words or by time, and finds what was said itself with `search_threads`. An entry stays until you have it forgotten.
+- **What you did**, a diary with dates, also of long ago. The companion looks things up in it with `look_back`, by words or by time, and finds what was said itself with `search_threads`. It [keeps itself right](#how-both-keep-themselves-right).
 
 You see the picture in the settings of the app, under "What the companion learned by itself", each line with when and where you wrote it. You can put it right, have it forgotten, or turn all of it off. Below it, **What you did** opens the diary, the newest first: you can look for words in it, and put right or forget each entry in the same way. Programs get both from the [API](api.md#what-it-learned).
 
@@ -77,7 +77,7 @@ You see the picture in the settings of the app, under "What the companion learne
   A provider that keeps the conversation itself begins with a new one. Your messages stay in their threads, and the companion can still read them there.
 - **Keys and passwords.** A message in which Swarm recognises one is not sent to the model at all, and a line with one is not kept. This finds the usual forms, not every secret.
 - **What holds it back:** your stop of the companion, paused automations, and a plan that is used up. What you wrote waits. After a failure it is tried again five minutes later.
-- **On which model.** The one for checks of commands: the setting `checks`, or else the one for tasks, on low effort and without tools. It gets the picture, the last lines of the diary, what is remembered, and your messages. Its cost is counted: `swarm usage --by result` has it as `learn`.
+- **On which model.** The one for checks of commands: the setting `checks`, or else the one for tasks, on low effort and without tools. It gets the picture, the lines of the diary that can have to do with your new words, what is remembered, and your messages. Its cost is counted: `swarm usage --by result` has it as `learn`.
 - **A server** with an older Swarm is left out until it is updated. If you turn learning off on a server, nothing that you write there is learned.
 
 ## What it keeps of its own work
@@ -91,10 +91,22 @@ by itself when something seems to be missing, before it asks you or says that it
   it may write it, as there it counts as its own words. The model is told to leave out what describes you, and permissions and keys. A line in which Swarm recognises a key is not kept.
 - **News, tools and other computers.** What they said is kept only as what they said; that is up to the model. If anything of another computer was in what was read, all entries made of it are only found in a turn that you began. News from another computer lets it
   see none of this memory.
-- **Forgotten stays forgotten.** When you have something forgotten in the settings, entries that have one of its longer words leave this memory too, rather too many than too few. Nothing that was said before that, or before you put something right, goes into it any more. An entry that says the
-  same in quite other words is not found. What was said stays in the conversation and its notes, as before.
+- **Forgotten stays forgotten.** When you have something forgotten in the settings, what is about the same leaves this memory [too](#how-both-keep-themselves-right). Nothing that was said before that, or before you put something right, goes into it any more.
+  What was said stays in the conversation and its notes, as before.
 - **Off** is the same switch as for learning: then nothing is kept and nothing is found. A thread that is kept out takes the entries with it that name its ID.
-- **Seeing it.** `GET /v1/learned/kept` gives it, and an entry can be put right or forgotten like one of the diary. In the settings of the app it is under **The companion's notes on its work**, below **What you did**. When you have something else forgotten there, the app says how many of these entries went too.
+- **Seeing it.** `GET /v1/learned/kept` gives it, and an entry can be put right or forgotten like one of the diary. In the settings of the app it is under **The companion's notes on its work**, below **What you did**. When you have something forgotten there, the app says how many of these entries went too.
+
+## How both keep themselves right
+
+A model does it for the diary and for what the companion keeps, and you have nothing to look at or to decide.
+
+- **What it does.** What newer things settle, change or contradict is written anew, entries that say the same become one, and trivia goes. What was decided and why, and what was really done, stays, however old. An entry made of several says what was before and when, and `look_back` finds it on all days from the first to the last.
+- **When.** The diary in the run that learns from your new words: it gets the last 20 lines and up to 20 older ones that share words with them. What the companion keeps, in a short run after something new came into it: up to 30 new entries and 30 older ones that share words with them. Both are on the model for [learning](#what-it-learns-by-itself), and cost and what holds them back are counted and shown there.
+  An entry that shares no word with anything new is not looked at again. So what still holds is not lost by judging it over and over, but something stale can stay when the newer entry says it in quite other words.
+- **What you put right** no run changes or takes out. Something newer stands beside it.
+- **Other computers.** If anything from another computer was among the entries of a run on what the companion keeps, all that this run writes counts as from there too. A line of the diary keeps the computers of all that it was made of.
+- **Having something forgotten.** A model gets it and all other entries, of the picture, the diary and what the companion keeps, and says which are about the same. They go in one step with it, also those that you put right, and what it is unsure of goes too. This also runs while learning is off.
+  If the model does not answer clearly within 40 seconds, what it did not judge goes by words: of what the companion keeps, all that has one of the longer words of it, and of the rest what has at least half of them. That is mostly too much.
 
 ## Its name
 

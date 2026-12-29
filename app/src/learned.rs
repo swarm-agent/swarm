@@ -62,7 +62,10 @@ pub enum Part {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Forgotten {
+    /// Notes of the companion on its work.
     kept: usize,
+    /// Lines of the picture and of the diary.
+    learned: usize,
 }
 
 /// Some of what they did, or of what the companion keeps.
@@ -105,8 +108,8 @@ pub struct Learning {
     pub shown: bool,
     /// Why an entry could not be forgotten, or it could not be turned on or off.
     pub problem: String,
-    /// So many entries of what the companion keeps went with the last one that was forgotten.
-    pub went: usize,
+    /// So many entries of what the companion keeps, and of the picture and the diary, went with the last one that was forgotten.
+    pub went: (usize, usize),
     /// Where that was, or the problem.
     pub changed: Part,
     /// Why the last correction was not taken. Empty if it was.
@@ -133,7 +136,7 @@ impl Learning {
     /// What was said about the last change is over.
     pub fn quiet(&mut self) {
         self.problem.clear();
-        self.went = 0;
+        self.went = (0, 0);
     }
 
     pub fn is_too_old(&self) -> bool {
@@ -260,7 +263,7 @@ impl Swarm {
         self.asked(cx, move |api| api.call::<Forgotten>("DELETE", &path, None), move |s, got, cx| {
             match got {
                 Ok(also) => {
-                    s.learning.went = also.kept;
+                    s.learning.went = (also.kept, also.learned);
                     s.learning.lists().for_each(|l| l.retain(|i| i.id != id));
                 }
                 Err(why) => s.learning.problem = why,

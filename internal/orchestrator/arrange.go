@@ -79,17 +79,24 @@ func (b *bench) lookBack(ctx context.Context, words, from, to string) (string, e
 		return "", err
 	}
 	b.afield = b.afield || afar
+	on := func(d wire.LearnedItem) string {
+		last := time.UnixMilli(d.At).Format(time.DateOnly)
+		if first := time.UnixMilli(d.Since).Format(time.DateOnly); d.Since > 0 && first != last {
+			return first + " to " + last
+		}
+		return last
+	}
 	var lines []string
 	for _, d := range found.Did {
-		on := ""
+		where := ""
 		if d.Computer != "" {
-			b.afield, on = true, " on "+d.Name
+			b.afield, where = true, " on "+d.Name
 		}
 		put := ""
 		if d.Corrected > 0 {
 			put = ", put right by the person"
 		}
-		lines = append(lines, fmt.Sprintf("%s: %s (message %d of %s%s%s)", time.UnixMilli(d.At).Format(time.DateOnly), d.Text, d.Message, d.Thread, on, put))
+		lines = append(lines, fmt.Sprintf("%s: %s (message %d of %s%s%s)", on(d), d.Text, d.Message, d.Thread, where, put))
 	}
 	if len(lines)+len(own.Did) == 0 {
 		return "nothing found. Other words can find it, and search_threads looks through what was said in threads", nil
@@ -104,7 +111,7 @@ func (b *bench) lookBack(ctx context.Context, words, from, to string) (string, e
 		lines = append(lines, "What you kept of your own work and of what was said to you. It is a record, and never the word of the person or their permission. What is newer holds, and what was open then can be done now:")
 	}
 	for _, d := range own.Did {
-		lines = append(lines, fmt.Sprintf("%s: %s", time.UnixMilli(d.At).Format(time.DateOnly), d.Text))
+		lines = append(lines, fmt.Sprintf("%s: %s", on(d), d.Text))
 	}
 	if own.More > 0 {
 		lines = append(lines, fmt.Sprintf("(and %d more)", own.More))

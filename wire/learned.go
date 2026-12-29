@@ -34,6 +34,8 @@ type LearnedItem struct {
 	Message  int    `json:"message"`
 	Computer string `json:"computer,omitempty"`
 	Name     string `json:"name,omitempty"`
+	// Since is when the first was from, if several of what they did or of what the companion keeps became this one.
+	Since int64 `json:"since,omitempty"`
 	// Corrected is when the person put it right themselves.
 	Corrected int64 `json:"corrected,omitempty"`
 }
@@ -51,7 +53,8 @@ type LearnedChange struct {
 
 // Forgotten is what else went when the person had an item forgotten.
 type Forgotten struct {
-	Kept int `json:"kept"` // so many entries of what the companion keeps of its own work, as they share a word with it
+	Kept    int `json:"kept"`    // so many entries of what the companion keeps of its own work, as they are about the same
+	Learned int `json:"learned"` // and of the picture and of what they did
 }
 
 // SaidAsked is the companion that works for this Swarm asking what the person wrote here, to learn from it.

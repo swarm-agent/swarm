@@ -66,13 +66,17 @@ fn when(at: i64) -> String {
     if clock(at).0[..4] == clock(crate::state::now()).0[..4] { since(at) } else { date(at) }
 }
 
-/// How many notes of the companion went with the last entry that was forgotten in this part, or why that failed.
+/// What went with the last entry that was forgotten in this part, or why that failed.
 fn changed(t: &Theme, l: &Learning, part: Part) -> Option<Div> {
-    let went = || format!("{} of the companion on its work went too, for sharing a word with what you had forgotten.", count(l.went, "note"));
+    let went = || match l.went {
+        (kept, 0) => format!("{} of the companion on its work", count(kept, "note")),
+        (0, learned) => format!("{} of what it learned about you", count(learned, "other line")),
+        (kept, learned) => format!("{} of the companion on its work and {} of what it learned about you", count(kept, "note"), count(learned, "other line")),
+    };
     match () {
         _ if l.changed != part => None,
         _ if !l.problem.is_empty() => Some(small(t, l.problem.clone()).text_color(t.err)),
-        _ if l.went > 0 => Some(small(t, went())),
+        _ if l.went != (0, 0) => Some(small(t, format!("{} went too, to have it really forgotten.", went()))),
         _ => None,
     }
 }
@@ -164,7 +168,7 @@ impl App {
         let open = chip(&t, id, if diary.is_some() { hide.to_string() } else { format!("{name} ({n})") }).on_click(cx.listener(move |a, _, window, cx| a.turn_diary(&to, part, window, cx)));
         let about = match n {
             0 if kept => "The companion\u{2019}s notes on its work come here, with dates. Nothing yet.".to_string(),
-            _ if kept => "What was decided, done, found, recommended and left open, as the companion noted it by itself. You did not say or write this. If you forget something above, notes that share one of its longer words go too.".to_string(),
+            _ if kept => "What was decided, done, found, recommended and left open, as the companion noted it by itself. You did not say or write this. It keeps them right itself. If you have something forgotten, all that is about the same goes too.".to_string(),
             0 => "What you did comes here, with dates. Nothing yet.".to_string(),
             _ => format!("A diary with dates, in which {} looks things up.", s.world().companion_called()),
         };

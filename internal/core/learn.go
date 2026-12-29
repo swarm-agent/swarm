@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"swarm/internal/permit"
 	"swarm/internal/provider"
 	"swarm/wire"
 )
@@ -84,6 +83,8 @@ type learning struct {
 type learnedItem struct {
 	wire.LearnedItem
 	From []string `json:"from"` // what it is from: computers by their IDs in the list, empty for this one, each with / and a thread
+	// Weighed is when a model last judged whether it is still right, see tidy.go. The picture is weighed as a whole each time.
+	Weighed int64 `json:"weighed,omitempty"`
 }
 
 // parts are all that hold items.
@@ -264,31 +265,22 @@ func (c *Core) learnOnce(ctx context.Context) (done bool, err error) {
 		return false, err
 	}
 	r, behind, err := c.newWords(ctx, l)
-	if err != nil || r == nil {
+	if err != nil {
 		return false, err
+	}
+	if r == nil {
+		return c.tidy(ctx, a, l)
 	}
 	notes, err := c.Remembered(ctx)
 	if err != nil {
 		return false, err
 	}
-	in, over := context.WithTimeoutCause(ctx, runTime, &provider.Error{Kind: provider.Busy, Text: "the model took too long"})
-	defer over()
-	asked := permit.Asked{Model: a.Model, Started: time.Now()}
-	var out noted
-	chat, failed := c.providers.Open(in, provider.Setup{Model: a.Model, Effort: a.Effort, System: learnRules})
-	if failed == nil {
-		asked.Reply, failed = chat.Step(in, []provider.Message{{Role: provider.User, Text: l.asks(notes, r)}}, &out)
-		chat.Close()
-	}
+	r.diary = l.diaryFor(r)
 	var ls lesson
-	if failed == nil {
-		failed = ls.read(out.String())
-	}
+	asked, failed := c.askLight(ctx, a, runTime, learnRules, l.asks(notes, r), &ls)
 	err = c.write(context.WithoutCancel(ctx), nil, func(t *Tx) error { // Close waits for it
-		if asked.Reply.Usage != (provider.Usage{}) {
-			if err := t.countBeside(c.companion, c.place, wire.Learn, asked); err != nil {
-				return err
-			}
+		if err := c.learnCosts(t, asked); err != nil {
+			return err
 		}
 		if failed != nil && ctx.Err() != nil {
 			return nil // Swarm ends
@@ -298,7 +290,7 @@ func (c *Core) learnOnce(ctx context.Context) (done bool, err error) {
 			return err
 		}
 		if now.Last = t.now; failed != nil {
-			now.fails(failed, r, t.now)
+			now.fails(failed, t.now, func() { now.read(r) })
 			return t.saveLearning(now)
 		}
 		now.takes(ls, notes, r)
@@ -325,7 +317,8 @@ func (l *learning) read(r *reading) {
 	l.Read[r.Swarm], l.Swarms[r.computer] = max(l.Read[r.Swarm], r.Last), r.Swarm
 }
 
-func (l *learning) fails(why error, r *reading, now int64) {
+// fails notes why it did not work. skip leaves out what it was about, once too many answers were of no use.
+func (l *learning) fails(why error, now int64, skip func()) {
 	l.Failed, l.Until = middle(withoutSecrets(why.Error()), 400), now+againLearns.Milliseconds()
 	var e *provider.Error
 	if errors.As(why, &e) {
@@ -339,7 +332,7 @@ func (l *learning) fails(why error, r *reading, now int64) {
 	}
 	if l.Bad++; l.Bad >= mostBad {
 		l.Bad = 0
-		l.read(r)
+		skip()
 	}
 }
 
@@ -347,6 +340,7 @@ func (l *learning) fails(why error, r *reading, now int64) {
 type reading struct {
 	computer, name string
 	after          int64
+	diary          []learnedItem // that is weighed beside it
 	wire.Said
 }
 
@@ -500,7 +494,8 @@ const learnRules = `You are the memory of an AI that works for one person. They 
 - Do two lines say much the same? Make one of them. But one line says one thing.
 - A line that they corrected themselves holds until something that they wrote after that goes against it.
 
-"did" is a diary, for when they ask about it, also in years: what they began, made, finished, decided, changed or gave up, and what happened to them. One sentence for each, with the names that they would look for. Not each request or step on the way, and nothing that is in the diary already.
+"did" is a diary, for when they ask about it, also in years: what they began, made, finished, decided, changed or gave up, and what happened to them. One sentence for each, with the names that they would look for. Not each request or step on the way, and nothing that is in the diary already. You get the lines that can have to do with the new words, the oldest first, and keep them right:
+` + tidyRules + `
 
 For both
 - Only what they say of themselves, or what their own requests clearly show. Much of what they send is not about them: what they pasted (logs, code, mails, web pages, the words of an AI) and what other people think or want. A plan, a joke or a question is no fact. Do not guess, and claim no more than they said.
@@ -510,8 +505,9 @@ For both
 - What they asked to have remembered is known already, so do not repeat it. Only if they clearly say otherwise these days, make a line that says both: "Writes long texts are fine now, though they had it remembered that texts are to be short".
 
 Answer with JSON only:
-{"picture":[{"keep":2},{"was":[1,4],"text":"…","from":[3]},{"text":"…","from":[5,6]}],"did":[{"text":"…","from":[3]}]}
-"picture" is the whole of it in its new order: "keep" is the number of a line that stays as it is, "was" the numbers of the lines that a new one replaces. A line that you name nowhere is gone. "from" are the numbers of the messages that show it. If nothing in the picture changes, leave "picture" out. If they did nothing worth a line, leave "did" out.`
+{"picture":[{"keep":2},{"was":[1,4],"text":"…","from":[3]},{"text":"…","from":[5,6]}],"did":[{"text":"…","from":[3]},{"was":[2,7],"text":"…","from":[5]}],"gone":[4]}
+"picture" is the whole of it in its new order: "keep" is the number of a line that stays as it is, "was" the numbers of the lines that a new one replaces. A line that you name nowhere is gone. "from" are the numbers of the messages that show it. If nothing in the picture changes, leave "picture" out.
+"did" has only lines of the diary that are new or changed: "was" are the numbers of the diary lines that one replaces. "gone" are the numbers of the diary lines that go without a trace, such as one that another line says already. A line of the diary that you name nowhere stays. Leave out "did" and "gone" if there is nothing for them.`
 
 const learnDay = "Mon 2 Jan 2006 15:04"
 
@@ -538,8 +534,7 @@ func (l *learning) asks(notes []string, r *reading) string {
 		}
 		return line + ")"
 	})
-	did := l.Did[max(len(l.Did)-lastDid, 0):]
-	list("The last lines of the diary:", "(empty)", len(did), func(i int) string { return did[i].Text + " (" + onDay(did[i].At) + ")" })
+	list("Lines of the diary:", "(empty)", len(r.diary), func(i int) string { return r.diary[i].told() })
 	list("What they asked to have remembered:", "(nothing)", len(notes), func(i int) string { return notes[i] })
 	s.WriteString("\nWhat they wrote, the oldest first. Every line of it is marked. It can be old, and older than a line of the picture:\n")
 	threads := []string{}
@@ -556,20 +551,13 @@ func (l *learning) asks(notes []string, r *reading) string {
 type lesson struct {
 	Picture *[]lessonLine // nil: it stays
 	Did     []lessonLine
+	Gone    []int // of the diary
 }
 
 type lessonLine struct {
 	Keep      int
 	Was, From []int
 	Text      string
-}
-
-func (l *lesson) read(said string) error {
-	from, to := strings.Index(said, "{"), strings.LastIndex(said, "}")
-	if from < 0 || to < from || json.Unmarshal([]byte(said[from:to+1]), l) != nil {
-		return errors.New("the model gave no clear answer")
-	}
-	return nil
 }
 
 // takes puts a lesson into the draft and what they did. notes is what they asked to have remembered.
@@ -632,11 +620,44 @@ func (l *learning) takes(ls lesson, notes []string, r *reading) {
 		}
 		l.Draft = l.Draft[:min(len(l.Draft), mostItems)]
 	}
+	used := map[string]bool{}
+	take := func(ns []int) (list []learnedItem) {
+		for _, n := range ns {
+			// Not what they put right, and newer words than these are not undone by them.
+			if n < 1 || n > len(r.diary) || used[r.diary[n-1].ID] || r.diary[n-1].Corrected > 0 || r.diary[n-1].At > r.List[len(r.List)-1].At {
+				continue
+			}
+			list = append(list, r.diary[n-1])
+		}
+		return
+	}
+	drop := func(list []learnedItem) {
+		for _, i := range list {
+			used[i.ID] = true
+		}
+		l.Did = slices.DeleteFunc(l.Did, func(i learnedItem) bool { return used[i.ID] })
+	}
+	now := time.Now().UnixMilli()
 	for _, x := range ls.Did {
-		if i, ok := line(x, nil); ok && !slices.ContainsFunc(l.Did, func(o learnedItem) bool { return strings.EqualFold(o.Text, i.Text) }) {
+		was := take(x.Was)
+		i, ok := line(x, was)
+		if !ok {
+			continue
+		}
+		drop(was)
+		first := i.At
+		for _, o := range was {
+			first = min(first, o.first())
+		}
+		if i.Weighed, i.Since = now, 0; first < i.At {
+			i.Since = first
+		}
+		if !slices.ContainsFunc(l.Did, func(o learnedItem) bool { return strings.EqualFold(o.Text, i.Text) }) {
 			l.Did = append(l.Did, i)
 		}
 	}
+	drop(take(ls.Gone))
+	weighed(l.Did, r.diary, now)
 }
 
 // Learned is the picture, and how the learning goes, for the person.
@@ -678,21 +699,24 @@ func (c *Core) Did(ctx context.Context, words string, from, to int64, told bool)
 			return out, err
 		}
 	}
-	return c.lookIn(c.learning().Did, words, from, to, func(i learnedItem) bool { return theirs || i.only(news.From) }), nil
+	return c.lookIn(c.learning().Did, words, from, to, told, func(i learnedItem) bool { return theirs || i.only(news.From) }), nil
 }
 
-// lookIn finds the entries of a list for Did and Kept.
-func (c *Core) lookIn(list []learnedItem, words string, from, to int64, may func(learnedItem) bool) (out wire.Did) {
+// lookIn finds the entries of a list for Did and Kept. For the companion one that was joined of several is from all days between them.
+func (c *Core) lookIn(list []learnedItem, words string, from, to int64, told bool, may func(learnedItem) bool) (out wire.Did) {
 	look, fits, marks := strings.Fields(plain(words)), map[string]int{}, c.keptOut()
 	out.Did = []wire.LearnedItem{}
 	for _, i := range list {
-		text := plain(i.Text)
+		text, first := plain(i.Text), i.At
+		if told {
+			first = i.first()
+		}
 		for _, w := range look {
 			if strings.Contains(text, w) {
 				fits[i.ID]++
 			}
 		}
-		if i.At >= from && (to == 0 || i.At < to) && may(i) && (len(look) == 0 || fits[i.ID] > 0) && !i.outOf(marks) {
+		if i.At >= from && (to == 0 || first < to) && may(i) && (len(look) == 0 || fits[i.ID] > 0) && !i.outOf(marks) {
 			out.Did = append(out.Did, i.LearnedItem)
 		}
 	}
@@ -704,7 +728,7 @@ func (c *Core) lookIn(list []learnedItem, words string, from, to int64, may func
 	return out
 }
 
-// CorrectLearned is the person putting an item right, and ForgetLearned taking one off, of the picture or of what they did.
+// CorrectLearned is the person putting an entry right. ForgetLearned in tidy.go takes one off.
 func (c *Core) CorrectLearned(ctx context.Context, id, text string) (out wire.LearnedItem, err error) {
 	most, own := mostItem, c.learning().Own
 	if i := slices.IndexFunc(own, func(i learnedItem) bool { return i.ID == id }); i >= 0 {
@@ -716,35 +740,17 @@ func (c *Core) CorrectLearned(ctx context.Context, id, text string) (out wire.Le
 	if err = errors.Join(err, noSecret(text)); err != nil {
 		return out, err
 	}
-	_, err = c.changeLearned(ctx, id, false, func(list []learnedItem, i int, now int64) []learnedItem {
-		list[i].Text, list[i].Corrected = text, now
-		out = list[i].LearnedItem
-		return list
-	})
-	return out, err
-}
-
-func (c *Core) ForgetLearned(ctx context.Context, id string) (out wire.Forgotten, err error) {
-	out.Kept, err = c.changeLearned(ctx, id, true, func(list []learnedItem, i int, _ int64) []learnedItem { return slices.Delete(list, i, i+1) })
-	return out, err
-}
-
-// changeLearned also says how many entries of what the companion keeps of its own work went with one that is forgotten.
-func (c *Core) changeLearned(ctx context.Context, id string, forget bool, do func(list []learnedItem, i int, now int64) []learnedItem) (went int, err error) {
 	err = c.write(ctx, nil, func(t *Tx) error {
 		l, err := t.learning()
 		if err != nil {
 			return err
 		}
-		found, had := false, len(l.Own)
+		found := false
 		for _, p := range l.parts() {
 			if i := slices.IndexFunc(*p, func(i learnedItem) bool { return i.ID == id }); i >= 0 {
-				if forget && p != &l.Own { // what they do not want known must not stay there in the words of the companion
-					about := (*p)[i].Text
-					l.Own = slices.DeleteFunc(l.Own, func(o learnedItem) bool { return o.speaksOf(about) })
-					went = had - len(l.Own)
-				}
-				*p, found = do(*p, i, t.now), true
+				x := &(*p)[i]
+				x.Text, x.Corrected, x.Weighed = text, t.now, 0 // others are weighed against it again
+				out, found = x.LearnedItem, true
 			}
 		}
 		if !found {
@@ -753,7 +759,7 @@ func (c *Core) changeLearned(ctx context.Context, id string, forget bool, do fun
 		l.acted(t.now)
 		return t.saveLearning(l)
 	})
-	return went, err
+	return out, err
 }
 
 // forgets has the provider of the companion begin a new conversation, if the one that it keeps can have what the person corrected
