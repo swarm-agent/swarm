@@ -102,8 +102,12 @@ pub struct App {
     pub reader: Reader,
     /// What waits for the person, above the open list of threads.
     pub waits: ScrollHandle,
+    /// What scrolls below that at the left.
+    pub side: ScrollHandle,
     /// The old threads are in the list too.
     pub old_threads: bool,
+    /// All that was done today is at the left, and not only the last of it.
+    pub all_done: bool,
     /// The button that stops more than one was clicked once: which one.
     pub stopping: Option<String>,
     /// The first start is over.
@@ -147,7 +151,7 @@ impl App {
         let companion = Companion::new(theme, cx);
         // Whatever is different here can be different for it too.
         cx.observe_self(|a, cx| a.show_companion(cx)).detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), old_threads: false, stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), side: ScrollHandle::new(), old_threads: false, all_done: false, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
         let (ways, changes) = ways.unzip();

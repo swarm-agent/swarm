@@ -136,6 +136,10 @@ fn world(server: bool) -> World {
         auto(2, "Check the maps of Atlas", 4, 11, 24, "question", "The map of Norway has two sources now. Which one should count?"),
         auto(3, "Update packages with known holes", 2, 80, 168, "quiet", ""),
     ];
+    // Two run in a thread that is in the list above. The others had no run yet that made one.
+    for (id, chat) in [("a1", "t2"), ("a4", "t2")] {
+        w.automations.iter_mut().filter(|a| a.id == id).for_each(|a| a.chat = chat.into());
+    }
     // What is about a project of the server is there.
     w.automations.retain(|a| server == ["p0", "p4"].contains(&a.project.as_str()));
     let gb = 1024f64.powi(3);

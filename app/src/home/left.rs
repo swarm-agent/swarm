@@ -1,26 +1,32 @@
-//! The left side: the companion, New thread, one line that says how it stands, and below it what waits for the person. Then
-//! what works, or all threads (list.rs) once that line was clicked: see `list` in state.rs. What is only there at times,
-//! such as a computer that does not answer, has a line of its own as long as it is so.
+//! The left side: the companion, New thread, how it stands and what went on today, and below that what waits for the person.
+//! Then the automations, what works and what was done (today.rs), and all threads (list.rs) once "Active today" was clicked: see `list` in state.rs.
+//! At the lower edge are the pages. What is only there at times, such as a computer that does not answer, has a line of its
+//! own as long as it is so.
 
 use gpui::prelude::*;
-use gpui::{Context, Div, ElementId, Entity, FontWeight, SharedString, Stateful, Window, div, px};
+use gpui::{Context, Div, ElementId, Entity, FontWeight, SharedString, Stateful, Window, div, font, px};
 
 use super::Page;
+use super::list::part;
 use super::parts::{heading, sign};
 use super::sides::Side;
 use crate::app::App;
 use crate::computers::{Need, There, key};
 use crate::icons::icon;
 use crate::kit::*;
-use crate::soft::soft_ends;
+use crate::soft::{soft_ends, two_lines};
 use crate::state::Swarm;
+use crate::swarm::{Automation, Session};
 use crate::world::State;
 
-/// Every line at the left is so high.
+/// A line at the left is so high, if one line of text is enough.
 const LINE: f32 = 30.;
+/// The sign or small picture before its words, and what is between them.
+const MARK: f32 = 14.;
+const GAP: f32 = 8.;
 /// With more that wait than this, their number stands above them: they may not all be in sight.
 const FEW: usize = 3;
-/// So much of what waits is in sight above the open list. The half line says that it scrolls.
+/// So much of what waits is in sight above all else. The half line says that it scrolls.
 const WAITS: f32 = LINE * 4.5;
 
 /// Something that waits for the person.
@@ -40,42 +46,68 @@ fn named(mut names: Vec<SharedString>, first: String) -> Vec<SharedString> {
     names
 }
 
+const ALL_PAUSED: &str = "Automations paused";
+
 impl App {
     pub fn threads(&self, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let list = self.look().list;
         let threads = self.stand(cx);
-        let waits = self.waits(cx);
+        let waits = self.waits(&threads.works, cx);
         let n = waits.len();
-        // In numbers: what scrolls takes "full" for less.
         let of: Vec<String> = waits.iter().filter_map(|w| w.of.clone()).collect();
-        let waiting = col().w(px(self.width(Side::Threads) - 17.)).children(waits.into_iter().map(|w| w.line));
-        let scrolls = || div().id("side").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).pb(px(10.));
+        // In numbers: what scrolls takes "full" for less.
+        let wide = px(self.width(Side::Threads) - 17.);
+        let waiting = col().w(wide).children(waits.into_iter().map(|w| w.line));
+        let routines = self.routines(cx);
+        let above = n > 0 || !routines.is_empty();
+        let head = self.side_head(Side::Threads, row().justify_between().child(self.name()).child(self.companion_icon(cx)), cx);
+        let top = col().flex_none().px(px(8.)).child(self.new_thread_row(cx)).child(self.stand_line(threads.works.len(), threads.active, cx)).children(self.status(&threads, cx)).children(self.away_lines(cx).into_iter().map(|(_, line)| line));
+        let section = self.automation_lines(&routines, threads.works.len(), cx);
+        let working = self.working_now(&threads, &routines, !above, cx);
+        let above = above || working.is_some();
+        let done = self.done_today(&routines, !above, cx);
+        let above = above || done.is_some();
+        let threads = list.then(|| self.thread_list(threads, above, &of, cx));
         col()
             .size_full()
-            .child(self.side_head(Side::Threads, row().justify_between().child(self.name()).child(self.companion_icon(cx)), cx))
-            .child(
-                col().flex_none().px(px(8.)).child(self.new_thread_row(cx)).child(self.stand_line(threads.works.len(), threads.active, cx)).children(self.troubles(cx).into_iter().map(|(_, line)| line))
-                    .when(n > FEW, |d| d.child(heading(&t, format!("{n} wait for you")).text_size(px(12.)).text_color(t.accent).px(px(8.)).pt(px(6.)).pb(px(2.)))),
-            )
-            .map(|d| {
-                if !list {
-                    // One that waits itself has a line already.
-                    let works = threads.works.iter().filter(|(on, x)| !of.contains(&key(on, &x.id)));
-                    return d.child(scrolls().child(waiting).child(col().children(works.map(|(on, x)| self.thread_line(on, x, false, cx)))));
-                }
-                // The list scrolls below what waits, so that is always in sight.
-                d.when(n > 0, |d| d.child(div().relative().flex_none().child(div().id("waits").max_h(px(WAITS)).overflow_y_scroll().track_scroll(&self.waits).px(px(8.)).child(waiting)).child(soft_ends(t.panel, &self.waits))))
-                    .child(scrolls().child(self.thread_list(threads, n > 0, cx)))
-            })
+            .child(head)
+            .child(top.when(n > FEW, |d| d.child(heading(&t, format!("{n} wait for you")).text_size(px(12.)).text_color(t.accent).px(px(8.)).pt(px(6.)).pb(px(2.)))))
+            // All else scrolls below what waits, so that is always in sight.
+            .when(n > 0, |d| d.child(div().relative().flex_none().child(div().id("waits").max_h(px(WAITS)).overflow_y_scroll().track_scroll(&self.waits).px(px(8.)).child(waiting)).child(soft_ends(t.panel, &self.waits))))
+            .child(div().relative().flex().flex_col().flex_1().min_h_0().child(div().id("side").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.side).px(px(8.)).pb(px(10.)).child(col().w(wide).children(section).children(working).children(done).children(threads))).child(soft_ends(t.panel, &self.side)))
             .children(self.notice(true, cx))
             .child(self.pages(cx))
     }
 
-    /// One line: a sign or a small picture, and what it is.
+    /// One line: a sign or a small picture, and what it is. It is higher where the words need a second one.
     pub fn left_line(&self, id: impl Into<ElementId>, mark: impl IntoElement) -> Stateful<Div> {
         let t = self.theme;
-        row().id(id).group("left").relative().flex_none().h(px(LINE)).px(px(8.)).gap(px(8.)).rounded(t.round(7.)).cursor_pointer().hover(move |s| s.bg(t.hover)).child(row().flex_none().w(px(14.)).justify_center().child(mark))
+        div().flex().items_start().id(id).group("left").relative().flex_none().min_h(px(LINE)).px(px(8.)).py(px(5.)).gap(px(GAP)).rounded(t.round(7.)).cursor_pointer().hover(move |s| s.bg(t.hover)).child(row().flex_none().w(px(MARK)).h(px(20.)).justify_center().child(mark))
+    }
+
+    /// The words of such a line, in two lines at most. `beside` is what is at their right, with its gap.
+    pub fn words(&self, size: f32, text: &str, beside: f32, cx: &Context<Self>) -> Div {
+        let room = px(self.room() - beside);
+        two_lines(size, text, font(self.theme.font()), room, cx).flex_none().w(room)
+    }
+
+    /// The same with one small line below them that says how it stands. That one goes on below what is `beside`; `inside` is how
+    /// much further in the line stands.
+    pub fn words_and(&self, size: f32, text: &str, says: Option<String>, beside: f32, inside: f32, cx: &Context<Self>) -> Div {
+        let faint = self.theme.faint;
+        let below = says.map(|says| div().flex().w(px(self.room() - inside)).child(cut(12., says).text_color(faint)));
+        col().flex_none().w(px(self.room() - inside - beside)).child(self.words(size, text, inside + beside, cx)).children(below)
+    }
+
+    /// So wide such words can be.
+    fn room(&self) -> f32 {
+        self.width(Side::Threads) - 17. - 16. - MARK - GAP
+    }
+
+    /// So much room a few small words take at the end of a line.
+    pub fn takes(&self, text: &str, cx: &Context<Self>) -> f32 {
+        f32::from(wide(&self.theme, 12., text, cx)) + GAP
     }
 
     /// What is at the end of such a line only while the mouse is on it. It covers the end of the text.
@@ -117,40 +149,84 @@ impl App {
             .on_click(cx.listener(|a, _, _, cx| a.set_look(|l| l.list = !l.list, cx)))
     }
 
-    /// What keeps things from going on, in words, and the line of it: computers that do not answer, and paused automations.
-    fn troubles(&self, cx: &Context<Self>) -> Vec<(SharedString, Stateful<Div>)> {
+    /// The automations, each in one line that leads to its thread. None if there are none.
+    fn automation_lines(&self, list: &There<&Automation>, works: usize, cx: &Context<Self>) -> Option<Div> {
         let t = self.theme;
-        let mut list: Vec<(SharedString, _)> = vec![];
-        for on in self.all.lost(cx) {
+        let paused = self.paused(cx);
+        if list.is_empty() {
+            return None;
+        }
+        let again = self.small_button("go-on", "play", "Let the automations go on").on_click(cx.listener(|a, _, _, cx| a.pause_all(false, cx)));
+        let head = row().h(px(28.)).pr(px(4.)).gap(px(4.)).child(part(&t, "Automations", false).flex_none()).children(paused.map(|what| {
+            let what = if what == ALL_PAUSED { "All paused".into() } else { what };
+            row().flex_1().min_w_0().pt(px(6.)).text_color(t.muted).child(cut(12., what)).child(again)
+        }));
+        Some(col().child(head).children(list.iter().enumerate().flat_map(|(i, (on, a))| {
+            // Its agents are there once, also if two automations are in one thread.
+            let first = !list[..i].iter().any(|(o, b)| o == on && a.chat == b.chat);
+            [self.automation_line(on, a, cx)].into_iter().chain(first.then(|| self.workers(on, &a.chat, works, cx)).into_iter().flatten())
+        })))
+    }
+
+    fn automation_line(&self, on: &Entity<Swarm>, a: &Automation, cx: &Context<Self>) -> Stateful<Div> {
+        let t = self.theme;
+        let s = on.read(cx);
+        let w = s.world();
+        let chat = w.session(&a.chat);
+        let runs = chat.filter(|_| s.is_up()).map_or(0, |x| w.thread(x).runs().max(x.runs() as usize));
+        let off = a.paused || s.all_paused();
+        let mark = match () {
+            _ if a.calls() && a.paused => sign(&t, State::Waiting),
+            _ if a.calls() => a.sign_of(&t),
+            _ if runs > 0 || a.state == "running" && s.is_up() => sign(&t, State::Working),
+            _ => row().child(icon("automations", 14., if off { t.faint } else { t.muted })),
+        };
+        let next = Some(a.next_in_short(s.all_paused())).filter(|n| runs == 0 && !n.is_empty());
+        let beside = next.as_ref().map_or(0., |n| self.takes(n, cx));
+        let mut tip: Vec<SharedString> = vec![a.name.clone().into(), a.starts(w).into(), a.next(s.all_paused()).into(), a.result().into()];
+        tip.extend(self.all.label(on, cx).map(|c| format!("On {c}").into()));
+        let open = !a.chat.is_empty() && self.page == Page::Thread && self.swarm == *on && s.open_thread() == a.chat;
+        let id = key(on, &a.chat);
+        let sure = self.stopping == Some(format!("auto{id}"));
+        let (to, thread) = (on.clone(), a.chat.clone());
+        self.left_line(ElementId::Name(format!("automation-{}", key(on, &a.id)).into()), mark)
+            .when(!s.is_up(), |d| d.opacity(0.55))
+            .when(open, |d| d.bg(t.pick))
+            .child(self.words(13.5, &a.name, beside, cx).when(off, |d| d.text_color(t.muted)))
+            .children(next.map(|n| small(&t, n).text_size(px(12.)).flex_none()))
+            .when(runs > 0, |d| d.child(self.at_end([self.stop("auto", Some(on), &a.chat, runs, cx).into_any_element()]).when(sure, |d| d.visible())))
+            .tooltip(self.tip_beside(tip))
+            // Its first run makes the thread. Until then its page says more.
+            .on_click(cx.listener(move |a, _, window, cx| if thread.is_empty() { a.show(Page::Automations, window, cx) } else { a.open(&to, &thread, window, cx) }))
+    }
+
+    /// Computers that do not answer: in words, and the line of each.
+    fn away_lines(&self, cx: &Context<Self>) -> Vec<(SharedString, Stateful<Div>)> {
+        let t = self.theme;
+        self.all.lost(cx).into_iter().map(|on| {
             let what: SharedString = format!("No answer from {}", self.all.there(on, cx)).into();
             let why = on.read(cx).trouble().map(|w| SharedString::from(w.to_string()));
             let tip: Vec<_> = [what.clone()].into_iter().chain(why).collect();
-            let line = self.left_line(ElementId::Name(format!("lost-{}", key(on, "")).into()), sign(&t, State::Failed)).child(cut(13., what.clone()).text_color(t.muted));
-            list.push((what, line.tooltip(self.tip_beside(tip)).on_click(cx.listener(|a, _, window, cx| a.show(Page::Now, window, cx)))));
-        }
-        // Each computer can be paused alone, such as from a terminal there.
+            let line = self.left_line(ElementId::Name(format!("lost-{}", key(on, "")).into()), sign(&t, State::Failed)).child(self.words(13., &what, 0., cx).text_color(t.muted));
+            (what, line.tooltip(self.tip_beside(tip)).on_click(cx.listener(|a, _, window, cx| a.show(Page::Now, window, cx))))
+        }).collect()
+    }
+
+    /// That automations are paused, and where if not everywhere: each computer can be paused alone, such as from a terminal there.
+    fn paused(&self, cx: &Context<Self>) -> Option<SharedString> {
         let (paused, go) = (self.all.with_automations(true, cx), self.all.with_automations(false, cx));
-        if !paused.is_empty() {
-            let what: SharedString = if go.is_empty() { "Automations paused".into() } else { format!("Paused on {}", paused.iter().map(|on| self.all.there(on, cx)).collect::<Vec<_>>().join(", ")).into() };
-            let again = self.small_button("go-on", "play", "Let the automations go on").on_click(cx.listener(|a, _, _, cx| {
-                cx.stop_propagation(); // the line opens their page
-                a.pause_all(false, cx)
-            }));
-            let line = self.left_line("paused", icon("automations", 14., t.muted)).pr(px(4.)).child(cut(13., what.clone()).text_color(t.muted)).child(again);
-            list.push((what, line.on_click(cx.listener(|a, _, window, cx| a.show(Page::Automations, window, cx)))));
-        }
-        list
+        (!paused.is_empty()).then(|| if go.is_empty() { ALL_PAUSED.into() } else { format!("Paused on {}", paused.iter().map(|on| self.all.there(on, cx)).collect::<Vec<_>>().join(", ")).into() })
     }
 
     /// All that waits for the person, over all computers.
-    fn waits(&self, cx: &Context<Self>) -> Vec<Wait> {
+    fn waits(&self, works: &There<&Session>, cx: &Context<Self>) -> Vec<Wait> {
         let t = self.theme;
         let one = |kind: &str, on: &Entity<Swarm>, id: &str, mark: Div, what: String, about: String| {
             let open = self.page == Page::Thread && self.swarm == *on && !id.is_empty() && on.read(cx).open == id;
             let what = SharedString::from(what);
             let mut tip = vec![what.clone(), about.into()];
             tip.extend(self.all.label(on, cx).map(|c| format!("On {c}").into()));
-            let line = self.left_line(ElementId::Name(format!("wait-{kind}-{}", key(on, id)).into()), mark).when(open, |d| d.bg(t.pick)).child(cut(13.5, what.clone()));
+            let line = self.left_line(ElementId::Name(format!("wait-{kind}-{}", key(on, id)).into()), mark).when(open, |d| d.bg(t.pick)).child(self.words(13.5, &what, 0., cx));
             Wait { what, of: None, line: line.tooltip(self.tip_beside(tip)) }
         };
         let of = |kind: &str, on: &Entity<Swarm>, id: &str, what: String, about: String| {
@@ -158,12 +234,17 @@ impl App {
             let w = one(kind, on, id, sign(&t, State::Asks), what, about);
             Wait { line: w.line.on_click(cx.listener(move |a, _, window, cx| a.open(&to, &thread, window, cx))), of: Some(key(on, id)), ..w }
         };
+        let routines = self.routines(cx);
+        // Its name is further down already, among the automations or what works. So its line here says what it wants.
+        let named = |on: &Entity<Swarm>, id: &str| routines.iter().any(|(o, a)| *o == on && a.chat == id) || works.iter().any(|(o, x)| *o == on && x.id == id);
         let needs: There<Need> = self.all.needs(cx);
         let mut list: Vec<Wait> = needs.into_iter().map(|(on, need)| match need {
             Need::Command(x) => {
                 let command = x.asks.as_ref().map_or("", |a| a.command.trim());
-                of("asks", on, &x.id, x.name(), format!("Wants to run {}", command.lines().next().unwrap_or("")))
+                let wants = format!("Wants to run {}", command.lines().next().unwrap_or(""));
+                if named(on, &x.id) { of("asks", on, &x.id, wants, x.name()) } else { of("asks", on, &x.id, x.name(), wants) }
             }
+            Need::Chrome(x) if named(on, &x.id) => of("chrome", on, &x.id, "Waits for you in Chrome".into(), x.name()),
             Need::Chrome(x) => of("chrome", on, &x.id, x.name(), "Waits for you in Chrome".into()),
             Need::Question(q) => {
                 let (to, q_) = (on.clone(), q.clone());
@@ -176,15 +257,20 @@ impl App {
                 Wait { line: w.line.on_click(cx.listener(move |a, _, window, cx| a.open_goal(&to, &id, window, cx))), ..w }
             }
         }).collect();
-        // Their page says what each wants.
-        list.extend(self.all.automations(cx).into_iter().filter(|(_, a)| a.calls()).map(|(on, a)| {
-            let w = one("automation", on, &a.id, a.sign_of(&t), a.name.clone(), "This automation needs you".into());
-            Wait { line: w.line.on_click(cx.listener(|a, _, window, cx| a.show(Page::Automations, window, cx))), ..w }
+        // Their names are in the section below, so this is what each wants. A question is there already.
+        let asked = |on: &Entity<Swarm>, a: &Automation| a.state == "question" && !a.chat.is_empty() && self.all.questions(cx).iter().any(|(o, q)| *o == on && q.thread == a.chat);
+        list.extend(routines.iter().filter(|(on, a)| a.calls() && !asked(on, a)).map(|(on, a)| {
+            let w = one("automation", on, &a.id, if a.paused { sign(&t, State::Waiting) } else { a.sign_of(&t) }, a.wants(), format!("The automation {}", a.name));
+            let (to, thread) = (Entity::clone(on), (a.state == "question" && !a.paused && !a.chat.is_empty()).then(|| a.chat.clone()));
+            Wait { line: w.line.on_click(cx.listener(move |a, _, window, cx| match &thread {
+                Some(id) => a.open(&to, id, window, cx),
+                None => a.show(Page::Automations, window, cx),
+            })), ..w }
         }));
         list
     }
 
-    /// The pages, as small pictures.
+    /// The pages by their names, two in a line. Where the side is too narrow for both, the small pictures give way.
     fn pages(&self, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let runs = match self.all.working(cx) {
@@ -199,10 +285,23 @@ impl App {
             ("usage", "Usage", String::new(), Page::Usage),
             ("settings", "Settings", keys_of_settings(), Page::Settings),
         ];
-        let all = all.map(|(id, name, about, page)| self.page_button(id, name, about, page, cx));
-        div().flex_none().px(px(8.)).py(px(7.)).border_t_1().border_color(t.edge).child(row().w(px((self.width(Side::Threads) - 17.).min(280.))).justify_between().children(all))
+        let half = ((self.width(Side::Threads) - 17.) / 2.).floor();
+        let widest = all.iter().map(|(_, name, ..)| f32::from(wide(&t, 13., name, cx))).fold(0., f32::max);
+        let pictures = widest + 7. + MARK + 6. <= half;
+        let mut all = all.into_iter().map(|(id, name, about, page)| {
+            let color = if self.page == page { t.text } else { t.muted };
+            let tip: Vec<SharedString> = if about.is_empty() { vec![] } else { vec![name.into(), about.into()] };
+            row().id(id).flex_none().w(px(half)).h(px(28.)).pl(px(7.)).gap(px(6.)).rounded(t.round(7.)).cursor_pointer().hover(move |s| s.bg(t.hover)).when(self.page == page, |d| d.bg(t.pick))
+                .when(pictures, |d| d.child(icon(id, MARK, color)))
+                .child(cut(13., name).text_color(color))
+                .when(!tip.is_empty(), |d| d.tooltip(self.tip_beside(tip)))
+                .on_click(cx.listener(move |a, _, window, cx| a.show(page, window, cx)))
+        });
+        let lines: Vec<_> = std::iter::from_fn(|| all.next().map(|one| row().child(one).children(all.next()))).collect();
+        col().flex_none().px(px(8.)).py(px(6.)).border_t_1().border_color(t.edge).children(lines)
     }
 
+    /// The same in the strip, which only has room for a small picture.
     fn page_button(&self, id: &'static str, name: &'static str, about: String, page: Page, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let here = self.page == page;
@@ -228,9 +327,10 @@ impl App {
         let t = self.theme;
         let unfold = |d: Stateful<Div>| d.on_click(cx.listener(|a, _, _, cx| a.fold_side(Side::Threads, cx)));
         let number = |id: &'static str, mark: Div, n: usize, tip: Vec<SharedString>| unfold(self.cell(id, tip)).h(px(40.)).flex_col().gap(px(1.)).child(mark).child(div().text_size(px(12.)).line_height(px(15.)).font_weight(FontWeight::BOLD).text_color(t.muted).child(n.to_string()));
-        let works: Vec<SharedString> = self.stand(cx).works.iter().map(|(_, x)| x.name().into()).collect();
-        let waits: Vec<SharedString> = self.waits(cx).into_iter().map(|w| w.what).collect();
-        let troubles: Vec<SharedString> = self.troubles(cx).into_iter().map(|(what, _)| what).collect();
+        let stand = self.stand(cx);
+        let works: Vec<SharedString> = stand.works.iter().map(|(_, x)| x.name().into()).collect();
+        let waits: Vec<SharedString> = self.waits(&stand.works, cx).into_iter().map(|w| w.what).collect();
+        let troubles: Vec<SharedString> = self.away_lines(cx).into_iter().map(|(what, _)| what).chain(self.paused(cx)).collect();
         let (on, wait) = (works.len(), waits.len());
         let new = vec!["New thread".into(), if cfg!(target_os = "macos") { "⌘N" } else { "Ctrl N" }.into()];
         d.child(self.companion_icon(cx))

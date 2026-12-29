@@ -120,7 +120,7 @@ func (p *person) callsIt() {
 	t := need(client.AsCompanion{C: p.C}.Start(bg, wire.NewThread{Title: longTitle, Text: "Find a tea."}))
 	p.rest()
 	p.still()
-	p.click(p.inThreads(0))
+	p.click(p.inThreads())
 	p.until("the thread is not open, or has no tag at the top", func() bool { return p.look().tagIn(headLine) && !p.companionOpen() })
 	p.still()
 	old = p.look()
@@ -161,7 +161,7 @@ func (p *person) calledInAll() {
 		theme := p.looks().Theme
 		p.set(wire.CompanionName, "Max")
 		p.threads(true)
-		p.click(p.inThreads(0))
+		p.click(p.inThreads())
 		p.until("there is no tag in the theme "+theme, func() bool { _, ok := p.look().faceIn(headLine); return ok })
 		p.still()
 		p.modelPicture("name, " + theme)

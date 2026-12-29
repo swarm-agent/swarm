@@ -30,6 +30,8 @@ pub struct Panel {
 const STRIP: f32 = 46.;
 const LEAST: f32 = 200.;
 const MOST: f32 = 520.;
+/// The threads take at most a third of the window, and never more than this.
+const MOST_THREADS: f32 = 360.;
 /// A file is shown at least so wide, if the window has room, usually so, and the threads give way if it had less than the last.
 const FILE: [f32; 3] = [320., 560., 420.];
 /// The middle keeps at least this.
@@ -89,9 +91,20 @@ impl App {
     /// The threads and a file have no room beside the middle.
     pub(super) fn lacks_room(&self) -> bool {
         let look = self.look();
-        let wide = self.panel_of(Side::Threads).0.wide;
-        let wide = if wide > 0. { wide.clamp(LEAST, MOST) } else { Side::Threads.usual() };
-        !look.no_left && self.reader.window - wide - MIDDLE < FILE[2]
+        !look.no_left && self.reader.window - self.unfolded(Side::Threads) - MIDDLE < FILE[2]
+    }
+
+    fn most(&self, side: Side) -> f32 {
+        match side {
+            Side::Threads => (self.reader.window / 3.).floor().clamp(LEAST, MOST_THREADS),
+            Side::Agents => MOST,
+        }
+    }
+
+    /// How wide the person wants it, as far as the window has room for that now. What they chose is kept for a larger one.
+    fn unfolded(&self, side: Side) -> f32 {
+        let wide = self.panel_of(side).0.wide;
+        if wide > 0. { wide } else { side.usual() }.clamp(LEAST, self.most(side))
     }
 
     /// How wide a file can be, and how wide it is at least.
@@ -105,7 +118,7 @@ impl App {
     }
 
     pub(super) fn width(&self, side: Side) -> f32 {
-        let (panel, open) = self.panel_of(side);
+        let open = self.is_open(side);
         match self.pull.wide {
             _ if !open => STRIP,
             Some((s, w)) if s == side => w,
@@ -114,8 +127,7 @@ impl App {
                 let wide = self.look().file;
                 if wide > 0. { wide } else { FILE[1] }.clamp(least, most)
             }
-            _ if panel.wide > 0. => panel.wide.clamp(LEAST, MOST),
-            _ => side.usual(),
+            _ => self.unfolded(side),
         }
     }
 
@@ -177,7 +189,7 @@ impl App {
     /// How wide a panel is if its edge is where the mouse is.
     fn pulled(&self, side: Side, x: Pixels, window: Bounds<Pixels>) -> f32 {
         let left = self.is_left(side);
-        let (least, most) = if side == Side::Agents && self.reader.shown { self.file_room() } else { (LEAST, MOST) };
+        let (least, most) = if side == Side::Agents && self.reader.shown { self.file_room() } else { (LEAST, self.most(side)) };
         let other = if side == Side::Threads { Side::Agents } else { Side::Threads };
         let there = if other == Side::Agents && self.page != Page::Thread { 0. } else { self.width(other) };
         let outside = if side == Side::Agents && self.is_left(other) == left { there } else { 0. };

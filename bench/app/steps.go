@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -138,9 +139,9 @@ var (
 	agent         = image.Pt(right.Min.X+110, 112)      // the first agent at the right
 	agentRow      = image.Rect(right.Min.X+10, agent.Y-16, width-10, agent.Y+16)
 	toThreads     = image.Pt(80, 97)         // the line that shows all threads or hides them
-	toAutomations = image.Pt(145, height-22) // the pictures at the lower edge, as the next two
-	toUsage       = image.Pt(185, height-22)
-	toSettings    = image.Pt(226, height-22)
+	toAutomations = image.Pt(140, height-48) // the names at the lower edge, as the next two
+	toUsage       = image.Pt(23, height-20)
+	toSettings    = image.Pt(140, height-20)
 	closePage     = image.Pt(width-38, 26)
 	foldLeft      = image.Pt(left.Max.X-28, 26) // in the heads of the panels, at the edge to the middle
 	foldRight     = image.Pt(right.Min.X+28, 26)
@@ -233,25 +234,25 @@ func (p *person) threads(all bool) {
 	p.still()
 }
 
-// inThreads is a line of the open list, the first one with 0, below what waits for the person. None is pinned, and those that work
-// come first.
-func (p *person) inThreads(n int) image.Point {
-	waits := 0
+// inThreads is the first line of the open list. What works, what waits for the person and what automations run in is above it.
+func (p *person) inThreads() image.Point {
+	above, last := map[string]bool{}, -1
 	for _, s := range p.sessions() {
-		if s.Asks != nil {
-			waits++
+		if s.Status == wire.Running && s.Asks == nil {
+			above[cmp.Or(s.Chat, s.ID)] = true
+		} else if s.Asks != nil {
+			above[s.ID] = true
 		}
 	}
-	for _, g := range p.goals(wire.GoalOpen) {
-		if g.Waits != "" {
-			waits++
+	for _, a := range need(p.C.Automations(bg)) {
+		above[a.Chat] = true
+	}
+	for _, s := range p.sessions() {
+		if s.Kind == wire.Chat && !above[s.ID] {
+			last++
 		}
 	}
-	at := image.Pt(120, 127+30*n)
-	if waits > 0 {
-		at.Y += 30*waits + 28 // with the word above the list
-	}
-	return at
+	return p.inList(last)
 }
 
 // sides waits until the panels reach this far into the window.
@@ -577,8 +578,8 @@ func (p *person) asks() {
 // wholeCard looks at what the left says while a command waits, at its usual width. A line that is cut goes on until
 // less than a letter fits before its end, or before the button beside it.
 func (p *person) wholeCard() {
-	const gap = 30 // more than a letter, the 8 before the button and the 7 in it
-	first, waits, from, to := image.Rect(0, 88, 0, 106), image.Rect(0, 118, 0, 136), 36, 233
+	const gap = 30                                                                           // more than a letter, the 8 before the button and the 7 in it
+	first, waits, from, to := image.Rect(0, 88, 0, 106), image.Rect(0, 142, 0, 160), 36, 233 // how much works is between them
 	p.until("the left does not say that something waits", func() bool { return p.look().accents(image.Rect(16, waits.Min.Y, from-6, waits.Max.Y)) > 60 })
 	s := p.look()
 	// free is the widest room without ink in a line, from its first word to the end.
@@ -621,12 +622,12 @@ func (p *person) stops() {
 	})
 }
 
-// goTo opens a page with the mouse. Its picture at the left is lit while it is there, more than
+// goTo opens a page with the mouse. Its name at the left is lit while it is there, more than
 // the one under the mouse is.
 func (p *person) goTo(name string, line image.Point) {
 	was := p.look()
 	p.click(line)
-	p.until("the picture at the left does not say that the page "+name+" is open", func() bool {
+	p.until("the name at the left does not say that the page "+name+" is open", func() bool {
 		s := p.look()
 		return apart(s.at(line.X-12, line.Y), s.at(left.Min.X+3, line.Y)) > 15
 	})

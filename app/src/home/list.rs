@@ -13,7 +13,7 @@ use crate::computers::{There, key};
 use crate::icons::icon;
 use crate::kit::*;
 use crate::state::{Swarm, now};
-use crate::swarm::Session;
+use crate::swarm::{Automation, Session};
 use crate::world::{OLD, State, World, clock, dollars};
 
 impl World {
@@ -59,6 +59,11 @@ pub struct Stand<'a> {
     pub active: usize,
 }
 
+/// The word above a part of the left side.
+pub fn part(t: &Theme, name: &'static str, first: bool) -> Div {
+    heading(t, name).text_size(px(12.)).px(px(8.)).pt(px(if first { 6. } else { 10. })).pb(px(3.))
+}
+
 impl Session {
     /// Its own ID, and of an agent that of its thread.
     fn thread(&self) -> &str {
@@ -67,10 +72,19 @@ impl Session {
 }
 
 impl App {
-    /// All threads, and which of them work.
+    /// The automations that the left side lists, those that need the person first. One that ended has nothing more to say there.
+    pub fn routines<'a>(&'a self, cx: &'a Context<Self>) -> There<'a, &'a Automation> {
+        let all = self.all.with_threads(&self.swarm, cx).into_iter().flat_map(|(on, w)| w.automations.iter().map(move |a| (on, a)));
+        let mut list: Vec<_> = all.filter(|(_, a)| a.lives() || a.soon || a.calls() || a.state == "running").collect();
+        list.sort_by_key(|(_, a)| (!a.calls(), a.paused, a.order()));
+        list
+    }
+
+    /// All threads, and which of them work. Those of automations are only counted: they have lines of their own.
     pub fn stand<'a>(&'a self, cx: &'a Context<Self>) -> Stand<'a> {
         let day = clock(now()).1;
         let mut all = Stand::default();
+        let routines = self.routines(cx);
         for (on, w) in self.all.with_threads(&self.swarm, cx) {
             let s = on.read(cx);
             // Elsewhere nobody knows what goes on.
@@ -79,6 +93,7 @@ impl App {
             let today: HashSet<&str> = w.sessions.iter().filter(|x| x.updated >= day).map(Session::thread).collect();
             let stirring = w.stirring();
             let listed = w.threads();
+            let automated = |id: &str| routines.iter().any(|(o, a)| *o == on && a.chat == id);
             let others = works.iter().filter(|x| !listed.iter().any(|l| l.id == x.id));
             all.active += others.clone().count();
             all.today.extend(others.map(|x| (on, *x)));
@@ -90,35 +105,38 @@ impl App {
                 }
                 all.active += (on_it.contains(id) || today.contains(id)) as usize;
                 match () {
+                    _ if automated(id) => {}
                     _ if s.is_pinned(id) => all.pinned.push((on, x)),
                     _ if now || today.contains(id) => all.today.push((on, x)),
                     _ => all.older.push((on, x)),
                 }
             }
-            all.unread += w.older.iter().filter(|id| !s.is_archived(id)).count();
+            all.unread += w.older.iter().filter(|id| !s.is_archived(id) && !automated(id)).count();
             all.works.extend(works.into_iter().map(|x| (on, x)));
         }
-        // Those that work first, and they keep their places while they do.
-        let order = |(on, x): &(&Entity<Swarm>, &Session)| if all.works.iter().any(|(o, w)| o == on && w.id == x.id) { (0, -x.since) } else { (1, -x.updated) };
-        all.pinned.sort_by_cached_key(order);
-        all.today.sort_by_cached_key(order);
-        all.older.sort_by_key(|(_, x)| -x.updated);
+        for list in [&mut all.pinned, &mut all.today, &mut all.older] {
+            list.sort_by_key(|(_, x)| -x.updated);
+        }
+        // They keep their places while they work.
         all.works.sort_by_key(|(_, x)| -x.since);
         all
     }
 
-    /// `below` says that something stands above it that is not part of it.
-    pub fn thread_list(&self, all: Stand, below: bool, cx: &Context<Self>) -> Div {
+    /// `below` says that something stands above it that is not part of it. Those of `waiting`, and those that work, have a line there
+    /// already.
+    pub fn thread_list(&self, mut all: Stand, below: bool, waiting: &[String], cx: &Context<Self>) -> Div {
         let t = self.theme;
-        let part = |name: &'static str, first: bool| heading(&t, name).text_size(px(12.)).px(px(8.)).pt(px(if first { 6. } else { 10. })).pb(px(3.));
-        let lines = |list: &There<&Session>| -> Vec<_> { list.iter().map(|(on, x)| self.thread_line(on, x, true, cx)).collect() };
+        for list in [&mut all.pinned, &mut all.today, &mut all.older] {
+            list.retain(|(on, x)| !waiting.contains(&key(on, &x.id)) && !all.works.iter().any(|(o, w)| o == on && w.id == x.id));
+        }
+        let lines = |list: &There<&Session>| -> Vec<_> { list.iter().map(|(on, x)| self.thread_line(on, x, false, cx)).collect() };
         let old = all.older.len() + all.unread;
         // The open one is there also while the others are not.
         let older: There<&Session> = all.older.into_iter().filter(|(on, x)| self.old_threads || self.swarm == **on && on.read(cx).open_thread() == x.id).collect();
         let pins = !all.pinned.is_empty();
         col()
-            .when(pins, |d| d.child(part("Pinned", true)).children(lines(&all.pinned)))
-            .when((pins || below) && !all.today.is_empty(), |d| d.child(part("Today", !pins)))
+            .when(pins, |d| d.child(part(&t, "Pinned", !below)).children(lines(&all.pinned)))
+            .when((pins || below) && !all.today.is_empty(), |d| d.child(part(&t, "Today", false)))
             .children(lines(&all.today))
             .when(old > 0, |d| d.child(self.old_line(old, cx).when(pins || below, |d| d.mt(px(6.)))).children(lines(&older)))
     }
@@ -135,16 +153,16 @@ impl App {
         }))
     }
 
-    /// One thread at the left, or an agent without one: how it is, its title and, in the list, how long ago something happened.
-    /// All else is under the mouse. Without the list what waits in it has lines of its own.
-    pub fn thread_line(&self, on: &Entity<Swarm>, x: &Session, list: bool, cx: &Context<Self>) -> Stateful<Div> {
+    /// One thread at the left, or an agent without one: how it is, its title and how long ago something happened. One that stands
+    /// under "Working now" says how many work and what it cost instead. All else is under the mouse.
+    pub fn thread_line(&self, on: &Entity<Swarm>, x: &Session, works: bool, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let s = on.read(cx);
         let (w, up) = (s.world(), s.is_up());
         let about = w.thread(x);
         let runs = if up { about.runs().max(x.runs() as usize) } else { 0 };
         let mark = match x.state() {
-            _ if runs > 0 && !list => sign(&t, State::Working),
+            _ if works => sign(&t, State::Working),
             _ if up && (about.asks > 0 || x.asks.is_some() || x.waits_in_chrome()) => sign(&t, State::Asks),
             // Not the sign of a command that waits.
             _ if up && w.has_question(&x.id) => sign(&t, State::Waiting),
@@ -169,16 +187,31 @@ impl App {
         let sure = self.stopping == Some(format!("row{}", key(on, &x.id)));
         let mut does: Vec<AnyElement> = vec![];
         does.extend((runs > 0).then(|| self.stop("row", Some(on), &x.id, runs, cx).into_any_element()));
-        does.extend((list && up && !x.is_agent()).then(|| self.keeps(on, x, cx)).into_iter().flatten());
+        does.extend((up && !x.is_agent()).then(|| self.keeps(on, x, cx)).into_iter().flatten());
+        // Its dot says it for one that works.
+        let end = match works {
+            true => Some(if x.is_agent() { x.cost_nanos } else { about.cost }).filter(|n| *n > 0).map(dollars),
+            false => (runs == 0).then(|| brief(x.updated)),
+        };
+        let says = match about.working {
+            _ if !works => None,
+            _ if x.is_agent() => Some(self.what(on, x, cx)),
+            0 => Some(about.lead().into()),
+            // Its line is right below.
+            1 => None,
+            n if n == about.agents => Some(format!("{n} agents working")),
+            _ => Some(about.agents()),
+        };
+        let signs = self.voice_mark(on, &x.id).is_some() as usize + (up && x.uses_chrome()) as usize;
+        let beside = end.as_ref().map_or(0., |end| self.takes(end, cx)) + signs as f32 * 26.;
         let (to, id) = (on.clone(), x.id.clone());
         self.left_line(ElementId::Name(format!("thread-{}", key(on, &x.id)).into()), mark)
             .when(!up, |d| d.opacity(0.55))
             .when(open, |d| d.bg(t.pick))
             .children(self.voice_mark(on, &x.id))
-            .child(cut(13.5, x.name()))
+            .child(self.words_and(13.5, &x.name(), says, beside, 0., cx))
             .children(self.chrome_mark(x).filter(|_| up))
-            // Its dot says it for one that works, and its title has the room.
-            .when(list && runs == 0, |d| d.child(small(&t, brief(x.updated)).text_size(px(12.)).flex_none()))
+            .children(end.map(|end| small(&t, end).text_size(px(12.)).flex_none()))
             .when(!does.is_empty(), |d| d.child(self.at_end(does).when(sure, |d| d.visible())))
             .tooltip(self.tip_beside(tip))
             .on_click(cx.listener(move |a, _, window, cx| a.open(&to, &id, window, cx)))

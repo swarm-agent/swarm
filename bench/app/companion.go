@@ -99,7 +99,7 @@ func (p *person) companion() {
 
 	// Its picture follows what goes on.
 	p.threads(true)
-	p.click(p.inThreads(0))
+	p.click(p.inThreads())
 	p.until("a click did not open the thread of the person", func() bool { return !p.companionOpen() })
 	p.still()
 	if p.look().tagIn(headLine) {
@@ -118,8 +118,7 @@ func (p *person) companion() {
 	need(p.C.Send(bg, id, "how-is-it-going", "How is it going?"))
 	p.until("Pip does not show that it thinks while a thread works", is("Thinking"))
 	p.modelPicture("companion, it thinks and something works")
-	first := p.inThreads(0)
-	p.until("the thread of the companion is not in the list, or does not show that it works", func() bool { return p.look().accents(image.Rect(16, first.Y-7, 30, first.Y+7)) > 20 })
+	p.until("the thread of the companion is not at the left, or does not show that it works", func() bool { return p.look().accents(image.Rect(16, toThreads.Y+35, 30, height-100)) > 20 })
 	time.Sleep(500 * time.Millisecond)
 	Number("Pip works, % of a core", p.uses(1500*time.Millisecond), 0)
 	p.until("the thread of the companion did not end", func() bool { return need(p.C.Session(bg, t.ID)).Status == wire.Idle })
@@ -127,7 +126,7 @@ func (p *person) companion() {
 	p.modelPicture("companion, all is done")
 
 	// What it wrote there is not like the words of the person.
-	p.click(p.inThreads(0))
+	p.click(p.inThreads())
 	p.until("the thread of the companion is not open", func() bool { return !p.companionOpen() })
 	p.until("the thread of the companion has no mark", func() bool { return p.look().tagIn(headLine) })
 	theirs := image.Rect(middle.Min.X, middle.Min.Y, middle.Max.X, 150)
@@ -410,7 +409,7 @@ func (p *person) lightCompanion() {
 	p.until("the thread of the companion did not answer", func() bool { return need(p.C.Session(bg, led.ID)).Status == wire.Idle })
 	time.Sleep(time.Second) // now it is the first in the list
 	p.threads(true)
-	p.click(p.inThreads(0))
+	p.click(p.inThreads())
 	p.until("the thread of the companion is not open", func() bool { return !p.companionOpen() })
 	p.until("the thread of the companion has no mark in the theme sand", func() bool { _, ok := p.look().faceIn(headLine); return ok })
 	p.still()

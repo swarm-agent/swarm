@@ -489,19 +489,22 @@ func (p *picture) rightAccent() (at image.Point, ok bool) {
 	return p.lowestAccent(image.Rect(middle.Max.X-130, middle.Min.Y, middle.Max.X, middle.Max.Y))
 }
 
-// inList is a line of text in the open list at the left, counted from the last one. The old thread here has the last one, and
+// inList is a line of the open list at the left, by the sign before it, counted from the last one. The old thread here has the last one, and
 // that of the server the one above it.
 func (p *person) inList(i int) (at image.Point) {
 	p.threads(true)
-	list := image.Rect(16, toThreads.Y+17, 110, height-180)
+	list := image.Rect(16, toThreads.Y+35, 30, height-100)
 	p.until(fmt.Sprintf("the list has less than %d lines", i+1), func() bool {
-		s, lines, was := p.look(), []int{}, false
+		s, lines, free := p.look(), []int{}, 9
 		for y := list.Max.Y; y > list.Min.Y; y-- {
-			is := s.ink(image.Rect(list.Min.X, y, list.Max.X, y+1)) > 0
-			if is && !was {
-				lines = append(lines, y-4)
+			if s.ink(image.Rect(list.Min.X, y, list.Max.X, y+1)) == 0 {
+				free++
+				continue
 			}
-			was = is
+			if free > 8 { // a sign can have two parts
+				lines = append(lines, y-2)
+			}
+			free = 0
 		}
 		if len(lines) > i {
 			at = image.Pt(120, lines[i])

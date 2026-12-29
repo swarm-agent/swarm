@@ -58,8 +58,32 @@ impl Automation {
         !self.after.is_empty() && (w.project(&self.after).is_none() || !self.project.is_empty() && w.project(&self.project).is_none())
     }
 
+    /// The same at the left, where there is little room.
+    pub fn next_in_short(&self, all_paused: bool) -> String {
+        match (self.at - now() + MINUTE - 1) / MINUTE {
+            _ if self.soon || !self.lives() => String::new(),
+            _ if self.paused => "off".into(),
+            _ if all_paused => "paused".into(),
+            // It waits for new work, or for its thread.
+            _ if self.at <= now() || !self.held(false).is_empty() => String::new(),
+            min @ 0..60 => format!("in {min}m"),
+            min @ 60..1440 => format!("in {}h", min / 60),
+            min => format!("in {}d", min / 1440),
+        }
+    }
+
+    /// What it wants from the person, in one line.
+    pub fn wants(&self) -> String {
+        let said = || self.said.lines().find(|l| !l.trim().is_empty()).map(|l| l.replace("**", ""));
+        match self.state.as_str() {
+            _ if self.paused && !self.why.is_empty() => self.why.clone(),
+            "question" => said().unwrap_or_else(|| self.result()),
+            _ => self.result(),
+        }
+    }
+
     /// When the next run begins, in a few words.
-    fn next(&self, all_paused: bool) -> String {
+    pub fn next(&self, all_paused: bool) -> String {
         match () {
             _ if self.soon => "Waits for its thread".into(),
             _ if !self.lives() => "Ended".into(),
@@ -92,7 +116,7 @@ impl Automation {
     }
 
     /// What starts it, and where it works.
-    fn starts(&self, w: &World) -> String {
+    pub fn starts(&self, w: &World) -> String {
         let name = |id: &str| w.project(id).map(|p| p.name.clone());
         let gone = || "a project that was removed".to_string();
         let (start, place) = match self.after.is_empty() {
@@ -156,7 +180,7 @@ impl Automation {
     }
 
     /// How the last run went, in one line.
-    fn result(&self) -> String {
+    pub fn result(&self) -> String {
         let when = if self.last_at == 0 { String::new() } else { ago(self.last_at) };
         let said = self.said.lines().find(|l| !l.trim().is_empty()).unwrap_or("").replace("**", "");
         match self.state.as_str() {
