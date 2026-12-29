@@ -11,9 +11,8 @@ import (
 	"swarm/wire"
 )
 
-// Where the name of the companion stands: at the left, and above its conversation.
+// Where the name of the companion stands, above its conversation.
 var (
-	nameLeft  = image.Rect(62, 56, 214, 79)
 	nameAbove = image.Rect(left.Max.X+20, 12, left.Max.X+280, 41)
 	headLine  = image.Rect(left.Max.X+20, 8, right.Min.X, 44) // the title of a thread, and its tag
 )
@@ -39,7 +38,7 @@ func (p *picture) tagIn(in image.Rectangle) bool {
 
 // faces is how many marks of the companion are in the list of threads.
 func (p *picture) faces() (n int) {
-	for in := image.Rect(12, companionRow.Max.Y, 30, height-180); ; n++ {
+	for in := image.Rect(12, companionIcon.Max.Y, 30, height-180); ; n++ {
 		at, ok := p.faceIn(in)
 		if !ok {
 			return
@@ -48,21 +47,21 @@ func (p *picture) faces() (n int) {
 	}
 }
 
-// callsIt gives the companion another name with a double click, at the left and above its conversation.
+// callsIt gives the companion another name with a double click above its conversation.
 func (p *person) callsIt() {
 	was := p.called()
 	if was != "Companion" {
 		fail("the companion is called %q at first", was)
 	}
-	side, above := image.Pt(nameLeft.Min.X+20, 68), image.Pt(nameAbove.Min.X+30, 26)
-	field := func(in image.Rectangle) bool { return p.look().accents(in) > 150 } // its frame
-	asks := func(at image.Point, in image.Rectangle) {
+	above := image.Pt(nameAbove.Min.X+30, 26)
+	field := func() bool { return p.look().accents(nameAbove) > 150 } // its frame
+	asks := func() {
 		p.still()
-		p.double(at)
-		p.until("a double click on the name did not make it a field", func() bool { return field(in) })
+		p.double(above)
+		p.until("a double click on the name did not make it a field", field)
 	}
-	stays := func(how, name string, in image.Rectangle) {
-		p.until(how+" did not close the field", func() bool { return !field(in) })
+	stays := func(how, name string) {
+		p.until(how+" did not close the field", func() bool { return !field() })
 		time.Sleep(200 * time.Millisecond)
 		if now := p.called(); now != name {
 			fail("%s made the name %q, not %q", how, now, name)
@@ -74,60 +73,57 @@ func (p *person) callsIt() {
 	p.until("the companion is still open", func() bool { return !p.companionOpen() })
 	p.still()
 	began := time.Now()
-	p.click(side)
-	p.until("a click on the name did not open the companion", p.companionOpen)
-	Number("a click on the name opens the companion, s", time.Since(began).Seconds(), 0)
+	p.click(center(companionIcon))
+	p.until("a click on the icon did not open the companion", p.companionOpen)
+	Number("a click on the icon opens the companion, s", time.Since(began).Seconds(), 0)
 	p.still()
-	if field(nameLeft) {
+	p.click(above)
+	p.still()
+	if field() {
 		fail("one click on the name made it a field")
 	}
 
-	// From another thread, and the whole old name goes with the first letter.
-	p.key("ctrl+n")
-	p.until("the companion is still open", func() bool { return !p.companionOpen() })
+	// The whole old name goes with the first letter.
 	old := p.look()
-	asks(side, nameLeft)
-	p.modelPicture("name, a field at the left")
+	asks()
 	p.write("Max")
 	p.key("Return")
 	p.until("the companion did not get its name", func() bool { return p.called() == "Max" })
-	stays("Enter", "Max", nameLeft)
-	p.changes("the new name at the left", nameLeft, old)
-	p.until("the companion is not open after the double click", p.companionOpen)
+	stays("Enter", "Max")
+	p.changes("the new name above the conversation", nameAbove, old)
 	p.still()
 	p.modelPicture("name, Max")
 
-	asks(side, nameLeft)
+	asks()
 	p.write("Bob")
 	p.key("Escape")
-	stays("Escape", "Max", nameLeft)
-	asks(side, nameLeft)
+	stays("Escape", "Max")
+	asks()
 	p.write("Bob")
 	p.click(box)
-	stays("a click into the box", "Max", nameLeft)
-	asks(above, nameAbove)
+	stays("a click into the box", "Max")
+	asks()
 	p.write("Bob")
 	p.click(image.Pt(middle.Max.X-12, middle.Max.Y-60)) // where nothing takes the keys
-	stays("a click beside everything", "Max", nameAbove)
+	stays("a click beside everything", "Max")
 
-	asks(above, nameAbove)
+	asks()
 	p.modelPicture("name, a field above the conversation")
 	p.key("BackSpace")
 	p.key("Return")
 	time.Sleep(300 * time.Millisecond)
-	if !field(nameAbove) || p.called() != "Max" {
+	if !field() || p.called() != "Max" {
 		fail("an empty name was taken, or the field closed: %q", p.called())
 	}
 	p.write("Ada  of the whole world, and more")
 	p.key("Return")
 	p.until("the companion did not get the name from above", func() bool { return p.called() != "Max" })
-	stays("Enter", "Ada of the whole wo", nameAbove)
+	stays("Enter", "Ada of the whole wo")
 
-	// Another client gives it one, in both places.
+	// Another client gives it one.
 	p.still()
 	old = p.look()
 	p.set(wire.CompanionName, "Zoe")
-	p.changes("the name from another client at the left", nameLeft, old)
 	p.changes("the name from another client above the conversation", nameAbove, old)
 
 	// The tag of a thread, and its tag after another name.
@@ -193,7 +189,9 @@ func (p *person) calledInAll() {
 		p.modelPicture("name, long and small, " + theme)
 		p.resize(width, height)
 		p.still()
-		p.double(image.Pt(nameLeft.Min.X+20, 68))
+		p.click(center(companionIcon))
+		p.until("a click did not open the companion", p.companionOpen)
+		p.double(image.Pt(nameAbove.Min.X+30, 26))
 		p.still()
 		p.modelPicture("name, a field, " + theme)
 		p.key("Escape")

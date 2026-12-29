@@ -161,7 +161,7 @@ func (p *person) quietCompanion() {
 	p.rest()
 	p.acts(nil, "Nothing to report.")
 	p.set("orchestrator", plays("Here is a tea."))
-	p.click(center(companionRow))
+	p.click(center(companionIcon))
 	p.until("a click did not open the companion", p.companionOpen)
 	if p.count(p.companionID()) == 0 { // or Pip is large there, and moves
 		p.asksCompanion("How are things?", "Nothing to report.")
@@ -269,7 +269,7 @@ func (p *person) keepsFolded(id string) {
 	p.closes()
 	p.open()
 	p.drawn()
-	p.click(center(companionRow))
+	p.click(center(companionIcon))
 	p.until("a click did not open the companion", p.companionOpen)
 	p.until("the line does not say what waits after a restart", says)
 	folded("after a restart of the app")
@@ -389,12 +389,12 @@ func (p *person) takesOver() {
 	p.rest()
 }
 
-// saysWaits: the line of the companion says that something waits for the person, or it does not.
+// saysWaits: the icon of the companion says that something waits for the person, or it does not.
 func (p *person) saysWaits(is bool, when string) {
-	p.until(fmt.Sprintf("the line of the companion says that something waits: %v, and not %v, %s", !is, is, when), func() bool { return p.look().accents(companionLine) > 40 == is })
+	p.until(fmt.Sprintf("the icon of the companion says that something waits: %v, and not %v, %s", !is, is, when), func() bool { return p.look().accents(companionWaits) > 40 == is })
 }
 
-// goalWaits: what waits in a goal is in the line of the companion and in its face, also beside a command that waits,
+// goalWaits: what waits in a goal is at the icon of the companion and in its face, also beside a command that waits,
 // and goes when nothing waits.
 func (p *person) goalWaits() {
 	face := func(is bool, when string) {
@@ -414,14 +414,13 @@ func (p *person) goalWaits() {
 	p.until("the threads are not there again", func() bool { return !p.looks().NoLeft })
 	p.saysWaits(true, "after the threads were folded")
 
-	one := p.look()
 	chat := p.starts("Open the till", "Open the till", plays("It is open.", call("bash", in{"command": "touch " + p.path("till") + " # RISKY"})))
 	t := p.agentOf(chat.ID, "does not wait for an OK", func(t wire.Session) bool { return t.Asks != nil })
-	p.until("a command that waits does not count beside the goal", func() bool { s := p.look(); return s.accents(companionLine) > 40 && s.changed(one, companionLine) > 20 })
+	p.saysWaits(true, "while a goal and a command wait")
 	p.modelPicture("companion, a goal and a command wait")
 	none, bank := "", "choose a bank"
 	need(p.C.ChangeGoal(bg, id, wire.GoalChange{Waits: &none}))
-	p.until("the goal still counts beside the command", func() bool { s := p.look(); return s.accents(companionLine) > 40 && s.changed(one, companionLine) < 5 })
+	p.saysWaits(true, "while only the command waits")
 	need(p.C.Answer(bg, t.ID, t.Asks.Call, true))
 	p.rest()
 	p.saysWaits(false, "when nothing waits any more")
@@ -434,7 +433,7 @@ func (p *person) goalWaits() {
 
 // manyGoals: as many as there can be, a long one, and Swarm goes and comes back.
 func (p *person) manyGoals() {
-	p.click(center(companionRow))
+	p.click(center(companionIcon))
 	p.until("a click did not open the companion", p.companionOpen)
 	p.still()
 	was := p.look()
@@ -524,7 +523,7 @@ func (p *person) manyGoals() {
 			p.still()
 			p.click(graphite.Add(sand.Sub(graphite).Mul(4 - i).Div(4)))
 			p.still()
-			p.click(center(companionRow))
+			p.click(center(companionIcon))
 			p.until("a click did not open the companion", p.companionOpen)
 			p.still()
 			p.inBothSizes("in " + p.looks().Theme)
@@ -547,7 +546,7 @@ func (p *person) manyGoals() {
 			need(p.C.GiveBack(bg, t))
 			p.rest()
 		}
-		p.click(center(companionRow))
+		p.click(center(companionIcon))
 		p.until("a click did not open the companion", p.companionOpen)
 	}
 }
@@ -556,7 +555,7 @@ func (p *person) manyGoals() {
 func (p *person) keepsReason() {
 	id := p.companionID()
 	if !p.companionOpen() {
-		p.click(center(companionRow))
+		p.click(center(companionIcon))
 	}
 	done := wire.GoalDone
 	for _, g := range p.goals(wire.GoalOpen) {

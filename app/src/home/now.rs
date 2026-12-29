@@ -155,31 +155,18 @@ impl App {
             }))
     }
 
-    /// The short form at the left.
+    /// The short form at the left: how many work, and what the person has to know or do. All else is on the page.
     pub fn now_card(&self, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
         let (working, all) = (self.all.working(cx), self.all.running(cx));
-        let (asks, busy, lost) = (self.all.asking(cx), self.all.busy(cx), self.all.lost(cx));
-        let leads = busy.iter().filter(|(_, (_, x))| x.leads).count();
+        let (asks, lost) = (self.all.asking(cx), self.all.lost(cx));
+        let leads = self.all.busy(cx).iter().filter(|(_, (_, x))| x.leads).count();
         let first = match (working, leads, asks.len()) {
             (0, 0, 0) => "Nothing is running".to_string(),
-            (0, _, _) => "None working".into(),
+            (0, 0, _) => "None working".into(),
+            (0, n, _) => format!("{} busy", count(n, "thread")), // only the Orchestrator
             (n, _, _) => format!("{n} working"),
         };
-        let asleep = busy.len() - leads;
-        let lead = match (leads, asleep) {
-            (0, 0) => None,
-            (0, 1) => Some("Orchestrator asleep".into()),
-            (1, 0) => Some("Orchestrator working".into()),
-            (0, n) => Some(format!("{n} Orchestrators asleep")),
-            (n, 0) => Some(format!("{n} Orchestrators working")),
-            (n, z) => Some(format!("{} Orchestrators, {z} asleep", n + z)),
-        };
-        let (finished, failed) = (self.all.finished_today(cx), self.all.failed_today(cx));
-        let mut done = format!("{finished} done today");
-        if failed > 0 {
-            done += &format!(", {failed} failed");
-        }
         // Each computer can be paused alone, such as from a terminal there.
         let (paused, go) = (self.all.with_automations(true, cx), self.all.with_automations(false, cx));
         let names = |list: &[&Entity<Swarm>]| list.iter().map(|on| self.all.there(on, cx)).collect::<Vec<_>>().join(", ");
@@ -188,7 +175,7 @@ impl App {
         col()
             .id("now")
             .px(px(11.))
-            .py(px(9.))
+            .py(px(6.))
             .gap(px(2.))
             .rounded(t.round(9.))
             .when(self.page == Page::Now, |d| d.bg(t.pick))
@@ -212,16 +199,12 @@ impl App {
                 }))
             }))
             .when(!lost.is_empty(), |d| d.child(line(format!("No answer from {}", names(&lost)))))
-            .children(lead.map(line))
-            .when(finished + failed > 0, |d| d.child(line(done)))
-            .children(self.next(cx).filter(|_| all == 0).map(line))
             .when(!paused.is_empty(), |d| {
                 d.child(row().justify_between().child(cut(13., rest).text_color(t.faint)).child(link(&t, "go-on", "Go on").py(px(1.)).on_click(cx.listener(|a, _, _, cx| {
                     cx.stop_propagation();
                     a.pause_all(false, cx)
                 }))))
             })
-            .child(row().justify_between().child(small(&t, "Today")).child(small(&t, self.all.used_today(cx).cost().0).text_color(t.text)))
             .into_any_element()
     }
 

@@ -210,7 +210,7 @@ func (p *person) oneCompanion(here *Swarm, s *server) {
 		need(0, os.WriteFile(filepath.Join(p.home, ".config", "swarm-app.json"), []byte(text), 0o600))
 	}
 	opens := func(when string) {
-		p.click(center(companionRow))
+		p.click(center(companionIcon))
 		p.until("a click did not open the companion "+when, p.companionOpen)
 	}
 	arrives := func(text string) {
@@ -402,7 +402,7 @@ func (p *person) toFirst(what string) {
 
 // longChats: the newest messages are there at once, and the wheel leads to the first.
 func (p *person) longChats(thread string) {
-	p.click(center(companionRow))
+	p.click(center(companionIcon))
 	p.until("a click did not open the companion", p.companionOpen)
 	p.still()
 	start := time.Now()
@@ -461,7 +461,7 @@ func (p *picture) rightAccent() (at image.Point, ok bool) {
 // inList is a line of text in the list at the left, counted from the last one. The old thread here has the last one, and
 // that of the server the two above it. What the person took over has no tag to find it by.
 func (p *person) inList(i int) (at image.Point) {
-	list := image.Rect(16, companionRow.Max.Y+90, 110, height-180)
+	list := image.Rect(16, companionIcon.Max.Y+90, 110, height-180)
 	p.until(fmt.Sprintf("the list has less than %d lines", i+1), func() bool {
 		s, lines, was := p.look(), []int{}, false
 		for y := list.Max.Y; y > list.Min.Y; y-- {

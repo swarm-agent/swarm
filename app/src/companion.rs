@@ -1,17 +1,17 @@
-//! The companion in the window: its line above the threads, its conversation, and Pip, who shows how it is. What it
+//! The companion in the window: its icon above the threads, its conversation, and Pip, who shows how it is. What it
 //! is doing and how loud who speaks is are decided here alone, in `state` and `loud`.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
-use gpui::{AnyElement, ClickEvent, Context, Div, Entity, Focusable, FontWeight, Stateful, Subscription, Window, div, px};
+use gpui::{AnyElement, ClickEvent, Context, Div, Entity, Focusable, FontWeight, MouseButton, Stateful, Subscription, Window, div, px};
 
 use crate::app::{App, Send};
 use crate::avatar::{Avatar, State};
 use crate::computers::key;
 use crate::design;
-use crate::home::Page;
+use crate::home::{Page, Tip, sign};
 use crate::kit::*;
 use crate::select::{BUBBLE, Kind, words};
 use crate::spoken::{LINES, WORDS};
@@ -31,16 +31,8 @@ pub const NAMED: usize = 20;
 const ABOVE: f32 = 56.;
 const LINE: f32 = 58.;
 
-/// Where its name stands and can be changed.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Place {
-    Side,
-    Head,
-}
-
 /// Its name while the person changes it.
 pub struct Naming {
-    at: Place,
     on: Entity<Swarm>,
     field: Entity<TextInput>,
     _left: Subscription,
@@ -50,7 +42,7 @@ pub struct Companion {
     pub naming: Option<Naming>,
     /// How it is now.
     state: State,
-    /// One picture for each place: beside its line, in voice mode, and where nothing was said yet.
+    /// One picture for each place: above the threads, in voice mode, and where nothing was said yet.
     small: Entity<Avatar>,
     large: Entity<Avatar>,
     greets: Entity<Avatar>,
@@ -272,7 +264,7 @@ impl App {
             if c.says {
                 eprintln!("companion {state:?}");
             }
-            cx.notify(); // its line is of the app
+            cx.notify(); // what its icon says is of the app
         }
         for a in [&c.small, &c.large, &c.greets] {
             a.update(cx, |a, cx| {
@@ -313,7 +305,7 @@ impl App {
         all.filter(|x| !x.is_companion()).max_by_key(|x| x.since).is_some_and(|x| x.state() == world::State::Done)
     }
 
-    /// Where things are, in one line, and whether that is something that waits for the person.
+    /// Where things are, in one line under the mouse, and whether that is something that waits for the person.
     fn companion_line(&self, cx: &gpui::App) -> (String, bool) {
         let Some((on, _)) = self.companion(cx) else {
             let on = self.companion_on(cx);
@@ -412,35 +404,37 @@ impl App {
         }
     }
 
-    /// Above the threads.
-    pub fn companion_row(&self, cx: &Context<Self>) -> Stateful<Div> {
+    /// Above the threads, and while they are folded away: only its picture. Its name and how things are come under the
+    /// mouse. What has to be seen without that is at its edge: "?" while something waits for the person, a dot for news.
+    pub fn companion_icon(&self, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let (line, needs) = self.companion_line(cx);
-        let on = self.companions(cx);
+        let name = self.companion_on(cx).read(cx).world().companion_name();
+        let at_edge = |d: Div| div().absolute().right(px(-3.)).p(px(2.)).rounded_full().bg(t.panel).child(d);
         row()
             .id("companion")
-            .px(px(8.))
-            .py(px(6.))
-            .gap(px(10.))
+            .relative()
+            .flex_none()
+            .size(px(36.))
+            .justify_center()
             .rounded(t.round(9.))
             .cursor_pointer()
             .hover(move |s| s.bg(t.hover))
             .when(self.in_companion(cx) || self.companion.awaited && self.page == Page::Thread, |d| d.bg(t.pick))
-            .child(div().flex_none().size(px(40.)).child(self.companion.small.clone()))
-            .child(col().flex_1().min_w_0().child(row().h(px(20.)).gap(px(6.)).child(self.companion_title(Place::Side, &on, 14.5, cx)).when(self.has_news(cx), |d| d.child(div().flex_none().size(px(8.)).rounded_full().bg(t.accent)))).child(row().child(cut(13., line).text_color(if needs { t.accent } else { t.faint }))))
+            .child(div().size(px(32.)).child(self.companion.small.clone()))
+            .when(needs, |d| d.child(at_edge(sign(&t, world::State::Asks)).top(px(-3.))))
+            .when(self.has_news(cx), |d| d.child(at_edge(div().size(px(8.)).rounded_full().bg(t.accent)).bottom(px(-2.))))
+            .tooltip(move |_, cx| cx.new(|_| Tip(t, vec![name.clone().into(), line.clone().into()])).into())
+            // A hand that is not quite still would pull the panel by its head instead.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|a, _, window, cx| a.open_companion(window, cx)))
     }
 
-    /// Whose companion is shown at the left.
-    fn companions(&self, cx: &gpui::App) -> Entity<Swarm> {
-        self.companion_on(cx).clone()
-    }
-
-    /// Its name. A double click makes it a field.
-    pub fn companion_title(&self, at: Place, on: &Entity<Swarm>, size: f32, cx: &Context<Self>) -> Div {
+    /// Its name above its conversation. A double click makes it a field.
+    pub fn companion_title(&self, on: &Entity<Swarm>, size: f32, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let all = row().flex_1().min_w_0();
-        if let Some(n) = self.companion.naming.as_ref().filter(|n| n.at == at && n.on == *on) {
+        if let Some(n) = self.companion.naming.as_ref().filter(|n| n.on == *on) {
             let field = div()
                 .id("companion-field")
                 .flex_1()
@@ -456,8 +450,6 @@ impl App {
                 .key_context("Composer")
                 .on_action(cx.listener(|a, _: &Send, window, cx| a.keep_name(window, cx)))
                 .on_mouse_down_out(cx.listener(|a, _, window, cx| a.end_naming(window, cx)))
-                // Its row opens the conversation.
-                .on_click(|_, _, cx| cx.stop_propagation())
                 .child(n.field.clone());
             return all.child(field);
         }
@@ -465,23 +457,22 @@ impl App {
         let on = on.clone();
         let wide = wide_bold(&t, size, &name, cx) + px(1.);
         let name = cut(size, name)
-            .id(("companion-name", at as usize))
+            .id("companion-name")
             .max_w(wide)
             .font_weight(FontWeight::BOLD)
-            // The first click of the two has opened the conversation already.
             .on_click(cx.listener(move |a, e: &ClickEvent, window, cx| {
-                if e.click_count() == 2 && a.ask_name(at, &on, window, cx) {
-                    cx.stop_propagation();
+                if e.click_count() == 2 {
+                    a.ask_name(&on, window, cx);
                 }
             }));
         all.child(name)
     }
 
-    /// Whether it can get another name there now.
-    fn ask_name(&mut self, at: Place, on: &Entity<Swarm>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    /// If it can get another name now.
+    fn ask_name(&mut self, on: &Entity<Swarm>, window: &mut Window, cx: &mut Context<Self>) {
         let s = on.read(cx);
         if !s.is_up() || !s.world().names || s.example.is_some() {
-            return false;
+            return;
         }
         let (name, colors) = (s.world().companion_name(), self.theme.input());
         let field = cx.new(|cx| {
@@ -496,9 +487,8 @@ impl App {
             a.companion.naming = None;
             cx.notify();
         });
-        self.companion.naming = Some(Naming { at, on: on.clone(), field, _left: left });
+        self.companion.naming = Some(Naming { on: on.clone(), field, _left: left });
         cx.notify();
-        true
     }
 
     fn keep_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -523,21 +513,6 @@ impl App {
         self.companion.naming = None;
         window.focus(&if self.page == Page::Thread { self.input.focus_handle(cx) } else { self.focus.clone() });
         cx.notify();
-    }
-
-    /// While the threads are folded away.
-    pub fn companion_small(&self, cx: &Context<Self>) -> Stateful<Div> {
-        let t = self.theme;
-        let (line, _) = self.companion_line(cx);
-        let name = self.companions(cx).read(cx).world().companion_name();
-        div()
-            .id("strip-companion")
-            .flex_none()
-            .size(px(34.))
-            .cursor_pointer()
-            .child(self.companion.small.clone())
-            .tooltip(move |_, cx| cx.new(|_| crate::home::Tip(t, vec![name.clone().into(), line.clone().into()])).into())
-            .on_click(cx.listener(|a, _, window, cx| a.open_companion(window, cx)))
     }
 
     /// In voice mode, above the words. Where something waits for the person there, that has the room.

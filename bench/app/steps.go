@@ -519,12 +519,12 @@ func (p *person) asks() {
 	}
 	foot := image.Rect(middle.Min.X, 300, middle.Max.X, height-90)
 	p.shows("the command that waits", foot, p.before)
-	p.until("the line of the companion does not say that something waits", func() bool { return p.look().accents(companionLine) > 40 })
+	p.until("the icon of the companion does not say that something waits", func() bool { return p.look().accents(companionWaits) > 40 })
 	p.wholeCard()
 	if _, err := os.Stat(done); err == nil {
 		fail("the command ran before anybody said yes")
 	}
-	p.click(center(companionRow)) // one click from there it can be allowed too
+	p.click(center(companionIcon)) // one click from there it can be allowed too
 	p.until("a click did not open the companion", p.companionOpen)
 	// Pip waves above it, so the window does not come to rest.
 	p.until("the companion does not show the command", func() bool { _, there := p.look().button(foot); return there })
@@ -541,7 +541,7 @@ func (p *person) asks() {
 // less than a letter fits before its end, or before the button beside it.
 func (p *person) wholeCard() {
 	const gap = 30 // more than a letter, the 8 before the button and the 7 in it
-	first, waits, from, to := image.Rect(0, 122, 0, 140), image.Rect(0, 147, 0, 165), 42, 229
+	first, waits, from, to := image.Rect(0, 61, 0, 79), image.Rect(0, 86, 0, 104), 42, 229
 	p.until("the left does not say that something waits", func() bool { return p.look().accents(image.Rect(from, waits.Min.Y, to, waits.Max.Y)) > 60 })
 	s := p.look()
 	// free is the widest room without ink in a line, from its first word to the end.
@@ -554,7 +554,7 @@ func (p *person) wholeCard() {
 		}
 		return
 	}
-	for what, room := range map[string]int{"how many work": free(first, from, to), "what waits": free(waits, from, to), "the line of the companion": free(companionLine, companionLine.Min.X, 232)} {
+	for what, room := range map[string]int{"how many work": free(first, from, to), "what waits": free(waits, from, to)} {
 		if room < gap {
 			fail("at the left %s is cut: %d free beside it", what, room)
 		}

@@ -40,12 +40,13 @@ var withCompanion = []doing{
 	{"close the window", (*person).closes},
 }
 
-// Where it is at the left: its row, Pip in it, and its line.
+// Where it is at the left: its icon in the head, Pip in it, and the marks at its edge.
 var (
-	companionRow  = image.Rect(9, 53, 241, 104)
-	pip           = image.Rect(14, 56, 60, 101)
-	companionLine = image.Rect(66, 78, 240, 101)
-	bigPip        = image.Rect(left.Max.X+200, 60, right.Min.X-200, 400) // in voice mode
+	companionIcon  = image.Rect(165, 8, 201, 44)
+	pip            = image.Rect(167, 10, 199, 42)
+	companionWaits = image.Rect(188, 7, 202, 21) // something waits for the person
+	companionNews  = image.Rect(194, 36, 202, 44)
+	bigPip         = image.Rect(left.Max.X+200, 60, right.Min.X-200, 400) // in voice mode
 )
 
 // blues is how many dots are as blue as Pip, who has light and shadow.
@@ -60,10 +61,10 @@ func (p *picture) blues(in image.Rectangle) (n int) {
 
 func (p *person) companionID() string { return need(p.C.Companion(bg)).Session.ID }
 
-// companionOpen says whether its conversation is in sight, by the light behind its row.
+// companionOpen says whether its conversation is in sight, by the light behind its icon.
 func (p *person) companionOpen() bool {
 	s := p.look()
-	return apart(s.at(companionRow.Max.X-6, 60), s.at(3, 60)) > 15
+	return apart(s.at(companionIcon.Min.X+1, 26), s.at(3, 26)) > 15
 }
 
 // asksCompanion writes to it and waits for the answer.
@@ -77,15 +78,12 @@ func (p *person) asksCompanion(text, answer string) {
 	})
 }
 
-// companion is its line, its conversation, and a thread that it began.
+// companion is its icon, its conversation, and a thread that it began.
 func (p *person) companion() {
 	id := p.companionID()
-	p.until("Pip is not beside the line of the companion", func() bool { return p.look().blues(pip) > 100 })
-	if p.look().ink(companionLine) < 40 {
-		fail("the companion has no line")
-	}
+	p.until("Pip is not at the left", func() bool { return p.look().blues(pip) > 60 })
 	threads := len(p.sessions())
-	p.click(center(companionRow))
+	p.click(center(companionIcon))
 	p.until("a click did not open the companion", p.companionOpen)
 	p.until("Pip is not there before anything was said", func() bool { return p.look().blues(middle) > 1000 })
 	p.modelPicture("companion, nothing said yet")
@@ -99,30 +97,20 @@ func (p *person) companion() {
 		fail("%d threads are in the list, and with the companion %d", threads, n)
 	}
 
-	// Its line follows what goes on.
-	s := p.look()
-	if s.face() > 0 {
+	// Its picture follows what goes on.
+	if p.look().face() > 0 {
 		fail("a thread of the person has the mark of the companion")
 	}
 	p.set("orchestrator", thinks(2500*time.Millisecond))
 	me := client.AsCompanion{C: p.C}
-	// What the person began by themselves is none of its threads.
-	own := need(p.C.Create(bg, wire.NewSession{Kind: wire.Chat, Title: "Tea of the year"})).ID
-	need(p.C.Send(bg, own, "tea-of-the-year", "Find a tea for this year."))
-	p.until("the thread of the person does not work", func() bool { return need(p.C.Status(bg)).Running == 1 })
-	time.Sleep(time.Second)
-	if n := p.look().changed(s, companionLine); need(p.C.Session(bg, own)).Status == wire.Running && n > 40 {
-		fail("the line of the companion says something else while a thread of the person works: %d dots", n)
+	is := func(state string) func() bool {
+		return func() bool { s := p.states(0); return len(s) > 0 && s[len(s)-1] == state }
 	}
-	p.until("the thread of the person did not end", func() bool { return need(p.C.Status(bg)).Running == 0 })
-	time.Sleep(5 * time.Second) // for a moment it says that all is done
-	s = p.look()
 	t := need(me.Start(bg, wire.NewThread{Title: "Tea of the month", Text: "Find a tea for this month."}))
-	p.until("the line of the companion does not say that something works", func() bool { return p.look().changed(s, companionLine) > 40 })
+	p.until("Pip does not show that something works", is("Working"))
 	p.modelPicture("companion, something works")
-	was = p.look()
 	need(p.C.Send(bg, id, "how-is-it-going", "How is it going?"))
-	p.until("the line of the companion does not say that it thinks while a thread works", func() bool { return p.look().changed(was, companionLine) > 40 })
+	p.until("Pip does not show that it thinks while a thread works", is("Thinking"))
 	p.modelPicture("companion, it thinks and something works")
 	p.until("the thread of the companion has no mark", func() bool { return p.look().face() > 0 })
 	time.Sleep(500 * time.Millisecond)
@@ -205,7 +193,7 @@ func (p *person) states(after int) (list []string) {
 func (p *person) wholePath() {
 	id := p.companionID()
 	if !p.companionOpen() {
-		p.click(center(companionRow))
+		p.click(center(companionIcon))
 	}
 	p.until("a click did not open the companion", p.companionOpen)
 	p.until("something still works", func() bool { return need(p.C.Status(bg)).Running == 0 })
@@ -258,18 +246,17 @@ func (p *person) wholePath() {
 	p.as("what does not matter is in the conversation", middle, was)
 
 	// Out of sight what it says has a mark, and that goes with a look.
-	mark := image.Rect(companionRow.Max.X-24, 60, companionRow.Max.X-2, 76)
 	p.key("ctrl+n")
 	p.still()
-	if p.look().accents(mark) > 0 {
+	if p.look().accents(companionNews) > 0 {
 		fail("the companion has the mark for something new, and had nothing to report")
 	}
 	p.acts(nil, "The spring tea is found.")
 	need(me.Start(bg, wire.NewThread{Title: "Spring tea", Text: "Find a good one."}))
-	p.until("there is no mark for what the companion said", func() bool { return p.look().accents(mark) > 20 })
+	p.until("there is no mark for what the companion said", func() bool { return p.look().accents(companionNews) > 20 })
 	p.modelPicture("companion, has something for the person")
-	p.click(center(companionRow))
-	p.until("the mark stays after a look", func() bool { return p.companionOpen() && p.look().accents(mark) == 0 })
+	p.click(center(companionIcon))
+	p.until("the mark stays after a look", func() bool { return p.companionOpen() && p.look().accents(companionNews) == 0 })
 	p.until("something still works", func() bool { return need(p.C.Status(bg)).Running == 0 })
 
 	// Held back, it says so there.
@@ -291,7 +278,7 @@ func (p *person) wholePath() {
 
 // face is the line of the first thread that has the mark of the companion, or 0.
 func (p *picture) face() int {
-	at, _ := p.faceIn(image.Rect(12, companionRow.Max.Y, 30, height-180))
+	at, _ := p.faceIn(image.Rect(12, companionIcon.Max.Y, 30, height-180))
 	return at.Y
 }
 
@@ -410,7 +397,7 @@ func (p *person) lightCompanion() {
 	p.still()
 	p.click(sand)
 	p.until("the theme sand was not chosen", func() bool { return p.looks().Theme == "sand" })
-	p.click(center(companionRow))
+	p.click(center(companionIcon))
 	p.until("a click did not open the companion", p.companionOpen)
 	p.still()
 	p.modelPicture("companion, sand, its conversation")
@@ -457,7 +444,7 @@ func (p *person) lightEnds() {
 		p.still()
 		p.click(graphite.Add(sand.Sub(graphite).Mul(i).Div(4)))
 		p.still()
-		p.click(center(companionRow))
+		p.click(center(companionIcon))
 		p.until("a click did not open the companion", p.companionOpen)
 		p.key("ctrl+alt+space")
 		p.until("Pip is not large in voice mode", func() bool { return p.look().blues(bigPip) > 3000 })

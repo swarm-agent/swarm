@@ -207,7 +207,7 @@ impl App {
         let on = self.all.working(cx);
         let d = col().size_full().items_center().py(px(11.)).gap(px(8.)).child(self.fold(side, cx));
         match side {
-            Side::Threads => d.child(self.companion_small(cx)).child(
+            Side::Threads => d.child(self.companion_icon(cx)).child(
                 row()
                     .id("strip-new")
                     .size(px(30.))

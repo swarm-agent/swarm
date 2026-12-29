@@ -19,27 +19,29 @@ head to put it on the other side. The settings have five themes to choose from. 
 begins a thread, Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd instead of
 Ctrl. How the window looks is the same for all computers.
 
-**The companion** stands above the threads, always, with one line that says how many of its threads work and how much waits for you, over all computers. A click
+**The companion** is the small picture above the threads, always, also while they are folded away. A **?** at it says that something waits for you, and a dot that it has news. Under the mouse are its name and one line that says how many of its threads work and how much waits for you, over all computers. A click
 opens its conversation, which never ends and is not in the list of threads. A thread that it
 began has a tag with its small face and its name, in the list and at the top of the thread, and what it wrote there has its name too. Its model is chosen in its own box and changes nothing for threads.
 
-**A double click on its name**, at the left or above its conversation, makes that a field. Enter keeps the new name, which can have 20 letters, and Escape or a click elsewhere leaves the old one. Nothing is no name: the field stays.
-One click opens the conversation at once, as before. Swarm keeps the name, so every client has it, and the companion knows it: "you are Max now" does the same. The tag has this name on every computer that it works for; on one whose own companion works it has the name of that one. Until it has a name it is called Companion, and so it stays on a Swarm that is too old for this.
+**A double click on its name**, above its conversation, makes that a field. Enter keeps the new name, which can have 20 letters, and Escape or a click elsewhere leaves the old one. Nothing is no name: the field stays.
+Swarm keeps the name, so every client has it, and the companion knows it: "you are Max now" does the same. The tag has this name on every computer that it works for; on one whose own companion works it has the name of that one. Until it has a name it is called Companion, and so it stays on a Swarm that is too old for this.
 
-**It is one conversation.** The app keeps whose companion you last wrote to, and until you did it is the one of this PC. The line, the key and voice mode all go to that one. If that one [rests](../docs/companion.md#joining-and-taking-off), because another one works in its place, they go to that one from then on. No connection that comes or goes changes it, and neither does
-where new threads go. If its computer does not answer, its line and its conversation say so, and what was said is there as far as this window had it open; no other companion takes its place. If nothing is known of it yet, it opens as soon as its computer answers.
+**It is one conversation.** The app keeps whose companion you last wrote to, and until you did it is the one of this PC. The picture, the key and voice mode all go to that one. If that one [rests](../docs/companion.md#joining-and-taking-off), because another one works in its place, they go to that one from then on. No connection that comes or goes changes it, and neither does
+where new threads go. If its computer does not answer, its line under the mouse and its conversation say so, and what was said is there as far as this window had it open; no other companion takes its place. If nothing is known of it yet, it opens as soon as its computer answers.
 If you remove that server from the list, it is the one of this PC again. The conversation of any other companion opens with **Its companion**, which stands on the line of its computer at the bottom right while the mouse is there. If it rests, a line in place of the box says who works there, with **Let this one work again**. Without a Swarm on this PC, **Start** above the box starts one. The first choice is `first_companion` in `src/companion.rs` alone.
 
-In **3 threads working** a thread counts if its Orchestrator or one of its agents works. Only those count that a companion began and that you did not take over, on all computers, each once. While it thinks itself, **Thinking** stands before that.
+In **3 threads working** in that line a thread counts if its Orchestrator or one of its agents works. Only those count that a companion began and that you did not take over, on all computers, each once. While it thinks itself, **Thinking** stands before that.
 
-Pip beside the line shows how it is: he listens, thinks and speaks with it, works while something works, waves when something waits for you, is
+Pip shows how it is: he listens, thinks and speaks with it, works while something works, waves when something waits for you, is
 glad for a moment when all has ended well, and has trouble if it failed or its Swarm does not answer. After 5 minutes in which nothing happens, or after a stop, he sleeps.
 
 What waits for you is each command that needs your OK, each thread with a question for you or that [waits for you in Chrome](#your-chrome), and each open goal that says so; a goal with such a command, question or wait in one of its threads counts once. While there is any, the line never says that nothing needs you or that all is done.
-For a goal he waves for 5 minutes, and not while the companion works or answers you. After that he stands there awake, and the line still says it.
+For a goal he waves for 5 minutes, and not while the companion works or answers you. After that he stands there awake, and the **?** stays.
+
+**What runs** stands below it: how many work, with **Stop all**, what waits for you, which computer does not answer, and paused automations. A click opens **Running now**, with each thread, what was done today, what it cost, and what comes next if nothing runs.
 
 The companion also begins by itself when one of its threads ends or needs something. If there is nothing to report, you see only that it worked. Otherwise what it says stands in its conversation,
-and its line has a mark until you have seen it. In voice mode with it, that is read aloud once nobody has spoken for 1.5 seconds and nothing is being thought about. After a stop it begins nothing by itself until you
+and its picture has a dot until you have seen it. In voice mode with it, that is read aloud once nobody has spoken for 1.5 seconds and nothing is being thought about. After a stop it begins nothing by itself until you
 write to it. If that or something else holds it back, the reason stands above its box. A risky command that waits in one of its threads can be allowed or refused from its conversation too.
 
 **Questions** stand above the box to write in: from which thread and computer, what is asked, and two choices. A click on one is the answer, and the question is gone on every computer and in every window.
@@ -444,7 +446,7 @@ time of each step says what took long.
   then has to arrive at the companion, and none of it in the other window. Held down it counts as pressed once. While i3 has the key the app starts without it, and gets it when i3 gives it back.
   While nobody presses it, the thread that waits for it must not wake up. `SWARM_APP_SAYS_KEY` has the app write down when the key goes down and up.
 - The companion has a window of its own, with its goals and its character. Its whole way, with the scripted model: the person writes, it begins a thread, the thread ends, it wakes, and what it says stands in its conversation, while Pip thinks, works and is idle again.
-  It gets other names with a double click, at the left and above its conversation, and from another client. Escape, a click elsewhere and an empty field must leave the old one, and one click must only open the conversation. The tag of a thread has to go when it is taken over and come back.
+  It gets other names with a double click above its conversation, and from another client. Escape, a click elsewhere and an empty field must leave the old one, and one click must change nothing. The tag of a thread has to go when it is taken over and come back.
   A turn with nothing to report must not show, and in voice mode its news must not come while it speaks.
 - In a small window, once that of what voice mode looks like is closed, the person chooses a character: a ready one, another finish and colors, a slider that Swarm hears of only when it is let go, the name of the companion, which must not change the character, copying, pasting a good and a bad one,
   another body for one with a shape of its own, and back to the last one. Another client puts one on, and one that cannot be drawn. It is there in voice mode, after a restart of the app, and without Swarm, where nothing can be chosen.
@@ -856,7 +858,7 @@ environment for agents that work on Swarm has
 | `libs.sh` | the libraries for a fresh copy, already built |
 | `src/avatar.rs` | the avatar of the companion: its states and how it moves |
 | `src/character.rs` | the character that is worn: choosing, changing, copying and pasting it, and keeping it in Swarm |
-| `src/companion.rs` | the companion: its line, its conversation, its state, its name and how loud each voice is |
+| `src/companion.rs` | the companion: its icon, its conversation, its state, its name and how loud each voice is |
 | `examples/over` | measures `src/ears.rs`, `src/over.rs` and `src/reel.rs`; not part of the app |
 | `src/page` | a web page in a part of the window: the view, the Chrome that draws it with the wall around it, and `beside.js`, which runs beside the page |
 | `examples/page` | shows it, with a page that tries what it must not reach; not part of the app |

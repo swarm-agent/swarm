@@ -27,7 +27,7 @@ var works = []doing{
 }
 
 func (p *person) answers() {
-	p.click(center(companionRow))
+	p.click(center(companionIcon))
 	p.until("a click did not open the companion", p.companionOpen)
 	p.set("orchestrator", plays("All is quiet."))
 	was := p.look()

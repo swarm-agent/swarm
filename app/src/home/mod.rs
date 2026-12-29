@@ -27,7 +27,6 @@ use gpui::{AnyElement, Context, Div, FontWeight, Pixels, Size, Window, div, px, 
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
-use crate::companion::Place;
 use crate::kit::*;
 use crate::world::{UNNAMED, dollars};
 pub use beside::Reader;
@@ -152,8 +151,8 @@ impl App {
         };
         col()
             .size_full()
-            .child(self.side_head(Side::Threads, self.name(), cx))
-            .child(col().flex_none().px(px(8.)).pb(px(10.)).gap(px(6.)).child(self.companion_row(cx)).child(self.now_card(cx)).child(self.new_thread_row(cx)))
+            .child(self.side_head(Side::Threads, row().justify_between().child(self.name()).child(self.companion_icon(cx)), cx))
+            .child(col().flex_none().px(px(8.)).pb(px(10.)).gap(px(2.)).child(self.now_card(cx)).child(self.new_thread_row(cx)))
             .child(div().id("side").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).pb(px(12.)).child(self.thread_list(cx)))
             .children(self.notice(true, cx))
             .child(col().flex_none().p(px(8.)).gap(px(1.)).border_t_1().border_color(t.edge).child(go("files", "Files", String::new(), Page::Files)).child(go("archive", "Archive", self.archive_side(cx), Page::Archive)).child(go("automations", "Automations", self.automations_side(cx), Page::Automations)).child(go("usage", "Usage", String::new(), Page::Usage)).child(go("settings", "Settings", String::new(), Page::Settings)))
@@ -251,7 +250,7 @@ impl App {
         let s = self.swarm.read(cx);
         let w = s.world();
         let Some(x) = w.session(&s.open) else { return head.child(div().flex_1()) };
-        let name = if x.is_companion() { self.companion_title(Place::Head, &self.swarm, 15., cx) } else { cut(15., x.name()).font_weight(FontWeight::BOLD) };
+        let name = if x.is_companion() { self.companion_title(&self.swarm, 15., cx) } else { cut(15., x.name()).font_weight(FontWeight::BOLD) };
         let on = self.swarm.clone();
         let computer = self.tag(&on, cx);
         if !x.is_agent() {

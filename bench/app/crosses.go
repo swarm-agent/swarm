@@ -51,7 +51,7 @@ func (p *person) crosses() {
 	companion := p.companionID()
 	p.until("the companion does not work for the server", func() bool { l := need(box.C.Companion(bg)).Session.Lead; return l != nil && l.Afar == companion })
 	if !p.companionOpen() {
-		p.click(center(companionRow))
+		p.click(center(companionIcon))
 		p.until("a click did not open the companion", p.companionOpen)
 	}
 	defer func() { need(p.C.SetModel(bg, companion, wire.Agent{})) }() // that of the setting again

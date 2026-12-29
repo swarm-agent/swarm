@@ -142,11 +142,9 @@ func (p *person) altersCharacter() {
 	if p.called() != "Companion" {
 		fail("a click elsewhere made the name %q", p.called())
 	}
-	left := p.look()
 	types("Rudi")
 	p.key("Return")
 	p.until("the companion did not get its name", func() bool { return p.called() == "Rudi" })
-	p.changes("the name at the left", nameLeft, left)
 	mine := p.look()
 	p.set(wire.CompanionName, "Zoe from elsewhere")
 	p.changes("the name from another client in the field", name, mine)

@@ -88,7 +88,7 @@ func (p *person) changesCharacter() {
 	c.Close()
 	p.until("the window does not show what the companion put on", func() bool { return p.look().purples(pip) > 60 })
 	need(p.C.Wear(bg, wire.Wear{Text: looks("pip")})) // the steps after this look for him
-	p.until("Pip is not back", func() bool { s := p.look(); return s.purples(pip) < 20 && s.blues(pip) > 100 })
+	p.until("Pip is not back", func() bool { s := p.look(); return s.purples(pip) < 20 && s.blues(pip) > 60 })
 	need(p.C.SetModel(bg, id, wire.Agent{}))
 }
 
