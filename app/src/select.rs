@@ -13,6 +13,7 @@ use gpui::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::bidi::{Mixed, begins_right, code_in, is_mixed};
 use crate::home::Tip;
 use crate::kit::Theme;
 use crate::providers::open_page;
@@ -21,8 +22,32 @@ use crate::written::is_page;
 
 /// Text as it is laid out: one line for each line break in it, each wrapped into rows.
 pub struct Laid {
-    pub lines: Vec<WrappedLine>,
+    lines: Vec<Line>,
     pub line_height: Pixels,
+    /// How wide its place is. A line that begins at the right begins there.
+    pub wide: Pixels,
+}
+
+enum Line {
+    Plain(WrappedLine),
+    /// With letters in it that are read from the right.
+    Mixed(Mixed),
+}
+
+impl Line {
+    fn len(&self) -> usize {
+        match self {
+            Line::Plain(l) => l.len(),
+            Line::Mixed(l) => l.len(),
+        }
+    }
+
+    fn size(&self, line_height: Pixels) -> Size<Pixels> {
+        match self {
+            Line::Plain(l) => l.size(line_height),
+            Line::Mixed(l) => size(l.width(), line_height * l.rows() as f32),
+        }
+    }
 }
 
 /// A row of a wrapped line: its text, and where it begins and ends in the line before wrapping.
@@ -45,8 +70,44 @@ fn rows(line: &WrappedLine) -> Vec<Row> {
 }
 
 impl Laid {
+    /// `code` is what stays from left to right within a line, and with `straight` all of it begins at the left.
+    pub fn new(text: &SharedString, font_size: Pixels, runs: &[TextRun], wrap: Option<Pixels>, line_height: Pixels, code: &[Range<usize>], straight: bool, window: &Window) -> Laid {
+        let shape = |text: SharedString, runs: &[TextRun]| window.text_system().shape_text(text, font_size, runs, wrap, None).map(|l| l.into_vec()).unwrap_or_default().into_iter().map(Line::Plain);
+        let mut laid = Laid { lines: vec![], line_height, wide: wrap.unwrap_or_default() };
+        if !is_mixed(text) {
+            laid.lines.extend(shape(text.clone(), runs));
+            return laid;
+        }
+        let mut start = 0;
+        for line in text.split('\n') {
+            let part = start..start + line.len();
+            let (mut own, mut at) = (vec![], 0);
+            for run in runs {
+                let len = (at + run.len).min(part.end).saturating_sub(at.max(part.start));
+                if len > 0 {
+                    own.push(TextRun { len, ..run.clone() });
+                }
+                at += run.len;
+            }
+            if is_mixed(line) {
+                let code: Vec<_> = code.iter().filter(|c| c.start >= part.start && c.end <= part.end).map(|c| c.start - start..c.end - start).collect();
+                let code = if straight { vec![0..line.len()] } else { code_in(line, &code) };
+                laid.lines.push(Line::Mixed(Mixed::new(line, &own, font_size, wrap, &code, !straight && begins_right(line, &code), window)));
+            } else {
+                laid.lines.extend(shape(line.to_string().into(), &own));
+            }
+            start = part.end + 1;
+        }
+        laid
+    }
+
+    /// Whether the line with this place in the text begins at the right.
+    pub fn begins_right(&self, index: usize) -> bool {
+        self.each().find(|(l, start, _)| index <= start + l.len()).is_some_and(|(l, ..)| matches!(l, Line::Mixed(l) if l.begins_right()))
+    }
+
     /// Each line with where its text begins and how far down it is.
-    fn each(&self) -> impl Iterator<Item = (&WrappedLine, usize, Pixels)> {
+    fn each(&self) -> impl Iterator<Item = (&Line, usize, Pixels)> {
         let (mut start, mut top) = (0, px(0.));
         self.lines.iter().map(move |l| {
             let one = (l, start, top);
@@ -62,7 +123,11 @@ impl Laid {
 
     pub fn paint(&self, at: Point<Pixels>, window: &mut Window, cx: &mut App) {
         for (l, _, top) in self.each() {
-            let _ = l.paint(at + point(px(0.), top), self.line_height, gpui::TextAlign::Left, None, window, cx);
+            let at = at + point(px(0.), top);
+            match l {
+                Line::Plain(l) => _ = l.paint(at, self.line_height, gpui::TextAlign::Left, None, window, cx),
+                Line::Mixed(l) => l.paint(at, self.line_height, self.wide, window, cx),
+            }
         }
     }
 
@@ -70,7 +135,14 @@ impl Laid {
     pub fn position(&self, index: usize) -> Point<Pixels> {
         for (l, start, top) in self.each() {
             if index <= start + l.len() {
-                let p = l.position_for_index(index.saturating_sub(start), self.line_height).unwrap_or_default();
+                let index = index.saturating_sub(start);
+                let p = match l {
+                    Line::Plain(l) => l.position_for_index(index, self.line_height).unwrap_or_default(),
+                    Line::Mixed(l) => {
+                        let (row, x) = l.position(index, self.wide);
+                        point(x, self.line_height * row as f32)
+                    }
+                };
                 return point(p.x, top + p.y);
             }
         }
@@ -86,8 +158,13 @@ impl Laid {
         let Some((l, start, top)) = self.each().find(|(l, _, top)| p.y < *top + l.size(self.line_height).height) else {
             return self.each().last().map_or(0, |(l, start, _)| start + l.len());
         };
+        let row = ((p.y - top) / self.line_height) as usize;
+        let l = match l {
+            Line::Plain(l) => l,
+            Line::Mixed(l) => return start + l.index(row, p.x, under, self.wide),
+        };
         let rows = rows(l);
-        let row = &rows[(((p.y - top) / self.line_height) as usize).min(rows.len() - 1)];
+        let row = &rows[row.min(rows.len() - 1)];
         let x = p.x.max(px(0.)) + row.from;
         let mut best = (row.text.start, row.from);
         let places = l.runs().iter().flat_map(|r| &r.glyphs).map(|g| (g.index, g.position.x)).filter(|g| row.text.contains(&g.0));
@@ -103,6 +180,14 @@ impl Laid {
     pub fn marks(&self, part: &Range<usize>) -> Vec<Bounds<Pixels>> {
         let mut all = vec![];
         for (l, start, top) in self.each().filter(|(l, start, _)| part.start <= start + l.len() && part.end > *start) {
+            let l = match l {
+                Line::Plain(l) => l,
+                Line::Mixed(l) => {
+                    let there = l.marks(&(part.start.saturating_sub(start)..part.end - start), self.wide);
+                    all.extend(there.into_iter().map(|(row, a, b)| Bounds::new(point(a, top + self.line_height * row as f32), size(b - a, self.line_height))));
+                    continue;
+                }
+            };
             let rows = rows(l);
             for (i, r) in rows.iter().enumerate() {
                 let (a, b) = (part.start.saturating_sub(start).max(r.text.start), (part.end - start).min(r.text.end));
@@ -168,11 +253,13 @@ pub struct Words {
     tail: SharedString,
     kind: Kind,
     links: Vec<(Range<usize>, SharedString)>,
+    /// What is code in it, and stays from left to right in Hebrew too.
+    code: Vec<Range<usize>>,
     theme: Option<Theme>,
 }
 
 pub fn words(text: impl Into<SharedString>) -> Words {
-    Words { text: text.into(), marks: vec![], lead: "".into(), apart: false, beside: false, close: false, tail: "".into(), kind: Kind::Plain, links: vec![], theme: None }
+    Words { text: text.into(), marks: vec![], lead: "".into(), apart: false, beside: false, close: false, tail: "".into(), kind: Kind::Plain, links: vec![], code: vec![], theme: None }
 }
 
 impl Words {
@@ -203,6 +290,16 @@ impl Words {
         self
     }
 
+    pub fn code(mut self, code: Vec<Range<usize>>) -> Self {
+        self.code = code;
+        self
+    }
+
+    /// Whether it begins at the right, as Hebrew does.
+    pub fn begins_right(&self) -> bool {
+        is_mixed(&self.text) && begins_right(&self.text, &code_in(&self.text, &self.code))
+    }
+
     pub fn kind(mut self, kind: Kind) -> Self {
         self.kind = kind;
         self
@@ -212,6 +309,9 @@ impl Words {
 pub struct Shape {
     text: SharedString,
     runs: Vec<TextRun>,
+    code: Vec<Range<usize>>,
+    /// All of it is code.
+    straight: bool,
     size: Pixels,
     line_height: Pixels,
     /// What it needs at a width.
@@ -222,14 +322,20 @@ pub struct Shape {
 
 impl Shape {
     fn at(&self, width: Option<Pixels>, window: &Window) -> Laid {
-        let lines = window.text_system().shape_text(self.text.clone(), self.size, &self.runs, width.map(|w| w.max(px(1.))), None).map(|l| l.into_vec()).unwrap_or_default();
-        Laid { lines, line_height: self.line_height }
+        Laid::new(&self.text, self.size, &self.runs, width.map(|w| w.max(px(1.))), self.line_height, &self.code, self.straight, window)
     }
 
     pub fn word(&self, window: &Window) -> Pixels {
         if self.word.get().is_none() {
             let mut most = px(0.);
             for l in self.at(None, window).lines {
+                let l = match l {
+                    Line::Plain(l) => l,
+                    Line::Mixed(l) => {
+                        most = most.max(l.word());
+                        continue;
+                    }
+                };
                 let mut from = px(0.);
                 for g in l.runs().iter().flat_map(|r| &r.glyphs) {
                     if l.text[g.index..].starts_with(' ') {
@@ -295,7 +401,7 @@ impl Words {
         if at < self.text.len() {
             runs.push(style.to_run(self.text.len() - at));
         }
-        let shape = Rc::new(Shape { text: self.text.clone(), runs, size: size_, line_height: window.line_height(), sizes: RefCell::default(), word: Cell::default() });
+        let shape = Rc::new(Shape { text: self.text.clone(), runs, code: std::mem::take(&mut self.code), straight: self.kind == Kind::Code, size: size_, line_height: window.line_height(), sizes: RefCell::default(), word: Cell::default() });
         if let Some(s) = here() {
             s.measure(&shape);
         }
@@ -308,7 +414,9 @@ impl Words {
         let seen = (bounds.size.height > px(0.) && window.content_mask().bounds.intersects(&bounds)).then(|| {
             let fits = |s: Size<Pixels>| (s.height - bounds.size.height).abs() < px(1.) && s.width <= bounds.size.width + px(1.);
             let width = shape.sizes.borrow().iter().find(|s| fits(s.1)).map_or(Some(bounds.size.width), |s| s.0);
-            (Rc::new(shape.at(width, window)), window.insert_hitbox(bounds, HitboxBehavior::Normal))
+            let mut laid = shape.at(width, window);
+            laid.wide = bounds.size.width;
+            (Rc::new(laid), window.insert_hitbox(bounds, HitboxBehavior::Normal))
         });
         let of = here().filter(|_| own).map(|s| {
             let laid = seen.as_ref().map(|s| s.0.clone());

@@ -13,6 +13,9 @@ serde_json = "1"
 sonora-aec3 = "=0.3.0"
 sonora-common-audio = "=0.3.0"
 unicode-segmentation = "1.12"
+# The order of Hebrew and Arabic, and where their lines may break. GPUI has both already on Linux.
+unicode-bidi = { version = "0.3.18", default-features = false, features = ["hardcoded-data"] }
+unicode-linebreak = "0.1.5"
 # For src/finished: runs the model for the end of a turn, and tells a voice from a noise. Both only Rust.
 # The exact versions, because the numbers of bench/finished are theirs.
 rten = { version = "=0.28.0", default-features = false, features = ["onnx_format"] }
@@ -43,5 +46,6 @@ cosmic-text = { path = "patches/cosmic-text-0.14.2" }
 # A line could also begin with a mark such as "?", away from its word: see Marks in src/text_system/line_wrapper.rs there.
 # Text in an SVG was gone where the fonts of Windows are not: see src/svg_renderer.rs there.
 # A pop-up without the keyboard is none for the window manager with X11, see X11WindowState::new in src/platform/linux/x11/window.rs there.
+# A glyph says how far from its place it is drawn, for the vowel marks of Hebrew and Arabic: `offset` in src/text_system/line_layout.rs there.
 # It also has one more thing to paint, the avatar of the companion: src/avatar.rs there.
 gpui = { path = "patches/gpui-0.2.2" }

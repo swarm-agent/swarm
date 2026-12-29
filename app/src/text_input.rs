@@ -270,7 +270,20 @@ impl TextInput {
         self
     }
 
+    /// In a line that begins at the right, what comes next is at the left.
+    fn turned(&self) -> bool {
+        self.last_laid.as_ref().is_some_and(|l| l.begins_right(self.cursor_offset()))
+    }
+
     fn left(&mut self, _: &Left, _: &mut Window, cx: &mut Context<Self>) {
+        if self.turned() { self.forth(cx) } else { self.back(cx) }
+    }
+
+    fn right(&mut self, _: &Right, _: &mut Window, cx: &mut Context<Self>) {
+        if self.turned() { self.back(cx) } else { self.forth(cx) }
+    }
+
+    fn back(&mut self, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
             self.move_to(self.previous_boundary(self.cursor_offset()), cx);
         } else {
@@ -278,7 +291,7 @@ impl TextInput {
         }
     }
 
-    fn right(&mut self, _: &Right, _: &mut Window, cx: &mut Context<Self>) {
+    fn forth(&mut self, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
             self.move_to(self.next_boundary(self.selected_range.end), cx);
         } else {
@@ -287,11 +300,13 @@ impl TextInput {
     }
 
     fn select_left(&mut self, _: &SelectLeft, _: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(self.previous_boundary(self.cursor_offset()), cx);
+        let to = if self.turned() { self.next_boundary(self.cursor_offset()) } else { self.previous_boundary(self.cursor_offset()) };
+        self.select_to(to, cx);
     }
 
     fn select_right(&mut self, _: &SelectRight, _: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(self.next_boundary(self.cursor_offset()), cx);
+        let to = if self.turned() { self.previous_boundary(self.cursor_offset()) } else { self.next_boundary(self.cursor_offset()) };
+        self.select_to(to, cx);
     }
 
     fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
@@ -658,7 +673,7 @@ impl EntityInputHandler for TextInput {
         let laid = self.last_laid.as_ref()?;
         let range = self.range_from_utf16(&range_utf16);
         let (a, b) = (laid.position(range.start), laid.position(range.end));
-        Some(Bounds::from_corners(point(bounds.left() + a.x, bounds.top() + a.y), point(bounds.left() + b.x, bounds.top() + b.y + laid.line_height)))
+        Some(Bounds::from_corners(point(bounds.left() + a.x.min(b.x), bounds.top() + a.y), point(bounds.left() + a.x.max(b.x), bounds.top() + b.y + laid.line_height)))
     }
 
     fn character_index_for_point(
@@ -727,13 +742,11 @@ impl TextElement {
         }
         let font_size = style.font_size.to_pixels(window.rem_size());
         let line_height = style.line_height_in_pixels(window.rem_size());
-        let lines = window
-            .text_system()
-            // A read-only field (a sign-in code, a link) stays on one line.
-            .shape_text(display_text, font_size, &runs, { let input = self.input.read(cx); (!input.read_only && !input.one_line).then(|| width.max(px(1.))) }, None)
-            .map(|l| l.into_vec())
-            .unwrap_or_default();
-        (Laid { lines, line_height }, placeholder)
+        // A read-only field (a sign-in code, a link) stays on one line.
+        let wrap = { let input = self.input.read(cx); (!input.read_only && !input.one_line).then(|| width.max(px(1.))) };
+        let mut laid = Laid::new(&display_text, font_size, &runs, wrap, line_height, &[], false, window);
+        laid.wide = width;
+        (laid, placeholder)
     }
 }
 
@@ -803,7 +816,9 @@ impl Element for TextElement {
             point(bounds.left() + p.x, bounds.top() + p.y)
         };
         let (selection, cursor) = if selected_range.is_empty() {
-            let p = at(cursor_at);
+            let mut p = at(cursor_at);
+            // Before the first letter of Hebrew it would be past the edge.
+            p.x = p.x.min(bounds.right() - px(2.)).max(bounds.left());
             (Vec::new(), Some(fill(Bounds::new(p, size(px(2.), line_height)), input.colors.cursor)))
         } else {
             let quads = laid.marks(&selected_range).into_iter().map(|m| fill(Bounds::new(bounds.origin + m.origin, m.size), input.colors.selection)).collect();

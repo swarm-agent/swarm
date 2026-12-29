@@ -46,6 +46,10 @@ pub struct ShapedGlyph {
     /// The position of this glyph in its containing line.
     pub position: Point<Pixels>,
 
+    /// How far from there it is drawn, such as a vowel mark above or below its letter. Lines of GPUI
+    /// itself do not use it yet.
+    pub offset: Point<Pixels>,
+
     /// The index of this glyph in the original text.
     pub index: usize,
 

@@ -5,6 +5,7 @@ mod app;
 mod asked;
 mod avatar;
 mod beside;
+mod bidi;
 mod character;
 mod chat;
 mod chrome;

@@ -135,7 +135,10 @@ pub fn prose(t: &Theme, text: &str, live: bool) -> Div {
         let point = inner.strip_prefix("- ").or_else(|| inner.strip_prefix("* "));
         let head = inner.trim_start_matches('#');
         let line = match point {
-            Some(p) => div().flex().gap(px(9.)).child(div().flex_none().text_color(t.faint).child("•")).child(div().flex_1().min_w_0().child(styled(t, p, false, live).after(apart, &l[..l.len() - p.len()]))),
+            Some(p) => {
+                let words = styled(t, p, false, live).after(apart, &l[..l.len() - p.len()]);
+                div().flex().when(words.begins_right(), |d| d.flex_row_reverse()).gap(px(9.)).child(div().flex_none().text_color(t.faint).child("•")).child(div().flex_1().min_w_0().child(words))
+            }
             None => div().child(styled(t, head.trim_start(), head.len() < inner.len(), live).after(apart, "")),
         };
         apart = false;
@@ -148,6 +151,7 @@ pub fn prose(t: &Theme, text: &str, live: bool) -> Div {
 pub fn styled(t: &Theme, line: &str, heavy: bool, live: bool) -> Words {
     let mut out = String::new();
     let mut links = vec![];
+    let mut code = vec![];
     // The link that is being written out: where it began, its address, and what comes after it.
     let mut open: Option<(usize, &str, bool, &str)> = None;
     let mut marks: Vec<(Range<usize>, HighlightStyle)> = vec![];
@@ -189,6 +193,7 @@ pub fn styled(t: &Theme, line: &str, heavy: bool, live: bool) -> Words {
         let mut color = None;
         if let Some((name, after)) = name {
             out.push_str(name);
+            code.push(from..out.len());
             color = Some(t.accent);
             rest = after;
         } else if let Some(after) = after {
@@ -208,7 +213,7 @@ pub fn styled(t: &Theme, line: &str, heavy: bool, live: bool) -> Words {
             _ => marks.push((from..out.len(), style)),
         }
     }
-    words(out).marks(marks).links(links, *t)
+    words(out).marks(marks).code(code).links(links, *t)
 }
 
 /// A line below it, because code has the same color.

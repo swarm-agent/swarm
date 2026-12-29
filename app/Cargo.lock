@@ -5344,6 +5344,8 @@ dependencies = [
  "serde_json",
  "sonora-aec3",
  "sonora-common-audio",
+ "unicode-bidi",
+ "unicode-linebreak",
  "unicode-segmentation",
  "x11rb",
 ]

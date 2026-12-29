@@ -188,7 +188,11 @@ impl Piece {
             What::Point(deep, sign, x) => {
                 let lead = format!("{}{} ", "  ".repeat(*deep), if sign == "•" { "-" } else { sign });
                 let sign = div().flex_none().min_w(px(14.)).text_color(t.faint).child(sign.clone());
-                above(text(15., 23.).flex().gap(px(8.)).pl(px(*deep as f32 * 11.)).child(sign).child(div().flex_1().min_w_0().child(styled(t, x, false, false).close().after(false, &lead))), if self.goes_on { 6. } else { 12. })
+                let words = styled(t, x, false, false).close().after(false, &lead);
+                let far = px(*deep as f32 * 11.);
+                let line = text(15., 23.).flex().gap(px(8.));
+                let line = if words.begins_right() { line.flex_row_reverse().pr(far) } else { line.pl(far) };
+                above(line.child(sign).child(div().flex_1().min_w_0().child(words)), if self.goes_on { 6. } else { 12. })
             }
             What::Text(x) => above(text(15., 23.).child(styled(t, x, false, false)), 14.),
             What::Block(x) => above(div().child(prose(t, x, false)), 14.),

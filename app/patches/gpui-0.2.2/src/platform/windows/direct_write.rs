@@ -1513,6 +1513,7 @@ impl IDWriteTextRenderer_Impl for TextRenderer_Impl {
                         px(context.width + glyph_offsets[this_glyph_idx].advanceOffset),
                         px(0.0),
                     ),
+                    offset: point(px(0.0), px(0.0)),
                     index: context.index_converter.utf8_ix,
                     is_emoji,
                 });

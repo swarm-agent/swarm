@@ -207,6 +207,8 @@ The settings have the [MCP servers](../docs/api.md#mcp-servers) of the chosen co
 - In code nothing of this counts.
 - **No line begins with a mark** that belongs to the word before it, such as ? or a closing bracket or quote, also if that word is bold, code or a link, and none ends with an opening one. That is so for every text that wraps in the app,
   because it is in `patches`: `Marks` in `line_wrapper.rs` of GPUI, which took such a mark for a word of its own. Only where not even one word fits, or for a long row of nothing but marks, a line can still begin with one.
+- **Hebrew, Arabic** and what else is read from the right begins at the right, line by line, in answers, in what you write and in the box. The first letter of a line decides, but a name or two in English before it do not. Code and addresses stay from left to right, and so does a block of code.
+  In such a line the arrow keys go to the side that they point to. The columns of a table are still in the order from left to right.
 - **Copy** at an answer gives it as it was written, with all its signs. What is selected with the mouse is copied as it is shown, a table with its lines.
 
 ## Long threads
@@ -843,6 +845,7 @@ environment for agents that work on Swarm has
 | `src/chat.rs` | the conversation, and the box to write in with the model |
 | `src/reading.rs` | where you are in the conversation: at the end it follows, further up the text stays in place |
 | `src/select.rs` | text that wraps, and in a thread can be selected with the mouse and copied |
+| `src/bidi.rs` | a line with Hebrew or Arabic in it: where it wraps, and the order in which it is seen |
 | `src/voice.rs` | hearing and speaking with one Swarm after the other, without any window |
 | `src/sound.rs` | the microphone and the loudspeaker: `src/sound_linux.rs` with ALSA, `src/sound_other.rs` says that there is none |
 | `src/written.rs` | what in an answer is a block of code, a table or a link, for showing it and for reading it aloud |
