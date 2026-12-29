@@ -22,7 +22,8 @@ import (
 //   - Nobody waits for it. A turn that begins meanwhile has the conversation as it was, and the shorter one counts from the next on.
 //   - That memory is of the companion's own work. It is apart from what it learned about the person, which is never made from it.
 //   - It is no word of the person. Tools refuse to pass it on as one, see Borrowed.
-//   - Nothing from before the person last corrected or forgot something goes into it, and what is about a thing that they forgot leaves it.
+//   - Nothing from before the person last corrected something goes into it. What is about a thing that they forgot leaves it, and does not
+//     come in from what was said before.
 //   - It is kept right as new things come, see tidy.go.
 //   - In a turn that the person did not begin it has only what was kept while nothing of another computer was in it.
 
@@ -147,6 +148,11 @@ func (c *Core) aheadOnce(ctx context.Context) error {
 	}
 	for saved := false; !saved; {
 		if err := c.write(ctx, nil, func(t *Tx) error {
+			// They forgot or corrected something meanwhile. This can have it, and what else is in it must not be lost: so it is made anew.
+			if l, err := t.learning(); err != nil || k.last > 0 && l.Acts != k.acts {
+				saved = true
+				return err
+			}
 			_, err := t.change(s.ID, func(now *sessionRow) error {
 				var n int
 				if err := t.row("select coalesce(max(n),0) from shorter where session=?", s.ID).Scan(&n); err != nil {
@@ -179,18 +185,20 @@ func (c *Core) aheadOnce(ctx context.Context) error {
 // kept is what goes into the memory of the companion.
 type kept struct {
 	acts int64 // see learning: if the person changed something since, nothing of it counts
+	last int   // the last message that was read for it; 0: none was
 	list []learnedItem
 }
 
 func (t *Tx) keep(k kept) error {
-	if len(k.list) == 0 {
-		return nil
-	}
 	l, err := t.learning()
-	if err != nil || l.Acts != k.acts {
+	if err != nil || l.Acts != k.acts || len(k.list) == 0 && len(l.Things) == 0 {
 		return err
 	}
 	l.Own = append(l.Own, k.list...)
+	for n, f := range l.Things { // the message before Next began a turn, so the one before that ended the turn in which it was forgotten
+		l.Things[n].Kept = f.Kept || f.Next > 0 && k.last >= f.Next-2
+	}
+	l.settle()
 	return t.saveLearning(l)
 }
 
@@ -228,6 +236,9 @@ For both
 func (c *Core) record(ctx context.Context, s wire.Session, notes string, old []told, piece, most int, owes *bill) (string, kept, error) {
 	l := c.learning()
 	k := kept{acts: l.Acts}
+	if len(old) > 0 {
+		k.last = old[len(old)-1].n
+	}
 	from, err := c.keptFrom(ctx, s, old)
 	if err != nil {
 		return "", k, err
@@ -242,14 +253,20 @@ func (c *Core) record(ctx context.Context, s wire.Session, notes string, old []t
 		fresh = append(fresh, "(What was said before "+onDay(old[first].at)+" was too much to read again, and is not in these notes.)")
 	}
 	old = old[first:]
-	// What is older than the last time that they corrected or forgot something is read apart, so that nothing of it gets into the memory.
-	// So is the rest of the turn in which they asked the companion for that.
-	since := slices.IndexFunc(old, func(m told) bool { return m.at > l.Since && l.Hushed >= 0 && m.n >= l.Hushed })
+	// What is older than the last time that they corrected something is read apart, so that nothing of it gets into the memory.
+	since := slices.IndexFunc(old, func(m told) bool { return m.at > l.Since })
 	if since < 0 {
 		since = len(old)
 	}
-	for l.Hushed > 0 && since > 0 && old[since-1].by == provider.User && old[since-1].at > l.Since { // that began the next turn
-		since--
+	var things []string
+	for _, f := range l.Things {
+		if !f.Kept {
+			things = append(things, f.About)
+		}
+	}
+	gone := sayForgotten(things)
+	if gone != "" {
+		gone = "\n" + gone
 	}
 	for i, part := range [][]told{old[:since], old[since:]} {
 		var lines []string
@@ -257,7 +274,7 @@ func (c *Core) record(ctx context.Context, s wire.Session, notes string, old []t
 			lines = append(lines, fmt.Sprintf("#%d, %s\n%s", m.n, onDay(m.at), noteLine(m)))
 		}
 		if err := c.inPieces(ctx, lines, piece, func(text string) (string, error) {
-			return c.askOnce(ctx, s, recordRules, nextPart+text+fmt.Sprintf("\n\nThis is the end of the part. Write the notes now, in at most %d words.", most/10), owes)
+			return c.askOnce(ctx, s, recordRules, nextPart+text+fmt.Sprintf("\n\nThis is the end of the part. Write the notes now, in at most %d words.", most/10)+gone, owes)
 		}, func(said string) {
 			said, memory := apartMemory(said)
 			fresh = append(fresh, middle(said, most))
@@ -267,6 +284,18 @@ func (c *Core) record(ctx context.Context, s wire.Session, notes string, old []t
 		}); err != nil {
 			return "", kept{}, err
 		}
+	}
+	if len(things) > 0 && len(k.list) > 0 {
+		list, asked, _ := c.cleared(ctx, things, k.list)
+		k.list = list
+		*owes = append(*owes, func(t *Tx) error {
+			for _, a := range asked {
+				if err := c.learnCosts(t, a); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
 	}
 	all := strings.Join(fresh, "\n\n")
 	if notes == "" && len(all) <= most {

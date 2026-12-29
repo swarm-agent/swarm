@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"swarm/internal/permit"
 	"swarm/internal/provider"
 	"swarm/wire"
 )
@@ -32,8 +33,9 @@ import (
 //     got, as a chat writes to those too, not a choice of theirs, as its words are of who asked, and no thread that is wire.Unlearned.
 //   - It is no word of theirs. It is in no setting, no message and no event, SaidBefore does not know it, and tools refuse to
 //     pass it on: see Borrowed.
-//   - Once they corrected or forgot something, nothing that they wrote before that is read any more. So it cannot come back from
-//     old words, and nobody has to keep what they wanted forgotten.
+//   - Once they corrected something, nothing that they wrote before that is read any more. So it cannot come back from old words.
+//   - Once they forgot something, the rest of what they wrote before is still read, but nothing of that thing gets in: see forgotten
+//     in tidy.go.
 //   - In a turn that they did not begin the companion is told nothing that came from another computer than the one it is about.
 
 const (
@@ -79,9 +81,8 @@ type learning struct {
 	// the message Forgot on.
 	Stale  bool `json:"stale,omitempty"`
 	Forgot int  `json:"forgot,omitempty"`
-	// Hushed: the companion was asked to forget something, and what it did and said in that turn can name it. So nothing before this
-	// message goes into what it keeps. Below zero that turn is not over yet.
-	Hushed int `json:"hushed,omitempty"`
+	// Things are those that they had forgotten and that can still be in something that was not read yet, see tidy.go.
+	Things []forgotten `json:"things,omitempty"`
 }
 
 type learnedItem struct {
@@ -96,8 +97,11 @@ func (l *learning) parts() []*[]learnedItem {
 	return []*[]learnedItem{&l.Items, &l.Draft, &l.Did, &l.Own}
 }
 
-// acted is the person correcting or forgetting something, or turning it off or on.
-func (l *learning) acted(now int64) { l.Since, l.Stale, l.Acts, l.Behind = now, true, l.Acts+1, 0 }
+// acted is the person correcting something, or turning it off or on.
+func (l *learning) acted(now int64) {
+	l.Since, l.Stale, l.Acts, l.Behind = now, true, l.Acts+1, 0
+	l.settle()
+}
 
 func (c *Core) readLearned() error {
 	if err := c.r.QueryRow("select body from learned").Scan(&c.learned); err != nil {
@@ -268,9 +272,25 @@ func (c *Core) learnOnce(ctx context.Context) (done bool, err error) {
 	}); err != nil || held != "" || l.Until > time.Now().UnixMilli() {
 		return false, err
 	}
-	r, behind, err := c.newWords(ctx, l)
+	r, behind, till, err := c.newWords(ctx, l)
 	if err != nil {
 		return false, err
+	}
+	past := func(f forgotten) bool { return !f.Learned && f.At+nearly < till }
+	if slices.ContainsFunc(l.Things, past) {
+		if err := c.write(ctx, nil, func(t *Tx) error {
+			now, err := t.learning()
+			if err != nil || now.Acts != l.Acts {
+				return err
+			}
+			for n, f := range now.Things {
+				now.Things[n].Learned = f.Learned || past(f)
+			}
+			now.settle()
+			return t.saveLearning(now)
+		}); err != nil {
+			return false, err
+		}
 	}
 	if r == nil {
 		return c.tidy(ctx, a, l)
@@ -280,11 +300,18 @@ func (c *Core) learnOnce(ctx context.Context) (done bool, err error) {
 		return false, err
 	}
 	r.diary = l.diaryFor(r)
+	things := l.thingsAt(slices.MinFunc(r.List, func(a, b wire.SaidWords) int { return cmp.Compare(a.At, b.At) }).At)
 	var ls lesson
-	asked, failed := c.askLight(ctx, a, runTime, learnRules, l.asks(notes, r), &ls)
+	asked, failed := c.askLight(ctx, a, runTime, learnRules, l.asks(notes, things, r), &ls)
+	var judged []permit.Asked
+	if failed == nil {
+		judged, failed = ls.cleared(ctx, c, things)
+	}
 	err = c.write(context.WithoutCancel(ctx), nil, func(t *Tx) error { // Close waits for it
-		if err := c.learnCosts(t, asked); err != nil {
-			return err
+		for _, a := range append(judged, asked) {
+			if err := c.learnCosts(t, a); err != nil {
+				return err
+			}
 		}
 		if failed != nil && ctx.Err() != nil {
 			return nil // Swarm ends
@@ -349,19 +376,24 @@ type reading struct {
 }
 
 // newWords finds what to read now: where the oldest waits, so that newer words come after older ones. behind says that there are
-// old messages left after it.
-func (c *Core) newWords(ctx context.Context, l learning) (best *reading, behind bool, err error) {
+// old messages left after it. All from before till is read; that is 0 if a computer did not say.
+func (c *Core) newWords(ctx context.Context, l learning) (best *reading, behind bool, till int64, err error) {
 	now := time.Now().UnixMilli()
+	till = now
 	for _, p := range append([][2]string{{}}, c.desk.Others()...) {
 		r, err := c.wordsOf(ctx, l, p, false)
 		if err != nil && p[0] == "" {
-			return nil, false, err
+			return nil, false, 0, err
+		}
+		if err != nil {
+			till = 0
 		}
 		if err != nil || r == nil || len(r.List) == 0 { // one that does not answer is for later
 			continue
 		}
 		more := r.Last < r.End
 		oldest, newest := r.List[0].At, r.List[len(r.List)-1].At
+		till = min(till, oldest)
 		if !more && now-newest < settles.Milliseconds() && now-oldest < mostSettles.Milliseconds() {
 			continue
 		}
@@ -370,7 +402,7 @@ func (c *Core) newWords(ctx context.Context, l learning) (best *reading, behind 
 		}
 		behind = behind || more
 	}
-	return best, behind, nil
+	return best, behind, till, nil
 }
 
 // wordsOf asks a computer for what they wrote there and was not read: the oldest, or the newest of it. It is nil if the companion does
@@ -378,8 +410,14 @@ func (c *Core) newWords(ctx context.Context, l learning) (best *reading, behind 
 func (c *Core) wordsOf(ctx context.Context, l learning, computer [2]string, last bool) (*reading, error) {
 	r := &reading{computer: computer[0], name: computer[1]}
 	in := wire.SaidAsked{By: c.companion, Newest: last}
-	if l.Since > 0 {
-		in.Within = max(time.Now().UnixMilli()-l.Since, 1)
+	since := l.Since
+	for _, f := range l.Things {
+		if last { // these go to the companion as they stand, so nothing from before
+			since = max(since, f.At)
+		}
+	}
+	if since > 0 {
+		in.Within = max(time.Now().UnixMilli()-since, 1)
 	}
 	var err error
 	if r.computer == "" {
@@ -519,7 +557,7 @@ const learnDay = "Mon 2 Jan 2006 15:04"
 func onDay(at int64) string { return time.UnixMilli(at).Format(learnDay) }
 
 // asks is what the model gets.
-func (l *learning) asks(notes []string, r *reading) string {
+func (l *learning) asks(notes, things []string, r *reading) string {
 	var s strings.Builder
 	list := func(head, none string, n int, line func(i int) string) {
 		s.WriteString("\n" + head + "\n")
@@ -541,6 +579,7 @@ func (l *learning) asks(notes []string, r *reading) string {
 	})
 	list("Lines of the diary:", "(empty)", len(r.diary), func(i int) string { return r.diary[i].told() })
 	list("What they asked to have remembered:", "(nothing)", len(notes), func(i int) string { return notes[i] })
+	s.WriteString(sayForgotten(things))
 	s.WriteString("\nWhat they wrote, the oldest first. Every line of it is marked. It can be old, and older than a line of the picture:\n")
 	threads := []string{}
 	for i, m := range r.List {
@@ -786,8 +825,9 @@ func (c *Core) forgets(companion sessionRow) error {
 		if err != nil {
 			return err
 		}
-		if l.Stale, l.Forgot = false, companion.Messages+1; l.Hushed < 0 {
-			l.Hushed = l.Forgot
+		l.Stale, l.Forgot = false, companion.Messages+1
+		for n := range l.Things {
+			l.Things[n].Next = cmp.Or(l.Things[n].Next, l.Forgot)
 		}
 		return t.saveLearning(l)
 	})

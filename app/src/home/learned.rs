@@ -135,7 +135,7 @@ impl App {
         let mut rows: Vec<_> = gone.map(|f| self.correction(f, None, cx)).into_iter().collect();
         rows.extend(l.items.iter().enumerate().filter(shown).map(|(_, x)| self.learned_item(on, x, Part::Now, form, cx)));
         page.child(row().items_start().gap(px(6.)).children(choices).child(small(&t, format!("{} {}", state(l, &called), cost(l))).flex_1().min_w_0().pl(px(8.)).pt(px(5.))))
-            .when(l.behind > 0, |d| d.child(small(&t, format!("Your old messages are still being read, so far up to {}. This list changes only after that. If you correct or forget something, or turn this off, the rest of them is not read any more.", date(l.behind))).text_color(t.muted)))
+            .when(l.behind > 0, |d| d.child(small(&t, format!("Your old messages are still being read, so far up to {}. This list changes only after that. If you correct something or turn this off, the rest of them is not read any more.", date(l.behind))).text_color(t.muted)))
             .when(l.kept.is_some(), |d| d.child(small(&t, if l.on { "Off is also for the companion\u{2019}s notes on its work, further down: then nothing new goes in, and it cannot look in them." } else { "The companion\u{2019}s notes on its work, further down, are off too: nothing new goes in, and it cannot look in them." })))
             .children(changed(&t, &s.learning, Part::Now))
             .child(panel(&t).when(rows.is_empty(), |d| d.child(small(&t, if l.on { "Nothing yet." } else { "Nothing is here." }).p(px(16.)))).children(self.lines(rows)))

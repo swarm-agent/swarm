@@ -108,13 +108,16 @@ var rememberTools = []tools.Tool[*bench]{
 					return "", err
 				}
 				text = "There was nothing about it in what you learned about them, the diary and what you kept of your own work."
-				if went.Kept+went.Learned > 0 {
+				if went.Kept+went.Learned+went.Changed > 0 {
 					text = fmt.Sprintf("Forgotten for good: %d of what you learned about them and the diary, and %d of what you kept of your own work.", went.Learned, went.Kept)
+				}
+				if went.Changed > 0 {
+					text += fmt.Sprintf(" Of %d more only the part about it went, and what else they say stays.", went.Changed)
 				}
 				if rough {
 					text += " Not all could be judged by a model, so entries went by their words: some about other things can be gone too, and one that says it in quite other words can be left. Tell them that."
 				}
-				text += " Nothing that they wrote until now is learned from any more. Their messages and yours stay in this conversation and in the threads, and goals and files as they are."
+				text += " It does not come back from what was said until now; what else was said there is still learned and kept. Their messages and yours stay in this conversation and in the threads, and goals and files as they are."
 				if len(in.Add)+len(in.Forget) == 0 {
 					return text, nil
 				}

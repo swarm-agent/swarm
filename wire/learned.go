@@ -55,6 +55,7 @@ type LearnedChange struct {
 type Forgotten struct {
 	Kept    int `json:"kept"`    // so many entries of what the companion keeps of its own work, as they are about the same
 	Learned int `json:"learned"` // and of the picture and of what they did
+	Changed int `json:"changed"` // of so many of all these only the part about it went
 }
 
 // SaidAsked is the companion that works for this Swarm asking what the person wrote here, to learn from it.
