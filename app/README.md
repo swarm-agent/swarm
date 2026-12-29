@@ -465,8 +465,10 @@ says which commit runs there, whether a newer one is being built, and why one wa
 this app is not touched. The line is not there with `--try`.
 
 A Swarm that was [installed ready-built](../docs/updates.md) says in the same place that a newer release is there, on this PC or on a server.
-**Update** on this PC goes over with Swarm and then opens the new app by itself, in the way above. The
-settings of each computer have a part for it, **Updates**. Neither is there with `--try`.
+**Update** on this PC goes over with Swarm and then opens the new app by itself, in the way above, once that version of Swarm runs. Any
+other new build waits for **Open**. The line then says what became of the click: that Swarm goes over, or why it did not work. The reason stays
+until that version runs or another one can be had. **Try again** is there while Swarm would take it. With servers there is a line for each
+click, and one more for a release that can be had. The settings of each computer have a part for it, **Updates**. Neither is there with `--try`.
 
 ## Checked work goes to a remote
 
@@ -960,6 +962,7 @@ environment for agents that work on Swarm has
 | `src/world.rs` | projects, threads, agents and what was used, on one computer |
 | `src/example.rs` | the made-up busy day, only for `--try` |
 | `src/text_input.rs` | the text field |
+| `src/release.rs` | newer releases of Swarm: the line at the left, its part of the settings, and what becomes of a click |
 | `src/update.rs` | a newer build of the app: seeing it, and going over to it |
 | `libs.sh` | the libraries for a fresh copy, already built |
 | `src/avatar.rs` | the avatar of the companion: its states and how it moves |

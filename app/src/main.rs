@@ -51,6 +51,7 @@ mod providers;
 mod questions;
 mod reading;
 mod reel;
+mod release;
 mod remote;
 mod request;
 mod seen;

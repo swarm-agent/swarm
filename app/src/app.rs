@@ -33,6 +33,7 @@ use crate::talk::Talk;
 use crate::text_input::TextInput;
 use crate::theme::themes;
 use crate::unsent::Kept;
+use crate::release::Click;
 use crate::update::Update;
 use crate::voice::Room;
 
@@ -119,8 +120,8 @@ pub struct App {
     pub inside: bool,
     /// A newer build of the app.
     pub update: Update,
-    /// Since when the person waits for a release of this PC: they clicked for Swarm and the app at once.
-    pub updating: Option<(String, std::time::Instant)>,
+    /// The releases that the person clicked, at most one for each computer.
+    pub clicks: Vec<Click>,
     /// The command to sign in on a server was copied.
     pub copied: bool,
     /// With the bar to try things out.
@@ -158,7 +159,7 @@ impl App {
         let companion = Companion::new(theme, cx);
         // Whatever is different here can be different for it too.
         cx.observe_self(|a, cx| a.show_companion(cx)).detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), given: Given::default(), in_sight: InSight::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), side: ScrollHandle::new(), old_threads: false, all_done: false, doing: None, inside: false, update: Update::None, updating: None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), given: Given::default(), in_sight: InSight::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), side: ScrollHandle::new(), old_threads: false, all_done: false, doing: None, inside: false, update: Update::None, clicks: vec![], trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
         let (ways, changes) = ways.unzip();
@@ -226,7 +227,11 @@ impl App {
     }
 
     fn watch(&self, on: &Entity<Swarm>, cx: &mut Context<Self>) {
-        cx.observe(on, |a, on, cx| a.changed(&on, cx)).detach();
+        cx.observe(on, |a, on, cx| {
+            a.hear_release(&on, cx);
+            a.changed(&on, cx)
+        })
+        .detach();
         cx.subscribe(on, |a, on, told, cx| {
             if let Told::Draw(d) = told {
                 a.draw(&on, d.clone(), cx);

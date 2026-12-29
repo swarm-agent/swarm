@@ -200,6 +200,8 @@ pub struct Swarm {
     pub problem: String,
     /// Why something in the settings could not be changed.
     pub refused: String,
+    /// Counts clicks on a release, and the answers to them.
+    clicks: u32,
     /// Why a goal could not be changed.
     pub goal_problem: String,
     /// The character of the companion; an older Swarm has none. And why Swarm did not take one.
@@ -347,6 +349,7 @@ impl Swarm {
             stop: Default::default(),
             problem: String::new(),
             refused: String::new(),
+            clicks: 0,
             goal_problem: String::new(),
             designs: None,
             answers: BTreeMap::new(),
@@ -716,7 +719,7 @@ impl Swarm {
                         s.asked(cx, |api| api.machine(), |s, got, _| s.world.machine = got.ok()),
                         // Swarm does not say by itself when this changes.
                         s.asked(cx, |api| api.now(), |s, got, _| s.world.held = got.map(|n| n.held).unwrap_or_default()),
-                        s.asked(cx, |api| api.status(), |s, got, _| s.status = got.unwrap_or(std::mem::take(&mut s.status))),
+                        s.look_at_status(cx),
                     ];
                     // Nor when something holds the companion back from learning.
                     if s.learning.shown && !s.learning.is_too_old() {
@@ -1709,14 +1712,30 @@ impl Swarm {
         self.set("dev", v, cx);
     }
 
-    /// The person wants the newer release. If Swarm says no, `refused` has why.
-    pub fn update(&mut self, version: &str, cx: &mut Context<Self>) {
+    pub fn look_at_status(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        let clicks = self.clicks;
+        self.asked(cx, |api| api.status(), move |s, got, _| {
+            let Ok(mut now) = got else { return };
+            // What was asked before a click can be from before it.
+            if s.clicks != clicks {
+                now.release = s.status.release.take();
+            }
+            s.status = now;
+        })
+    }
+
+    /// The person wants the newer release. It is done when Swarm has answered. If it says no, `refused` has why.
+    pub fn update(&mut self, version: &str, cx: &mut Context<Self>) -> Task<()> {
         let version = version.to_string();
-        self.refused.clear();
-        self.ask(cx, move |api| api.update(&version), |s, got, _| match got {
-            Ok(now) => s.status.release = now,
-            Err(e) => s.refused = e,
-        });
+        self.clicks += 1;
+        self.refused = if self.api().is_some() { String::new() } else { crate::swarm::SILENT.into() };
+        self.asked(cx, move |api| api.update(&version), |s, got, _| {
+            s.clicks += 1;
+            match got {
+                Ok(now) => s.status.release = now,
+                Err(e) => s.refused = e,
+            }
+        })
     }
 
     /// Whether commands of agents run without being checked.

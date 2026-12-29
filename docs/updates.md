@@ -25,6 +25,7 @@ Commands of agents cannot do this.
    one comes back with the database from before, and says why. The app opens its new version by itself.
 
 A release that did not work here is not offered again by itself. **Try again** in the settings, or `swarm update`, does.
+If it was your click, the line at the left has **Try again** too, and the reason. Once a newer release is ready, it offers that one.
 
 Without a network, or if a download is broken, everything stays as it is. Only `swarm status`, the log and the settings say so.
 

@@ -498,6 +498,7 @@ pub struct Release {
 pub struct NotTaken {
     pub commit: String,
     pub why: String,
+    pub at: i64,
 }
 
 /// A total of finished steps.
