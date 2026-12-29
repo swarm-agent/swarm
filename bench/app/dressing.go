@@ -36,14 +36,14 @@ var (
 	pasteIt   = image.Pt(470, 489)
 	itsNote   = image.Rect(278, 510, 608, 574)
 	choices   = image.Rect(630, 52, 1170, height)
-	metal     = image.Pt(742, 615)
-	ownToBot  = image.Pt(797, 357) // while it has a shape of its own
-	sureOfIt  = image.Rect(640, 375, 780, 440)
+	metal     = image.Pt(742, 710)
+	ownToBot  = image.Pt(797, 452) // while it has a shape of its own
+	sureOfIt  = image.Rect(640, 470, 780, 535)
 	energy    = image.Rect(710, 574, 960, 574) // at the end of the page
 	describer = image.Pt(860, 720)
 )
 
-// ready is the place of one of the twelve.
+// ready is the place of one of those that Swarm has, six in a row.
 func ready(n int) image.Point { return image.Pt(678+82*(n%6), 148+95*(n/6)) }
 
 func looks(name string) string {
@@ -100,7 +100,7 @@ func (p *person) choosesCharacter() {
 
 func (p *person) altersCharacter() {
 	p.click(metal)
-	p.click(image.Pt(657+40*4, 445)) // the colors of Pip, right after it: both are one change
+	p.click(image.Pt(657+40*4, 540)) // the colors of Pip, right after it: both are one change
 	n := p.wears("the finish and the colors", func(d wire.Design) bool {
 		return strings.Contains(d.Text, "finish: metal\n") && strings.Contains(d.Text, "color: #2f7bff\n")
 	})

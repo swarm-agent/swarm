@@ -1,0 +1,54 @@
+name: Zuzu
+about: a bumblebee whose wings never rest
+color: #ffc21a
+light: #fff0b0
+body: shape
+finish: glossy
+eyes: big
+headwear: nothing
+hands: round
+top: 0.9
+face: 0 0.22 0.86 painted
+energy: 1.2
+glow: 0.5
+shape:
+fn oval(p: vec2<f32>, r: vec2<f32>) -> f32 {
+    let k = length(p / r);
+    return k * (k - 1.0) / max(length(p / (r * r)), 0.01);
+}
+fn shape(q: vec3<f32>) -> f32 {
+    let a = vec3<f32>(abs(q.x), q.yz);
+    let head = length((q - vec3<f32>(0.0, 0.24, 0.0)) * vec3<f32>(1.0, 1.1, 1.05)) - 0.84;
+    let t = q - vec3<f32>(0.1 * sin(time * 2.2) * ss(-0.4, -1.3, q.y), -0.62, -0.05);
+    let tail = melt(length(t * vec3<f32>(1.0, 0.95, 1.0)) - 0.6, limb(t, vec3<f32>(0.0, -0.5, 0.0), vec3<f32>(0.0, -0.84, 0.0), 0.13, 0.012), 0.12);
+    let turn = atan2(q.z, q.x);
+    let ruff = length(vec2<f32>(length(q.xz) - 0.44, q.y + 0.36)) - 0.17 - 0.025 * sin(turn * 14.0);
+    let flap = 0.3 + 0.28 * sin(time * (14.0 + 10.0 * max(voice, max(happy, work))));
+    let s = a - vec3<f32>(0.42, 0.1, -0.5);
+    let xz = rot(-flap) * s.xz;
+    let w = vec2<f32>(xz.x, s.y);
+    let u = rot(0.7) * (w - vec2<f32>(0.5, 0.42));
+    let v = rot(-0.25) * (w - vec2<f32>(0.5, -0.24));
+    let skin = min(oval(u, vec2<f32>(0.62, 0.35)), oval(v, vec2<f32>(0.44, 0.25)));
+    let wing = (length(vec2<f32>(max(skin + 0.045, 0.0), xz.y)) - 0.045) * 0.8;
+    let bend = vec3<f32>(0.42, 1.18, 0.12);
+    let tip = vec3<f32>(0.62 + 0.03 * sin(time * 5.0), 1.3, 0.3);
+    let feeler = melt(limb(a, vec3<f32>(0.26, 0.85, 0.1), bend, 0.05, 0.04), limb(a, bend, tip, 0.04, 0.035), 0.04);
+    let knob = length(a - tip) - 0.1;
+    let b = min(head, min(tail, ruff));
+    let x = min(wing, min(feeler, knob));
+    front = head < min(x, min(tail, ruff));
+    paint = color;
+    if (x < b) {
+        paint = vec3<f32>(0.035, 0.025, 0.03);
+        if (wing < min(feeler, knob)) {
+            paint = mix(vec3<f32>(0.3, 0.66, 1.0), vec3<f32>(0.78, 0.93, 1.0), ss(-0.03, -0.12, skin));
+        }
+    } else if (ruff < min(head, tail)) {
+        paint = mix(light, vec3<f32>(1.0), 0.4);
+    } else if (tail < head) {
+        let stripe = ss(-0.12, 0.12, sin(t.y * 17.0 + 1.9));
+        paint = mix(vec3<f32>(0.035, 0.025, 0.03), color, stripe * step(-0.5, t.y));
+    }
+    return min(b, x) * 0.86;
+}

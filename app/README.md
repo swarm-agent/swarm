@@ -65,7 +65,7 @@ If the question is over before you send your answer, it goes nowhere, and you ca
 **What next?** is the same block in a thread in which something is done, with two next steps. It waits for nobody and is counted nowhere. **Not now** puts it away, and so does any message there. Voice mode asks aloud in place of the block, from the same list, so what is answered in one is gone in the other.
 Neither is ever the OK for a risky command, which stands above them in its own card. A server with an older Swarm says at the bottom right that it needs a newer one.
 
-**What it looks like** you choose in the settings, under "Companion": one of twelve, or your own with another body, colors, finish, eyes, headwear and hands. Its name is there too, and is not part of what it looks like: Enter keeps it, as after a double click. "Describe one" asks the companion for one.
+**What it looks like** you choose in the settings, under "Companion": one of eighteen, or your own with another body, colors, finish, eyes, headwear and hands. Its name is there too, and is not part of what it looks like: Enter keeps it, as after a double click. "Describe one" asks the companion for one.
 Copy gives its text to share, and Paste puts on one that you got. The last ten are kept, to go back.
 
 **What it learned by itself** is in the settings right under "Companion": what Swarm [concluded about you](../docs/companion.md#what-it-learns-by-itself) from what you wrote, what matters most first, each with when, on which computer and in which thread you wrote it. A click on the thread opens it.
@@ -762,9 +762,9 @@ The companion has a body that moves. It is Pip until you choose another characte
   Pip is only compiled there and not judged: when he was, and 24 windows began at once without a graphics card, he was too slow for every one of them and never came. Now he came to all, after 70 seconds.
 - `src/character.rs` has everything wear what Swarm keeps, and `src/home/character.rs` is the page. What the person changes shows at once, and goes to Swarm 1.2 seconds after they let go, 3 seconds after they wrote. If it cannot be shown, all stay who they were and the page says why.
   Other colors, energy and glow need nothing compiled, so they show with the next picture. The text worn last is also in `swarm-app.json`, so that Pip is not seen first at the start.
-- The small pictures of the twelve are files in `src/looks`, for a dark and a light theme, 280 KB in all. After a change to one of the twelve make them again: `cargo run --release --example designs -- stills src/looks`. Those of other characters are drawn when the page opens.
+- The small pictures of the eighteen are files in `src/looks`, for a dark and a light theme, 430 KB in all. After a change to one of them make them again: `cargo run --release --example designs -- stills src/looks`. Those of other characters are drawn when the page opens.
 - `cargo run --release --example designs` gives Pip 22 bad designs, such as an endless loop, a binding and what is far too slow. Each was refused with its reason, and Pip stayed. The slowest answer took 2.7 seconds, and the window never waited longer than 29 ms; alone it was 16.
-- With `-- times` it says how long a picture takes. On software graphics with 8 very busy cores that was 0.6 to 1.3 ms at 40 dots and 12 to 32 at 260, Pip being the slowest.
+- With `-- times` it says how long a picture takes. On software graphics with 8 very busy cores that was 0.5 to 1.9 ms at 40 dots and 6 to 26 at 260, with Pip and Oona the slowest.
 - It moves without any view being built again, but the window is put on the screen anew. Its picture is drawn again only when it has changed, not when something else moves.
 - About 30 pictures a second while it does something, 12 when a large one is idle or while nobody speaks, a few for each blink of a small idle one, none asleep, in a hidden window or without a place. The graphics are tried
   first with a small picture, and get fewer if drawing would take them more than a quarter of the time.
@@ -971,7 +971,7 @@ environment for agents that work on Swarm has
 | `examples/over` | measures `src/ears.rs`, `src/over.rs` and `src/reel.rs`; not part of the app |
 | `src/page` | a web page in a part of the window: the view, the Chrome that draws it with the wall around it, and `beside.js`, which runs beside the page |
 | `examples/page` | shows it, with a page that tries what it must not reach; not part of the app |
-| `src/design.rs`, `src/looks` | reads a character, has it checked and made, and draws pictures of it; the twelve of Swarm |
+| `src/design.rs`, `src/looks` | reads a character, has it checked and made, and draws pictures of it; the eighteen of Swarm |
 | `examples/designs.rs` | tries bad designs, measures the characters and makes pictures of them; not part of the app |
 | `examples/avatar.rs` | shows `src/avatar.rs` in all states, and measures it; not part of the app |
 | `examples/echo.rs`, `examples/own.rs` | measure `src/echo.rs` and `src/own.rs`; not part of the app |

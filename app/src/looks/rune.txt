@@ -1,0 +1,54 @@
+name: Rune
+about: an old wizard with stars on the hat
+color: #2c3aa8
+light: #ffd45a
+body: shape
+finish: clay
+eyes: big
+headwear: nothing
+hands: round
+top: 1.0
+face: 0 -0.2 0.9 painted
+energy: 0.9
+glow: 0.6
+shape:
+fn star(at: vec2<f32>, r: f32) -> f32 {
+    let a = atan2(at.x, at.y);
+    let k = abs(fract(a * 5.0 / 6.2832 + 0.5) - 0.5) * 2.0;
+    return ss(0.02, -0.01, length(at) - r * mix(1.0, 0.42, k));
+}
+fn shape(q: vec3<f32>) -> f32 {
+    let a = vec3<f32>(abs(q.x), q.yz);
+    let head = length((q - vec3<f32>(0.0, -0.18, 0.0)) * vec3<f32>(1.0, 1.02, 1.02)) - 0.76;
+    let sway = 0.05 * sin(time * 1.7);
+    // The hat: a brim, and a tip that falls to one side.
+    let xy = rot(-0.08) * (q.xy - vec2<f32>(0.0, 0.33));
+    let r = length(vec2<f32>(xy.x, q.z));
+    let brim = (length(vec2<f32>(max(r - 0.62, 0.0) * 0.16, xy.y - 0.1 * xy.x * xy.x - 0.1 * q.z)) - 0.075) * 0.8;
+    let rim = max(brim, r - 1.16);
+    let mid = vec3<f32>(0.06, 0.98, -0.1);
+    let cone = melt(limb(q, vec3<f32>(0.0, 0.34, -0.04), mid, 0.66, 0.3), limb(q, mid, vec3<f32>(0.56 + sway, 1.34, -0.1), 0.3, 0.05), 0.12);
+    let hat = melt(rim, max(cone, 0.28 - q.y), 0.08);
+    // The beard goes on below its mouth.
+    let wave = 0.028 * sin(q.x * 11.0 + 3.0 * sin(q.y * 5.0));
+    var beard = limb(q, vec3<f32>(0.0, -0.62, 0.28), vec3<f32>(0.1 * sin(time * 1.4), -1.3, 0.36), 0.52, 0.06) - wave;
+    beard = melt(beard, limb(a, vec3<f32>(0.66, -0.16, 0.2), vec3<f32>(0.44, -0.62, 0.36), 0.13, 0.3) - wave * 0.6, 0.12);
+    let robe = limb(a, vec3<f32>(0.0, -0.95, -0.1), vec3<f32>(0.5, -1.12, -0.1), 0.42, 0.3);
+    let nose = length(q - vec3<f32>(0.0, -0.22, 0.8)) - 0.12;
+    let d = min(min(head, hat), min(beard, min(robe, nose)));
+    front = min(head, beard) <= d;
+    paint = vec3<f32>(1.0, 0.68, 0.47);
+    if (nose <= d) {
+        paint = vec3<f32>(0.95, 0.42, 0.28);
+    } else if (beard <= d) {
+        paint = vec3<f32>(0.9, 0.92, 0.98);
+    } else if (min(hat, robe) <= d) {
+        paint = color;
+        if (hat < robe) {
+            let on = star(q.xy - vec2<f32>(-0.2, 0.78), 0.17) + star(q.xy - vec2<f32>(0.26, 0.66), 0.11) + star(q.xy - vec2<f32>(0.14, 1.08), 0.1);
+            paint = mix(color, light * (1.0 + 0.8 * think * sin(time * 5.0)), min(on, 1.0) * step(0.0, q.z));
+            paint = mix(paint, light, ss(0.02, 0.0, abs(xy.y - 0.13) - 0.06) * step(r, 0.76));
+        }
+    }
+    return d * 0.76;
+}

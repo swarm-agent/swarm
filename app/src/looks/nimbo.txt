@@ -1,0 +1,47 @@
+name: Nimbo
+about: a small cloud with its own weather
+color: #8cc4ff
+light: #ffd83d
+body: shape
+finish: clay
+eyes: tall
+headwear: nothing
+hands: none
+top: 0.95
+face: 0 -0.02 0.95 painted
+energy: 0.9
+glow: 0.5
+shape:
+fn shape(q: vec3<f32>) -> f32 {
+    let p = 0.03 * sin(time * 1.6);
+    var b = length(q - vec3<f32>(0.0, -0.05, 0.0)) - 0.76 - 0.04 * voice;
+    b = melt(b, length(q - vec3<f32>(-0.8, -0.22 + p, -0.05)) - 0.47, 0.1);
+    b = melt(b, length(q - vec3<f32>(0.82, -0.2 - p, -0.05)) - 0.5, 0.1);
+    b = melt(b, length(q - vec3<f32>(-0.44, 0.48 - p, -0.12)) - 0.47, 0.1);
+    b = melt(b, length(q - vec3<f32>(0.32, 0.56 + p, -0.12)) - 0.56, 0.1);
+    b = -melt(-b, q.y + 0.66, 0.24);
+    // The bolt under it, which jumps while it works.
+    let z = q - vec3<f32>(0.12, -0.92 + 0.07 * sin(time * 11.0) * max(work, happy), 0.1);
+    let one = limb(z, vec3<f32>(0.14, 0.4, 0.0), vec3<f32>(-0.14, -0.02, 0.0), 0.1, 0.085);
+    let two = limb(z, vec3<f32>(-0.14, -0.02, 0.0), vec3<f32>(0.15, -0.02, 0.0), 0.075, 0.085);
+    let three = limb(z, vec3<f32>(0.15, -0.02, 0.0), vec3<f32>(-0.1, -0.5, 0.0), 0.085, 0.01);
+    let bolt = min(one, min(two, three));
+    var rain = 9.0;
+    for (var i = 0; i < 4; i++) {
+        let n = f32(i);
+        let f = fract(time * 0.7 + n * 0.37);
+        let at = q - vec3<f32>(array<f32, 4>(-0.78, -0.4, 0.5, 0.86)[i], -0.6 - 0.62 * f, 0.0);
+        let k = ss(1.0, 0.7, f); // it gets smaller as a whole
+        rain = min(rain, limb(at, vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(0.0, 0.14 * k + 0.001, 0.0), 0.085 * k - 0.01, 0.02 * k - 0.01));
+    }
+    front = b < min(bolt, rain);
+    let storm = max(think, work * 0.7);
+    paint = mix(color * mix(0.75, 0.3, storm), mix(vec3<f32>(1.0), color, 0.24 + 0.5 * storm), ss(-0.75, 0.45, q.y));
+    if (!front) {
+        paint = light * 1.15;
+        if (rain < bolt) {
+            paint = vec3<f32>(0.06, 0.36, 0.95);
+        }
+    }
+    return min(b, min(bolt, rain)) * 0.88;
+}

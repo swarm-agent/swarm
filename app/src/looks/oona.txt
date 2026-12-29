@@ -1,0 +1,59 @@
+name: Oona
+about: a night owl with round glasses
+color: #8f5a35
+light: #ffd9a0
+body: shape
+finish: clay
+eyes: big
+headwear: nothing
+hands: none
+top: 0.98
+face: 0 0.24 1 painted
+energy: 0.9
+glow: 0.5
+shape:
+fn egg(p: vec3<f32>, r: vec3<f32>) -> f32 {
+    let k = length(p / r);
+    return k * (k - 1.0) / max(length(p / (r * r)), 0.01);
+}
+fn shape(q: vec3<f32>) -> f32 {
+    let a = vec3<f32>(abs(q.x), q.yz);
+    var b = length((q + vec3<f32>(0.0, 0.05, 0.0)) * vec3<f32>(1.02, 0.88, 1.06)) - 0.92;
+    b = melt(b, limb(a, vec3<f32>(0.42, 0.66, 0.0), vec3<f32>(0.8, 1.26, 0.02), 0.26, 0.03), 0.16);
+    // The wings lie at its sides and go up when it is glad.
+    let up = 0.12 + 0.12 * voice * sin(time * 9.0) + happy * (0.9 + 0.35 * sin(time * 12.0)) + 0.1 * work * sin(time * 14.0);
+    let xy = rot(up) * (a.xy - vec2<f32>(0.84, 0.2));
+    let w = vec3<f32>(xy.x - 0.06, xy.y + 0.5, q.z + 0.02);
+    let wing = egg(w, vec3<f32>(0.17, 0.62, 0.44));
+    let glass = vec3<f32>(a.x - 0.35, q.y - 0.31, q.z - 0.86 + 0.25 * a.x * a.x);
+    let rim = length(vec2<f32>(length(glass.xy) - 0.325, glass.z)) - 0.035;
+    let bridge = limb(a, vec3<f32>(0.0, 0.36, 0.95), vec3<f32>(0.07, 0.34, 0.93), 0.03, 0.03);
+    let open = 0.16 * voice;
+    let beak = min(limb(q, vec3<f32>(0.0, 0.1, 0.84), vec3<f32>(0.0, -0.13, 1.06), 0.12, 0.025), limb(q, vec3<f32>(0.0, -0.02, 0.84), vec3<f32>(0.0, -0.15 - open, 0.98 - open * 0.3), 0.08, 0.02));
+    var feet = 9.0;
+    for (var i = 0; i < 3; i++) {
+        let x = 0.36 + 0.13 * (f32(i) - 1.0);
+        feet = min(feet, limb(a, vec3<f32>(0.36, -1.02, 0.2), vec3<f32>(x, -1.1, 0.56), 0.1, 0.075));
+    }
+    let frame = min(rim, bridge);
+    let x = min(min(frame, wing), min(beak, feet));
+    front = b < x && q.y > 0.02;
+    let disk = length((a.xy - vec2<f32>(0.33, 0.3)) * vec2<f32>(1.0, 0.95)) - 0.47;
+    paint = mix(color, color * 0.62, ss(0.3, 1.1, q.y));
+    if (q.z > 0.0) {
+        let belly = ss(0.02, -0.03, length((q.xy - vec2<f32>(0.0, -0.66)) * vec2<f32>(1.0, 0.95)) - 0.58);
+        let row = q.y * 6.0 + abs(fract(q.x * 4.0 + 0.5) - 0.5) * 1.5;
+        let mark = ss(0.3, 0.2, abs(fract(row) - 0.5)) * step(q.y, -0.3);
+        paint = mix(paint, mix(light, color, 0.12 + 0.5 * mark), belly);
+        paint = mix(paint, mix(light, vec3<f32>(1.0), 0.35), ss(0.02, -0.02, disk));
+    }
+    if (x < b) {
+        paint = vec3<f32>(1.0, 0.5, 0.08);
+        if (wing <= x) {
+            paint = mix(color * 0.5, color * 0.85, ss(-0.3, 0.3, sin(w.y * 13.0 + 4.0 * abs(w.z))));
+        } else if (frame <= x) {
+            paint = vec3<f32>(0.03, 0.025, 0.03);
+        }
+    }
+    return min(b, x) * 0.85;
+}

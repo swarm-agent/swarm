@@ -15,11 +15,12 @@ use crate::avatar::{Life, State};
 /// ground, made by `cargo run --release --example designs -- stills src/looks`.
 macro_rules! looks {
     ($($name:literal)*) => {
-        pub const READY: [&str; 12] = [$(include_str!(concat!("looks/", $name, ".txt"))),*];
-        const SMALL: [[&[u8]; 2]; 12] = [$([include_bytes!(concat!("looks/", $name, "-dark.png")), include_bytes!(concat!("looks/", $name, "-light.png"))]),*];
+        const ALL: usize = [$($name),*].len();
+        pub const READY: [&str; ALL] = [$(include_str!(concat!("looks/", $name, ".txt"))),*];
+        const SMALL: [[&[u8]; 2]; ALL] = [$([include_bytes!(concat!("looks/", $name, "-dark.png")), include_bytes!(concat!("looks/", $name, "-light.png"))]),*];
     };
 }
-looks!("pip" "ember" "bolt" "momo" "prism" "onyx" "octo" "shroom" "drako" "null" "orbi" "apollo");
+looks!("pip" "ember" "bolt" "momo" "prism" "onyx" "octo" "shroom" "drako" "null" "orbi" "apollo" "zuzu" "oona" "nimbo" "chime" "thorn" "rune");
 /// So many dots wide is a small picture, and what is behind it.
 pub const STILL: u32 = 96;
 pub const GROUNDS: [u32; 2] = [0x1c1d20, 0xfbf8f2];
@@ -281,9 +282,9 @@ pub fn image_of(dots: Vec<u8>) -> Option<Arc<RenderImage>> {
 
 /// The small picture of one of [`READY`].
 pub fn small(ready: usize, light: bool) -> Option<Arc<RenderImage>> {
-    static ALL: [[OnceLock<Option<Arc<RenderImage>>>; 2]; 12] = [const { [const { OnceLock::new() }; 2] }; 12];
+    static READ: [[OnceLock<Option<Arc<RenderImage>>>; 2]; ALL] = [const { [const { OnceLock::new() }; 2] }; ALL];
     let read = || image_of(image::load_from_memory(SMALL[ready][light as usize]).ok()?.into_rgba8().into_raw());
-    ALL[ready][light as usize].get_or_init(read).clone()
+    READ[ready][light as usize].get_or_init(read).clone()
 }
 
 /// The nine states of this text on this ground, three in a row in the order of [`STATES`], each so many dots wide, as a PNG.
