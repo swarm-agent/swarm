@@ -460,6 +460,10 @@ line is in the part of the settings for each computer: it turns dev mode on for 
 says which commit runs there, whether a newer one is being built, and why one was not taken. On a server
 this app is not touched. The line is not there with `--try`.
 
+A Swarm that was [installed ready-built](../docs/updates.md) says in the same place that a newer release is there, on this PC or on a server.
+**Update** on this PC goes over with Swarm and then opens the new app by itself, in the way above. The
+settings of each computer have a part for it, **Updates**. Neither is there with `--try`.
+
 ## Checked work goes to a remote
 
 In the settings, each project has a line that says whether Swarm [delivers](../docs/delivering.md) its work: off, waits,
@@ -481,6 +485,7 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app asks        # only questions that are asked aloud, of two computers; it takes a minute
     go run ./bench/app designs     # only choosing a character, with pictures, and bad designs; it takes two minutes
     go run ./bench/app files       # only the page with files, of two computers, with pictures
+    go run ./bench/app update      # only going over to a newer release with a click, and back from one that does not start, with pictures
     go run ./bench/app companion   # only the companion, with pictures, also in a light theme
 
 An agent runs at most the one part that shows its change, if that takes no more than about two minutes: see

@@ -1,5 +1,6 @@
 // Package dev is dev mode: it keeps a Swarm at the newest commit of the branch dev of its own
-// repository. See docs/dev.md.
+// repository. See docs/dev.md. A Swarm that was installed ready-built goes over to a newer release in
+// the same way, see release.go and docs/updates.md.
 //
 // source.go finds the newest commit, build.go makes and tries it, plan.go says how the new
 // Swarm takes over and how the old one comes back, and watch.go looks at that from outside.
@@ -65,20 +66,30 @@ type Updater struct {
 	runner  *run.Runner
 	plan    plan
 
+	releases string      // the address where they are
+	ready    loaded      // the release that waits for the person
+	wanted   chan string // the version that the person wants
+
 	mu     sync.Mutex
 	now    wire.Dev
+	rel    wire.Release
 	logged string
 }
 
-func New(dir string, c *core.Core, turn func(context.Context) (func(), error), tell func(title, text string)) *Updater {
-	return &Updater{Ready: make(chan struct{}), home: home(abs(dir)), core: c, turn: turn, tell: tell, nudge: make(chan struct{}, 1)}
+func New(dir, releases string, c *core.Core, turn func(context.Context) (func(), error), tell func(title, text string)) *Updater {
+	return &Updater{Ready: make(chan struct{}), home: home(abs(dir)), core: c, turn: turn, tell: tell, nudge: make(chan struct{}, 1),
+		releases: strings.TrimRight(releases, "/"), wanted: make(chan string, 1), rel: wire.Release{Runs: release, State: wire.DevLooks}}
 }
 
-// Status says how it is.
-func (u *Updater) Status() wire.Dev {
+// Status says how dev mode is, and how it is with releases. That is nil if they do not count for this Swarm.
+func (u *Updater) Status() (wire.Dev, *wire.Release) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return u.now
+	if release == "" || u.now.On {
+		return u.now, nil
+	}
+	r := u.rel
+	return u.now, &r
 }
 
 func (u *Updater) say(state, newer, why string) {
@@ -114,9 +125,14 @@ func (u *Updater) setting(ctx context.Context) (v wire.DevSetting, err error) {
 func (u *Updater) Run(ctx context.Context, try *Try) {
 	if try != nil {
 		id, _ := Commit()
-		u.say(wire.DevRestarts, id, "")
+		if release != "" { // dev mode builds none of these
+			id = release
+			u.is(wire.DevRestarts, id, "")
+		} else {
+			u.say(wire.DevRestarts, id, "")
+		}
 		<-try.trusted
-		log.Printf("dev mode: commit %.9s runs now", id)
+		log.Printf("update: %s runs now", called(id))
 		u.core.Release()
 	}
 	for ctx.Err() == nil {
@@ -135,7 +151,7 @@ func (u *Updater) Run(ctx context.Context, try *Try) {
 		u.now = wire.Dev{}
 		u.mu.Unlock()
 		if err == nil && u.home.has("state.json") { // who turns it on again wants another try
-			if err := os.Remove(u.home.file("state.json")); err != nil {
+			if err := u.home.forget(); err != nil {
 				log.Printf("dev mode: %v", err)
 			}
 		}
@@ -143,9 +159,9 @@ func (u *Updater) Run(ctx context.Context, try *Try) {
 			os.Remove(next(u.program))
 			os.Remove(next(app(u.program)))
 		}
-		select {
-		case <-u.nudge:
-		case <-ctx.Done():
+		if u.keep(ctx) {
+			close(u.Ready)
+			return
 		}
 	}
 }
@@ -192,7 +208,7 @@ func (u *Updater) work(ctx context.Context, set wire.DevSetting) (ready bool) {
 			if err != nil {
 				why = err.Error()
 			}
-			failed := u.failed()
+			failed := u.failed(false)
 			switch {
 			case why != "":
 				target = ""
@@ -225,11 +241,11 @@ func (u *Updater) work(ctx context.Context, set wire.DevSetting) (ready bool) {
 	return false
 }
 
-// failed is the last commit that was not taken. The person hears of each once.
-func (u *Updater) failed() *wire.NotTaken {
+// failed is the last commit that was not taken, or the last release. The person hears of each once.
+func (u *Updater) failed(ofReleases bool) *wire.NotTaken {
 	s := u.home.state()
 	f, ok := s.Failed[s.Last]
-	if !ok {
+	if !ok || isRelease(s.Last) != ofReleases {
 		return nil
 	}
 	if !s.Told {
@@ -238,7 +254,7 @@ func (u *Updater) failed() *wire.NotTaken {
 			log.Printf("dev mode: %v", err)
 		}
 		first, _, _ := strings.Cut(f.Why, "\n")
-		go u.tell("Swarm stays at the version before", fmt.Sprintf("Commit %.9s was not taken: %s", f.Commit, first))
+		go u.tell("Swarm stays at the version before", fmt.Sprintf("The new %s was not taken: %s", called(f.Commit), first))
 	}
 	return &f
 }
@@ -301,7 +317,7 @@ func (u *Updater) make(ctx context.Context, src source, target string) bool {
 		log.Printf("dev mode: %v", err)
 	}
 	u.say(wire.DevFailed, target, "")
-	f := u.failed()
+	f := u.failed(false)
 	log.Printf("dev mode: commit %.9s is not taken: %v", target, err)
 	u.mu.Lock()
 	u.now.Failed = f
@@ -349,7 +365,7 @@ func (u *Updater) prepare(b built) error {
 // HandOver makes this process the newer Swarm, once everything else in it has ended. If that
 // fails it becomes the one that it was.
 func (u *Updater) HandOver(lock *os.File) error {
-	log.Printf("dev mode: goes over to commit %.9s", u.plan.Commit)
+	log.Printf("update: goes over to %s", called(u.plan.Commit))
 	err := u.home.handOver(u.plan, lock)
 	if e := u.home.fail(u.plan.Commit, "the new Swarm could not be started: "+err.Error()); e != nil {
 		log.Printf("dev mode: %v", e)

@@ -24,6 +24,7 @@ for your OK, unless you choose Bypass.
     swarm chrome        # let threads ask to use your own Chrome; see docs/chrome-plugin.md
     swarm status
     swarm deliver       # checked work goes to a branch of a remote, if you turn it on; see docs/delivering.md
+    swarm update        # go over to a newer release, if it was installed ready-built; see docs/updates.md
     swarm dev on        # stay at the newest commit of the branch dev; see docs/dev.md
     swarm check         # looks for damage, with Swarm stopped
 
@@ -57,7 +58,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `internal/holder` | the connections to other computers and the list of them: in the daemon, and alone for an app where none runs |
 | `internal/afar` | what the companion knows of the Swarms on other computers: it follows each of them, joins it, brings the news from there, and does there what the person asks it for, also with goals |
 | `internal/deliver` | checks the newest work of a project and pushes it if it is good; off unless the person turns it on |
-| `internal/dev` | dev mode: builds the newest commit of dev, goes over to it, and back if it does not work |
+| `internal/dev` | dev mode: builds the newest commit of dev, goes over to it, and back if it does not work. For a ready-built Swarm it loads a newer release in place of that |
 | `internal/desktop` | notifications, and starting Swarm with the computer |
 | `internal/chrome` | installs the plugin for the person's Chrome, and the helper that connects it with their Swarms |
 | `chrome` | the plugin itself, as Chrome loads it |
@@ -88,6 +89,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `docs/delivering.md` | how checked work gets to a remote, and what an agent could still do |
 | `docs/orchestrator.md` | projects, environments, tasks, automations |
 | `docs/dev.md` | dev mode: how Swarm keeps itself at the newest commit |
+| `docs/updates.md` | how a Swarm that was installed ready-built goes over to a newer release |
 | `docs/chrome-plugin.md` | your own Chrome for a thread: installing, allowing, ending and removing the plugin, and what it cannot do |
 | `docs/providers.md` | how to add a provider |
 | `docs/agents.md` | where agents work, Auto and Bypass, how to add a tool |

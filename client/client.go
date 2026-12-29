@@ -225,6 +225,11 @@ func (c *Client) Set(ctx context.Context, key string, value any) error {
 	return c.call(ctx, "PUT", "/settings/"+url.PathEscape(key), value, nil)
 }
 
+// Update lets a ready-built Swarm go over to a newer release, or look for one at once if version is empty.
+func (c *Client) Update(ctx context.Context, version string) error {
+	return c.call(ctx, "POST", "/update", wire.ReleaseWanted{Version: version}, nil)
+}
+
 // Usage gives the totals of all steps, split by one or more words with commas.
 func (c *Client) Usage(ctx context.Context, by string) ([]wire.Usage, error) {
 	list, _, err := c.Totals(ctx, wire.UsageQuery{By: strings.Split(by, ",")})

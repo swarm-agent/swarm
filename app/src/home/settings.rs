@@ -59,6 +59,7 @@ impl App {
                 .child(self.part("Projects", "To add or change one, just tell the Orchestrator.", self.projects(on, cx)))
                 .child(self.part("What Swarm knows about you", format!("Say \u{201c}remember that…\u{201d} in any thread{0}, and every thread{0} knows it.", self.which(on, cx)), self.memory(on, cx)))
                 .when(!self.trial && on == self.all.here(), |d| d.child(self.part("Start with the computer", "So automations and unfinished work go on without opening this window.", self.starts(cx))))
+                .children(self.release_part(on, cx).filter(|_| !self.trial).map(|what| self.part("Updates", format!("Swarm on {} looks for a newer release every few hours, and loads and tries it. It goes over only when you click. Agents go on afterwards where they were.", s.place.computer()), what)))
                 .when(!self.trial, |d| d.child(self.part("Dev mode", format!("Swarm on {} goes over to every new commit of its branch dev by itself. Agents go on afterwards where they were.", s.place.computer()), self.dev_mode(on, cx)))),
         };
         div().id("settings").size_full().overflow_y_scroll().track_scroll(&self.scroll).child(row().justify_center().px(px(28.)).py(px(26.)).child(page)).into_any_element()

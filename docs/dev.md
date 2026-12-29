@@ -8,7 +8,7 @@ and off unless somebody turns it on:
 
 It counts for that one Swarm, so on a server it is turned on there. The same is one line in the app's settings, for each
 computer in its part, and the setting `dev` in the [API](api.md#dev-mode). While it is
-off, nothing is looked up, fetched or built. It works on Linux.
+off, nothing is looked up, fetched or built, except [releases](updates.md) for a Swarm that was installed ready-built. It works on Linux.
 
 `swarm status` and the app say which commit runs, whether a newer one is being built, and why one was not taken.
 The person also gets a notification when a commit was not taken, if Swarm runs with `--notify`.
@@ -104,4 +104,5 @@ keeps that database in `~/.swarm/dev/failed-...`.
 | `internal/dev/plan.go`, `arrive.go` | going over and back, also when it was cut off |
 | `internal/dev/watch.go` | the process that looks from outside |
 | `internal/dev/database.go` | the copy to try, and the way back |
+| `internal/dev/release.go` | the same for a ready-built Swarm, with a release in place of a commit: [updates.md](updates.md) |
 | `internal/core/hold.go` | nothing begins any more, and what runs has a moment to end |

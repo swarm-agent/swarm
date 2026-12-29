@@ -147,11 +147,11 @@ func (h home) recover(l *os.File) error {
 		note := ""
 		if p.Kept {
 			if note, err = h.returnDatabase(p.From); err != nil {
-				return fmt.Errorf("the database cannot go back to how it was before the update to %.9s, which is in %s: %w", p.Commit, h.file("old", "swarm.db"), err)
+				return fmt.Errorf("the database cannot go back to how it was before the update to %s, which is in %s: %w", called(p.Commit), h.file("old", "swarm.db"), err)
 			}
 		}
 		if h.has(endFile) || p.Boot != boot() {
-			log.Printf("dev mode: Swarm ended while commit %.9s was being tried, so that is done again. %s", p.Commit, note)
+			log.Printf("dev mode: Swarm ended while %s was being tried, so that is done again. %s", called(p.Commit), note)
 			break
 		}
 		why := "the new Swarm ended before it had answered for long enough"
@@ -167,7 +167,7 @@ func (h home) recover(l *os.File) error {
 		if err := h.fail(p.Commit, why); err != nil {
 			return err
 		}
-		log.Printf("dev mode: went back from commit %.9s: %s", p.Commit, why)
+		log.Printf("dev mode: went back from %s: %s", called(p.Commit), why)
 	}
 	h.tidy(p.Program)
 	os.Remove(h.file("old", "swarm.db")) // it is in use again, or was never needed

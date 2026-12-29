@@ -27,10 +27,11 @@ type Computer interface {
 	Folders(ctx context.Context) (wire.Folders, error)
 }
 
-// Dev is dev mode, see package dev.
+// Dev is dev mode and newer releases, see package dev.
 type Dev interface {
-	Status() wire.Dev
+	Status() (wire.Dev, *wire.Release)
 	Look()
+	Update(version string) error
 }
 
 // Deliverer pushes checked work, see package deliver.
@@ -52,7 +53,8 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	}
 	on("GET /v1/status", func(r *http.Request) (any, error) {
 		s := c.Status(Version)
-		s.Commit, s.Changed, s.Dev = commit, changed, dev.Status()
+		s.Commit, s.Changed = commit, changed
+		s.Dev, s.Release = dev.Status()
 		all, err := c.Deliveries(r.Context())
 		for _, d := range all {
 			s.Deliveries = append(s.Deliveries, d.Delivery)
@@ -168,6 +170,17 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 			dev.Look()
 		}
 		return s, err
+	})
+	on("POST /v1/update", func(r *http.Request) (any, error) {
+		var in wire.ReleaseWanted
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		if err := dev.Update(in.Version); err != nil {
+			return nil, core.Refuse("%v", err)
+		}
+		_, now := dev.Status()
+		return now, nil
 	})
 	on("GET /v1/usage", func(r *http.Request) (any, error) {
 		since, err := num(r, "since", 0, 1<<62)
@@ -320,6 +333,8 @@ func whose(r *http.Request) string {
 			return "only the person changes who hears and who speaks"
 		}
 		return "only the person changes the settings"
+	case "update":
+		return "only the person updates Swarm"
 	case "providers":
 		return "only the person connects providers"
 	case "mcp":

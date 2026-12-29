@@ -1708,6 +1708,16 @@ impl Swarm {
         self.set("dev", v, cx);
     }
 
+    /// The person wants the newer release. If Swarm says no, `refused` has why.
+    pub fn update(&mut self, version: &str, cx: &mut Context<Self>) {
+        let version = version.to_string();
+        self.refused.clear();
+        self.ask(cx, move |api| api.update(&version), |s, got, _| match got {
+            Ok(now) => s.status.release = now,
+            Err(e) => s.refused = e,
+        });
+    }
+
     /// Whether commands of agents run without being checked.
     pub fn bypass(&self) -> bool {
         self.setting::<String>("permissions") == "bypass"

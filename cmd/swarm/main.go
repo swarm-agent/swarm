@@ -66,6 +66,9 @@ const usage = `swarm runs AI agents in parallel.
                  start when you sign in to the computer; off ends that
   swarm dev on   keep Swarm at the newest commit of the branch dev of its repository; off
                  ends that, and without either it says how it is
+  swarm update   look for a newer release now, and go over to it if there is one. Agents go on
+                 afterwards. It is for a Swarm that was installed ready-built
+  swarm version  which version this program is
   swarm deliver  how checked work of projects gets to a branch of a remote. It is off, until
                  you turn it on for one:
                  swarm deliver on --project shop --check "make test"
@@ -81,6 +84,7 @@ const usage = `swarm runs AI agents in parallel.
 Both use the model that is recommended for them. --model and --effort choose another.
 Everything is in ~/.swarm. Use --dir for another folder.
 swarm daemon --notify shows news from automations on the desktop.
+swarm daemon --releases ADDRESS looks for newer releases somewhere else than on GitHub.
 The Orchestrator looks for projects in your home folder; swarm daemon --home changes that.
 `
 
@@ -97,6 +101,7 @@ func main() {
 	standIn := f.String("stand-in", "", "")
 	playedVoices := f.Bool("played-voices", false, "")
 	notify := f.Bool("notify", false, "")
+	releases := f.String("releases", dev.Releases, "")
 	projects := f.String("home", home, "")
 	model := f.String("model", "", "")
 	effort := f.String("effort", "", "")
@@ -111,7 +116,7 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "daemon":
-		err = daemon(*dir, *projects, *scripted, *notify, *standIn, *playedVoices)
+		err = daemon(*dir, *projects, *releases, *scripted, *notify, *standIn, *playedVoices)
 	case "chat":
 		err = chat(*dir, *model, *effort, *session, strings.Join(f.Args(), " "))
 	case "do":
@@ -147,6 +152,10 @@ func main() {
 		err = devMode(*dir, f.Arg(0))
 	case "dev-watch":
 		err = dev.Watch(os.Args[2:])
+	case "update":
+		err = update(*dir)
+	case "version", "--version":
+		fmt.Println(dev.Name(api.Version, dev.Release()))
 	case "status":
 		err = status(*dir)
 	case "stop":
@@ -188,9 +197,12 @@ func lock(dir string) (*os.File, error) {
 // 32 MB of garbage or more, instead of many times a second while little is in use.
 var spare = make([]byte, 32<<20)
 
-func daemon(dir, home string, scripted, notify bool, standIn string, playedVoices bool) error {
+func daemon(dir, home, releases string, scripted, notify bool, standIn string, playedVoices bool) error {
 	if u, err := url.Parse(standIn); err != nil || standIn != "" && u.Hostname() != "127.0.0.1" {
 		return errors.New("--stand-in is only for benchmarks on this computer") // keys go there
+	}
+	if err := dev.CheckReleases(releases); err != nil {
+		return err
 	}
 	syscall.Umask(0o077) // everything Swarm makes is for this user only
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -277,7 +289,7 @@ func daemon(dir, home string, scripted, notify bool, standIn string, playedVoice
 	if err := leave(dir); err != nil {
 		log.Printf("other computers cannot reach this Swarm: %v", err)
 	}
-	updates := dev.New(dir, c, shop.Take, tell)
+	updates := dev.New(dir, releases, c, shop.Take, tell)
 	delivers := deliver.New(dir, c, shop)
 	commit, changed := dev.Commit()
 	type conn struct{}
@@ -364,6 +376,9 @@ func status(dir string) error {
 	fmt.Println(commit(s))
 	if s.Dev.On {
 		fmt.Println(devState(s))
+	}
+	if s.Release != nil {
+		fmt.Println(releaseState(*s.Release))
 	}
 	if err := deliveries(client.New(dir), s.Deliveries); err != nil {
 		return err

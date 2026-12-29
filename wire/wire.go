@@ -462,6 +462,8 @@ type Status struct {
 	Commit  string `json:"commit,omitempty"`  // it was built from; empty if it does not know
 	Changed bool   `json:"changed,omitempty"` // with changes that were in no commit
 	Dev     Dev    `json:"dev"`
+	// Release is only there for a Swarm that was installed ready-built, while dev mode is off.
+	Release *Release `json:"release,omitempty"`
 	// Deliveries are of the projects for which that was ever set up; see DeliverySetting.
 	Deliveries []Delivery `json:"deliveries,omitempty"`
 	PID        int        `json:"pid"`
@@ -501,9 +503,30 @@ type Dev struct {
 	Failed *NotTaken `json:"failed,omitempty"` // the last commit that was not taken, until a newer one is
 }
 
-// NotTaken is a commit that dev mode does not try again.
+// What a release does besides DevLooks, DevNewest, DevRestarts, DevFailed and DevStuck, which are the same for it.
+const (
+	ReleaseLoads = "loads" // it is loaded and tried
+	ReleaseReady = "ready" // it waits for the person
+)
+
+// Release says how it is with newer releases.
+type Release struct {
+	Runs   string    `json:"runs"` // the version of now, such as 0.2.0
+	State  string    `json:"state"`
+	Newer  string    `json:"newer,omitempty"`
+	Why    string    `json:"why,omitempty"`    // what is in the way
+	Looked int64     `json:"looked,omitempty"` // the last look that got an answer
+	Failed *NotTaken `json:"failed,omitempty"` // the last one that was not taken
+}
+
+// ReleaseWanted is the version that the person wants. Without one, Swarm only looks for a newer one at once.
+type ReleaseWanted struct {
+	Version string `json:"version,omitempty"`
+}
+
+// NotTaken is a commit that dev mode does not try again, or a release that is not offered again.
 type NotTaken struct {
-	Commit string `json:"commit"`
+	Commit string `json:"commit"` // or the version
 	Why    string `json:"why"`
 	At     int64  `json:"at"`
 }

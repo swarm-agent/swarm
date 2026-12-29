@@ -816,6 +816,19 @@ In the status, `dev` has `on`, and while that is true:
 When Swarm goes over to a newer commit, no agent begins anything for up to 10 seconds. Then the live stream ends and is there again after about a second.
 For three more seconds it answers, but still no agent begins; a message is taken, and its agent begins after that.
 
+## Releases
+
+Only a Swarm that was installed ready-built has `release` in the status, while dev mode is off; [updates.md](updates.md) says how it works:
+
+- `runs`: the version of now. `newer`: the one that this is about.
+- `state`: `looks`; `newest`; `loads` while a newer one is loaded and tried; `ready` if it waits for the person;
+  `restarts`; `failed` if it did not work here; `stuck` if something is in the way.
+- `why`: what is in the way, also in the states `newest` and `ready`. `looked`: when the last look got an answer.
+- `failed`: the last one that was not taken, as for dev mode, with its version as `commit`.
+
+`POST /v1/update` with `{"version": "0.2.1"}` goes over to it, if it is `ready` or `failed`. With `{}` Swarm only looks at once.
+Both are refused for commands of agents. Going over is as in dev mode, and there is no event for a change: ask again.
+
 ## Delivering
 
 Swarm [puts checked work on a branch of a remote](delivering.md) if the person turned it on for a project. `GET

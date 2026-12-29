@@ -43,7 +43,7 @@ func Arrive(dir string) *Try {
 func Recover(dir string, l *os.File) error {
 	h := home(abs(dir))
 	if !h.has("") {
-		return nil // dev mode was never on
+		return nil // there was never an update
 	}
 	return h.recover(l)
 }

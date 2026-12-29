@@ -63,24 +63,10 @@ func (u *Updater) build(ctx context.Context, s source, commit string) (b built, 
 	if err := s.checkout(ctx, commit); err != nil {
 		return b, fmt.Errorf("get the files of the commit: %w", err)
 	}
-	if u.runner == nil { // it also ends what was left of a build when Swarm was killed
-		if u.runner, err = run.New(u.home.file()); err != nil {
-			return b, err
-		}
-		u.runner.AtLeast(4 << 30) // with 2 GB the libraries of the app cannot be built
-	}
 	env := []string{"PATH=" + path, "GOFLAGS=", "CARGO_TARGET_DIR=" + target, "CARGO_BUILD_TARGET_DIR=" + target, "CARGO_BUILD_BUILD_DIR=" + target}
 	step := func(what, dir string, args ...string) error {
-		var said last
-		code, err := u.runner.Run(ctx, run.Job{Args: args, Dir: dir, Env: env, Heavy: true, Out: &said})
-		if err != nil || code == 0 {
-			return err
-		}
-		text := tail(string(said), 1500)
-		if code == run.Killed {
-			text += "\nThe system ended it, perhaps because it used too much memory."
-		}
-		return blame{fmt.Errorf("%s:\n%s", what, strings.TrimSpace(text))}
+		_, err := u.step(ctx, what, dir, env, args...)
+		return err
 	}
 	swarm := filepath.Join(target, "dev", "swarm")
 	if err := step("Swarm cannot be built", s.dir, "go", "build", "-trimpath", "-buildvcs=false", "-ldflags=-X swarm/internal/dev.commit="+commit, "-o", swarm, "./cmd/swarm"); err != nil {
@@ -104,15 +90,46 @@ func (u *Updater) build(ctx context.Context, s source, commit string) (b built, 
 		return b, fmt.Errorf("the new program cannot be put beside the old one: %w", err)
 	}
 	if withApp {
-		if b.App, err = place(newApp, next(app(u.program))); err != nil {
-			return b, fmt.Errorf("the new app cannot be put beside the old one: %w", err)
-		}
-		if now, err := sum(app(u.program)); err == nil && now == b.App {
-			b.App = ""
-			os.Remove(next(app(u.program)))
+		if b.App, err = u.placeApp(newApp); err != nil {
+			return b, err
 		}
 	}
 	return b, nil
+}
+
+// placeApp puts a new app beside the old one, and gives its sum. It is empty if both are the same.
+func (u *Updater) placeApp(from string) (string, error) {
+	got, err := place(from, next(app(u.program)))
+	if err != nil {
+		return "", fmt.Errorf("the new app cannot be put beside the old one: %w", err)
+	}
+	if now, err := sum(app(u.program)); err == nil && now == got {
+		return "", os.Remove(next(app(u.program)))
+	}
+	return got, nil
+}
+
+// step runs one program of a newer Swarm, or one that makes it, and gives what it said. If it fails, that is
+// the fault of the newer one.
+func (u *Updater) step(ctx context.Context, what, dir string, env []string, args ...string) (string, error) {
+	if u.runner == nil { // it also ends what was left of a build when Swarm was killed
+		r, err := run.New(u.home.file())
+		if err != nil {
+			return "", err
+		}
+		r.AtLeast(4 << 30) // with 2 GB the libraries of the app cannot be built
+		u.runner = r
+	}
+	var said last
+	code, err := u.runner.Run(ctx, run.Job{Args: args, Dir: dir, Env: env, Heavy: true, Out: &said})
+	if err != nil || code == 0 {
+		return string(said), err
+	}
+	text := tail(string(said), 1500)
+	if code == run.Killed {
+		text += "\nThe system ended it, perhaps because it used too much memory."
+	}
+	return "", blame{fmt.Errorf("%s:\n%s", what, strings.TrimSpace(text))}
 }
 
 // tryDatabase lets the new Swarm update and check a copy of the database.

@@ -211,7 +211,7 @@ fn main() {
         };
         let app = |window: &mut gpui::Window, cx: &mut gpui::Context<app::App>| {
             let mut app = app::App::new(place, servers, once, ways, window, cx);
-            app.watch_program(cx);
+            app.watch_program(window, cx);
             app.watch_key(window, cx);
             if let Some(from) = arrival {
                 app.arrive(from, window, cx);

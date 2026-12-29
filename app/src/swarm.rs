@@ -442,6 +442,8 @@ pub struct Status {
     pub changed: bool,
     /// None from a Swarm that is older than dev mode.
     pub dev: Option<Dev>,
+    /// Only of a Swarm that was installed ready-built, while its dev mode is off.
+    pub release: Option<Release>,
     /// Of the projects for which it was ever set up.
     pub deliveries: Vec<Delivery>,
 }
@@ -474,6 +476,18 @@ pub struct Dev {
     pub on: bool,
     pub state: String,
     /// The commit that is to run.
+    pub newer: String,
+    pub why: String,
+    pub failed: Option<NotTaken>,
+}
+
+/// How it is with newer releases.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Release {
+    pub runs: String,
+    /// looks, newest, loads, ready, restarts, failed or stuck
+    pub state: String,
     pub newer: String,
     pub why: String,
     pub failed: Option<NotTaken>,
@@ -851,6 +865,11 @@ impl Api {
 
     pub fn set(&self, key: &str, value: Value) -> Result<(), String> {
         self.call::<Value>("PUT", &format!("/settings/{key}"), Some(value)).map(|_| ())
+    }
+
+    /// To this release Swarm goes over now.
+    pub fn update(&self, version: &str) -> Result<Option<Release>, String> {
+        self.call("POST", "/update", Some(json!({ "version": version })))
     }
 
     /// Changes only what is in it. Without anything in it, Swarm goes on after it stopped.

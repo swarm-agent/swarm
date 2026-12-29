@@ -175,8 +175,9 @@ func (p *person) log(name string) string {
 func (p *person) open() {
 	p.app = p.command("swarm-app", "--dir", p.swarm, "--home", p.home)
 	need(0, p.start(p.app, "app.log"))
-	p.ended = make(chan struct{})
-	go func() { p.appEnd = p.app.Wait(); close(p.ended) }()
+	app, ended := p.app, make(chan struct{})
+	p.ended = ended
+	go func() { p.appEnd = app.Wait(); close(ended) }()
 }
 
 // xdo moves the mouse and presses keys, like hands do.

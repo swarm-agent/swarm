@@ -31,7 +31,7 @@ func (h home) has(name string) bool {
 // state is what has to be known after a restart. It is not in the database, because that can go
 // back to how it was before an update.
 type state struct {
-	Failed map[string]wire.NotTaken `json:"failed,omitempty"` // by commit
+	Failed map[string]wire.NotTaken `json:"failed,omitempty"` // by commit, or by version for a release
 	Last   string                   `json:"last,omitempty"`   // the newest of them, until another commit is taken
 	Told   bool                     `json:"told,omitempty"`   // the person was
 }
@@ -62,6 +62,20 @@ func (h home) fail(commit, why string) error {
 	}
 	s.Failed[commit] = wire.NotTaken{Commit: commit, Why: why, At: time.Now().UnixMilli()}
 	s.Last, s.Told = commit, false
+	return h.write("state.json", s)
+}
+
+// forget lets every commit be tried again. Releases have nothing to do with dev mode, so they stay.
+func (h home) forget() error {
+	s := h.state()
+	for id := range s.Failed {
+		if !isRelease(id) {
+			delete(s.Failed, id)
+		}
+	}
+	if !isRelease(s.Last) {
+		s.Last = ""
+	}
 	return h.write("state.json", s)
 }
 

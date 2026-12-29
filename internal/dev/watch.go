@@ -74,7 +74,7 @@ func Watch(args []string) error {
 			switch {
 			case last == nil && time.Since(since) >= steadyTime:
 				if err := h.settle(p); err != nil {
-					log.Printf("dev mode: commit %.9s works, but it could not get its place, so that is done again: %v", p.Commit, err)
+					log.Printf("dev mode: %s works, but it could not get its place, so that is done again: %v", called(p.Commit), err)
 				}
 			case last != nil && time.Since(p.At) > answerTime:
 				why := fmt.Sprintf("the new Swarm did not answer within %v (%v)", answerTime, last)

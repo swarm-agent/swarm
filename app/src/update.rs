@@ -15,7 +15,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Bounds, Context, Window, WindowBounds, point, px, size};
+use gpui::{AnyElement, Bounds, Context, Div, Entity, Window, WindowBounds, point, px, size};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -30,6 +30,8 @@ use crate::state::Swarm;
 const LOOK: Duration = Duration::from_secs(2);
 /// How long the new build may take for each step until it shows the same as this one.
 const PATIENCE: Duration = Duration::from_secs(20);
+/// How long a click on a release still counts for the app that comes with it. Swarm may have to copy much first.
+const CLICKED: Duration = Duration::from_secs(15 * 60);
 
 /// Which file is there, and in which state.
 #[derive(Clone, Copy, PartialEq)]
@@ -130,6 +132,13 @@ fn starts(program: &Path) -> Option<bool> {
     }
     end(&mut child);
     Some(false)
+}
+
+/// The first line of a reason. All of it is in `swarm status`.
+fn first(why: &str) -> String {
+    let line = why.trim().lines().next().unwrap_or("");
+    let short: String = line.chars().take(200).collect();
+    if short.len() < why.trim().len() { format!("{} …", short.trim_end_matches(':')) } else { short }
 }
 
 fn end(child: &mut Child) {
@@ -256,9 +265,9 @@ impl Arrival {
 impl App {
     /// Looks for a newer build as long as the app runs. Not while trying things out: that
     /// Swarm ends with this window, so there would be nothing to go on with.
-    pub fn watch_program(&self, cx: &mut Context<Self>) {
+    pub fn watch_program(&self, window: &Window, cx: &mut Context<Self>) {
         let Some(mut program) = Program::new().filter(|_| !self.trial) else { return };
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             loop {
                 let newer;
                 (program, newer) = cx
@@ -268,7 +277,7 @@ impl App {
                         (program, newer)
                     })
                     .await;
-                let seen = this.update(cx, |a, cx| {
+                let seen = this.update_in(cx, |a, window, cx| {
                     let next = match (&a.update, newer) {
                         (Update::Opening, _) | (Update::None, None) | (Update::Failed(..), None) => return,
                         (Update::Here(old) | Update::Failed(old, _), Some(new)) if *old == new => return,
@@ -276,6 +285,12 @@ impl App {
                         (Update::Here(_), None) => Update::None,
                     };
                     a.update = next;
+                    // It came with the release that was clicked, so this is the same click.
+                    if let Update::Here(to) = &a.update
+                        && a.updating.take().is_some_and(|(_, since)| since.elapsed() < CLICKED)
+                    {
+                        a.go_over(to.clone(), window, cx);
+                    }
                     cx.notify();
                 });
                 if seen.is_err() {
@@ -459,12 +474,85 @@ impl App {
         cx.notify();
     }
 
-    /// Says that there is a newer build. It is at the left, or below everything while the
+    /// Lets Swarm on a computer go over to a newer release. The app of this PC comes with the one here.
+    pub fn take_release(&mut self, on: &Entity<Swarm>, version: &str, cx: &mut Context<Self>) {
+        if on == self.all.here() {
+            self.updating = Some((version.into(), Instant::now()));
+        }
+        on.update(cx, |s, cx| s.update(version, cx));
+        cx.notify();
+    }
+
+    /// The line about a release: one that can be had, or what became of a click on this PC.
+    fn release_notice(&self, cx: &Context<Self>) -> Option<(String, Option<(Entity<Swarm>, String, &'static str)>)> {
+        if self.trial {
+            return None;
+        }
+        let here = self.all.here();
+        if let Some((version, since)) = self.updating.as_ref().filter(|(_, since)| since.elapsed() < CLICKED) {
+            let s = here.read(cx);
+            let r = s.status.release.as_ref();
+            let again = |why: &str| Some((format!("Swarm {version} did not work here, so the one from before runs. The reason: {}", first(why)), Some((here.clone(), version.clone(), "Try again"))));
+            // The answer to the click takes a moment.
+            let settled = since.elapsed() > Duration::from_secs(3);
+            return match r {
+                _ if !s.refused.is_empty() && settled => again(&s.refused),
+                Some(r) if settled && r.state == "failed" => again(r.failed.as_ref().map_or(&r.why, |f| &f.why)),
+                Some(r) if settled && r.state == "ready" && !r.why.is_empty() => again(&r.why),
+                Some(r) if r.runs == *version && r.state != "restarts" => None,
+                _ => Some((format!("Going over to Swarm {version}. Agents go on afterwards."), None)),
+            };
+        }
+        self.all.iter().find_map(|on| {
+            let r = on.read(cx).status.release.as_ref().filter(|r| r.state == "ready")?;
+            let place = if on == here { String::new() } else { format!(" for {}", self.all.name(on, cx)) };
+            Some((format!("Swarm {} is there{place}", r.newer), Some((on.clone(), r.newer.clone(), "Update"))))
+        })
+    }
+
+    /// The part of the settings about releases of one computer.
+    pub fn release_part(&self, on: &Entity<Swarm>, cx: &Context<Self>) -> Option<Div> {
+        let r = on.read(cx).status.release.as_ref()?;
+        let why = r.why.trim_end_matches('.');
+        let mut text = format!("Swarm {} runs.", r.runs);
+        text += &match r.state.as_str() {
+            "newest" if why.is_empty() => " There is no newer one.".to_string(),
+            "newest" => format!(" Whether there is a newer one is not known: {why}."),
+            "loads" => format!(" {} is being loaded and tried.", r.newer),
+            "ready" if why.is_empty() => format!(" {} is ready.", r.newer),
+            "ready" => format!(" {} is ready, but the last try did not work: {why}.", r.newer),
+            "restarts" => format!(" {} takes over now.", r.newer),
+            "stuck" => format!(" {} is there, but cannot be taken: {why}.", r.newer),
+            _ => String::new(),
+        };
+        if let Some(f) = &r.failed {
+            text += &format!(" {} did not work here: {}", f.commit, first(&f.why));
+        }
+        let label = match r.state.as_str() {
+            "ready" => Some("Update"),
+            "failed" => Some("Try again"),
+            _ => None,
+        };
+        let (on, version) = (on.clone(), r.newer.clone());
+        let button = label.map(|l| chip(&self.theme, "release", l).on_click(cx.listener(move |a, _, _, cx| a.take_release(&on, &version, cx))));
+        Some(row().items_start().gap(px(10.)).children(button).child(small(&self.theme, text).flex_1().min_w_0().pt(px(5.))))
+    }
+
+    /// Says that there is a newer release, or a newer build. It is at the left, or below everything while the
     /// left side is not there.
     pub fn notice(&self, left: bool, cx: &Context<Self>) -> Option<AnyElement> {
         let t = self.theme;
         if left != (self.inside && self.is_open(Side::Threads)) {
             return None;
+        }
+        if matches!(self.update, Update::None)
+            && let Some((text, to)) = self.release_notice(cx)
+        {
+            let to = to.map(|(on, version, label)| link(&t, "release-over", label).text_color(t.accent).on_click(cx.listener(move |a, _, _, cx| a.take_release(&on, &version, cx))));
+            // A reason is long, and there is little room at the left.
+            let line = if left && text.len() > 60 && to.is_some() { col().items_start().child(small(&t, text)).children(to.map(|l| l.ml(px(-8.)))) } else { row().gap(px(6.)).child(small(&t, text).flex_1().min_w_0()).children(to) };
+            let line = line.flex_none().min_h(px(38.)).pl(px(18.)).pr(px(10.)).py(px(5.)).border_t_1().border_color(t.line);
+            return Some(line.when(!left, |d| d.bg(t.panel)).into_any_element());
         }
         let (text, to) = match &self.update {
             Update::None => return None,

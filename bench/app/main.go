@@ -2,14 +2,14 @@
 // a screen that nobody sees, with a Swarm, a home folder and a repository of its own, and
 // does with mouse and keyboard what a person does:
 //
-//	go run ./bench/app [works|pictures|far|voice|over|first|itself|key|request|late|companion|chats|designs|asks|files]
+//	go run ./bench/app [works|pictures|far|voice|over|first|itself|key|request|late|companion|chats|designs|asks|files|update]
 //
 // Without a word it does all of that in eight windows at once, and ends after 5 minutes at the latest: see both.
 // After each step it asks Swarm whether the right thing happened, and looks at the screen.
 // With "pictures" it keeps one of every step, and says where. With "far" it only talks with a Swarm on another
 // computer, with "voice" it does only voice mode, with pictures, and with "over" somebody talks
 // over Swarm, which takes 12 minutes, with "first" only over the first answer, with "itself" Swarm hears its own voice, with "key" it only presses the key that works from any program, with "request" it only says requests to the companion from another program, with "late" only lets go of that key right after the last word while the microphone is late,
-// with "companion" it does only what has to do with the companion, with pictures, with "chats" only that it stays one chat and chats that are long, with "asks" only that questions are asked aloud in voice mode, with "files" only the page with files, with pictures, and with "designs" the person chooses what the companion looks like, and it gets bad designs. A script plays the model, and
+// with "companion" it does only what has to do with the companion, with pictures, with "chats" only that it stays one chat and chats that are long, with "asks" only that questions are asked aloud in voice mode, with "files" only the page with files, with pictures, with "update" only that a ready-built Swarm goes over to a newer release, and back from one that does not start, with pictures, and with "designs" the person chooses what the companion looks like, and it gets bad designs. A script plays the model, and
 // a Claude Code that is signed out stands before the real one, so no plan is used.
 package main
 
@@ -47,9 +47,10 @@ func main() {
 	onlyChats := len(os.Args) == 2 && os.Args[1] == "chats"
 	onlyDesigns := len(os.Args) == 2 && os.Args[1] == "designs"
 	onlyAsks := len(os.Args) == 2 && os.Args[1] == "asks"
+	onlyUpdate := len(os.Args) == 2 && os.Args[1] == "update"
 	onlyFiles := len(os.Args) == 2 && os.Args[1] == "files"
-	if len(os.Args) > 1 && !onlyWorks && !onlyFiles && !onlyAsks && !onlyDesigns && !onlyChats && !onlyCompanion && !onlyFirst && !onlyKey && !onlyRequest && !onlyLate && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {
-		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [works|pictures|far|voice|over|first|itself|key|request|late|companion|chats|designs|asks|files]")
+	if len(os.Args) > 1 && !onlyWorks && !onlyUpdate && !onlyFiles && !onlyAsks && !onlyDesigns && !onlyChats && !onlyCompanion && !onlyFirst && !onlyKey && !onlyRequest && !onlyLate && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {
+		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [works|pictures|far|voice|over|first|itself|key|request|late|companion|chats|designs|asks|files|update]")
 		os.Exit(2)
 	}
 	os.Args = os.Args[:1]
@@ -83,6 +84,12 @@ func main() {
 			all := Must(os.MkdirTemp(r.tmp, "swarm-app-pictures"))
 			fmt.Println("  pictures are in", all)
 			newRun(r.tmp).oneChat(all)
+			return
+		}
+		if onlyUpdate {
+			all := Must(os.MkdirTemp(r.tmp, "swarm-app-pictures"))
+			fmt.Println("  pictures are in", all)
+			newRun(r.tmp).updates(all)
 			return
 		}
 		if onlyFiles {
@@ -198,7 +205,13 @@ func (r *run) all(name string, steps []doing, pictures string) {
 }
 
 func (r *run) goes(name string, steps []doing, pictures string) {
+	r.goesWith(name, steps, pictures, func(*person) {})
+}
+
+// goesWith does something before the first step, such as starting another Swarm than the app would.
+func (r *run) goesWith(name string, steps []doing, pictures string, first func(*person)) {
 	p := r.sit()
+	first(p)
 	p.all = pictures
 	good, began := true, time.Now()
 	for i, s := range steps {
