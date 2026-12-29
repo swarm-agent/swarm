@@ -10,6 +10,7 @@ mod deliver;
 mod files;
 mod fill;
 mod goals;
+mod keys;
 mod learned;
 mod mcp;
 mod list;

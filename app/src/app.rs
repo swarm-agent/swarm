@@ -12,6 +12,7 @@ use crate::chrome::Installing;
 use crate::companion::Companion;
 use crate::computers::Computers;
 use crate::home::sides::{Pull, Side};
+use crate::hotkey::Hotkeys;
 use crate::home::{Above, Finds, Form, Goals, KeyForm, LearnedPage, McpPage, Menu, Page, Picker, Reader};
 use crate::kit::*;
 use crate::asked::Asked;
@@ -19,6 +20,7 @@ use crate::mode::Mode;
 use crate::over::Over;
 use crate::questions::{Goes, Questions};
 use crate::reading::Reading;
+use crate::request::Requests;
 use crate::remote::{Change, Ways};
 use crate::shown::Shown;
 use crate::spoken::Spoken;
@@ -56,6 +58,9 @@ pub struct App {
     pub talk: Talk,
     /// Voice mode, while it is on in a thread.
     pub mode: Option<Mode>,
+    /// One request to the companion that is said from any program.
+    pub requests: Requests,
+    pub hotkeys: Hotkeys,
     /// The questions that voice mode asks aloud.
     pub asked: Asked<Entity<Swarm>>,
     /// What voice mode knew of the room when it was left, and what Swarm said last. It is nowhere but here.
@@ -134,7 +139,7 @@ impl App {
         let companion = Companion::new(theme, cx);
         // Whatever is different here can be different for it too.
         cx.observe_self(|a, cx| a.show_companion(cx)).detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), old_threads: false, stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), old_threads: false, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
         let (ways, changes) = ways.unzip();
@@ -168,6 +173,7 @@ impl App {
     /// The app ends, and everything that must not outlast it.
     fn end(&mut self, cx: &mut gpui::App) {
         Held::no_more();
+        self.requests.close(cx);
         self.keep_character(cx);
         let ways: Vec<_> = self.all.iter().map(|on| on.update(cx, |s, _| s.end())).collect();
         // At the same time: each can take a moment.
@@ -208,6 +214,7 @@ impl App {
                 return;
             }
             a.voice_told(&on, told, cx);
+            a.request_told(&on, told, cx);
             if let Told::Sent { to, n: Some(_), .. } = told {
                 a.wrote_to(&on, to, cx);
             }
@@ -258,6 +265,7 @@ impl App {
         self.meet_companion(cx);
         self.aim(cx);
         self.voice_changed(on, cx);
+        self.request_changed(on, cx);
         self.character_changed(cx);
         self.seek_learned(cx);
         cx.notify();
@@ -360,6 +368,7 @@ impl App {
 
     pub fn show(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.left_talk(page, cx);
+        self.leave_key(cx);
         self.at_character(page, cx);
         self.chrome_shown(page, cx);
         (self.delivering, self.keying, self.mcp, self.scroll) = (None, None, McpPage::default(), ScrollHandle::new());

@@ -1417,6 +1417,11 @@ impl Swarm {
         });
     }
 
+    /// What is being written in a thread now, by its step.
+    pub fn writes(&self, id: &str) -> Option<(i64, &str)> {
+        self.lives.get(id).map(|l| (l.step, l.text.as_str()))
+    }
+
     /// Whether nobody works in the thread in voice mode, and all that was said there, at least up to
     /// `least`, is read.
     pub fn voiced_rests(&self, least: i64) -> bool {

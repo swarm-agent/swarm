@@ -12,8 +12,6 @@ use futures::channel::mpsc::unbounded;
 use gpui::prelude::*;
 use gpui::{Context, Div, Entity, Focusable, FontWeight, Hsla, Pixels, Stateful, Window, canvas, div, px};
 
-use serde_json::json;
-
 use crate::aloud::{aloud, leaves_out};
 use crate::app::App;
 use crate::asked::{Act, Asked, Asking, Moment, Reply, Then, UNHEARD};
@@ -115,7 +113,7 @@ pub struct Mode {
 }
 
 /// Bars like a voice, drawn here as the microphone is.
-fn wave(color: Hsla) -> Div {
+pub fn wave(color: Hsla) -> Div {
     let bars = [6., 12., 17., 9., 13., 6.].map(|h| div().flex_none().w(px(2.)).h(px(h)).rounded(px(1.)).bg(color));
     row().flex_none().h(px(18.)).gap(px(2.)).children(bars)
 }
@@ -124,6 +122,20 @@ impl Mode {
     /// It is on in this one.
     pub fn is_in(&self, on: &Entity<Swarm>, id: &str) -> bool {
         self.on == *on && self.id == id
+    }
+
+    /// It pauses for a reason that is no trouble, or not at all.
+    pub fn is_well(&self) -> bool {
+        self.why.is_none()
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.turns.phase == Phase::Paused
+    }
+
+    /// This answer was read aloud already, and all before it.
+    pub fn knows(&mut self, step: i64) {
+        self.turns.knows(step);
     }
 
     /// Nobody speaks, and nothing is being thought about.
@@ -287,11 +299,16 @@ impl Mode {
     }
 }
 
-fn last_words(text: &str) -> String {
+pub fn last_words(text: &str) -> String {
     let words: Vec<&str> = text.split_whitespace().collect();
     let last = words[words.len().saturating_sub(LAST)..].join(" ");
     let from = last.char_indices().rev().nth(LETTERS - 1).map_or(0, |(i, _)| i);
     last[from..].to_string()
+}
+
+/// Nothing that is said allows it.
+pub fn waits_line(task: Option<String>) -> String {
+    task.map_or("Something here waits for your OK, on the screen.".into(), |name| format!("A command waits for your OK, in the task {name}."))
 }
 
 /// What Swarm said last in the open thread, as it would be read aloud.
@@ -331,6 +348,7 @@ impl App {
         if here {
             return;
         }
+        self.request_yields(cx);
         self.stop_listening(cx);
         self.stop_speaking(cx);
         self.talk.trouble_is_known();
@@ -978,10 +996,7 @@ impl App {
 
     /// The person's answer goes to who asked. This answers questions only: a risky command is allowed with a click.
     fn reply(&mut self, of: Asking<Entity<Swarm>>, reply: Reply, cx: &mut Context<Self>) {
-        let body = match reply {
-            Reply::Choice(i) => json!({"choice": i, "spoken": true}),
-            Reply::Words(text) => json!({"text": text, "spoken": true}),
-        };
+        let body = reply.body();
         let (app, on, from) = (cx.entity().downgrade(), of.on.clone(), of.from);
         let then = move |why: Option<String>, cx: &mut Context<Swarm>| {
             let Some(why) = why else { return };
@@ -1115,7 +1130,7 @@ impl App {
         }
         for (_, name) in waits {
             // Without a name it is who the person talks with, and a tool of an MCP server.
-            let line = name.map_or("Something here waits for your OK, on the screen.".into(), |name| format!("A command waits for your OK, in the task {name}."));
+            let line = waits_line(name);
             self.turn(cx, |t, now| t.say(&line, now));
         }
         if let Some(why) = failed {

@@ -38,12 +38,14 @@ mod own;
 mod page;
 mod permit;
 mod picture;
+mod pill;
 mod place;
 mod providers;
 mod questions;
 mod reading;
 mod reel;
 mod remote;
+mod request;
 mod select;
 mod shown;
 mod soft;
@@ -76,6 +78,9 @@ const USAGE: &str = "swarm-app opens Swarm in a window, and starts it if it is n
                   the app knows, and only this time; can be given more than once
   --try           a new, empty Swarm that is gone when the window closes, with a bar
                   to begin again or to fill it with a made-up busy day
+  --request       begin to say a request to the companion of the Swarm whose window is open, and the
+                  next time send it: to bind to a key in the settings of a desktop where no
+                  program can have one, as with Wayland. \"--request stop\" breaks it off
   --version       say which version this is
   --licenses      show the licenses of what others made for hearing: when somebody has finished, and
                   what of a sound is the loudspeaker
@@ -107,6 +112,13 @@ fn main() {
             "--try" => (place.trial, place.dir) = (true, std::env::temp_dir().join(swarm::TRIALS)),
             // How an older build starts this one, to go on where the person is.
             "--take-over" => arrival = update::Arrival::new(),
+            "--request" => {
+                if let Err(why) = hotkey::command(args.next().as_deref() == Some("stop")) {
+                    eprintln!("{why}");
+                    std::process::exit(1);
+                }
+                return;
+            }
             "--version" => {
                 println!("swarm-app {}", env!("CARGO_PKG_VERSION"));
                 return;
@@ -188,7 +200,7 @@ fn main() {
             ..Default::default()
         };
         let app = |window: &mut gpui::Window, cx: &mut gpui::Context<app::App>| {
-            let app = app::App::new(place, servers, once, ways, window, cx);
+            let mut app = app::App::new(place, servers, once, ways, window, cx);
             app.watch_program(cx);
             app.watch_key(window, cx);
             if let Some(from) = arrival {

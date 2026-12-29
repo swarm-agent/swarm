@@ -20,8 +20,8 @@ rten-tensor = "=0.28.0"
 earshot = "=1.2.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# For the key from any program. GPUI has it already.
-x11rb = { version = "0.13.2", features = ["xkb"] }
+# For the keys from any program. GPUI has it already.
+x11rb = { version = "0.13.2", features = ["randr", "xkb"] }
 
 # Writes the pictures of a character; gpui brings it anyway.
 image = { version = "0.25", default-features = false, features = ["png"] }
@@ -42,5 +42,6 @@ cosmic-text = { path = "patches/cosmic-text-0.14.2" }
 # src/platform/linux/x11/client.rs). Its docs, examples and tests are left out.
 # A line could also begin with a mark such as "?", away from its word: see Marks in src/text_system/line_wrapper.rs there.
 # Text in an SVG was gone where the fonts of Windows are not: see src/svg_renderer.rs there.
+# A pop-up without the keyboard is none for the window manager with X11, see X11WindowState::new in src/platform/linux/x11/window.rs there.
 # It also has one more thing to paint, the avatar of the companion: src/avatar.rs there.
 gpui = { path = "patches/gpui-0.2.2" }

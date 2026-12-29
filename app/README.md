@@ -82,11 +82,25 @@ With servers, the goals of all computers are there, first those of this PC, each
 As soon as you write in a thread that the companion began, it is yours: a quiet line there says so, with **Give it back**. Both are also under **This thread** at the right, in sight however far you have scrolled, but not while that side is folded away. The tag with the name of the companion goes until you give the thread back. After you stopped a thread that it began, the line says
 that the companion does nothing there until you say so. Why a turn of the companion failed stays in its conversation.
 
-**Ctrl Alt Space** works from any program while the app runs, also when its window is hidden or on another workspace. It brings the
-window to the front with the companion: in voice mode if somebody can hear and speak, and if not with its box. Pressed again it leaves voice mode, in whatever thread that is on.
-What is half written stays with the thread that it is for, and is there when you come back.
-For now this is only there on Linux with X11, and the key cannot be changed. If another program has it, the app runs without it, and
-tries again whenever you come back to its window.
+**Two keys work from any program** while the app runs, also when its window is hidden or on another workspace. The settings have both under "Keys from any program": **Change** takes the next key that you press, Escape leaves the old one, and **Off** gives it up.
+A key needs Ctrl, Alt or Super with it, or is one of F1 to F24. If another program has it, the settings say so, and the app tries again whenever you come back to its window.
+
+- **Ctrl Alt Space** brings the window to the front with the companion: in voice mode if somebody can hear and speak, and if not with its box. Pressed again it leaves voice mode, in whatever thread that is on.
+  What is half written stays with the thread that it is for, and is there when you come back.
+- **Ctrl Alt Enter** is for one request to the companion. Hold it, say what you want, and let go: that is sent. The window stays where it is, and the program that you work in keeps the keyboard. The answer is read aloud, and then it is over: nothing goes on listening.
+  If the companion asks something, hold the key again and say your answer. If it asked with two choices, what you say within two minutes is the answer, by the same words as in [voice mode](#voice-mode), and Swarm does not say it back.
+
+**One request** in detail:
+
+- A small sign at the top of the monitor with the mouse shows that it listens, with the words, that it thinks, and what it says. **Stop** there, or a short press of the key, ends it: the voice is silent at once, and if the companion still thinks, it is stopped. A click elsewhere on the sign opens the conversation.
+  Who holds the key while something is said cuts that off, and the companion is told up to where you heard it.
+- It is your own message, [spoken](../docs/api.md#messages-that-are-spoken) as in voice mode, so the companion answers in a few short sentences. If a command begins to wait for your OK meanwhile, wherever that is, the voice says so. Only a click allows it.
+- If nobody can hear, a service fails or the message does not arrive, the sign says why, and what was heard is in the box of the companion. If nobody can speak, the sign has the answer to read. A click on it leads to what helps.
+- The microphone in the box and what is read aloud end when you hold the key, and end a request when you use them. Voice mode in another thread pauses and then goes on. If it is on with the companion, it hears you already, and the key only cuts in.
+
+**Where the keys work.** On Linux with X11 as above. With Wayland the app has no such keys: there the settings show a command, `swarm-app --request`, to bind to a key in the settings of your desktop. Nobody tells a command that a key was let go, so you press it once to begin and once more to send, and while the companion
+thinks or speaks it ends that. `swarm-app --request stop` breaks off at any time. In place of the sign there are notifications of the desktop, because no window can stay without the keyboard there; that needs `gdbus`, which is part of GLib. The portal for shortcuts is not used: it was not in reach to try, and not every desktop has it or gives it to
+a program that is not installed. The command works with X11 too. On other systems there is neither yet.
 
 **How full the model is** stands at the top of an open thread, agent or companion, such as **300k of 1M**, with a bar if there is room. When the conversation is compacted, the model gets what was before in short, and you still see all of it.
 Where Swarm does that itself, the line in the bar is the point from which it does. Claude Code compacts by itself and does not keep to one point, so its bar has no line, and under the mouse is what it named last, with the words that it can be earlier or later.
@@ -269,7 +283,7 @@ you leave it, with Escape while nothing is read aloud. It can only be on in one 
 - **30 seconds of silence** change nothing, also while Swarm speaks. After 5 minutes with the microphone on and without a word it pauses, says so, and Space goes on. What came meanwhile is read first.
 - **When a service fails** it pauses and says why. What was heard is still there: Enter sends it, and a click on "Paused" listens on. An answer that was not read to its end is in the thread.
 - **Something else can be looked at** meanwhile. A line at the bottom of the window says where voice mode is on, whose turn it is and what it hears, and a click leads back. The
-  thread has the waves in the list too. **Read aloud** and the microphone elsewhere make it pause.
+  thread has the waves in the list too. **Read aloud** and the microphone elsewhere make it pause. So does one request to the companion with a key, and after that it goes on by itself.
 - It uses the model of the thread and how hard that thinks as they are. The model knows that a message was spoken from a [mark](../docs/api.md#messages-that-are-spoken); one that is typed has none.
 
 ### Whether somebody has finished
@@ -410,7 +424,8 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app voice       # only voice mode, with pictures
     go run ./bench/app over        # only talking over Swarm, with five minutes in which nobody does; it takes 12 minutes
     go run ./bench/app itself      # only Swarm that hears its own voice; it takes two minutes
-    go run ./bench/app key         # only the key that works from any program
+    go run ./bench/app key         # only the key that opens the companion from any program
+    go run ./bench/app request     # only one request to the companion from any program, with pictures; it takes a minute
     go run ./bench/app chats       # only that the companion stays one chat, and chats with 2,500 messages, with pictures
     go run ./bench/app asks        # only questions that are asked aloud, of two computers; it takes a minute
     go run ./bench/app designs     # only choosing a character, with pictures, and bad designs; it takes two minutes
@@ -456,6 +471,8 @@ time of each step says what took long.
 - Ctrl Alt Space is pressed while another window has the keyboard: beside it, from another workspace, with the app hidden, and with Caps Lock and Num Lock. Each time it opens the companion, and with somebody who hears and speaks it is in voice mode then. What is written
   then has to arrive at the companion, and none of it in the other window. Held down it counts as pressed once. While i3 has the key the app starts without it, and gets it when i3 gives it back.
   While nobody presses it, the thread that waits for it must not wake up. `SWARM_APP_SAYS_KEY` has the app write down when the key goes down and up.
+- `go run ./bench/app request` holds the key for a request while another window has the keyboard: the message has to arrive as spoken, the answer has to be read, and the other window has to get what is typed and nothing of the key. It answers a question, with and without choices, says "yes" while a command waits, ends the voice with a short press and with a click,
+  uses the command, has voice mode on in another thread, has nobody who speaks and nobody who hears, and takes another key in the settings. It is not among the windows of the whole run.
 - The companion has a window of its own, with its goals and its character. Its whole way, with the scripted model: the person writes, it begins a thread, the thread ends, it wakes, and what it says stands in its conversation, while Pip thinks, works and is idle again.
   It gets other names with a double click above its conversation, and from another client. Escape, a click elsewhere and an empty field must leave the old one, and one click must change nothing. The tag of a thread has to go when it is taken over and come back.
   A turn with nothing to report must not show, and in voice mode its news must not come while it speaks.
@@ -476,7 +493,7 @@ time of each step says what took long.
   gives it or Sand other colors, they change in `bench/app` too. The other places it clicks are at the top of
   `bench/app/steps.go`: when something moves in the window, they move too, in a commit of their own.
 - It does not read what the window says: a wrong word, or a color that is hard to see, passes.
-- Not tried: Ctrl Alt Space with another window manager than i3, with Wayland, and when its end gets lost while it is held, the other three themes, except with voice mode, the buttons for the place of the panels in the settings, the edge of the agents, removing a key, signing out, a real microphone, another Swarm that hears in place of the first, a computer without `libasound.so.2`, and a real server with a real `ssh`.
+- Not tried: both keys with another window manager than i3, `swarm-app --request` and its notifications with Wayland, the sign on more than one monitor, a request while something is read aloud or while voice mode is on with the companion, a key whose end gets lost while it is held, the other three themes, except with voice mode, the buttons for the place of the panels in the settings, the edge of the agents, removing a key, signing out, a real microphone, another Swarm that hears in place of the first, a computer without `libasound.so.2`, and a real server with a real `ssh`.
 - A window that stays black at the start until the mouse moves is a FAIL too, also with many at once. GPUI
   did that on X11 until it was changed in `patches`.
 - This needs Linux with Xvfb, i3, xdotool and Mesa's software driver for Vulkan, and ALSA's `libasound.so.2`. If that is not the
@@ -840,7 +857,10 @@ environment for agents that work on Swarm has
 | `src/asked.rs` | questions in voice mode: which one is asked when, and whether what the person says answers it. It knows no window, no sound and no model |
 | `src/mode.rs` | voice mode in the window: the thread, the box, the microphone and the voice do what `src/turns.rs` says |
 | `src/talk.rs` | the microphone in the box, reading an answer aloud, and what is wrong with them |
-| `src/hotkey.rs` | Ctrl Alt Space from any program, and the one place that decides what it does, `App::key`: `src/hotkey_x11.rs` with X11, `src/hotkey_other.rs` where there is none |
+| `src/hotkey.rs` | the keys that work from any program, the command for a desktop that gives none, and the one place that decides what they do, `App::key`: `src/hotkey_x11.rs` with X11, `src/hotkey_other.rs` where there is none |
+| `src/request.rs` | one request to the companion while a key is held: hearing it, sending it and reading the answer, with `src/turns.rs` |
+| `src/pill.rs` | the small sign of that over all programs, which never has the keyboard |
+| `src/home/keys.rs` | the keys in the settings |
 | `src/onboarding.rs` | the first start: a conversation that ends with your projects |
 | `src/providers.rs` | connecting, changing and removing a provider on one computer |
 | `src/shown.rs` | scrolls so that what was opened is in view |

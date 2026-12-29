@@ -104,7 +104,7 @@ impl Talk {
 }
 
 /// What went wrong, for the person.
-fn told(e: &Trouble) -> String {
+pub fn told(e: &Trouble) -> String {
     let when = if e.until > 0 { format!(" It can go on at {}.", until(e.until)) } else { String::new() };
     sentence(&e.text) + &when
 }
@@ -149,6 +149,7 @@ impl App {
             if self.talk.ear.as_ref().is_some_and(|e| e.on && !e.ending) { self.finish_listening(cx) } else { self.stop_listening(cx) }
             return;
         }
+        self.request_yields(cx);
         self.stop_listening(cx);
         self.stop_speaking(cx);
         self.pause_voice(cx);
@@ -300,6 +301,7 @@ impl App {
         if same {
             return;
         }
+        self.request_yields(cx);
         self.stop_listening(cx);
         self.pause_voice(cx);
         let on = only.map_or_else(|| self.who_can(cx), |on| on.read(cx).api().into_iter().collect());
@@ -391,7 +393,7 @@ impl App {
     }
 
     /// It can be about a provider that worked when the app last asked.
-    fn went_wrong(&mut self, why: Trouble, cx: &mut Context<Self>) {
+    pub fn went_wrong(&mut self, why: Trouble, cx: &mut Context<Self>) {
         self.talk.said = Some(why);
         self.swarm.update(cx, |s, cx| s.look_at_providers(cx)).detach();
     }

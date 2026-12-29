@@ -424,6 +424,8 @@ impl X11WindowState {
         };
 
         let win_aux = xproto::CreateWindowAux::new()
+            // Swarm: a pop-up that is not to have the keyboard is not given to the window manager, which could focus it.
+            .override_redirect(u32::from(params.kind == WindowKind::PopUp && !params.focus))
             // https://stackoverflow.com/questions/43218127/x11-xlib-xcb-creating-a-window-requires-border-pixel-if-specifying-colormap-wh
             .border_pixel(visual_set.black_pixel)
             .colormap(colormap)

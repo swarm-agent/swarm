@@ -6,6 +6,8 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
+use serde_json::{Value, json};
+
 use crate::over::join;
 use crate::swarm::Question;
 
@@ -48,6 +50,16 @@ pub enum Reply {
     /// 1 or 2
     Choice(usize),
     Words(String),
+}
+
+impl Reply {
+    /// As Swarm wants it.
+    pub fn body(&self) -> Value {
+        match self {
+            Reply::Choice(i) => json!({"choice": i, "spoken": true}),
+            Reply::Words(text) => json!({"text": text, "spoken": true}),
+        }
+    }
 }
 
 /// What to do with what the person said.
@@ -199,6 +211,15 @@ fn asks_back(words: &str) -> bool {
     words.trim_end().ends_with(['?', '？'])
 }
 
+/// What somebody said who was just asked this and nothing else. None if they ask something themselves.
+pub fn answers(q: &Question, words: &str) -> Option<Reply> {
+    match meant(&q.choices, words) {
+        Meant::Named(i) | Meant::Number(i) | Meant::Plain(i) => Some(Reply::Choice(i)),
+        _ if asks_back(words) => None,
+        _ => Some(Reply::Words(words.trim().into())),
+    }
+}
+
 fn agrees(words: &str) -> bool {
     all(YES, &small(words))
 }
@@ -209,7 +230,7 @@ fn objects(words: &str) -> bool {
 
 impl<C> Asking<C> {
     /// The question and its choices, and from where it comes.
-    fn line(&self) -> String {
+    pub fn line(&self) -> String {
         let (q, bare) = (&self.q, |s: &str| s.trim().trim_end_matches(['.', '?', '!', ',']).to_string());
         let text = q.text.trim();
         let text = if text.ends_with(['.', '?', '!', '。', '？', '！']) { text.to_string() } else { format!("{text}.") };
@@ -266,6 +287,11 @@ impl<C> Asked<C> {
     /// Voice mode begins.
     pub fn begin(&mut self, now: Instant) {
         self.rest = now;
+    }
+
+    /// This one was asked aloud elsewhere.
+    pub fn was_said(&mut self, id: &str) {
+        self.said.insert(id.to_string());
     }
 
     /// It ends or pauses. An answer that was said back goes now. With `leave` the words that nobody confirmed are given back.

@@ -54,7 +54,7 @@ pub struct Companion {
     /// When something last happened.
     awake: Instant,
     /// What was half written when the key opened the companion, by its thread.
-    drafts: HashMap<String, String>,
+    pub drafts: HashMap<String, String>,
     /// The person opened it, and nothing is known of it yet: its computer has not answered.
     pub awaited: bool,
     /// For bench/app, which cannot see it: the state is written down.
@@ -202,6 +202,9 @@ impl App {
         let c = &self.companion;
         let Some((on, id)) = self.companion(cx) else { return State::Asleep };
         if let Some(state) = self.mode.as_ref().filter(|m| m.is_in(&on, &id)).and_then(|m| m.state()) {
+            return state;
+        }
+        if let Some(state) = self.requests.state() {
             return state;
         }
         let s = on.read(cx);

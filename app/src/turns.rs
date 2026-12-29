@@ -193,6 +193,12 @@ impl Turns {
         self.sayings.front().filter(|_| self.phase == Phase::Speaking)?.n
     }
 
+    /// Answers up to this one were heard elsewhere while it paused.
+    pub fn knows(&mut self, n: i64) {
+        self.past = self.past.max(n);
+        self.sayings.retain(|s| s.n.is_none_or(|m| m > n));
+    }
+
     pub fn is_busy(&self) -> bool {
         self.busy
     }
