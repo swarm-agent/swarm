@@ -28,7 +28,7 @@ Swarm keeps the name, so every client has it, and the companion knows it: "you a
 
 **It is one conversation.** The app keeps whose companion you last wrote to, and until you did it is the one of this PC. The picture, the key and voice mode all go to that one. If that one [rests](../docs/companion.md#joining-and-taking-off), because another one works in its place, they go to that one from then on. No connection that comes or goes changes it, and neither does
 where new threads go. If its computer does not answer, its line under the mouse and its conversation say so, and what was said is there as far as this window had it open; no other companion takes its place. If nothing is known of it yet, it opens as soon as its computer answers.
-If you remove that server from the list, it is the one of this PC again. The conversation of any other companion opens with **Its companion**, which stands on the line of its computer at the bottom right while the mouse is there. If it rests, a line in place of the box says who works there, with **Let this one work again**. Without a Swarm on this PC, **Start** above the box starts one. The first choice is `first_companion` in `src/companion.rs` alone.
+If you remove that server from the list, it is the one of this PC again. The conversation of any other companion opens with **Its companion**, after a right click on the line of its computer at the bottom right. If it rests, a line in place of the box says who works there, with **Let this one work again**. Without a Swarm on this PC, **Start** above the box starts one. The first choice is `first_companion` in `src/companion.rs` alone.
 
 In **3 threads working** in that line a thread counts if its Orchestrator or one of its agents works. Only those count that a companion began and that you did not take over, on all computers, each once. While it thinks itself, **Thinking** stands before that.
 
@@ -112,7 +112,7 @@ While it is compacted, **Compacting…** stands there. After that a line across 
 It is over all computers. Without a click and without the mouse it shows, from top to bottom:
 
 - The companion, only as its icon, and **New thread**.
-- **Active today**, such as **2 of 9**: in 2 threads something works now, of the 9 in which something happened today. Agents that work without a thread count too. Under the mouse is **Stop all**.
+- **Active today**, such as **2 of 9**: in 2 threads something works now, of the 9 in which something happened today. Agents that work without a thread count too. A right click has **Stop all**.
   Below it are how many agents work at this moment and what today cost, at list price. A click on that opens **Running now**.
 - Each computer that does not answer.
 - **What waits for you**: each command, each thread that waits for you in Chrome, each question, each open goal that waits for you, and each automation that needs you. A click opens it. It stays there however far all below it scrolls. With more than three, their number stands above them, and they scroll.
@@ -121,8 +121,8 @@ It is over all computers. Without a click and without the mouse it shows, from t
   A click opens the thread that it lives in, or their page while it has none yet. That thread is nowhere else at the left, also if the companion began it or you pinned it.
 - **Working now**: each thread in which something works, with how many of its agents do if it is more than one, and what it cost, and below it those agents: what each has to do, what it does now, and its cost once there is one. A click opens it. The agents of an automation are below that one.
   With more than 8 agents at work what they do is left out, and each thread shows its first 3, or 1 with more than 3 threads. At most 8 threads are there. **and 5 more** always says how many have no line, and leads to them.
-- **Done today**: the last 4 things that agents finished today, and threads that did it without one unless the list below has them, with how many there were and how many agents failed. **and 12 more** shows up to 60. No model writes any of that: they are the titles that are there.
-- The pages, by their names: **Running now**, with each thread, what was done today, what it cost, **Stop all**, and what comes next if nothing runs; then **Files**, **Archive**, **Automations**, **Usage** and **Settings**. Where the side is too narrow, their small pictures give way.
+- **Done today**: the last 4 things that agents finished today, and threads that did it without one, with how many there were and how many agents failed. **and 12 more** shows up to 60. No model writes any of that: they are the titles that are there. While all threads are shown it is not there, because they stand under **Today**.
+- The pages, by their names: **Running now**, with each thread, what was done today, what it cost, **Stop all…**, and what comes next if nothing runs; then **Files**, **Archive**, **Automations**, **Usage** and **Settings**. Where the side is too narrow, their small pictures give way.
 
 A part with nothing in it is not there. Text that is too long goes on in a second line, and ends in "…" if that is not enough. Under the mouse is all of it.
 
@@ -131,7 +131,11 @@ A part with nothing in it is not there. Text that is too long goes on in a secon
 **A click on Active today**, or on the companion while its conversation is open, also shows all other threads below that, and another one hides them. It stays as you left it, also after a restart.
 
 A thread is one line there: how it is, its title, and how long ago something happened in it. **?** says that it waits for you, **!** that it failed and **–** that you stopped it.
-Under the mouse is who began it, its agents, its computer and what it cost, and at its end are the buttons to stop, archive and pin it.
+Under the mouse is who began it, its agents, its computer and what it cost.
+
+**A right click on a line** opens a small menu with **Stop**, **Archive** and **Pin**, as far as they fit, and the name of what it is for. It is the same for every thread and agent: at the left, at the right, in **Running now**, in the archive and in a conversation. What is under the mouse there says so.
+No button for that is in a line, and none comes up under the mouse: a click anywhere on a line only opens it, also when the lines have just moved. With several at work it says how many it stops. A click elsewhere only closes the menu, and so does Escape; any other key closes it too.
+**Stop…** beside **This thread** and **Stop all…** at the top of **Running now** open the same menu, so one click there stops nothing either.
 
 - **Pinned** are those that you pinned. The Swarm of the thread keeps the pin, also an older one, so every client that knows pins has it. While that Swarm does not answer, it cannot be changed.
 - **Today** are those in which something happened today, or that have a question or work that cannot go in yet, or use your Chrome, the last changed first. If nothing stands above them, there is no heading.
@@ -141,7 +145,7 @@ Under the mouse is who began it, its agents, its computer and what it cost, and 
 All runs of an automation are in its thread, each with the time when it began, and what came of it. The page Automations shows how the last one went.
 
 **Archive** shows the archived threads of all computers in the middle, last changed first: a click on one opens it, and **Unarchive** puts it back. That is also at the top of an archived thread while it is open.
-The button in the line of a thread puts it there, and stops and deletes nothing. The thread is then not in the list, also if it is pinned, except while something in it works, waits for you, or has work that cannot go in yet.
+**Archive** in the menu of a thread puts it there, and stops and deletes nothing. The thread is then not in the list, also if it is pinned, except while something in it works, waits for you, or has work that cannot go in yet.
 When you write in it or to one of its agents, it is unarchived. The Swarm of the thread keeps it like a pin, as the setting `archived:<thread ID>`, so it cannot be changed while that Swarm does not answer.
 
 **Folded away** the strip has the companion, a new thread, how much waits for you, how many work, a **!** if a computer does not answer or automations are paused, files and settings. Under the mouse is what it is about.
@@ -155,7 +159,7 @@ bottom right are the computers, with what keeps one from being reached.
 - **Add a server** asks for the name you give `ssh`. All of `~/.ssh/config` counts, and the app never
   sees a key or password. Because it cannot answer questions either, `ssh NAME` has to work in a
   terminal without any. Swarm has to run there, with its folder at `~/.swarm`.
-- **Remove**, beside a server under the mouse, takes it out of this list. Nothing changes on the server.
+- **Remove**, after a right click on a server, takes it out of this list. Nothing changes on the server.
 - A new thread goes to a server that answers, and if there is none to this PC. The box to write in says
   where, and lets you choose; the app keeps to that while the computer can be reached. Once
   something is written, only you change where it goes.
@@ -883,7 +887,7 @@ environment for agents that work on Swarm has
 | `src/reading.rs` | where you are in the conversation: at the end it follows, further up the text stays in place |
 | `src/leads.rs` | where a click on text leads: a page, or a file of this PC |
 | `src/select.rs` | text that wraps, and in a thread can be selected with the mouse and copied |
-| `src/select/menu.rs` | the small menu at the mouse in such a text |
+| `src/select/menu.rs` | the small menu at the mouse in such a text, and how any such menu is drawn |
 | `src/bidi.rs` | a line with Hebrew or Arabic in it: where it wraps, and the order in which it is seen |
 | `src/voice.rs` | hearing and speaking with one Swarm after the other, without any window |
 | `src/sound.rs` | the microphone and the loudspeaker: `src/sound_linux.rs` with ALSA, `src/sound_other.rs` says that there is none |
@@ -927,6 +931,7 @@ environment for agents that work on Swarm has
 | `src/home/models.rs` | choosing a model and its effort, with a search: in the settings, and from the box to write in |
 | `src/home/character.rs` | the page where you choose what the companion looks like |
 | `src/home/left.rs` | the left side, also folded away: how it stands, what waits for you, the automations, and the names that lead to the pages |
+| `src/home/does.rs` | the menu of a line: stop, archive, pin, and removing a server |
 | `src/home/today.rs` | what works now, what today cost and what was done, at the left |
 | `src/home/list.rs` | which threads there are and which of them work, the open list of them, and the archive |
 | `src/icons.rs` | the small pictures on buttons |

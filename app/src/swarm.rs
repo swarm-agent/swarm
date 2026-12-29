@@ -786,7 +786,8 @@ impl Api {
         r.read_to_string(&mut text).map_err(|e| e.to_string())?;
         if code >= 400 {
             let why = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["error"].as_str().map(str::to_string));
-            return Err(why.unwrap_or(text));
+            // It closes its database before it hangs up, and that is no sentence for a person.
+            return Err(why.unwrap_or(text)).map_err(|why| if why.contains("database is closed") { CUT.into() } else { why });
         }
         serde_json::from_str(&text).map_err(|e| format!("Swarm's answer to {path} cannot be read: {e}"))
     }

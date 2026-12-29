@@ -7,6 +7,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, Entity, FontWeight, Pixels, ScrollHandle, SharedString, Size, Stateful, canvas, div, px, relative};
 
 use super::Page;
+use super::does::Open;
 use super::sides::Side;
 use crate::app::App;
 use crate::chat::COMPOSER_MAX;
@@ -56,7 +57,10 @@ pub struct Above {
 pub struct Tip(pub Theme, pub Vec<SharedString>);
 
 impl Render for Tip {
-    fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if cx.try_global::<Open>().is_some_and(|o| o.0) {
+            return div();
+        }
         let t = self.0;
         let lines = self.1.iter().enumerate().map(|(i, l)| div().text_color(if i == 0 { t.text } else { t.muted }).child(l.clone()));
         // In numbers if one wraps: else GPUI gives it the height of one line.
@@ -137,9 +141,8 @@ impl App {
         let t = self.theme;
         let open = self.page == Page::Thread && self.swarm == *on && on.read(cx).open == session.id;
         let (on, to) = (on.clone(), session.id.clone());
-        row()
+        self.with_does(row(), &on, &to, cx)
             .id(id)
-            .group("line")
             .w_full()
             .px(px(10.))
             .py(px(7.))
@@ -152,7 +155,7 @@ impl App {
     }
 
     /// One thread: how many agents work for it, what the Orchestrator does, what it has
-    /// cost, and stop. One in which nothing works says it in short, and so does one on a
+    /// cost. One in which nothing works says it in short, and so does one on a
     /// computer that does not answer, because nobody knows what goes on there.
     pub fn thread_row(&self, i: usize, on: &Entity<Swarm>, x: &Session, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
@@ -182,11 +185,12 @@ impl App {
             None if about.agents == 0 => String::new(),
             None => count(about.agents, "agent"),
         };
-        self.line(("thread", i), on, x, cx).when(!up, |d| d.opacity(0.55)).child(
+        let hint = self.does_hint(on, x, runs, cx);
+        self.line(("thread", i), on, x, cx).when_some(hint, |d, hint| d.tooltip(self.tip(&hint))).when(!up, |d| d.opacity(0.55)).child(
             col().flex_1().min_w_0().child(row().gap(px(10.)).children(self.voice_mark(on, &x.id)).child(cut(14.5, x.name())).children(self.chrome_mark(x).filter(|_| up)).child(end)).map(|d| match (runs, about.agents) {
                 (0, 0) if label.is_none() && tag.is_none() => d,
                 (0, _) => d.child(line(tag, agents, cost)),
-                _ => d.child(line(tag, agents, self.stop("row", Some(on), &x.id, runs, cx).into_any_element())).child(line(None, about.lead().into(), cost)),
+                _ => d.child(line(tag, agents, cost)).child(line(None, about.lead().into(), div().into_any_element())),
             }),
         )
     }
@@ -194,7 +198,9 @@ impl App {
     /// One agent: what it is for, what it does or how it ended, how long, and the cost.
     pub fn agent_row(&self, place: &'static str, on: &Entity<Swarm>, x: &Session, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
-        self.line((place, number(on, x)), on, x, cx).child(self.agent_sign(on, x, cx)).child(cut(14., x.name())).child(small(&t, self.what(on, x, cx)).flex_none().max_w(px(240.)).truncate()).child(self.agent_end(place, on, x, cx))
+        let tip = self.does_hint(on, x, x.runs() as usize, cx).map(|hint| vec![SharedString::from(x.name()), hint]);
+        let line = self.line((place, number(on, x)), on, x, cx).when_some(tip, |d, tip| d.tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into()));
+        line.child(self.agent_sign(on, x, cx)).child(cut(14., x.name())).child(small(&t, self.what(on, x, cx)).flex_none().max_w(px(240.)).truncate()).child(self.agent_end(on, x, cx))
     }
 
     pub fn agent_sign(&self, on: &Entity<Swarm>, x: &Session, cx: &Context<Self>) -> Div {
@@ -209,14 +215,14 @@ impl App {
         let tag = self.tag(on, cx).filter(|_| where_too);
         let row_ = self.line(("right", number(on, x)), on, x, cx).py(px(5.)).when(!up, |d| d.opacity(0.55));
         if !x.runs() || !up {
-            return row_.child(self.agent_sign(on, x, cx)).child(cut(13.5, x.name()).text_color(t.muted)).children(tag).child(self.agent_end("right", on, x, cx));
+            return row_.child(self.agent_sign(on, x, cx)).child(cut(13.5, x.name()).text_color(t.muted)).children(tag).child(self.agent_end(on, x, cx));
         }
         row_.items_start().child(self.agent_sign(on, x, cx).mt(px(3.))).child(
             col()
                 .flex_1()
                 .min_w_0()
                 .child(row().gap(px(8.)).child(cut(13.5, x.name())).children(tag))
-                .child(row().gap(px(8.)).child(cut(12.5, self.what(on, x, cx)).text_color(t.faint)).child(self.agent_end("right", on, x, cx))),
+                .child(row().gap(px(8.)).child(cut(12.5, self.what(on, x, cx)).text_color(t.faint)).child(self.agent_end(on, x, cx))),
         )
     }
 

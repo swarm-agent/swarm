@@ -16,6 +16,7 @@ use gpui::{
 use unicode_segmentation::UnicodeSegmentation;
 
 use self::menu::Menu;
+pub use self::menu::{float, offer_line};
 use crate::bidi::{Mixed, begins_right, code_in, is_mixed};
 use crate::home::Tip;
 use crate::kit::Theme;

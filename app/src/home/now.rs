@@ -1,13 +1,12 @@
-//! What goes on now: how many work, for whom, what they do, what it costs, and the
-//! buttons that stop them. What stands of it at the left is in list.rs.
+//! What goes on now: how many work, for whom, what they do and what it costs. Stopping them is
+//! in does.rs. What stands of it at the left is in list.rs.
 
 use std::collections::HashSet;
-use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, Entity, FontWeight, Stateful, div, px};
+use gpui::{AnyElement, Context, Div, Entity, FontWeight, SharedString, div, px};
 
-use super::parts::{heading, stat};
+use super::parts::{Tip, heading, stat};
 use crate::app::App;
 use crate::computers::key;
 use crate::kit::*;
@@ -107,52 +106,6 @@ impl App {
         Some(format!("Next: {}, {}", until(a.at), a.name))
     }
 
-    /// Stops an agent or a thread with its agents, or without a computer everything on all of
-    /// them. If it is more than one, the button first asks whether the person is sure.
-    pub fn stop(&self, place: &'static str, on: Option<&Entity<Swarm>>, id: &str, n: usize, cx: &Context<Self>) -> Stateful<Div> {
-        let t = self.theme;
-        let key = format!("{place}{}", on.map_or(String::new(), |on| key(on, id)));
-        let sure = self.stopping.as_ref() == Some(&key);
-        let label = match (sure, on.is_none()) {
-            (true, _) => format!("Stop {n}?"),
-            (_, true) => "Stop all".into(),
-            _ => "Stop".into(),
-        };
-        let (on, to) = (on.cloned(), id.to_string());
-        chip(&t, gpui::ElementId::Name(format!("stop-{key}").into()), label)
-            .px(px(7.))
-            .py(px(0.))
-            .line_height(px(18.))
-            .when(sure, |d| d.border_color(t.err).text_color(t.err))
-            .on_click(cx.listener(move |a, _, _, cx| {
-                cx.stop_propagation(); // it can be in a row that opens something
-                if n > 1 && a.stopping.as_ref() != Some(&key) {
-                    a.stopping = Some(key.clone());
-                    let key = key.clone();
-                    cx.spawn(async move |this, cx| {
-                        cx.background_executor().timer(Duration::from_secs(4)).await;
-                        let _ = this.update(cx, |a, cx| {
-                            if a.stopping.as_ref() == Some(&key) {
-                                a.stopping = None;
-                                cx.notify();
-                            }
-                        });
-                    })
-                    .detach();
-                } else {
-                    a.stopping = None;
-                    let all: Vec<_> = match &on {
-                        Some(on) => vec![on.clone()],
-                        None => a.all.iter().filter(|on| on.read(cx).is_up()).cloned().collect(),
-                    };
-                    for on in all {
-                        on.update(cx, |s, cx| s.halt(&to, true, cx));
-                    }
-                }
-                cx.notify();
-            }))
-    }
-
     /// Everything that works, thread by thread.
     pub fn now_page(&self, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
@@ -178,6 +131,7 @@ impl App {
             .when(busy.is_empty() && alone.is_empty(), |d| d.child(panel(&t).p(px(16.)).child(small(&t, self.next(cx).unwrap_or("Nothing is running. Agents show up here as soon as they work.".into())))))
             .children(busy.iter().map(|(on, (chat, x))| {
                 let (to, id) = ((*on).clone(), chat.id.clone());
+                let name = SharedString::from(chat.name());
                 let mine = on.read(cx).world().agents(|a| a.chat == chat.id && a.runs());
                 let more = mine.len().saturating_sub(MOST);
                 let head = row()
@@ -191,29 +145,23 @@ impl App {
                             .cursor_pointer()
                             .hover(move |s| s.text_color(t.accent))
                             .child(cut(15., chat.name()).font_weight(FontWeight::BOLD))
+                            .when_some(self.does_hint(on, chat, x.runs(), cx), |d, hint| d.tooltip(move |_, cx| cx.new(|_| Tip(t, vec![name.clone(), hint.clone()])).into()))
                             .on_click(cx.listener(move |a, _, window, cx| a.open(&to, &id, window, cx))),
                     )
                     .children(self.tag(on, cx))
                     .child(small(&t, format!("{} · {}", x.lead(), x.agents())).flex_none())
-                    .child(small(&t, dollars(x.cost)).flex_none().text_color(t.text))
-                    .child(self.stop("page", Some(on), &chat.id, x.runs(), cx));
+                    .child(small(&t, dollars(x.cost)).flex_none().text_color(t.text));
+                let head = self.with_does(head, on, &chat.id, cx);
                 panel(&t).px(px(6.)).py(px(11.)).gap(px(6.)).child(head.pb(px(4.))).gap(px(0.)).children(mine.into_iter().take(MOST).map(|a| self.agent_row("now", on, a, cx))).when(more > 0, |d| d.child(small(&t, format!("and {more} more")).px(px(34.))))
             }))
             .when(!alone.is_empty(), |d| d.child(panel(&t).px(px(6.)).py(px(11.)).gap(px(6.)).child(heading(&t, "Without a thread").px(px(10.))).children(alone.iter().map(|(on, a)| self.agent_row("alone", on, a, cx)))));
         div().id("now-page").size_full().overflow_y_scroll().child(row().justify_center().px(px(28.)).py(px(24.)).child(page)).into_any_element()
     }
 
-    /// The numbers and the button at the end of an agent's row: how long it works, what it
-    /// has cost, and stop.
-    /// The button is there under the mouse, or a long list would be full of them.
-    pub fn agent_end(&self, place: &'static str, on: &Entity<Swarm>, x: &Session, cx: &Context<Self>) -> Div {
+    /// The numbers at the end of an agent's row: how long it works, and what it has cost.
+    pub fn agent_end(&self, on: &Entity<Swarm>, x: &Session, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let runs = x.runs() && on.read(cx).is_up();
-        row()
-            .flex_none()
-            .gap(px(10.))
-            .when(runs, |d| d.child(small(&t, long(x.since))))
-            .when(x.cost_nanos > 0, |d| d.child(small(&t, dollars(x.cost_nanos))))
-            .when(runs, |d| d.child(self.stop(place, Some(on), &x.id, 1, cx).invisible().group_hover("line", |s| s.visible())))
+        row().flex_none().gap(px(10.)).when(runs, |d| d.child(small(&t, long(x.since)))).when(x.cost_nanos > 0, |d| d.child(small(&t, dollars(x.cost_nanos))))
     }
 }

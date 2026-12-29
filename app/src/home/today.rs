@@ -90,11 +90,13 @@ impl App {
             let cost = (x.cost_nanos > 0).then(|| dollars(x.cost_nanos));
             let beside = cost.as_ref().map_or(0., |c| self.takes(c, cx));
             let does = self.what(on, x, cx);
-            let tip: Vec<SharedString> = vec![x.name().into(), does.clone().into()];
+            let mut tip: Vec<SharedString> = vec![x.name().into(), does.clone().into()];
+            tip.extend(self.does_hint(on, x, 1, cx));
             let open = self.page == Page::Thread && self.swarm == *on && s.open == x.id;
             let (to, id) = (on.clone(), x.id.clone());
             let words = self.words_and(13., &x.name(), Some(does).filter(|does| few && does != "Working"), beside, IN, cx).text_color(t.muted);
-            self.left_line(ElementId::Name(format!("works-{}", key(on, &x.id)).into()), sign(&t, State::Working)).ml(px(IN)).min_h(px(25.)).py(px(3.))
+            let line = self.left_line(ElementId::Name(format!("works-{}", key(on, &x.id)).into()), sign(&t, State::Working));
+            self.with_does(line, on, &x.id, cx).ml(px(IN)).min_h(px(25.)).py(px(3.))
                 .when(open, |d| d.bg(t.pick))
                 .child(words)
                 .children(cost.map(|c| small(&t, c).text_size(px(12.)).flex_none()))
@@ -114,17 +116,20 @@ impl App {
         self.left_line(id, div()).ml(px(inside)).min_h(px(25.)).py(px(3.)).child(self.words(12.5, &format!("and {more} more"), inside, cx).text_color(self.theme.faint))
     }
 
-    /// The last things that were done today: agents, and threads that did it without one. Those threads are in the open list too.
+    /// The last things that were done today: agents, and threads that did it without one. The open list has the threads of today, so
+    /// this is not there with it.
     pub fn done_today(&self, routines: &There<&Automation>, first: bool, cx: &Context<Self>) -> Option<Div> {
         let t = self.theme;
         let day = clock(now()).1;
-        let list = self.look().list;
+        if self.look().list {
+            return None;
+        }
         let mut done: There<&Session> = vec![];
         let mut failed = 0;
         for (on, w) in self.all.with_threads(&self.swarm, cx) {
             let s = on.read(cx);
             failed += w.failed_today();
-            let alone = |x: &Session| !list && x.kind == "chat" && x.automation.is_empty() && !s.is_archived(&x.id) && !x.waits_in_chrome() && !w.has_question(&x.id)
+            let alone = |x: &Session| x.kind == "chat" && x.automation.is_empty() && !s.is_archived(&x.id) && !x.waits_in_chrome() && !w.has_question(&x.id)
                 && !w.sessions.iter().any(|a| a.chat == x.id) && !routines.iter().any(|(o, a)| *o == on && a.chat == x.id);
             done.extend(w.sessions.iter().filter(|x| x.state() == State::Done && x.since >= day && (x.is_agent() || alone(x))).map(|x| (on, x)));
         }
@@ -142,7 +147,9 @@ impl App {
             let (to, id) = (on.clone(), x.id.clone());
             let mut tip: Vec<SharedString> = vec![x.name().into(), self.what(on, x, cx).into()];
             tip.extend(self.all.label(on, cx).map(|c| format!("On {c}").into()));
-            self.left_line(ElementId::Name(format!("done-{}", key(on, &x.id)).into()), sign(&t, State::Done)).min_h(px(26.)).py(px(3.))
+            tip.extend(self.does_hint(on, x, 0, cx));
+            let line = self.left_line(ElementId::Name(format!("done-{}", key(on, &x.id)).into()), sign(&t, State::Done));
+            self.with_does(line, on, &x.id, cx).min_h(px(26.)).py(px(3.))
                 .when(open, |d| d.bg(t.pick))
                 .child(self.words(13., &x.name(), self.takes(&age, cx), cx).text_color(t.muted))
                 .child(small(&t, age).text_size(px(12.)).flex_none())

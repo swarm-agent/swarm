@@ -7,6 +7,7 @@ mod character;
 pub use character::Fields;
 mod computers;
 mod deliver;
+mod does;
 mod files;
 mod fill;
 mod goals;
@@ -36,6 +37,7 @@ pub use beside::Reader;
 pub use computers::Menu;
 pub use files::Finds;
 pub use deliver::Form;
+pub use does::Doing;
 pub use goals::Goals;
 pub use learned::LearnedPage;
 pub use mcp::McpPage;
@@ -129,7 +131,7 @@ impl App {
                     Page::Character => named.as_deref().unwrap_or("Your companion"),
                     _ => "Usage",
                 }.to_string()).font_weight(FontWeight::BOLD))
-                .children(Some(self.all.running(cx)).filter(|n| p == Page::Now && *n > 0).map(|n| self.stop("head", None, "", n, cx)))
+                .children(Some(self.all.running(cx)).filter(|n| p == Page::Now && *n > 0).map(|_| self.stop(None, cx)))
                 .child(link(&t, "close", if p == Page::Character { "Back to the settings" } else { "Close" }).on_click(cx.listener(move |a, _, window, cx| a.show(if p == Page::Character { Page::Settings } else { Page::Thread }, window, cx)))),
         };
         about(row().flex_none().h(px(HEAD)).px(px(28.)).gap(px(10.)).border_b_1().border_color(t.edge))
@@ -190,7 +192,7 @@ impl App {
         let more = agents.len().saturating_sub(most);
         let chat = of.as_ref().and_then(|id| w.session(id));
         let about = chat.map(|c| (c.id.clone(), w.thread(c)));
-        let head = row().px(px(6.)).justify_between().child(heading(&t, if of.is_some() { "This thread" } else { "Agents" })).children(about.as_ref().filter(|(_, x)| x.runs() > 0 && s.is_up()).map(|(id, x)| self.stop("side", Some(&self.swarm), id, x.runs(), cx)));
+        let head = row().px(px(6.)).justify_between().child(heading(&t, if of.is_some() { "This thread" } else { "Agents" })).children(about.as_ref().filter(|(_, x)| x.runs() > 0 && s.is_up()).map(|(id, _)| self.stop(Some((&self.swarm, id)), cx)));
         col()
             .size_full()
             .pb(px(16.))
@@ -213,6 +215,7 @@ impl App {
                             let mut tip = vec![a.name().into(), self.what(on, a, cx).into()];
                             tip.extend(self.all.label(on, cx).map(|c| format!("On {c}").into()));
                             tip.extend((!a.waits.is_empty()).then(|| a.waits.clone().into()));
+                            tip.extend(self.does_hint(on, a, a.runs() as usize, cx));
                             self.agent_card(on, a, of.is_none(), cx).tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into())
                         }))
                         .when(more > 0, |d| d.child(small(&t, format!("and {more} more")).px(px(34.)))),

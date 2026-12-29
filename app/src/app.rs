@@ -14,7 +14,7 @@ use crate::computers::Computers;
 use crate::given::Given;
 use crate::home::sides::{Pull, Side};
 use crate::hotkey::Hotkeys;
-use crate::home::{Above, Finds, Form, Goals, KeyForm, LearnedPage, McpPage, Menu, Page, Picker, Reader};
+use crate::home::{Doing, Above, Finds, Form, Goals, KeyForm, LearnedPage, McpPage, Menu, Page, Picker, Reader};
 use crate::kit::*;
 use crate::asked::Asked;
 use crate::mode::Mode;
@@ -110,8 +110,8 @@ pub struct App {
     pub old_threads: bool,
     /// All that was done today is at the left, and not only the last of it.
     pub all_done: bool,
-    /// The button that stops more than one was clicked once: which one.
-    pub stopping: Option<String>,
+    /// The menu of a line, while it is open.
+    pub doing: Option<Doing>,
     /// The first start is over.
     pub inside: bool,
     /// A newer build of the app.
@@ -153,7 +153,7 @@ impl App {
         let companion = Companion::new(theme, cx);
         // Whatever is different here can be different for it too.
         cx.observe_self(|a, cx| a.show_companion(cx)).detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), given: Given::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), side: ScrollHandle::new(), old_threads: false, all_done: false, stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), given: Given::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), side: ScrollHandle::new(), old_threads: false, all_done: false, doing: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
         let (ways, changes) = ways.unzip();
@@ -375,7 +375,7 @@ impl App {
         self.at_character(page, cx);
         self.chrome_shown(page, cx);
         (self.delivering, self.keying, self.mcp, self.scroll) = (None, None, McpPage::default(), ScrollHandle::new());
-        (self.page, self.picking, self.removing, self.stopping, self.tab, self.copied, self.menu) = (page, None, None, None, None, false, Menu::Closed);
+        (self.page, self.picking, self.removing, self.doing, self.tab, self.copied, self.menu) = (page, None, None, None, None, false, Menu::Closed);
         for on in self.all.iter() {
             on.update(cx, |s, cx| {
                 s.show_archive(page == Page::Archive, cx);
@@ -511,6 +511,7 @@ impl Render for App {
             _ if !self.trial && !self.all.iter().any(|on| on.read(cx).loaded) => self.waiting(cx),
             _ => self.onboarding(window, cx).into_any_element(),
         };
+        let menu = self.does_menu(window, cx);
         let trial = self.trial.then(|| self.trial_bar(cx).into_any_element());
         col()
             .size_full()
@@ -559,5 +560,6 @@ impl Render for App {
             .children(self.voice_sign(cx))
             .children(self.notice(false, cx))
             .children(trial)
+            .children(menu)
     }
 }

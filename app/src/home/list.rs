@@ -18,7 +18,7 @@ use crate::world::{OLD, State, World, clock, dollars};
 
 impl World {
     /// The chats with an automation that can run again, also while it is paused.
-    fn automated(&self) -> HashSet<&str> {
+    pub fn automated(&self) -> HashSet<&str> {
         self.automations.iter().filter(|a| a.lives()).map(|a| a.chat.as_str()).collect()
     }
 
@@ -184,10 +184,7 @@ impl App {
         let at = [self.all.label(on, cx).map(|c| format!("On {c}")), (about.cost > 0).then(|| dollars(about.cost))];
         tip.extend(Some(at.into_iter().flatten().collect::<Vec<_>>().join(", ")).filter(|l| !l.is_empty()).map(Into::into));
         let open = self.page == Page::Thread && self.swarm == *on && s.open_thread() == x.id;
-        let sure = self.stopping == Some(format!("row{}", key(on, &x.id)));
-        let mut does: Vec<AnyElement> = vec![];
-        does.extend((runs > 0).then(|| self.stop("row", Some(on), &x.id, runs, cx).into_any_element()));
-        does.extend((up && !x.is_agent()).then(|| self.keeps(on, x, cx)).into_iter().flatten());
+        tip.extend(self.does_hint(on, x, runs, cx));
         // Its dot says it for one that works.
         let end = match works {
             true => Some(if x.is_agent() { x.cost_nanos } else { about.cost }).filter(|n| *n > 0).map(dollars),
@@ -205,32 +202,16 @@ impl App {
         let signs = self.voice_mark(on, &x.id).is_some() as usize + (up && x.uses_chrome()) as usize;
         let beside = end.as_ref().map_or(0., |end| self.takes(end, cx)) + signs as f32 * 26.;
         let (to, id) = (on.clone(), x.id.clone());
-        self.left_line(ElementId::Name(format!("thread-{}", key(on, &x.id)).into()), mark)
+        let line = self.left_line(ElementId::Name(format!("thread-{}", key(on, &x.id)).into()), mark);
+        self.with_does(line, on, &x.id, cx)
             .when(!up, |d| d.opacity(0.55))
             .when(open, |d| d.bg(t.pick))
             .children(self.voice_mark(on, &x.id))
             .child(self.words_and(13.5, &x.name(), says, beside, 0., cx))
             .children(self.chrome_mark(x).filter(|_| up))
             .children(end.map(|end| small(&t, end).text_size(px(12.)).flex_none()))
-            .when(!does.is_empty(), |d| d.child(self.at_end(does).when(sure, |d| d.visible())))
             .tooltip(self.tip_beside(tip))
             .on_click(cx.listener(move |a, _, window, cx| a.open(&to, &id, window, cx)))
-    }
-
-    /// The buttons that archive and pin a thread.
-    fn keeps(&self, on: &Entity<Swarm>, x: &Session, cx: &Context<Self>) -> [AnyElement; 2] {
-        let s = on.read(cx);
-        let one = |what: &str, picture, tip, does: fn(&mut Swarm, &str, &mut Context<Swarm>)| {
-            let (on, id) = (on.clone(), x.id.clone());
-            self.small_button(ElementId::Name(format!("{what}-{}", key(&on, &id)).into()), picture, tip).on_click(cx.listener(move |_, _, _, cx| {
-                cx.stop_propagation(); // the line opens the thread
-                on.update(cx, |s, cx| does(s, &id, cx));
-            })).into_any_element()
-        };
-        // One that works is in sight although it is in the archive.
-        let archive = if s.is_archived(&x.id) { one("archive", "archive", "Take out of the archive", |s, id, cx| s.archive(id, false, cx)) } else { one("archive", "archive", "Archive", |s, id, cx| s.archive(id, true, cx)) };
-        let pin = if s.is_pinned(&x.id) { one("pin", "unpin", "Unpin", |s, id, cx| s.pin(id, false, cx)) } else { one("pin", "pin", "Pin", |s, id, cx| s.pin(id, true, cx)) };
-        [archive, pin]
     }
 
     /// The way out of the archive. None if the thread is not in it, or its Swarm cannot keep that now. `place` tells the buttons
@@ -273,7 +254,7 @@ impl App {
         let t = self.theme;
         let (list, more) = self.archived(cx);
         let about = match (list.len(), more) {
-            (0, 0) => "Nothing is in the archive. Its button is in the line of a thread while the mouse is there: it takes the thread off the list, and stops and deletes nothing.",
+            (0, 0) => "Nothing is in the archive. A right click on a thread has Archive: it takes the thread off the list, and stops and deletes nothing.",
             _ => "A thread is back in the list while something in it works or waits for you, and for good once you write in it.",
         };
         let rows = list.into_iter().enumerate().map(|(i, (on, x))| {

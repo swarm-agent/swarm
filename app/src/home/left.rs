@@ -83,7 +83,7 @@ impl App {
     /// One line: a sign or a small picture, and what it is. It is higher where the words need a second one.
     pub fn left_line(&self, id: impl Into<ElementId>, mark: impl IntoElement) -> Stateful<Div> {
         let t = self.theme;
-        div().flex().items_start().id(id).group("left").relative().flex_none().min_h(px(LINE)).px(px(8.)).py(px(5.)).gap(px(GAP)).rounded(t.round(7.)).cursor_pointer().hover(move |s| s.bg(t.hover)).child(row().flex_none().w(px(MARK)).h(px(20.)).justify_center().child(mark))
+        div().flex().items_start().id(id).flex_none().min_h(px(LINE)).px(px(8.)).py(px(5.)).gap(px(GAP)).rounded(t.round(7.)).cursor_pointer().hover(move |s| s.bg(t.hover)).child(row().flex_none().w(px(MARK)).h(px(20.)).justify_center().child(mark))
     }
 
     /// The words of such a line, in two lines at most. `beside` is what is at their right, with its gap.
@@ -110,12 +110,6 @@ impl App {
         f32::from(wide(&self.theme, 12., text, cx)) + GAP
     }
 
-    /// What is at the end of such a line only while the mouse is on it. It covers the end of the text.
-    pub fn at_end(&self, what: impl IntoIterator<Item = gpui::AnyElement>) -> Div {
-        let t = self.theme;
-        row().absolute().top_0().right(px(4.)).h_full().pl(px(6.)).gap(px(2.)).bg(t.panel.blend(t.hover)).invisible().group_hover("left", |s| s.visible()).children(what)
-    }
-
     fn new_thread_row(&self, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let here = self.page == Page::Thread && !self.companion.awaited && self.swarm.read(cx).open.is_empty();
@@ -132,19 +126,18 @@ impl App {
         let list = self.look().list;
         let running = self.all.running(cx);
         let known = self.all.iter().any(|on| on.read(cx).loaded);
-        let sure = self.stopping.as_deref() == Some("left");
         let does = if list { "Click to hide the threads" } else { "Click to show the threads" };
-        let tip: Vec<SharedString> = if known { vec![format!("{} now, of {active} active today", if works == 1 { "1 works".into() } else { format!("{works} work") }).into(), does.into()] } else { vec![does.into()] };
+        let mut tip: Vec<SharedString> = if known { vec![format!("{} now, of {active} active today", if works == 1 { "1 works".into() } else { format!("{works} work") }).into(), does.into()] } else { vec![does.into()] };
+        tip.extend((running > 0).then(|| format!("Right click: stop all {running}").into()));
         let number = row().flex_none().gap(px(4.)).text_size(px(13.)).text_color(t.faint).child(div().when(works > 0, |d| d.text_color(t.accent).font_weight(FontWeight::BOLD)).child(works.to_string())).child(format!("of {active}"));
         let name = match () {
             _ if !known => "Threads",
             _ if active == 0 => "Nothing today",
             _ => "Active today",
         };
-        self.left_line("stand", icon(if list { "open" } else { "closed" }, 14., t.muted))
+        self.with_does_all(self.left_line("stand", icon(if list { "open" } else { "closed" }, 14., t.muted)), cx)
             .child(cut(14., name))
-            .when(active > 0, |d| d.child(number.when(sure, |d| d.invisible()).when(running > 0, |d| d.group_hover("left", |s| s.invisible()))))
-            .when(running > 0, |d| d.child(self.at_end([self.stop("left", None, "", running, cx).into_any_element()]).when(sure, |d| d.visible())))
+            .when(active > 0, |d| d.child(number))
             .tooltip(self.tip_beside(tip))
             .on_click(cx.listener(|a, _, _, cx| a.set_look(|l| l.list = !l.list, cx)))
     }
@@ -186,15 +179,14 @@ impl App {
         let mut tip: Vec<SharedString> = vec![a.name.clone().into(), a.starts(w).into(), a.next(s.all_paused()).into(), a.result().into()];
         tip.extend(self.all.label(on, cx).map(|c| format!("On {c}").into()));
         let open = !a.chat.is_empty() && self.page == Page::Thread && self.swarm == *on && s.open_thread() == a.chat;
-        let id = key(on, &a.chat);
-        let sure = self.stopping == Some(format!("auto{id}"));
+        tip.extend(chat.and_then(|x| self.does_hint(on, x, runs, cx)));
         let (to, thread) = (on.clone(), a.chat.clone());
-        self.left_line(ElementId::Name(format!("automation-{}", key(on, &a.id)).into()), mark)
+        let line = self.left_line(ElementId::Name(format!("automation-{}", key(on, &a.id)).into()), mark);
+        self.with_does(line, on, &a.chat, cx)
             .when(!s.is_up(), |d| d.opacity(0.55))
             .when(open, |d| d.bg(t.pick))
             .child(self.words(13.5, &a.name, beside, cx).when(off, |d| d.text_color(t.muted)))
             .children(next.map(|n| small(&t, n).text_size(px(12.)).flex_none()))
-            .when(runs > 0, |d| d.child(self.at_end([self.stop("auto", Some(on), &a.chat, runs, cx).into_any_element()]).when(sure, |d| d.visible())))
             .tooltip(self.tip_beside(tip))
             // Its first run makes the thread. Until then its page says more.
             .on_click(cx.listener(move |a, _, window, cx| if thread.is_empty() { a.show(Page::Automations, window, cx) } else { a.open(&to, &thread, window, cx) }))
@@ -226,7 +218,10 @@ impl App {
             let what = SharedString::from(what);
             let mut tip = vec![what.clone(), about.into()];
             tip.extend(self.all.label(on, cx).map(|c| format!("On {c}").into()));
-            let line = self.left_line(ElementId::Name(format!("wait-{kind}-{}", key(on, id)).into()), mark).when(open, |d| d.bg(t.pick)).child(self.words(13.5, &what, 0., cx));
+            let w = on.read(cx).world();
+            tip.extend(w.session(id).and_then(|x| self.does_hint(on, x, w.runs_in(x), cx)));
+            let line = self.left_line(ElementId::Name(format!("wait-{kind}-{}", key(on, id)).into()), mark);
+            let line = self.with_does(line, on, id, cx).when(open, |d| d.bg(t.pick)).child(self.words(13.5, &what, 0., cx));
             Wait { what, of: None, line: line.tooltip(self.tip_beside(tip)) }
         };
         let of = |kind: &str, on: &Entity<Swarm>, id: &str, what: String, about: String| {

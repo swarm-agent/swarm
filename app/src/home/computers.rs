@@ -4,10 +4,10 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, Entity, Focusable, FontWeight, Stateful, Window, deferred, div, px};
 
+use super::does::{Does, Offer};
 use super::parts::{Tip, heading};
 use crate::app::App;
 use crate::chat::working;
-use crate::computers::key;
 use crate::kit::*;
 use crate::remote::{Line, host};
 use crate::state::Swarm;
@@ -62,44 +62,36 @@ impl App {
         };
         let mut tip = vec![s.place.name().to_string().into()];
         tip.extend(machine.map(|m| format!("Online as {}, {}", m.name, count(m.cores, "core")).into()));
-        let (this, sure) = (key(on, ""), self.removing.as_ref() == Some(&key(on, "")));
-        let remove = link(&t, ("forget", i), "Remove").on_click(cx.listener(move |a, _, _, cx| {
-            a.removing = Some(this.clone());
-            cx.notify();
-        }));
-        let may = server && !self.trial && !sure;
         // The one that the line at the left does not lead to: it rests, or works only there.
         let other = s.world().companion().filter(|_| on != self.companion_on(cx)).map(|x| x.id.clone());
-        let to = on.clone();
-        let chat = other.map(|id| link(&t, ("its-companion", i), "Its companion").on_click(cx.listener(move |a, _, window, cx| a.open(&to, &id, window, cx))));
-        let has = may || chat.is_some();
+        let may = server && !self.trial;
+        let hint = match (other.is_some(), may) {
+            (true, true) => Some("Right click: its companion or remove"),
+            (true, false) => Some("Right click: its companion"),
+            (false, true) => Some("Right click: remove"),
+            _ => None,
+        };
+        tip.extend(hint.map(Into::into));
         let line = row()
             .id(("computer", i))
-            .group("computer")
-            .relative()
             .h(px(24.))
             .gap(px(8.))
             .child(sign)
             .child(cut(13.5, self.all.name(on, cx)))
-            .child(small(&t, state).flex_none().when(has, |d| d.group_hover("computer", |s| s.invisible())))
-            .when(has, |d| d.child(row().absolute().right_0().bg(t.panel).invisible().group_hover("computer", |s| s.visible()).children(chat).when(may, |d| d.child(remove))))
+            .child(small(&t, state).flex_none())
             .tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into());
-        let gone = on.clone();
-        col()
+        let (this, name) = (on.clone(), self.all.name(on, cx));
+        let does = move |_: &App, _: &Context<App>| {
+            let to = this.clone();
+            let chat = other.clone().map(|id| Offer::new("Its companion", move |a, window, cx| a.open(&to, &id, window, cx)));
+            let gone = this.clone();
+            let remove = may.then(|| Offer::new("Remove", move |a, _, cx| a.forget_server(&gone, cx)));
+            Some(Does { name: name.clone().into(), note: may.then_some("If you remove it, its threads stay there, and its own companion looks after them again."), offers: chat.into_iter().chain(remove).collect() })
+        };
+        self.right_click(col(), cx, does)
             .child(line)
             .when_some(why, |d, why| d.child(row().pl(px(22.)).items_end().gap(px(6.)).child(small(&t, why).flex_1().min_w_0()).child(self.try_again(("again", i), on, cx))))
             .when(s.is_up() && s.loaded && s.world().questions.is_none(), |d| d.child(small(&t, "Needs a newer Swarm before its questions can be shown").pl(px(22.))))
-            .when(sure, |d| {
-                d.child(
-                    col()
-                        .pl(px(22.))
-                        .child(small(&t, "Its threads stay there, and its own companion looks after them again."))
-                        .child(row().ml(px(-8.)).child(link(&t, ("forget-sure", i), "Remove it").text_color(t.err).on_click(cx.listener(move |a, _, _, cx| a.forget_server(&gone, cx)))).child(link(&t, ("forget-keep", i), "Keep").on_click(cx.listener(|a, _, _, cx| {
-                            a.removing = None;
-                            cx.notify();
-                        })))),
-                )
-            })
     }
 
     fn try_again(&self, id: (&'static str, usize), on: &Entity<Swarm>, cx: &Context<Self>) -> Stateful<Div> {
@@ -172,7 +164,6 @@ impl App {
 
     /// Takes a server out of the list. Swarm there goes on.
     fn forget_server(&mut self, on: &Entity<Swarm>, cx: &mut Context<Self>) {
-        self.removing = None;
         if let (Some(name), Some(ways)) = (on.read(cx).place.server.clone(), &self.ways) {
             ways.remove(&name);
             self.known.change(|k| {

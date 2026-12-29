@@ -2,7 +2,7 @@
 //! It offers what fits what is there, and marks or copies that.
 
 use gpui::prelude::*;
-use gpui::{AnyWindowHandle, App, AvailableSpace, Bounds, ClipboardItem, MouseDownEvent, Pixels, Point, Subscription, Window, div, point, px};
+use gpui::{AnyElement, AnyWindowHandle, App, AvailableSpace, Bounds, ClipboardItem, MouseDownEvent, Pixels, Point, SharedString, Stateful, Div, Subscription, Window, div, point, px};
 
 use super::{Kind, Select, State, under};
 use crate::kit::{Theme, panel, row};
@@ -139,14 +139,14 @@ impl Select {
     /// Draws it over all the rest, inside the window.
     pub fn show_menu(&self, t: Theme, window: &mut Window, cx: &mut App) {
         let Some((at, offers)) = self.0.borrow().menu.as_ref().map(|m| (m.at, m.offers.clone())) else { return };
-        let rows = offers.into_iter().enumerate().map(|(i, (label, offer))| {
+        let rows: Vec<_> = offers.into_iter().enumerate().map(|(i, (label, offer))| {
             let me = self.clone();
-            row().id(("offer", i)).px(px(10.)).py(px(6.)).rounded(t.round(8.)).cursor_pointer().hover(move |s| s.bg(t.hover)).child(label).on_click(move |_, window, cx| {
+            offer_line(&t, i, label).on_click(move |_, window, cx| {
                 me.take(&offer, cx);
                 me.0.borrow_mut().menu = None;
                 window.refresh();
-            })
-        });
+            }).into_any_element()
+        }).collect();
         let me = self.clone();
         // Buttons in the text keep a click for themselves, and this comes before them.
         let close = move |_: &MouseDownEvent, window: &mut Window, _: &mut App| {
@@ -154,17 +154,29 @@ impl Select {
             (s.menu, s.closed) = (None, true);
             window.refresh();
         };
-        // What it is in gives it no color or font.
-        let list = panel(&t).min_w(px(150.)).p(px(5.)).border_color(t.strong).font_family(t.font()).text_size(px(14.)).line_height(px(20.)).text_color(t.text).whitespace_nowrap().occlude().on_mouse_down_out(close).children(rows);
-        let mut list = div().id("text-menu").child(list).into_any_element();
-        let size = list.layout_as_root(AvailableSpace::min_size(), window, cx);
-        let room = window.viewport_size();
-        // At the right and below, or on the other side where there is no room.
-        let side = |at: Pixels, size: Pixels, room: Pixels| if at + BESIDE + size + EDGE <= room { at + BESIDE } else { (at - BESIDE - size).max(EDGE) };
-        let origin = point(side(at.x, size.width, room.width), side(at.y, size.height, room.height));
+        let place = float(&t, "text-menu", at, rows, close, window, cx);
         if let Some(m) = &mut self.0.borrow_mut().menu {
-            m.place = Some(Bounds::new(origin, size));
+            m.place = Some(place);
         }
-        window.defer_draw(list, origin, 1);
     }
+}
+
+/// One line of such a menu.
+pub fn offer_line(t: &Theme, i: usize, label: impl Into<SharedString>) -> Stateful<Div> {
+    let t = *t;
+    row().id(("offer", i)).px(px(10.)).py(px(6.)).rounded(t.round(8.)).cursor_pointer().hover(move |s| s.bg(t.hover)).child(label.into())
+}
+
+/// Draws a menu beside the mouse, over all the rest and inside the window. `close` hears of a click elsewhere. It says where it is.
+pub fn float(t: &Theme, id: &'static str, at: Point<Pixels>, rows: Vec<AnyElement>, close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) -> Bounds<Pixels> {
+    // What it is in gives it no color or font.
+    let list = panel(t).min_w(px(150.)).p(px(5.)).border_color(t.strong).font_family(t.font()).text_size(px(14.)).line_height(px(20.)).text_color(t.text).whitespace_nowrap().occlude().on_mouse_down_out(close).children(rows);
+    let mut list = div().id(id).child(list).into_any_element();
+    let size = list.layout_as_root(AvailableSpace::min_size(), window, cx);
+    let room = window.viewport_size();
+    // At the right and below, or on the other side where there is no room.
+    let side = |at: Pixels, size: Pixels, room: Pixels| if at + BESIDE + size + EDGE <= room { at + BESIDE } else { (at - BESIDE - size).max(EDGE) };
+    let origin = point(side(at.x, size.width, room.width), side(at.y, size.height, room.height));
+    window.defer_draw(list, origin, 1);
+    Bounds::new(origin, size)
 }
