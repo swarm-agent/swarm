@@ -238,6 +238,10 @@ The settings have the [MCP servers](../docs/api.md#mcp-servers) of the chosen co
 - **A file from [the folder for files](../docs/files.md)** is shown where `![Logo ideas](site/logo-ideas.html)` stands alone in a line, with its path in that folder or all of its path, and `<` and `>` around one with spaces. A picture is seen as a picture, at most 420 wide and 300 high, with its name below.
   Any other is a card with its kind, its size and its name. One click opens it at the right, beside the conversation, also if another thread made it. So does a link to it, `[the plan](plans/shop.md)`, and its path is under the mouse. The Swarm of the conversation is asked for it, also on a server.
   A file that is not there, was deleted, is too large, or whose computer does not answer says so on its card, and one that changes is shown as it is now. A picture is read once it comes near to what is in sight, kept small, and freed a minute after it is far from that, or when something else is open.
+- **The card of a web page** has a small picture of it above the name: what the top of the page looks like in a window of 1000 x 625, with what lies beside it. The Chrome of this PC [draws it](#a-web-page-in-the-window) once the card is in sight, one page at a time, and ends before the picture is shown.
+  It waits until the page is loaded, for 6 seconds at most, and 1.5 more for what comes late or moves. While there is only one color it looks again, 4 times in all, and after 20 seconds it gives up.
+  The pictures are kept in `~/.cache/swarm-app/pages`, 30 MB of them, and those that nobody saw for longest go first. A page is drawn anew only if it or a file that it asked for has changed, once nothing of it changed for 5 seconds; until then the old picture stays.
+  Before there is one, without a Chrome, or if a page hangs, breaks or stays empty, the card is there without it, and a click opens the page as always. What failed is tried again only after a change of the page or a new start of the app.
 - **The full path of a file** on this PC, from / or ~/ on, is a link too, also as `code` or behind a name. A click opens it as [the page Files](#files) does, which never runs it, and what came of that is shown under the mouse. A path with a space
   in it has to be all of a piece of code. Folders, links and files that are not there are only text, and so are all paths in a conversation on a server. One in the folder for files opens at the right instead, as above, and with a name before it, `[the plan](/…/plans/shop.md)`, also from a server. Whether a file is there is looked up again after 5 seconds, when the conversation changes.
 - **A table** can have lines at its sides or not. Its text wraps where there is little room, and where not even the words fit beside each
@@ -827,7 +831,7 @@ What is still wrong:
 
 ## A web page in the window
 
-`src/page` shows a web page as it really looks, in any part of the window. The app has it [beside a chat](#files-beside-a-chat), where `Paper` in `src/beside.rs` gives it its files; `examples/page` shows it alone:
+`src/page` shows a web page as it really looks, in any part of the window. The app has it [beside a chat](#files-beside-a-chat), where `Paper` in `src/beside.rs` gives it its files, and `shot` gives [the card of a page](#answers) its picture; `examples/page` shows it alone:
 
     cargo run --release --example page                      a page with a form, scripts and a style.css beside it
     cargo run --release --example page -- walls.html        a page that tries what it must not reach
@@ -956,6 +960,7 @@ environment for agents that work on Swarm has
 | `src/learned.rs`, `src/home/learned.rs` | what the companion learned by itself, the picture, the diary and the notes on its own work: getting and changing it, and its part of the settings |
 | `src/home/voice.rs` | who hears and who speaks, in the settings |
 | `src/beside.rs`, `src/home/beside.rs` | the files of the open chat, and the one that is shown beside it |
+| `src/attached.rs`, `src/cover.rs` | the card of a file in a conversation, and the small picture on that of a web page: when it is drawn, and where it is kept |
 | `src/document.rs`, `src/picture.rs` | what a text or a picture from a file looks like |
 | `src/video.rs`, `src/video.html` | a video from a file: how it gets to Chrome, and the page that plays it |
 | `src/home/sides.rs` | the panels beside the middle: folding, moving, widening |
@@ -969,7 +974,7 @@ environment for agents that work on Swarm has
 | `src/character.rs` | the character that is worn: choosing, changing, copying and pasting it, and keeping it in Swarm |
 | `src/companion.rs` | the companion: its icon, its conversation, its state, its name and how loud each voice is |
 | `examples/over` | measures `src/ears.rs`, `src/over.rs` and `src/reel.rs`; not part of the app |
-| `src/page` | a web page in a part of the window: the view, the Chrome that draws it with the wall around it, and `beside.js`, which runs beside the page |
+| `src/page` | a web page in a part of the window: the view, the Chrome that draws it with the wall around it, `shot.rs`, which takes one picture of a page, and `beside.js`, which runs beside the page |
 | `examples/page` | shows it, with a page that tries what it must not reach; not part of the app |
 | `src/design.rs`, `src/looks` | reads a character, has it checked and made, and draws pictures of it; the eighteen of Swarm |
 | `examples/designs.rs` | tries bad designs, measures the characters and makes pictures of them; not part of the app |

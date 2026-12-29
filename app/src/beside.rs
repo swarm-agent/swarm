@@ -188,7 +188,7 @@ impl Sheet {
 
 impl Paper {
     /// Reads the page and what it used before, or gives nothing if all of that is the same. `old` is the older version to show.
-    fn read(api: Api, file: &File, old: Option<&Version>, was: Option<Paper>) -> Result<Option<Paper>, String> {
+    pub fn read(api: Api, file: &File, old: Option<&Version>, was: Option<Paper>) -> Result<Option<Paper>, String> {
         let had = was.as_ref().map(|w| lock(&w.files).clone()).unwrap_or_default();
         let mut paths: Vec<String> = had.keys().filter(|p| **p != file.path).cloned().collect();
         let mut files = BTreeMap::new();
@@ -246,6 +246,11 @@ impl Paper {
     /// The page asked for this file, and got another state of it.
     fn misses(&self, f: &File) -> bool {
         lock(&self.files).get(&f.path).is_some_and(|s| s.as_ref().is_none_or(|s| s.hash != f.now.hash))
+    }
+
+    /// The paths of what it asked for and got an answer to, and the hashes of that.
+    pub fn used(&self) -> Vec<(String, String)> {
+        lock(&self.files).iter().filter_map(|(path, s)| Some((path.clone(), s.as_ref()?.hash.clone()))).collect()
     }
 
     /// It has something from beside it.

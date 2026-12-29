@@ -155,8 +155,13 @@ pub fn copy_name(path: &str, about: &str) -> String {
 
 /// Makes a copy that can only be read, in a folder that only this user can open. `at` tells copies apart. Older ones go.
 pub fn copy(at: &str, name: &str, from: impl FnOnce(&mut File) -> Result<(), String>) -> Result<PathBuf, String> {
-    let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|d| d.is_absolute()).or_else(|| std::env::home_dir().map(|h| h.join(".cache")));
-    copy_in(&cache.ok_or("There is no home folder for the copy.")?.join("swarm-app").join("opened"), at, name, from)
+    copy_in(&cache("opened").ok_or("There is no home folder for the copy.")?, at, name, from)
+}
+
+/// A folder of the app for what can be made again.
+pub fn cache(name: &str) -> Option<PathBuf> {
+    let all = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|d| d.is_absolute()).or_else(|| std::env::home_dir().map(|h| h.join(".cache")));
+    Some(all?.join("swarm-app").join(name))
 }
 
 fn copy_in(all: &Path, at: &str, name: &str, from: impl FnOnce(&mut File) -> Result<(), String>) -> Result<PathBuf, String> {

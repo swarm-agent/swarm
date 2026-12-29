@@ -1,6 +1,7 @@
 //! A file from the folder for files that is shown where somebody wrote of it: a picture as a picture, any other as a card with
 //! its name and kind. One click opens it beside the conversation, whoever made it. The card asks the Swarm it is given, so it
-//! can stand anywhere, also for a file on another computer. It follows the file, and all it keeps ends with it.
+//! can stand anywhere, also for a file on another computer. It follows the file, and all it keeps ends with it. A web page has a
+//! small picture of itself on its card, once there is one: see cover.rs.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -10,6 +11,7 @@ use gpui::{App, Bounds, Context, ElementId, Entity, FontWeight, Image, ImageForm
 
 use crate::beside::{Kind, kind, picture_of};
 use crate::block::frame;
+use crate::cover::{self, Cover, Used};
 use crate::files::{File, List};
 use crate::home::much;
 use crate::kit::*;
@@ -30,6 +32,11 @@ const DOTS: u32 = 840;
 /// A picture is read when it is so near to what is in sight, and freed so long after it was.
 const NEAR: f32 = 400.;
 const KEPT: Duration = Duration::from_secs(60);
+
+/// That of a web page, as wide as its card is inside.
+const PAGE: (f32, f32) = (394., 246.);
+/// A page that changes is drawn anew once nothing of it changed for so long.
+const CALM: Duration = Duration::from_secs(5);
 
 /// What Swarm says about its files.
 pub enum Filed {
@@ -123,13 +130,27 @@ struct Held {
     size: Option<(f32, f32)>,
     /// Since when it is far from what is in sight.
     away: Option<Instant>,
+    /// Only for a web page: what its picture shows, whether that has to be drawn, whether the card is in sight, and when something of it changed.
+    used: Used,
+    undrawn: bool,
+    seen: bool,
+    changed: Option<Instant>,
 }
 
 impl Held {
     fn new(on: Entity<Swarm>, address: SharedString, cx: &mut Context<Held>) -> Held {
         cx.subscribe(&on, |h: &mut Held, _, e: &Filed, cx| match e {
-            Filed::Changed(f) if h.places.contains(&f.path) => h.is(f.clone(), cx),
-            Filed::Changed(_) => {}
+            Filed::Changed(f) if h.places.contains(&f.path) => {
+                h.changed = Some(Instant::now());
+                h.is(f.clone(), cx);
+            }
+            Filed::Changed(f) => {
+                if h.used.iter().any(|(path, hash)| *path == f.path && *hash != f.now.hash) {
+                    h.changed = Some(Instant::now());
+                    h.hash.clear();
+                    cx.notify();
+                }
+            }
             Filed::Again => h.look(cx),
         })
         .detach();
@@ -140,7 +161,7 @@ impl Held {
         })
         .detach();
         let mut h = Held {
-            on, address, places: vec![], folder: String::new(), file: None, looked: false, old: false, failed: String::new(), wrong: String::new(), asked: 0, drawn: 0, hash: String::new(), picture: None, size: None, away: None,
+            on, address, places: vec![], folder: String::new(), file: None, looked: false, old: false, failed: String::new(), wrong: String::new(), asked: 0, drawn: 0, hash: String::new(), picture: None, size: None, away: None, used: vec![], undrawn: false, seen: false, changed: None,
         };
         h.look(cx);
         h
@@ -165,8 +186,8 @@ impl Held {
     fn found(&mut self, got: Result<Option<(List, Vec<String>)>, String>, cx: &mut Context<Held>) {
         cx.notify();
         self.failed.clear();
-        // It is read again if that failed before.
-        if self.picture.is_none() {
+        // It is read again if that failed before, or if something beside a page can have changed.
+        if self.picture.is_none() || !self.used.is_empty() {
             self.hash.clear();
         }
         match got {
@@ -198,11 +219,14 @@ impl Held {
         self.away = None;
         let Some(f) = self.file.as_ref().filter(|f| !f.now.deleted && self.hash != f.now.hash) else { return };
         let kind = kind(&f.path);
-        // The small picture of a web page can be made here too: a card shows it above the name.
-        if !matches!(kind, Kind::Picture | Kind::Drawing) || !kind.fits(f.now.size) || !self.on.read(cx).is_up() {
+        if !matches!(kind, Kind::Picture | Kind::Drawing | Kind::Page) || !kind.fits(f.now.size) || !self.on.read(cx).is_up() {
             return;
         }
         (self.drawn, self.hash) = (self.drawn + 1, f.now.hash.clone());
+        if kind == Kind::Page {
+            let f = f.clone();
+            return self.cover(move |api| cover::kept(&api, &f), cx);
+        }
         let (nth, id, v, me, svg) = (self.drawn, f.id.clone(), f.now.clone(), cx.weak_entity(), cx.svg_renderer());
         let draw = move |bytes| Image::from_bytes(ImageFormat::Svg, bytes).to_image_data(svg).map_err(|e| e.to_string());
         let ask = move |api: Api| {
@@ -220,6 +244,49 @@ impl Held {
             })
             .detach();
         });
+    }
+
+    /// Asks for the picture of a page. None as an answer means that it has to be drawn. If it cannot be read, the card only goes without.
+    fn cover(&mut self, ask: impl FnOnce(Api) -> Result<Option<Cover>, String> + Send + 'static, cx: &mut Context<Held>) {
+        self.undrawn = false;
+        let (nth, me) = (self.drawn, cx.weak_entity());
+        self.on.clone().update(cx, |s, cx| {
+            s.asked(cx, ask, move |_, got, cx| {
+                let _ = me.update(cx, |h, cx| {
+                    if h.drawn != nth {
+                        return;
+                    }
+                    match got {
+                        Ok(Some(c)) => {
+                            (h.used, h.size) = (c.used, c.picture.as_ref().map(|p| p.size));
+                            h.put(c.picture, None, cx);
+                        }
+                        Ok(None) => h.undrawn = true,
+                        Err(_) => {}
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        });
+    }
+
+    /// Draws the page if it has to be, once it is its turn and the card is still in sight then.
+    fn draw(&mut self, cx: &mut Context<Held>) {
+        if !std::mem::take(&mut self.undrawn) {
+            return;
+        }
+        let (nth, wait) = (self.drawn, self.changed.map_or(Duration::ZERO, |c| CALM.saturating_sub(c.elapsed())));
+        cx.spawn(async move |me, cx| {
+            cx.background_executor().timer(wait).await;
+            let turn = cover::turn().await;
+            let _ = me.update(cx, |h, cx| match h.file.clone() {
+                _ if h.drawn != nth => {}
+                Some(f) if h.seen => h.cover(move |api| cover::draw(api, &f, turn).map(Some), cx),
+                _ => h.undrawn = true,
+            });
+        })
+        .detach();
     }
 
     fn drew(&mut self, got: Result<Result<Picture, String>, String>, cx: &mut Context<Held>) {
@@ -322,8 +389,14 @@ impl RenderOnce for Attached {
         let near = {
             let held = held.clone();
             let look = move |at: Bounds<gpui::Pixels>, window: &mut Window, cx: &mut App| {
-                let near = window.content_mask().bounds.intersects(&at.dilate(px(NEAR)));
-                held.update(cx, |h, cx| if near { h.read(cx) } else { _ = h.away.get_or_insert_with(Instant::now) });
+                let sight = window.content_mask().bounds;
+                held.update(cx, |h, cx| {
+                    h.seen = sight.intersects(&at);
+                    if sight.intersects(&at.dilate(px(NEAR))) { h.read(cx) } else { _ = h.away.get_or_insert_with(Instant::now) }
+                    if h.seen {
+                        h.draw(cx);
+                    }
+                });
             };
             canvas(look, |_, _, _, _| {}).absolute().top_0().left_0().size_full()
         };
@@ -334,13 +407,21 @@ impl RenderOnce for Attached {
                 about += &format!(" · {}", much(f.now.size));
             }
             let opens = to.opens().then(|| div().flex_none().pr(px(6.)).child("Open").into_any_element());
+            // Its place stays while it is freed, so that nothing moves.
+            let page = h.size.filter(|_| trouble.is_none()).map(|_| {
+                let place = div().max_w_full().mb(px(8.)).rounded(t.round(8.)).border_1().border_color(t.frame);
+                match shown {
+                    Some(p) => place.child(picture(&t, p, PAGE.0 - 2., PAGE.1 - 2.)),
+                    None => place.h(px(PAGE.1)).bg(t.fill),
+                }
+            });
             let below = match trouble {
                 Some(why) => div().text_color(t.muted).child(why),
                 None => cut(13., path),
             };
             let inside = col()
                 .gap(px(2.))
-                .children(shown.map(|p| picture(&t, p, WIDE, HIGH).mb(px(8.))))
+                .children(page)
                 .child(div().text_size(px(15.)).line_height(px(22.)).font_weight(FontWeight::BOLD).text_color(t.text).child(name))
                 .child(div().text_size(px(13.)).line_height(px(20.)).text_color(t.faint).child(below));
             let hand = to.opens();

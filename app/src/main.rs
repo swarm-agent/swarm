@@ -13,6 +13,7 @@ mod chat;
 mod chrome;
 mod companion;
 mod computers;
+mod cover;
 mod deep;
 // A part of it only examples/designs.rs uses.
 #[allow(dead_code)]

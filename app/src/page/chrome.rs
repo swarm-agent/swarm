@@ -200,7 +200,7 @@ fn metrics((width, height): (u32, u32)) -> Value {
     json!({"width": width, "height": height, "deviceScaleFactor": 0, "mobile": false})
 }
 
-fn program() -> Option<PathBuf> {
+pub fn program() -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     // A snap neither gets the pipes nor may use the folder.
     let dirs: Vec<_> = std::env::split_paths(&path).chain(["/usr/bin".into(), "/usr/local/bin".into()]).filter(|d| d.is_absolute() && !d.starts_with("/snap")).collect();
@@ -608,7 +608,7 @@ fn base64(bytes: &[u8]) -> String {
     text
 }
 
-fn bytes(text: &str) -> Vec<u8> {
+pub fn bytes(text: &str) -> Vec<u8> {
     let mut all = Vec::with_capacity(text.len() / 4 * 3);
     let (mut held, mut bits) = (0u32, 0);
     for c in text.bytes() {

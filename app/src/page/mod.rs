@@ -5,6 +5,7 @@
 //! Make one view, give it a box, and tell it with `show` what is new. Chrome runs from when the box is first painted until the view is dropped.
 
 mod chrome;
+pub mod shot;
 
 use std::net::Ipv4Addr;
 use std::ops::Range;
