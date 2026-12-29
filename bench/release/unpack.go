@@ -17,9 +17,12 @@ import (
 // release is one archive, read once: all tests see the same bytes.
 type release struct {
 	sum   string
-	dir   string // has both programs, as they were packed
+	dir   string // has both programs, as they were packed, and in the folder release the archive with its checksum
 	parts []part
+	had   bool // the release before this one is in the folder before
 }
+
+const archive = "swarm-linux-x86_64.tar.gz"
 
 // part is a file of the archive, or what the archive says about its files.
 type part struct {
@@ -46,6 +49,14 @@ func unpack(file string) (r *release, err error) {
 	}
 	r = &release{sum: fmt.Sprintf("%x", sha256.Sum256(b))}
 	if r.dir, err = os.MkdirTemp("", "swarm-release"); err != nil {
+		return r, err
+	}
+	check, err := os.ReadFile(file + ".sha256") // people get that one too, so none is made here
+	if err != nil {
+		return r, err
+	}
+	if err := errors.Join(os.Mkdir(r.at("release"), 0o700), os.WriteFile(filepath.Join(r.at("release"), archive), b, 0o600),
+		os.WriteFile(filepath.Join(r.at("release"), archive+".sha256"), check, 0o600)); err != nil {
 		return r, err
 	}
 	about, owners := fmt.Appendln(nil, z.Name, z.Comment, string(z.Extra)), []byte(nil)

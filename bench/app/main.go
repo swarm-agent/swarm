@@ -49,10 +49,12 @@ func main() {
 	onlyAsks := len(os.Args) == 2 && os.Args[1] == "asks"
 	onlyUpdate := len(os.Args) == 2 && os.Args[1] == "update"
 	onlyFiles := len(os.Args) == 2 && os.Args[1] == "files"
-	if len(os.Args) > 1 && !onlyWorks && !onlyUpdate && !onlyFiles && !onlyAsks && !onlyDesigns && !onlyChats && !onlyCompanion && !onlyFirst && !onlyKey && !onlyRequest && !onlyLate && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {
+	onlyPacked := len(os.Args) > 3 && os.Args[1] == "packed" // for bench/release: over|back|broken, and folders that release.sh made
+	if len(os.Args) > 1 && !onlyPacked && !onlyWorks && !onlyUpdate && !onlyFiles && !onlyAsks && !onlyDesigns && !onlyChats && !onlyCompanion && !onlyFirst && !onlyKey && !onlyRequest && !onlyLate && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {
 		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [works|pictures|far|voice|over|first|itself|key|request|late|companion|chats|designs|asks|files|update]")
 		os.Exit(2)
 	}
+	args := os.Args
 	os.Args = os.Args[:1]
 	r := begin()
 	build := exec.Command("cargo", "build", "--release", "--quiet", "--bins")
@@ -92,6 +94,10 @@ func main() {
 			all := Must(os.MkdirTemp(r.tmp, "swarm-app-pictures"))
 			fmt.Println("  pictures are in", all)
 			newRun(r.tmp).updates(all)
+			return
+		}
+		if onlyPacked {
+			newRun(r.tmp).packed(args[2], args[3:])
 			return
 		}
 		if onlyFiles {

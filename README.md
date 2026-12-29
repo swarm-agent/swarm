@@ -192,7 +192,15 @@ ran and passed. Each other one is **FAILED** or **NOT RUN**, with the reason, an
   source file, or texts of the source that Go put side by side. A value that a library brings along is a find too.
   Rust writes the folder of the build into the app, so build it with `RUSTFLAGS="--remap-path-prefix=$HOME=/build"`.
 - **The app works**: what `go run ./bench/app works` does, with the two packed programs.
-- A new test is one more line in `bench/release/main.go`. It needs what `bench/app` needs, and Go and Git.
+- **It installs**: the real `install.sh` on a fresh Ubuntu 24.04, without a desktop and with one. `swarm` and the app start and say the version in `internal/api/version.txt`.
+- **An update keeps everything**: the release before this one goes over with one click, while an agent works. The project, the chat and a changed setting
+  are still there, and the agent's work comes in. As long as there is no release above 0.1.59, that one is an earlier commit: see `bench/release/before.sh`.
+- **It comes back**: from this release to a newer one that changes the database and then does not start.
+- **Broken downloads**: half a file, and another one that would work but does not fit the checksum, for `install.sh` and for the update. Nothing changes, and the whole file is then taken.
+- **Removing**: the programs go, and every file in `~/.swarm` is as it was.
+- The `.sha256` has to lie beside the archive, because people get it too.
+- `bash bench/release/ready.sh` puts all that it needs onto a fresh Ubuntu 24.04, with `sudo`. The tests themselves need none.
+- A new test is one more line in `bench/release/main.go`.
 
 ## Rules for changes
 

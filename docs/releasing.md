@@ -64,7 +64,7 @@ The installer says so, with the line that goes over. It is for a service from `s
 - The version is in `internal/api/version.txt` and nowhere else. `swarm version` from the archive has to say `swarm 0.2.0 (release)`, and `release.sh` makes nothing if it does not.
 - It needs Go, Rust and what the app is built with. Built on a system that is newer than Ubuntu 24.04, the app may not start
   there: then `release.sh` says so and makes nothing. So use Ubuntu 24.04.
-- `bash bench/install/try.sh release NEWER` tries installing, updating and removing on a fresh Ubuntu 24.04. `NEWER` is the folder of a build with another version.
+- `bash bench/install/try.sh BEFORE release` tries installing, updating and removing on a fresh Ubuntu 24.04. `BEFORE` is the folder of a build with an older version.
 
 ## A release, for the person
 

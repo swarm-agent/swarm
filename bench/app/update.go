@@ -3,6 +3,7 @@ package main
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"crypto/sha256"
 	"database/sql"
@@ -36,11 +37,12 @@ var updating = []doing{
 	{"new thread", (*person).newThread},
 	{"an agent's work goes into the project", (*person).task},
 	{"what a real person has", (*person).lives},
-	{"no release, a broken download, no network", (*person).nothingComes},
-	{"one click goes over while an agent works", (*person).goesOver},
-	{"a release that does not start", (*person).comesBackFrom},
+	{"change a setting", (*person).changesSetting},
+	{"no release, a broken download, no network", nothingComes("0.2.0", "0.2.1")},
+	{"one click goes over while an agent works", goesOver("0.2.0", "0.2.1")},
+	{"a release that does not start", comesBackFrom("0.2.1", "0.2.2")},
 	{"the content of an old version is missing", (*person).goesOverWithout},
-	{"close the window of the new app", (*person).closesNew},
+	{"close the window of the new app", closesNew("0.2.3")},
 }
 
 // The programs of the releases, and what a server on this computer has of them.
@@ -48,7 +50,10 @@ type releases struct {
 	mu     sync.Mutex
 	latest string
 	files  map[string][]byte // by their address
+	asked  map[string]int    // how often, by the address
 	made   map[string]string // the folder with the programs of a version
+	packed map[string][]byte // the archive of a version
+	sums   map[string]string // and what its checksum file says
 	server *httptest.Server
 	lived  *Lived // what the person has
 }
@@ -66,6 +71,7 @@ func (r *releases) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 		http.Redirect(w, q, to, http.StatusFound)
 		return
 	}
+	r.asked[q.URL.Path]++
 	b, ok := r.files[q.URL.Path]
 	if !ok {
 		http.NotFound(w, q)
@@ -74,32 +80,60 @@ func (r *releases) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	w.Write(b)
 }
 
-// publish puts a release on the server. A broken one is not what its checksum says.
-func (r *releases) publish(version string, broken bool) {
+const archive = "swarm-linux-x86_64.tar.gz"
+
+func address(version string) string { return "/download/v" + version + "/" + archive }
+
+// pack makes an archive of a version, with more at the end of Swarm.
+func (r *releases) pack(version, more string) []byte {
 	var b bytes.Buffer
-	z := gzip.NewWriter(&b)
+	z := Must(gzip.NewWriterLevel(&b, gzip.BestSpeed))
 	t := tar.NewWriter(z)
 	for _, name := range []string{"swarm", "swarm-app"} {
 		data := Must(os.ReadFile(filepath.Join(r.made[version], name)))
+		if name == "swarm" {
+			data = append(data, more...)
+		}
 		Must(0, t.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(data))}))
 		Must(t.Write(data))
 	}
 	Must(0, t.Close())
 	Must(0, z.Close())
-	at, sum := "/download/v"+version+"/swarm-linux-x86_64.tar.gz", fmt.Sprintf("%x  swarm-linux-x86_64.tar.gz\n", sha256.Sum256(b.Bytes()))
-	file := b.Bytes()
-	if broken {
-		file = file[:len(file)/2]
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.files[at], r.files[at+".sha256"], r.latest = file, []byte(sum), version
+	return b.Bytes()
 }
 
-// makeReleases builds 0.2.0 as the code is, 0.2.1 whose database has one step more, 0.2.2 which has one more again
-// and ends as soon as it has opened it, and 0.2.3 which has one more and runs. What is different in them is only in these builds.
-func makeReleases(tmp string) *releases {
-	r := &releases{files: map[string][]byte{}, made: map[string]string{}}
+// publish puts a version on the server with this archive, which is a broken one if its checksum is another.
+func (r *releases) publish(version string, file []byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.files[address(version)], r.files[address(version)+".sha256"], r.latest = file, []byte(r.sums[version]), version
+}
+
+func newReleases() *releases {
+	r := &releases{files: map[string][]byte{}, asked: map[string]int{}, made: map[string]string{}, packed: map[string][]byte{}, sums: map[string]string{}}
+	r.server = httptest.NewServer(r)
+	return r
+}
+
+// takes has a release as release.sh made it in that folder, and says its version.
+func (r *releases) takes(tmp, folder string) (version string) {
+	dir := Must(os.MkdirTemp(tmp, "release"))
+	if out, err := exec.Command("tar", "-xzf", filepath.Join(folder, archive), "-C", dir).CombinedOutput(); err != nil {
+		Must(0, fmt.Errorf("unpack %s: %s", folder, out))
+	}
+	said := strings.Fields(string(Must(exec.Command(filepath.Join(dir, "swarm"), "version").Output())))
+	if len(said) < 2 {
+		Must(0, fmt.Errorf("the Swarm in %s does not say its version", folder))
+	}
+	version = said[1]
+	r.made[version], r.packed[version] = dir, Must(os.ReadFile(filepath.Join(folder, archive)))
+	r.sums[version] = string(Must(os.ReadFile(filepath.Join(folder, archive+".sha256"))))
+	return
+}
+
+// builds makes a version from the code as it is, whose database has some steps more. One that does not start ends as
+// soon as it has opened that. What is different in it is only in this build.
+func (r *releases) builds(tmp, version string, more int, starts bool) {
 	change := func(file, old, new string) (path, text string) {
 		b := string(Must(os.ReadFile(file)))
 		if strings.Count(b, old) != 1 {
@@ -107,44 +141,108 @@ func makeReleases(tmp string) *releases {
 		}
 		return Must(filepath.Abs(file)), strings.Replace(b, old, new, 1)
 	}
-	for i, version := range []string{"0.2.0", "0.2.1", "0.2.2", "0.2.3"} {
-		dir := filepath.Join(tmp, version)
-		Must(0, os.Mkdir(dir, 0o700))
-		replace := map[string]string{}
-		put := func(path, text string) {
-			at := filepath.Join(dir, filepath.Base(path))
-			Must(0, os.WriteFile(at, []byte(text), 0o600))
-			replace[path] = at
-		}
-		steps := ""
-		for n := range i {
-			steps += fmt.Sprintf("`, `\ncreate table later%d(n int);\n", n)
-		}
-		put(change("internal/core/db.go", "`}\n\nfunc openDB(", steps+"`}\n\nfunc openDB("))
-		if version == "0.2.2" {
-			put(change("cmd/swarm/main.go", "\tgo seen.Serve(", "\tif len(dir) > 0 {\n\t\treturn errors.New(\"this one cannot run\")\n\t}\n\tgo seen.Serve("))
-		}
-		overlay := filepath.Join(dir, "overlay.json")
-		Must(0, os.WriteFile(overlay, Must(json.Marshal(map[string]any{"Replace": replace})), 0o600))
-		if out, err := exec.Command("go", "build", "-trimpath", "-overlay", overlay, "-ldflags=-X swarm/internal/dev.release="+version, "-o", filepath.Join(dir, "swarm"), "./cmd/swarm").CombinedOutput(); err != nil {
-			Must(0, fmt.Errorf("build %s: %s", version, out))
-		}
-		// The same app, but another file.
-		app := append(Must(os.ReadFile("app/target/release/swarm-app")), version...)
-		Must(0, os.WriteFile(filepath.Join(dir, "swarm-app"), app, 0o700))
-		r.made[version] = dir
+	dir := filepath.Join(tmp, version)
+	Must(0, os.Mkdir(dir, 0o700))
+	replace := map[string]string{}
+	put := func(path, text string) {
+		at := filepath.Join(dir, filepath.Base(path))
+		Must(0, os.WriteFile(at, []byte(text), 0o600))
+		replace[path] = at
 	}
-	r.server = httptest.NewServer(r)
-	return r
+	steps := ""
+	for n := range more {
+		steps += fmt.Sprintf("`, `\ncreate table later%d(n int);\n", n)
+	}
+	put(change("internal/core/db.go", "`}\n\nfunc openDB(", steps+"`}\n\nfunc openDB("))
+	if !starts {
+		put(change("cmd/swarm/main.go", "\tgo seen.Serve(", "\tif len(dir) > 0 {\n\t\treturn errors.New(\"this one cannot run\")\n\t}\n\tgo seen.Serve("))
+	}
+	overlay := filepath.Join(dir, "overlay.json")
+	Must(0, os.WriteFile(overlay, Must(json.Marshal(map[string]any{"Replace": replace})), 0o600))
+	if out, err := exec.Command("go", "build", "-trimpath", "-overlay", overlay, "-ldflags=-X swarm/internal/dev.release="+version, "-o", filepath.Join(dir, "swarm"), "./cmd/swarm").CombinedOutput(); err != nil {
+		Must(0, fmt.Errorf("build %s: %s", version, out))
+	}
+	// The same app, but another file.
+	app := append(Must(os.ReadFile(cmp.Or(os.Getenv(Window), "app/target/release/swarm-app"))), version...)
+	Must(0, os.WriteFile(filepath.Join(dir, "swarm-app"), app, 0o700))
+	r.made[version] = dir
+	r.packed[version] = r.pack(version, "")
+	r.sums[version] = fmt.Sprintf("%x  %s\n", sha256.Sum256(r.packed[version]), archive)
 }
 
-// updates installs 0.2.0 in one folder, and starts it there.
+// database is the number of the database that a version makes by itself.
+func (r *releases) database(version string) int {
+	dir := need(os.MkdirTemp(r.made[version], "new"))
+	need(0, os.WriteFile(filepath.Join(dir, "swarm.db"), nil, 0o600)) // check wants one, and an empty one is new
+	if out, err := exec.Command(filepath.Join(r.made[version], "swarm"), "check", "--dir", dir).CombinedOutput(); err != nil {
+		fail("Swarm %s makes no database: %s", version, out)
+	}
+	return databaseIn(dir)
+}
+
+func databaseIn(dir string) (n int) {
+	db := need(sql.Open("sqlite", "file:"+dir+"/swarm.db?mode=ro&_pragma=busy_timeout(5000)"))
+	defer db.Close()
+	need(0, db.QueryRow("pragma user_version").Scan(&n))
+	return
+}
+
+// after is the version that comes after this one.
+func after(version string) string {
+	var a, b, c int
+	Must(fmt.Sscanf(version, "%d.%d.%d", &a, &b, &c))
+	return fmt.Sprintf("%d.%d.%d", a, b, c+1)
+}
+
+// updates starts with 0.2.0, as the code is. 0.2.1 has a newer database. 0.2.2 has one more step and does
+// not start, and 0.2.3 has one more again and runs.
 func (r *run) updates(pictures string) {
 	defer r.end()
-	shelf = makeReleases(r.dir)
+	shelf = newReleases()
+	shelf.builds(r.dir, "0.2.0", 0, true)
+	shelf.builds(r.dir, "0.2.1", 1, true)
+	shelf.builds(r.dir, "0.2.2", 2, false)
+	shelf.builds(r.dir, "0.2.3", 3, true)
+	r.installed("update: ", "0.2.0", updating, pictures)
+}
+
+// packed does one thing with releases that are packed, each in a folder as release.sh makes it: "over" goes from the
+// first to the second, "back" from the first to a newer one that does not start, and "broken" gets broken downloads.
+func (r *run) packed(what string, folders []string) {
+	defer r.end()
+	shelf = newReleases()
+	first := shelf.takes(r.dir, folders[0])
+	next, runs := after(first), first
+	list := []doing{
+		{"first start of " + first, (*person).firstStart},
+		{"first project", (*person).firstProject},
+		{"new thread", (*person).newThread},
+		{"an agent's work goes into the project", (*person).task},
+		{"what a real person has", (*person).lives},
+		{"change a setting", (*person).changesSetting},
+	}
+	switch {
+	case what == "over" && len(folders) == 2:
+		runs = shelf.takes(r.dir, folders[1])
+		list = append(list, doing{"one click goes over while an agent works", goesOver(first, runs)})
+	case what == "back" && len(folders) == 1:
+		shelf.builds(r.dir, next, 1, false)
+		list = append(list, doing{"a release that does not start", comesBackFrom(first, next)})
+	case what == "broken" && len(folders) == 1:
+		shelf.builds(r.dir, next, 1, true)
+		list = append(list, doing{"no release, a broken download, no network", nothingComes(first, next)},
+			doing{"the same release, whole", func(p *person) { p.offered(next) }}) // so it was only refused for what was broken
+	default:
+		Must(0, fmt.Errorf("%q with %d folders is not known", what, len(folders)))
+	}
+	r.installed(what+": ", first, append(list, doing{"close the window", closesNew(runs)}), "")
+}
+
+// installed puts a version in one folder, and starts it there.
+func (r *run) installed(name, version string, steps []doing, pictures string) {
 	Bin = r.dir + "/bin/swarm"
-	r.goesWith("update: ", updating, pictures, func(p *person) {
-		p.install("0.2.0")
+	r.goesWith(name, steps, pictures, func(p *person) {
+		p.install(version)
 		need(0, os.MkdirAll(p.swarm, 0o700))
 		c := p.command("swarm", "daemon", "--dir", p.swarm, "--home", p.home, "--script-model", "--stand-in", p.shop.URL, "--releases", shelf.server.URL)
 		Must(0, p.start(c, "swarm/app-start.log"))
@@ -221,13 +319,11 @@ func (p *person) has(thread string) (h had) {
 	b := need(json.Marshal(need(p.C.Projects(bg))))
 	h.projects = string(b)
 	h.messages = strings.Join(append(p.messages(thread, "user"), p.messages(thread, "assistant")...), "\n")
-	var learns bool
+	learns := true // as long as nobody has changed it, it is not in the list
 	p.setting(wire.Learning, &learns)
 	h.lived = need(shelf.lived.Now())
 	h.learns, h.pid = learns, need(p.C.Status(bg)).PID
-	db := need(sql.Open("sqlite", "file:"+p.swarm+"/swarm.db?mode=ro&_pragma=busy_timeout(5000)"))
-	defer db.Close()
-	need(0, db.QueryRow("pragma user_version").Scan(&h.database))
+	h.database = databaseIn(p.swarm)
 	return
 }
 
@@ -269,37 +365,59 @@ func (p *person) opens() {
 	p.still()
 }
 
-func (p *person) nothingComes() {
+func (p *person) changesSetting() {
+	if !p.has(p.thread).learns {
+		fail("the setting was changed already")
+	}
 	p.set(wire.Learning, false)
-	before := p.has(p.thread)
-	if before.learns {
+	if p.has(p.thread).learns {
 		fail("the setting did not change")
 	}
-	same := func(when string) {
-		p.looksNow()
-		if now := p.has(before.thread); now != before || !p.runs("0.2.0") {
-			fail("%s: before there was %+v, and now %+v", when, before, now)
+}
+
+// nothingComes is every way in which a newer release does not arrive.
+func nothingComes(runs, next string) func(*person) {
+	return func(p *person) {
+		before := p.has(p.thread)
+		same := func(when string) {
+			p.looksNow()
+			if now := p.has(before.thread); now != before || !p.runs(runs) {
+				fail("%s: before there was %+v, and now %+v", when, before, now)
+			}
+			if at, there := p.offer(); there {
+				fail("%s: the window offers something at %v", when, at)
+			}
+			if _, err := os.Stat(p.path("swarm", "dev", "release", "swarm.tar.gz")); err == nil {
+				fail("%s: something stayed on the disk", when)
+			}
 		}
-		if at, there := p.offer(); there {
-			fail("%s: the window offers something at %v", when, at)
+		same("no release")
+		shelf.mu.Lock()
+		shelf.latest = "0.1.59"
+		shelf.mu.Unlock()
+		same("only the old Swarm")
+		broken := func(when string, file []byte) {
+			shelf.mu.Lock()
+			asked := shelf.asked[address(next)]
+			shelf.mu.Unlock()
+			shelf.publish(next, file)
+			same(when)
+			shelf.mu.Lock()
+			defer shelf.mu.Unlock()
+			if shelf.asked[address(next)] == asked {
+				fail("%s: Swarm did not even load it", when)
+			}
 		}
-		if _, err := os.Stat(p.path("swarm", "dev", "release", "swarm.tar.gz")); err == nil {
-			fail("%s: something stayed on the disk", when)
-		}
+		whole := shelf.packed[next]
+		broken("half a file", whole[:len(whole)/2])
+		broken("a changed file that would work", shelf.pack(next, "changed"))
+		at := shelf.server.Listener.Addr().String()
+		shelf.server.Close()
+		same("no network")
+		l := need(net.Listen("tcp", at))
+		shelf.server = &httptest.Server{Listener: l, Config: &http.Server{Handler: shelf}}
+		shelf.server.Start()
 	}
-	same("no release")
-	shelf.mu.Lock()
-	shelf.latest = "0.1.59"
-	shelf.mu.Unlock()
-	same("only the old Swarm")
-	shelf.publish("0.2.1", true)
-	same("half a file")
-	at := shelf.server.Listener.Addr().String()
-	shelf.server.Close()
-	same("no network")
-	l := need(net.Listen("tcp", at))
-	shelf.server = &httptest.Server{Listener: l, Config: &http.Server{Handler: shelf}}
-	shelf.server.Start()
 }
 
 // offer finds the word in the line at the lower left that can be clicked.
@@ -319,12 +437,17 @@ func (p *person) offer() (at image.Point, there bool) {
 	return at.Div(n), true
 }
 
+// offered publishes a version and waits until the window offers it.
+func (p *person) offered(version string) (at image.Point) {
+	shelf.publish(version, shelf.packed[version])
+	p.looksNow()
+	p.long("the window does not offer the release", func() (ok bool) { at, ok = p.offer(); return })
+	return
+}
+
 // clicksUpdate waits until the window offers a release, sees that nothing happens before, and takes it while an agent works.
 func (p *person) clicksUpdate(now, version, file string) (chat wire.Session) {
-	shelf.publish(version, false)
-	p.looksNow()
-	var at image.Point
-	p.long("the window does not offer the release", func() (ok bool) { at, ok = p.offer(); return })
+	at := p.offered(version)
 	if p.all != "" {
 		p.keep(p.all, "offers "+version)
 		p.click(toSettings)
@@ -396,17 +519,19 @@ func (p *person) runsGiven(version string) {
 	p.thread = thread
 }
 
-func (p *person) goesOver() { p.goesTo("0.2.0", "0.2.1", "over.txt", 1) }
+func goesOver(now, version string) func(*person) {
+	return func(p *person) { p.goesTo(now, version, "over.txt") }
+}
 
 // goesOverWithout goes over once the content of an old version is gone. That is no fault of the new Swarm.
 func (p *person) goesOverWithout() {
 	back := need(shelf.lived.Lose())
-	p.goesTo("0.2.1", "0.2.3", "without.txt", 2)
+	p.goesTo("0.2.1", "0.2.3", "without.txt")
 	need(0, back())
 }
 
-// goesTo takes a release that changes the database in so many steps.
-func (p *person) goesTo(now, version, file string, steps int) {
+// goesTo takes a release.
+func (p *person) goesTo(now, version, file string) {
 	before := p.has(p.thread)
 	p.ended = nil // the app ends once the new one shows the same
 	chat := p.clicksUpdate(now, version, file)
@@ -431,38 +556,43 @@ func (p *person) goesTo(now, version, file string, steps int) {
 	})
 	p.still()
 	p.opens()
-	p.allThere(before, before.database+steps)
+	p.allThere(before, shelf.database(version))
 	p.runsGiven(version)
 }
 
-func (p *person) comesBackFrom() {
-	before := p.has(p.thread)
-	app := p.running("swarm-app", "0.2.1")
-	chat := p.clicksUpdate("0.2.1", "0.2.2", "back.txt")
-	p.long("Swarm did not note that 0.2.2 does not start", func() bool {
-		s, err := p.C.Status(bg)
-		return err == nil && s.Release != nil && s.Release.Failed != nil && s.Release.Failed.Commit == "0.2.2"
-	})
-	p.long("Swarm 0.2.1 does not run again", func() bool { return p.runs("0.2.1") })
-	p.leads()
-	p.comesIn(chat, "back.txt")
-	if p.all != "" {
-		time.Sleep(3 * time.Second) // the window asks every few seconds
-		p.keep(p.all, "after going back")
-	}
-	if now := p.running("swarm-app", "0.2.1"); !slices.Equal(app, now) {
-		fail("the app was process %v and is %v", app, now)
-	}
-	p.still()
-	p.allThere(before, before.database)
-	if left, _ := filepath.Glob(p.path("bin", "*.next")); len(left) > 0 {
-		fail("programs were left: %v", left)
+func comesBackFrom(runs, next string) func(*person) {
+	return func(p *person) {
+		before := p.has(p.thread)
+		app := p.running("swarm-app", runs)
+		chat := p.clicksUpdate(runs, next, "back.txt")
+		p.long("Swarm did not note that "+next+" does not start", func() bool {
+			s, err := p.C.Status(bg)
+			return err == nil && s.Release != nil && s.Release.Failed != nil && s.Release.Failed.Commit == next
+		})
+		p.long("Swarm "+runs+" does not run again", func() bool { return p.runs(runs) })
+		p.leads()
+		p.comesIn(chat, "back.txt")
+		if p.all != "" {
+			time.Sleep(3 * time.Second) // the window asks every few seconds
+			p.keep(p.all, "after going back")
+		}
+		if now := p.running("swarm-app", runs); !slices.Equal(app, now) {
+			fail("the app was process %v and is %v", app, now)
+		}
+		p.still()
+		p.allThere(before, before.database)
+		if left, _ := filepath.Glob(p.path("bin", "*.next")); len(left) > 0 {
+			fail("programs were left: %v", left)
+		}
 	}
 }
 
-// closesNew closes an app that the one before it has started.
-func (p *person) closesNew() {
-	p.key("alt+F4")
-	p.until("the app did not end", func() bool { return len(p.running("swarm-app", "0.2.3")) == 0 })
-	p.until("Swarm still counts the app as connected", func() bool { return need(p.C.Status(bg)).Clients == 0 })
+// closesNew closes an app that the one before it may have started.
+func closesNew(version string) func(*person) {
+	return func(p *person) {
+		p.ended = nil
+		p.key("alt+F4")
+		p.until("the app did not end", func() bool { return len(p.running("swarm-app", version)) == 0 })
+		p.until("Swarm still counts the app as connected", func() bool { return need(p.C.Status(bg)).Clients == 0 })
+	}
 }

@@ -1,4 +1,4 @@
-"""Makes a PNG of what xwd wrote: python3 picture.py FROM TO"""
+"""Makes a PNG of what xwd wrote: python3 picture.py FROM TO. It fails if the screen is empty."""
 import struct
 import sys
 import zlib
@@ -13,6 +13,8 @@ for y in range(high):
     colors = bytearray(wide * 3)
     colors[0::3], colors[1::3], colors[2::3] = row[2::4], row[1::4], row[0::4]
     rows += b"\0" + colors
+if len({bytes(rows[i : i + 3]) for y in range(high) for i in range(y * (wide * 3 + 1) + 1, (y + 1) * (wide * 3 + 1), 3)}) < 50:
+    sys.exit("the screen is empty: it has fewer than 50 colors")
 
 
 def part(name, what):

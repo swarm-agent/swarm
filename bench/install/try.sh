@@ -2,9 +2,10 @@
 # Tries install.sh on a fresh Ubuntu 24.04, without a desktop and with one: what is really
 # there afterwards, whether it runs, and whether the data stays. Nothing of this computer is touched.
 #
-#   bash bench/install/try.sh FOLDER NEWER
+#   bash bench/install/try.sh BEFORE FOLDER [installs|declines|updates|removes]
 #
-# Each is a folder "release" that release.sh made; NEWER has another version, for the update.
+# Each is a folder "release" that release.sh made: FOLDER from the code as it is, and BEFORE with an older version, for
+# the update. Without a word it does all four. It ends with 1 if something is wrong, and with 2 if it could not try.
 # It needs proot 5.4 (that of Ubuntu 24.04 is too old: https://proot.gitlab.io/proot/bin/proot), curl and python3, no sudo. The systems are kept in ~/.cache/swarm-install, or
 # in $SWARM_INSTALL. proot is no real container: there is no systemd in it and no graphics card.
 set -euo pipefail
@@ -57,15 +58,19 @@ me() {
 terminal() { me bash -ic "$1"; } # a new one
 installer() { me sh -c 'wget -qO- "$0/install.sh" | sh -s -- "$@"' "$at" --from "$at/releases" "$@"; }
 
-add() { root apt-get -o APT::Sandbox::User=root -qq "$@" >>"$all/apt.log" 2>&1 || bad "apt: see $all/apt.log"; }
+cannot() {
+	echo "  it could not be tried: $*" >&2
+	exit 2
+}
+add() { root apt-get -o APT::Sandbox::User=root -qq "$@" >>"$all/apt.log" 2>&1 || cannot "apt: $(tail -n 3 "$all/apt.log")"; }
 make_systems() {
 	if [ ! -e "$all/server.done" ]; then
 		echo "making a server"
 		sys=$all/server
 		rm -rf "$sys" && mkdir -p "$sys"
 		local base=https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release name
-		name=$(curl -fsS $base/SHA256SUMS | grep -oE 'ubuntu-base-24.04[.0-9]*-base-amd64.tar.gz' | sort -V | tail -n 1)
-		curl -fsS -o "$all/$name" "$base/$name"
+		name=$(curl -fsS $base/SHA256SUMS | grep -oE 'ubuntu-base-24.04[.0-9]*-base-amd64.tar.gz' | sort -V | tail -n 1) || cannot "no Ubuntu from $base"
+		curl -fsS -o "$all/$name" "$base/$name" || cannot "no Ubuntu from $base"
 		(cd "$all" && curl -fsS $base/SHA256SUMS | grep "$name" | sha256sum -c --quiet)
 		tar -xzf "$all/$name" -C "$sys" --exclude='dev/*'
 		add update
@@ -95,9 +100,18 @@ serve() {
 	python3 -I -m http.server --bind 127.0.0.1 --directory "$web" "$port" >"$all/web.log" 2>&1 &
 	server=$!
 	at=http://127.0.0.1:$port
-	curl -fsS --retry 20 --retry-connrefused --retry-delay 1 -o /dev/null "$at/install.sh"
+	curl -fs --retry 20 --retry-connrefused --retry-delay 1 -o /dev/null "$at/install.sh"
 }
 offer() { cp "$1/$file" "$1/$file.sha256" "$web/releases/latest/download/"; }
+# change makes it another one that would work, so that only the checksum can tell.
+change() {
+	local files
+	files=$(mktemp -d)
+	tar -xzf "$web/releases/latest/download/$file" -C "$files"
+	echo changed >>"$files/swarm"
+	tar -czf "$web/releases/latest/download/$file" -C "$files" .
+	rm -r "$files"
+}
 halve() { truncate -s $(($(stat -c %s "$web/releases/latest/download/$file") / 2)) "$web/releases/latest/download/$file"; }
 
 end() {
@@ -147,38 +161,78 @@ daemon() {
 gone() { ! daemon >/dev/null; }
 runs_installed() { awk '{print $5}' "/proc/$(daemon)/maps" | grep -qx "$(stat -c %i "$(lib swarm)")"; } # that very file
 
-server() {
-	echo "without a desktop"
-	sys=$all/server
+# data is all that Swarm keeps for the person.
+data() { (cd "$sys/home/me/.swarm" && find . ! -type f -printf '%p %l\n' | LC_ALL=C sort && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum); }
+says() { grep -qwF "$version" <<<"$1" || bad "$2 does not say that it is $version: $1"; }
+begin() { # in which system
+	sys=$all/$1
 	fresh
 	on
-	offer "$old"
+}
+takes() { # it installs this release
+	offer "$1"
 	installer >"$all/said" 2>&1 || bad "it does not install: $(cat "$all/said")"
-	has "$old" swarm
-	[ ! -e "$(lib swarm-app)" ] || bad "the app is there without a desktop"
-	terminal 'swarm version' >/dev/null || bad "swarm is not in a new terminal"
-	start /home/me/.local/bin/swarm daemon
-	wait_for me /home/me/.local/bin/swarm status
-	good "swarm is there, a new terminal finds it, and it runs"
+}
+ends() { # Swarm in the background
 	kill "$(daemon)"
 	wait_for gone
-	installer --remove >"$all/said" 2>&1 || bad "it cannot be removed: $(cat "$all/said")"
-	[ "$(state)" = "$clean" ] && [ -s "$sys/home/me/.swarm/swarm.db" ] || bad "removing left something, or took the data"
-	good "removed, and the data is still there"
 }
 
-desktop() {
-	echo "with a desktop"
-	sys=$all/desktop
-	fresh
-	on
+entry=/home/me/.local/share/applications/swarm.desktop
+opens() { start gio launch $entry; }
+window() { me xdotool search --onlyvisible --class '^swarm$'; }
+drawn() { me xwd -root -silent >"$all/app.xwd" && python3 -I "$here/bench/install/picture.py" "$all/app.xwd" "$all/app.png"; }
+opens_app() { # on a new screen
+	DISPLAY_IN=:$((RANDOM % 1000 + 1000))
+	start Xvfb $DISPLAY_IN -screen 0 1280x860x24 -nolisten tcp
+	wait_for me xdotool getdisplaygeometry
+	echo '# i3 config file (v4)' >"$sys/tmp/i3"
+	start i3 -c /tmp/i3
+	opens
+	wait_for window
+	wait_for daemon
+	wait_for me /home/me/.local/bin/swarm status
+	wait_for drawn
+}
 
-	offer "$old"
+installs() {
+	version=$(cat "$here/internal/api/version.txt")
+	begin server
+	takes "$newer"
+	has "$newer" swarm
+	[ ! -e "$(lib swarm-app)" ] || bad "the app is there without a desktop"
+	says "$(terminal 'swarm version')" "swarm in a new terminal"
+	start /home/me/.local/bin/swarm daemon
+	wait_for me /home/me/.local/bin/swarm status
+	runs_installed || bad "another Swarm runs"
+	good "without a desktop: a new terminal finds swarm $version, and it runs"
+
+	begin desktop
+	takes "$newer"
+	has "$newer" swarm swarm-app
+	says "$(terminal 'swarm version')" "swarm in a new terminal"
+	says "$(me /home/me/.local/lib/swarm-agents/swarm-app --version)" "the app"
+	me desktop-file-validate $entry || bad "the entry among the programs is wrong"
+	opens_app
+	runs_installed || bad "the app started another Swarm"
+	good "with a desktop: the app $version opens from the entry and starts Swarm; a picture is in $all/app.png"
+}
+
+broken() { # downloads of the newer one
+	offer "$newer"
 	halve
 	refuses "half a download"
+	offer "$newer"
+	change
+	refuses "a changed download"
 	rm "$web/releases/latest/download/$file"
 	refuses "a download that is not there"
-	offer "$old"
+}
+
+declines() {
+	begin desktop
+	broken
+	offer "$newer"
 	mv "$sys"/usr/lib/x86_64-linux-gnu/libxkbcommon-x11.so.0 "$all/library"
 	refuses "a missing library"
 	mv "$all/library" "$sys"/usr/lib/x86_64-linux-gnu/libxkbcommon-x11.so.0
@@ -194,41 +248,32 @@ desktop() {
 	if root sh -c 'wget -qO- "$0/install.sh" | sh' "$at" >"$all/said" 2>&1 || [ "$(state)" != "$clean" ]; then bad "it installs as root"; fi
 	good "root is refused: $(grep -m 1 "^Swarm: " "$all/said")"
 
-	installer >"$all/said" 2>&1 || bad "it does not install: $(cat "$all/said")"
+	takes "$old"
 	has "$old" swarm swarm-app
-	terminal 'swarm version' >/dev/null || bad "swarm is not in a new terminal"
-	local entry=/home/me/.local/share/applications/swarm.desktop
-	me desktop-file-validate $entry || bad "the entry among the programs is wrong"
-	good "installed, and a new terminal finds swarm"
+	opens_app
+	ends
+	local kept
+	kept=$(data)
+	broken
+	has "$old" swarm swarm-app
+	[ "$(data)" = "$kept" ] || bad "a refused update changed the data"
+	takes "$newer" # so it was only what was broken that was refused
+	has "$newer" swarm swarm-app
+	[ "$(data)" = "$kept" ] || bad "the installer changed the data"
+	good "the same over an installed one, and the whole download is then taken"
+}
 
-	DISPLAY_IN=:$((RANDOM % 1000 + 1000))
-	start Xvfb $DISPLAY_IN -screen 0 1280x860x24 -nolisten tcp
-	wait_for me xdotool getdisplaygeometry
-	echo '# i3 config file (v4)' >"$sys/tmp/i3"
-	start i3 -c /tmp/i3
-	opens() { start gio launch $entry; }
-	window() { me xdotool search --onlyvisible --class '^swarm$'; }
-	opens
-	wait_for window
-	wait_for daemon
-	wait_for me /home/me/.local/bin/swarm status
-	sleep 2
-	me xwd -root -silent >"$all/app.xwd"
-	python3 -I "$here/bench/install/picture.py" "$all/app.xwd" "$all/app.png"
-	good "the app opens from the entry and starts Swarm; a picture is in $all/app.png"
-
+updates() {
+	begin desktop
+	takes "$old"
+	opens_app
 	echo mine >"$sys/home/me/.swarm/mine"
 	local was
 	was=$(daemon)
-	halve
-	refuses "half a download of an update"
-	refuses "removing while Swarm runs" --remove
-	offer "$newer"
-	installer >"$all/said" 2>&1 || bad "it does not update: $(cat "$all/said")"
+	takes "$newer"
 	has "$newer" swarm swarm-app
 	[ "$(daemon)" = "$was" ] && ! runs_installed || bad "the update ended the Swarm that ran"
-	kill "$was"
-	wait_for gone
+	ends
 	kill "$(me xdotool getwindowpid "$(window)")"
 	while window >/dev/null; do sleep 0.2; done
 	opens
@@ -238,8 +283,7 @@ desktop() {
 	[ "$(cat "$sys/home/me/.swarm/mine")" = mine ] || bad "the data is gone"
 	good "updated: what ran was left alone, the new one starts, and the data is still there"
 
-	kill "$(daemon)"
-	wait_for gone
+	ends
 	# Another program may put the two there by itself, and leave something beside them.
 	local p
 	for p in swarm swarm-app; do
@@ -248,16 +292,38 @@ desktop() {
 		mv "$(lib $p.next)" "$(lib $p)"
 	done
 	echo x >"$(lib before)"
-	installer >"$all/said" 2>&1 || bad "it does not install over that: $(cat "$all/said")"
+	takes "$newer"
 	has "$newer" swarm swarm-app
-	installer --remove >"$all/said" 2>&1 || bad "it cannot be removed: $(cat "$all/said")"
-	[ "$(state)" = "$clean" ] || bad "removing left something: $(diff <(echo "$clean") <(state))"
-	[ "$(cat "$sys/home/me/.swarm/mine")" = mine ] && [ -s "$sys/home/me/.swarm/swarm.db" ] || bad "removing took the data"
-	good "installed over programs that something else put there, then removed, and the data is still there"
+	good "installed over programs that something else put there"
+}
+
+removes() {
+	local kept one
+	for one in server desktop; do
+		begin $one
+		takes "$newer"
+		if [ $one = desktop ]; then
+			opens_app
+		else
+			start /home/me/.local/bin/swarm daemon
+			wait_for me /home/me/.local/bin/swarm status
+		fi
+		echo mine >"$sys/home/me/.swarm/mine"
+		refuses "removing while Swarm runs" --remove
+		ends
+		[ -s "$sys/home/me/.swarm/swarm.db" ] || bad "Swarm kept nothing, so there is nothing to lose"
+		kept=$(data)
+		installer --remove >"$all/said" 2>&1 || bad "it cannot be removed: $(cat "$all/said")"
+		[ "$(state)" = "$clean" ] || bad "removing left something: $(diff <(echo "$clean") <(state))"
+		[ "$(data)" = "$kept" ] || bad "removing changed the data: $(diff <(echo "$kept") <(data))"
+		good "removed from the $one, and all data is as it was"
+	done
 }
 
 make_systems
 serve
-server
-desktop
+for part in ${3:-installs declines updates removes}; do
+	echo "$part"
+	$part
+done
 echo GOOD

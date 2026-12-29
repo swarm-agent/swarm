@@ -2,8 +2,9 @@
 //
 //	go run ./bench/release swarm-linux-x86_64.tar.gz
 //
-// It takes the file that people will download, builds neither of the programs in it, and runs every test in the list
-// once. The code is 0 only if each of them ran and passed. A new test is one more line in the list.
+// It takes the file that people will download, with its .sha256 beside it, builds neither of the programs in it, and runs
+// every test in the list once. The code is 0 only if each of them ran and passed. A new test is one more line in the list.
+// On a fresh computer, "bash bench/release/ready.sh" puts all there that it needs.
 package main
 
 import (
@@ -23,6 +24,12 @@ var tests = []struct {
 }{
 	{"no keys and nothing private in the files", (*release).private},
 	{"the app works", (*release).works},
+	{"install.sh installs it on a fresh Ubuntu 24.04", (*release).installs},
+	{"an update from the release before keeps everything", (*release).over},
+	{"after a newer one that does not start it comes back", (*release).back},
+	{"install.sh refuses broken downloads", (*release).declines},
+	{"an update refuses broken downloads", (*release).broken},
+	{"removing leaves the person's data", (*release).removes},
 }
 
 // notRun is why a test could say nothing about the release. Any other error is something wrong with it.

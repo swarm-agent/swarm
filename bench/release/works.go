@@ -16,9 +16,12 @@ import (
 	"swarm/bench/kit"
 )
 
-// works does what "go run ./bench/app works" does, with the two packed programs. Only what uses them is built. A
-// step that fails is not tried again.
-func (r *release) works(ctx context.Context) error {
+// works does what "go run ./bench/app works" does.
+func (r *release) works(ctx context.Context) error { return r.app(ctx, "works") }
+
+// app runs a part of bench/app with the two packed programs. Only what uses them is built. A step that fails is
+// not tried again.
+func (r *release) app(ctx context.Context, args ...string) error {
 	for _, p := range []string{"Xvfb", "i3", "i3-msg", "xdotool", "git"} {
 		if _, err := exec.LookPath(p); err != nil {
 			return unknown("the app cannot be used on this computer, because %s is missing", p)
@@ -39,7 +42,8 @@ func (r *release) works(ctx context.Context) error {
 	ctx, stop := context.WithTimeout(ctx, 10*time.Minute)
 	defer stop()
 	var said bytes.Buffer
-	use := exec.CommandContext(ctx, person, "works")
+	os.Remove(result) // of the test before
+	use := exec.CommandContext(ctx, person, args...)
 	use.Stdout, use.Stderr = io.MultiWriter(os.Stdout, &said), io.MultiWriter(os.Stderr, &said)
 	use.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "SWARM_") })
 	use.Env = append(use.Env, kit.Tests+"="+r.at("swarm"), kit.Window+"="+r.at("swarm-app"), kit.Results+"="+result)
