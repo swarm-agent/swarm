@@ -248,7 +248,7 @@ impl App {
             Need::Chrome(x) => of("chrome", on, &x.id, x.name(), "Waits for you in Chrome".into()),
             Need::Question(q) => {
                 let (to, q_) = (on.clone(), q.clone());
-                let w = one("question", on, &q.id, sign(&t, State::Waiting), q.text.clone(), format!("Asked in {}", q.title));
+                let w = one("question", on, &q.id, sign(&t, State::Waiting), q.text.clone(), format!("{} {}", if q.run.is_some() { "A command for you, from" } else { "Asked in" }, q.title));
                 Wait { line: w.line.on_click(cx.listener(move |a, _, window, cx| a.open_question(&to, &q_, window, cx))), ..w }
             }
             Need::Goal(g) => {

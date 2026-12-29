@@ -1,7 +1,7 @@
 //! Questions that are asked aloud in voice mode: which one is said when, and whether what the person says then answers it.
 //! It knows no window, no sound and no model. Nobody guesses here: a choice counts if they say it or its number, and is said
 //! back before it goes. Other words go to the one who asked only after the person said that they are the answer. All else is
-//! no answer, and the question stays open.
+//! no answer, and the question stays open. Of a command that the person can run it is only said that it waits for a click.
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -232,6 +232,9 @@ impl<C> Asking<C> {
     /// The question and its choices, and from where it comes.
     pub fn line(&self) -> String {
         let (q, bare) = (&self.q, |s: &str| s.trim().trim_end_matches(['.', '?', '!', ',']).to_string());
+        if q.run.is_some() {
+            return format!("{} has a command for you. It waits for your click, on the screen.", self.from);
+        }
         let text = q.text.trim();
         let text = if text.ends_with(['.', '?', '!', '。', '？', '！']) { text.to_string() } else { format!("{text}.") };
         let choices = q.choices.iter().map(|c| bare(c)).collect::<Vec<_>>().join(", or ");
@@ -292,6 +295,10 @@ impl<C> Asked<C> {
     /// This one was asked aloud elsewhere.
     pub fn was_said(&mut self, id: &str) {
         self.said.insert(id.to_string());
+    }
+
+    pub fn is_said(&self, id: &str) -> bool {
+        self.said.contains(id)
     }
 
     /// It ends or pauses. An answer that was said back goes now. With `leave` the words that nobody confirmed are given back.
@@ -384,7 +391,7 @@ impl<C> Asked<C> {
         if small(words).len() < 2 {
             return tell();
         }
-        for of in open.into_iter().filter(|x| self.said.contains(&x.q.id)) {
+        for of in open.into_iter().filter(|x| x.q.run.is_none() && self.said.contains(&x.q.id)) {
             if let Meant::Named(i) = meant(&of.q.choices, words) {
                 let n = self.now.insert(Now { of, step: Step::Open, line: String::new(), whole: true, lost: false, again: true, missed: false, told: false, ended: None });
                 return n.unsure(Reply::Choice(i), words, true);
@@ -502,6 +509,10 @@ impl<C> Asked<C> {
         let of = open().into_iter().find(|x| !self.said.contains(&x.q.id))?;
         self.said.insert(of.q.id.clone());
         let line = of.line();
+        if of.q.run.is_some() {
+            self.other(now); // and nothing that is said is an answer to it
+            return Some(Act::Say(line));
+        }
         self.now = Some(Now { of, step: Step::Open, line: line.clone(), whole: false, lost: false, again: false, missed: false, told: false, ended: None });
         Some(Act::Say(line))
     }

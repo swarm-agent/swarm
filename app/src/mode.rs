@@ -938,9 +938,9 @@ impl App {
         }
     }
 
-    /// The questions that are with the person, of all computers.
+    /// The questions that are with the person, of all computers, and the commands that wait for their click.
     fn open_questions(&self, cx: &Context<Self>) -> Vec<Asking<Entity<Swarm>>> {
-        let list = self.all.questions(cx).into_iter().filter(|(on, _)| on.read(cx).example.is_none());
+        let list = self.all.questions(cx).into_iter().filter(|(on, q)| on.read(cx).example.is_none() && (q.run.is_none() || q.waits_to_run()));
         list.map(|(on, q)| {
             let title = if q.title.is_empty() { "A thread" } else { &q.title };
             let from = self.all.label(on, cx).map_or(title.to_string(), |place| format!("{title} on {place}"));

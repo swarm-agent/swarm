@@ -143,6 +143,13 @@ impl Computers {
         list
     }
 
+    /// The commands that the person can run, and what became of them, the oldest first. Those of a computer that does not answer are there too.
+    pub fn given<'a>(&'a self, cx: &'a App) -> There<'a, &'a Question> {
+        let mut list: Vec<_> = self.once(self.worlds(cx)).flat_map(|(on, w)| w.questions.iter().flatten().filter(move |q| q.run.is_some() && !on.read(cx).is_answering(&q.id)).map(move |q| (on, q))).collect();
+        list.sort_by_key(|(_, q)| q.created);
+        list
+    }
+
     /// All that waits for the person: commands, those that wait in Chrome, questions, and goals. A goal is there too if something in
     /// one of its threads waits: only the person can tell whether that is the same.
     pub fn needs<'a>(&'a self, cx: &'a App) -> There<'a, Need<'a>> {

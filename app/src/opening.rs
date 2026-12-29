@@ -184,7 +184,7 @@ fn forget(all: &Path) {
 }
 
 /// Starts a program that goes on by itself, also when the app ends. What fails at once is said.
-fn start(c: &mut Command, name: &str) -> Result<(), String> {
+pub fn start(c: &mut Command, name: &str) -> Result<(), String> {
     let mut child = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn().map_err(|e| format!("{name} could not be started: {e}"))?;
     for _ in 0..20 {
         match child.try_wait() {

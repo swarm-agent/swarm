@@ -24,6 +24,7 @@ mod files;
 // A part of it only bench/finished uses.
 #[allow(dead_code)]
 mod finished;
+mod given;
 mod growing;
 mod heard;
 mod home;
@@ -61,6 +62,7 @@ mod swarm;
 mod table;
 mod tail;
 mod talk;
+mod terminal;
 mod text_input;
 mod theme;
 mod turns;

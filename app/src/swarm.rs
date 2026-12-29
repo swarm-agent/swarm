@@ -279,6 +279,8 @@ pub struct Question {
     /// Who asked cannot go on without the answer.
     pub waits: bool,
     pub offer: bool,
+    /// It is no question, but a command that only the person can run, and `text` says why.
+    pub run: Option<Run>,
     /// Who has it now.
     pub with: String,
     /// Who asked, and then everybody who got it.
@@ -289,6 +291,18 @@ pub struct Question {
     pub created: i64,
     pub updated: i64,
     pub ended: i64,
+}
+
+/// See "Commands for the person" in docs/api.md.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Run {
+    pub command: String,
+    /// waits, running, ended, declined, closed, killed or lost
+    pub state: String,
+    /// The exit code, once it ended.
+    pub code: i64,
+    pub started: i64,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -310,6 +324,11 @@ impl Question {
     /// The person has to answer it.
     pub fn is_theirs(&self) -> bool {
         self.status == "open" && self.with == "person"
+    }
+
+    /// It is a command that nobody has begun.
+    pub fn waits_to_run(&self) -> bool {
+        self.is_theirs() && self.run.as_ref().is_some_and(|r| r.state == "waits")
     }
 }
 
@@ -405,6 +424,8 @@ pub struct Through {
 #[serde(default)]
 pub struct Machine {
     pub name: String,
+    /// Such as "linux".
+    pub system: String,
     pub cores: usize,
     pub cpu: Option<f32>,
     pub memory: Option<f64>,

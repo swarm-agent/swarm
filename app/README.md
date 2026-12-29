@@ -35,7 +35,7 @@ In **3 threads working** in that line a thread counts if its Orchestrator or one
 Pip shows how it is: he listens, thinks and speaks with it, works while something works, waves when something waits for you, is
 glad for a moment when all has ended well, and has trouble if it failed or its Swarm does not answer. After 5 minutes in which nothing happens, or after a stop, he sleeps.
 
-What waits for you is each command that needs your OK, each thread with a question for you or that [waits for you in Chrome](#your-chrome), and each open goal that says so; a goal with such a command, question or wait in one of its threads counts once. While there is any, the line never says that nothing needs you or that all is done.
+What waits for you is each command that needs your OK or your click, each thread with a question for you or that [waits for you in Chrome](#your-chrome), and each open goal that says so; a goal with such a command, question or wait in one of its threads counts once. While there is any, the line never says that nothing needs you or that all is done.
 For a goal he waves for 5 minutes, and not while the companion works or answers you. After that he stands there awake, and the **?** stays.
 
 The companion also begins by itself when one of its threads ends or needs something. If there is nothing to report, you see only that it worked. Otherwise what it says stands in its conversation,
@@ -48,6 +48,16 @@ A thread that asks has a **?** in the list and is never among the older ones.
 
 The box says at its top what it does. In the thread that asks, what you write is the answer, until you click **Write a message instead**. Everywhere else it is a message, until you click **Answer in your own words**. The first letter decides: a question that comes while you write changes nothing.
 If the question is over before you send your answer, it goes nowhere, and you can make it a message. If an answer does not arrive or comes too late, that is said with your words.
+
+**A command for you** is one that an AI cannot run itself, because it needs you at a terminal, such as with `sudo` or for a sign-in. It is a block of its own, right above the questions and in the same places: from which thread, the computer it runs on, why, and all of the command. A long one scrolls. What nobody could see in it stands there in red, such as `<U+3164>`, `<tab>` or `·` for a space at the end of a line.
+
+- **Run in a terminal** opens your own terminal program, and the command begins there at once. On a server the terminal goes there with `ssh -t`. Only this click does that: not the voice, a key, or what you write, which stays a message. A block that has been in sight for less than 0.8 seconds takes no such click, as that was meant for what was there before.
+- **The AI gets** what the terminal shows and how it ended, but not a password that you type at a hidden prompt. If you run a **Copy** yourself, it does not hear of that.
+- **Don't run it** tells the AI so.
+- **While it runs** the block says since when, and then how it ended, until you click **OK**, for 10 minutes at most. To end a command, close its terminal.
+- **If no terminal opens**, or the command has not begun after 6 seconds, or 20 on a server, the block says so. You can try again, as a command runs only once. It also has a line with `run` to type in any terminal: with that the AI hears how it went. The same line is there if this PC has no terminal program.
+- **Which terminal**: the one in `TERMINAL`, then that of `xdg-terminal-exec` if you have a list for it, that of your desktop (KDE, Xfce, GNOME, Cinnamon, MATE), `xdg-terminal-exec` without a list, `x-terminal-emulator`, and then the first common one that is there. If one does not start, the next one is tried. The list, and how each takes a command, is in `src/terminal.rs`.
+- **Only on Linux**: elsewhere the app opens none, and says so. A computer with another system cannot run it for the AI at all, and one that does not answer has to come back first. The block says both.
 
 **What next?** is the same block in a thread in which something is done, with two next steps. It waits for nobody and is counted nowhere. **Not now** puts it away, and so does any message there. Voice mode asks aloud in place of the block, from the same list, so what is answered in one is gone in the other.
 Neither is ever the OK for a risky command, which stands above them in its own card. A server with an older Swarm says at the bottom right that it needs a newer one.
@@ -294,6 +304,7 @@ you leave it, with Escape while nothing is read aloud. It can only be on in one 
   - **In your own words** too. Then Swarm asks whether that is your answer, and after a "yes" exactly your words go there. After a "no", or something else, they are a message to the thread as always, and the question stays open. So is a question of yours, if who hears writes a question mark, at once.
   - No model decides about this, but the rules in `src/asked.rs`. "Yes", "no" and numbers are known in English and German, and a few in other languages.
   - Once you talk about something else, a choice in its own words still counts, after a "yes". An answer never allows a risky command.
+  - Of a [command for you](../docs/api.md#commands-for-the-person) the voice only says once that it waits for your click. Nothing that you say then runs or refuses it. The same goes for a request with the key.
 - **It gets ready early**, because a Swarm on another computer is some tenths of a second away for each way. While you speak, a connection for the message is opened, and
   once that is sent, `/v1/speak`. That costs nothing without a text. If no answer comes it is closed, after a minute too, and if it broke nobody hears of it: the first
   sentence opens another one. The loudspeaker begins with the first 0.08 seconds of sound.
@@ -907,6 +918,8 @@ environment for agents that work on Swarm has
 | `src/permit.rs` | Auto or Bypass, and the commands that wait for you |
 | `src/chrome.rs` | that a thread asks for your Chrome or uses it, ending that, and installing the plugin |
 | `src/questions.rs` | questions and "What next" above the box, and whether the box holds an answer or a message, in `box_goes` alone |
+| `src/given.rs` | the commands that an AI gives you to run, above the box: the block, and the click that runs one |
+| `src/terminal.rs` | which terminal program this PC has, and opening it with such a command. It knows no window |
 | `src/home` | the main screen: threads on the left, the open one in the middle, its agents on the right; automations, usage and settings |
 | `src/home/computers.rs` | the list of computers, adding and removing a server, and where a new thread goes |
 | `src/home/providers.rs` | the list of providers, and the field for a key |

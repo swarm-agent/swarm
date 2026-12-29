@@ -143,7 +143,7 @@ fn world(server: bool) -> World {
     // What is about a project of the server is there.
     w.automations.retain(|a| server == ["p0", "p4"].contains(&a.project.as_str()));
     let gb = 1024f64.powi(3);
-    let machine = |name: &str, cores, cpu, all: f64, used: f64| Machine { name: name.into(), cores, cpu: Some(cpu), memory: Some(all * gb), memory_used: Some(used * gb) };
+    let machine = |name: &str, cores, cpu, all: f64, used: f64| Machine { name: name.into(), system: "linux".into(), cores, cpu: Some(cpu), memory: Some(all * gb), memory_used: Some(used * gb) };
     w.machine = Some(if server { machine("garage", 32, 0.71, 64., 38.) } else { machine("desk", 12, 0.46, 16., 9.2) });
     let share = |n: i64| if server { n * 3 / 4 } else { n - n * 3 / 4 };
     let hour = |i: i64| {

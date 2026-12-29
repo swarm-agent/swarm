@@ -565,12 +565,15 @@ impl App {
         // A question with choices is no part of what it wrote.
         let (on, id) = (r.on.clone(), r.id.clone());
         let s = on.read(cx);
-        let open = s.world().for_person().find(|q| q.thread == id && !q.offer && !r.stuck).cloned();
+        let open = s.world().for_person().find(|q| q.thread == id && !q.offer && !r.stuck && (q.run.is_none() || q.waits_to_run() && !self.asked.is_said(&q.id))).cloned();
         if let Some(q) = open.filter(|q| !self.requests.question.as_ref().is_some_and(|(of, _)| of.q.id == q.id)) {
             self.asked.was_said(&q.id);
             let of = Asking { on: on.clone(), q, from: s.world().companion_name() };
             let line = of.line();
-            self.requests.question = Some((of, Instant::now()));
+            // Nothing that is said runs a command.
+            if of.q.run.is_none() {
+                self.requests.question = Some((of, Instant::now()));
+            }
             return self.request_says(&line, cx);
         }
         if let Some((_, at)) = &mut self.requests.question {

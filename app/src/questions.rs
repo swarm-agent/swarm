@@ -30,7 +30,7 @@ enum Aim {
 #[derive(Default)]
 pub struct Questions {
     /// The one that the person opened, by its key.
-    open: Option<String>,
+    pub open: Option<String>,
     /// Set by the first letter, so that a question that comes or goes meanwhile changes nothing, or by a click.
     aim: Option<Aim>,
     /// It was a click: then it also stays while the box is empty.
@@ -64,18 +64,19 @@ impl Question {
 }
 
 impl App {
-    /// Those that the person can answer now, those of the open conversation first. An offer is only there.
+    /// Those that the person can answer now, those of the open conversation first. An offer is only there. A command to run is no
+    /// question, and nothing in the box answers it: see given.rs.
     pub(crate) fn asked<'a>(&'a self, cx: &'a gpui::App) -> Vec<Asked<'a>> {
         let sending = self.swarm.read(cx).sending.is_some();
         let mut list = self.all.questions(cx);
         // What the person just wrote there takes an offer back.
-        list.retain(|(on, q)| !q.offer || self.is_from_here(on, q, cx) && !sending);
+        list.retain(|(on, q)| q.run.is_none() && (!q.offer || self.is_from_here(on, q, cx) && !sending));
         list.sort_by_key(|(on, q)| (!self.is_from_here(on, q, cx), q.offer));
         list
     }
 
     /// Who asks is who the person talks with in the open conversation.
-    fn is_from_here(&self, on: &Entity<Swarm>, q: &Question, cx: &gpui::App) -> bool {
+    pub fn is_from_here(&self, on: &Entity<Swarm>, q: &Question, cx: &gpui::App) -> bool {
         let open = &self.swarm.read(cx).open;
         *on == self.swarm && !open.is_empty() && (q.thread == *open || q.asker() == open)
     }
@@ -175,7 +176,7 @@ impl App {
         self.answer_question(on, id, 0, &words, cx);
     }
 
-    fn answer_question(&mut self, on: &Entity<Swarm>, id: &str, choice: usize, words: &str, cx: &mut Context<Self>) {
+    pub fn answer_question(&mut self, on: &Entity<Swarm>, id: &str, choice: usize, words: &str, cx: &mut Context<Self>) {
         let of = key(on, id);
         if self.questions.open.as_ref() == Some(&of) {
             self.questions.open = None;
@@ -218,7 +219,7 @@ impl App {
     }
 
     /// Who asks: the thread, with the agent if it is one. And the rest of that sentence, with the computer.
-    fn who_asks(&self, on: &Entity<Swarm>, q: &Question, cx: &Context<Self>) -> (String, String) {
+    pub fn who_asks(&self, on: &Entity<Swarm>, q: &Question, cx: &Context<Self>) -> (String, String) {
         let w = on.read(cx).world();
         let thread = w.session(&q.thread).map(|x| if x.is_companion() { w.companion_name() } else { x.name() }).unwrap_or_else(|| q.title.clone());
         let agent = q.way.first().filter(|h| h.who == "agent" && h.session != q.thread).map(|h| format!(", the agent “{}”,", h.title)).unwrap_or_default();
@@ -333,11 +334,6 @@ impl App {
                 row().ml(px(-8.)).child(link(&t, name("own"), "Answer in your own words").text_color(t.accent).on_click(cx.listener(move |a, _, window, cx| a.aim_box(Aim::Answer(to.clone()), window, cx))))
             }
         };
-        let wrong = on.read(cx).answers.get(&q.id).filter(|r| !r.wrong.is_empty()).map(|r| {
-            let (on, id) = (on.clone(), q.id.clone());
-            let again = link(&t, name("again"), "Send it again").text_color(t.accent).on_click(cx.listener(move |_, _, _, cx| on.update(cx, |s, cx| s.answer_again(&id, cx))));
-            row().items_start().gap(px(8.)).child(small(&t, format!("Your answer “{}” may not have arrived. {}", r.said, r.wrong)).text_color(t.err).flex_1().min_w_0()).child(again)
-        });
         panel(&t)
             // Not all there is: then its text is measured first as if it had no room, and the block gets as high as that.
             .w(width)
@@ -347,8 +343,19 @@ impl App {
             .child(head)
             .child(div().w_full().min_w_0().text_size(px(15.)).line_height(px(22.)).font_weight(FontWeight::BOLD).child(plain(&t, q.text.clone())))
             .child(div().flex().gap(px(8.)).when(width < px(SIDE), |d| d.flex_col()).children(q.choices.iter().take(2).enumerate().map(|(i, c)| choice(i, c))))
-            .children(wrong)
+            .children(self.not_arrived(on, q, cx))
             .child(foot)
+    }
+
+    /// The person's answer to it that Swarm did not confirm.
+    pub fn not_arrived(&self, on: &Entity<Swarm>, q: &Question, cx: &Context<Self>) -> Option<Div> {
+        let t = self.theme;
+        on.read(cx).answers.get(&q.id).filter(|r| !r.wrong.is_empty()).map(|r| {
+            let (on, id) = (on.clone(), q.id.clone());
+            let name = gpui::ElementId::Name(format!("again-{}", key(&on, &id)).into());
+            let again = link(&t, name, "Send it again").text_color(t.accent).on_click(cx.listener(move |_, _, _, cx| on.update(cx, |s, cx| s.answer_again(&id, cx))));
+            row().items_start().gap(px(8.)).child(small(&t, format!("Your answer “{}” may not have arrived. {}", r.said, r.wrong)).text_color(t.err).flex_1().min_w_0()).child(again)
+        })
     }
 
     /// What the person answered to a question that was over by then. Nothing of it is lost in silence.
