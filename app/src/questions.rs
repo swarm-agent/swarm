@@ -158,6 +158,13 @@ impl App {
         cx.notify();
     }
 
+    /// Where it was asked, with its choices.
+    pub fn open_question(&mut self, on: &Entity<Swarm>, q: &Question, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        self.open(on, if q.thread.is_empty() { q.asker() } else { &q.thread }, window, cx);
+        self.questions.open = Some(key(on, &q.id));
+        cx.notify();
+    }
+
     /// Own words.
     pub fn send_answer(&mut self, on: &Entity<Swarm>, id: &str, cx: &mut Context<Self>) {
         if !on.read(cx).is_up() || self.input.read(cx).text().trim().is_empty() {

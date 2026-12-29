@@ -19,6 +19,7 @@ mod parts;
 mod providers;
 mod settings;
 pub mod sides;
+mod summary;
 mod usage;
 mod voice;
 

@@ -201,9 +201,17 @@ impl App {
             let one = |label: &'static str, to: bool| self.choice((name, to as usize), label, left == to).on_click(cx.listener(move |a, _, _, cx| a.set_left(side, to, cx)));
             row().gap(px(6.)).child(small(&t, name).w(px(76.))).child(one("Left", true)).child(one("Right", false))
         };
+        let only = self.look().only;
+        let shows = |id: &'static str, label: &'static str, to: bool| self.choice(id, label, only == to).on_click(cx.listener(move |a, _, window, cx| if to != only { a.set_only(to, window, cx) }));
         col()
             .gap(px(16.))
             .child(div().flex().flex_wrap().gap(px(14.)).children(tiles))
-            .child(col().gap(px(8.)).child(place(Side::Threads, "Threads")).child(place(Side::Agents, "Agents")).child(small(&t, "You can also pull a panel by its head to the other side, and pull its edge to make it wider.")))
+            .child(
+                col()
+                    .gap(px(8.))
+                    .child(row().gap(px(6.)).child(small(&t, "Show").w(px(76.))).child(shows("all-threads", "All threads", false)).child(shows("only-companion", "Only the companion", true)))
+                    .child(small(&t, "With only the companion, a short summary of what needs you, what runs and what just finished is there in place of the threads. One click there brings them back.")),
+            )
+            .child(col().gap(px(8.)).child(place(Side::Threads, if only { "Summary" } else { "Threads" })).child(place(Side::Agents, "Agents")).child(small(&t, "You can also pull a panel by its head to the other side, and pull its edge to make it wider.")))
     }
 }

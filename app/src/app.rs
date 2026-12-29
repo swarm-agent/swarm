@@ -414,6 +414,9 @@ impl App {
     fn enter(&mut self, cx: &mut Context<Self>) {
         (self.keying, self.picking) = (None, None);
         self.settled(cx);
+        if self.look().only {
+            return self.go_to_companion(cx);
+        }
         self.swarm.update(cx, |s, cx| {
             if s.world().agents(|a| a.chat == s.open).is_empty() {
                 s.open("", cx);
@@ -459,6 +462,9 @@ impl App {
         self.swarm.update(cx, |s, cx| s.show_example(here, cx));
         for (name, world) in worlds {
             self.join(|_| Swarm::made_up(Place::server(name.into(), None), world), cx);
+        }
+        if self.look().only {
+            self.go_to_companion(cx);
         }
     }
 

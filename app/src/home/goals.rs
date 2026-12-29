@@ -190,6 +190,22 @@ impl App {
         )
     }
 
+    /// Shows this one above the conversation of the companion.
+    pub fn open_goal(&mut self, on: &Entity<Swarm>, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_companion(window, cx);
+        if !self.goals_of(cx).contains(&on)
+            && let Some(own) = on.read(cx).world().companion().map(|x| x.id.clone())
+        {
+            self.open(on, &own, window, cx);
+        }
+        self.goals.open = Some(key(on, id));
+        let above = self.swarm.read(cx).place.server.clone().unwrap_or_default();
+        self.known.change(|k| {
+            k.goals_folded.insert(above.clone(), false);
+        });
+        cx.notify();
+    }
+
     /// As the person left it. Before they said anything it is folded while nothing waits for them.
     fn goals_folded(&self, open: &[(&Entity<Swarm>, &Goal)], cx: &Context<Self>) -> bool {
         let on = self.swarm.read(cx).place.server.as_deref().unwrap_or("");

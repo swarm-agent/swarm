@@ -10,7 +10,7 @@ use gpui::{App, Entity};
 use crate::home::Thread;
 use crate::remote::Line;
 use crate::state::Swarm;
-use crate::swarm::{Automation, Counts, Question, Session, Usage};
+use crate::swarm::{Automation, Counts, Goal, Question, Session, Usage};
 use crate::world::{Hour, State, World};
 
 pub struct Computers {
@@ -20,6 +20,14 @@ pub struct Computers {
 
 /// Something, and where it is.
 pub type There<'a, T> = Vec<(&'a Entity<Swarm>, T)>;
+
+/// What waits for the person.
+pub enum Need<'a> {
+    Command(&'a Session),
+    Chrome(&'a Session),
+    Question(&'a Question),
+    Goal(&'a Goal),
+}
 
 impl Computers {
     pub fn new(here: Entity<Swarm>) -> Computers {
@@ -135,6 +143,24 @@ impl Computers {
         list
     }
 
+    /// All that waits for the person: commands, those that wait in Chrome, questions, and goals. A goal is there too if something in
+    /// one of its threads waits: only the person can tell whether that is the same.
+    pub fn needs<'a>(&'a self, cx: &'a App) -> There<'a, Need<'a>> {
+        let mut list: Vec<_> = self.asking(cx).into_iter().map(|(on, x)| (on, Need::Command(x))).collect();
+        list.extend(self.once(self.live(cx)).flat_map(|(on, w)| w.sessions.iter().filter(|x| x.waits_in_chrome() && x.asks.is_none()).map(move |x| (on, Need::Chrome(x)))));
+        list.extend(self.questions(cx).into_iter().filter(|(_, q)| !q.offer).map(|(on, q)| (on, Need::Question(q))));
+        // A goal waits as well while its computer does not answer.
+        list.extend(self.once(self.worlds(cx)).flat_map(|(on, w)| w.goals.iter().flatten().filter(|g| g.is_open() && !g.waits.is_empty()).map(move |g| (on, Need::Goal(g)))));
+        list
+    }
+
+    /// Threads, and agents without one, that ended since then, the last one first.
+    pub fn ended_since<'a>(&'a self, at: i64, cx: &'a App) -> There<'a, &'a Session> {
+        let mut list: Vec<_> = self.once(self.live(cx)).flat_map(|(on, w)| w.ended_since(at).into_iter().filter(|x| !on.read(cx).is_archived(&x.id)).map(move |x| (on, x))).collect();
+        list.sort_by_key(|(_, x)| -x.since);
+        list
+    }
+
     /// Those whose Swarm is too old for questions.
     pub fn without_questions<'a>(&'a self, cx: &'a App) -> Vec<&'a Entity<Swarm>> {
         self.live(cx).filter(|(on, w)| on.read(cx).loaded && w.questions.is_none()).map(|(on, _)| on).collect()
@@ -159,10 +185,7 @@ impl Computers {
 
     /// Agents that were started without a chat, such as with "swarm do", or by the companion itself, and work.
     pub fn alone<'a>(&'a self, cx: &'a App) -> There<'a, &'a Session> {
-        self.live(cx).flat_map(|(on, w)| {
-            let own = w.companion().map(|c| c.id.as_str());
-            w.sessions.iter().filter(move |s| s.kind != "chat" && !s.is_companion() && (s.chat.is_empty() || own == Some(&s.chat)) && s.runs()).map(move |x| (on, x))
-        }).collect()
+        self.live(cx).flat_map(|(on, w)| w.alone().filter(|s| s.runs()).map(move |x| (on, x))).collect()
     }
 
     /// Those that run next come first.

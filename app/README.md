@@ -40,6 +40,17 @@ For a goal he waves for 5 minutes, and not while the companion works or answers 
 
 **What runs** stands below it: how many work, with **Stop all**, what waits for you, which computer does not answer, and paused automations. A click opens **Running now**, with each thread, what was done today, what it cost, and what comes next if nothing runs.
 
+**Only the companion** is a choice in the settings, under "Look": **Show**, **All threads** or **Only the companion**. The left side is slim then and has a summary in place of the threads, over all computers, which no model writes:
+
+- the companion with its name, which a click opens. Its conversation is in the middle when you turn this on and each time the app starts;
+- how many work, with **Stop all**, each computer that does not answer, and paused automations with **Go on**;
+- what needs you, with how many there are above it, which stays in sight while the list scrolls: each command, each thread that waits for you in Chrome, each question, each open goal that waits for you, and each automation that needs you. All of them are in the list.
+  A goal is there also if something in one of its threads waits, so there can be more lines than the companion counts, and also while its computer does not answer;
+- what runs, at most eight threads, and what ended in the last 12 hours, at most five. Below each it says how many more there are;
+- **Show threads**, which brings the threads back, **Files** and **Settings**.
+
+A click on a line opens what it is about, and all of a line is under the mouse. The summary has a width of its own, and folds and moves like the threads. Folded away, only the companion is left of it. The archive, the usage and the page of the automations have no line of their own there; **Show threads** has them.
+
 The companion also begins by itself when one of its threads ends or needs something. If there is nothing to report, you see only that it worked. Otherwise what it says stands in its conversation,
 and its picture has a dot until you have seen it. In voice mode with it, that is read aloud once nobody has spoken for 1.5 seconds and nothing is being thought about. After a stop it begins nothing by itself until you
 write to it. If that or something else holds it back, the reason stands above its box. A risky command that waits in one of its threads can be allowed or refused from its conversation too.
@@ -844,6 +855,7 @@ environment for agents that work on Swarm has
 | `src/home/models.rs` | choosing a model and its effort, with a search: in the settings, and from the box to write in |
 | `src/home/character.rs` | the page where you choose what the companion looks like |
 | `src/home/list.rs` | the list of threads: automations, pinned ones, the others, hiding the old ones, and the archive |
+| `src/home/summary.rs` | with only the companion: the summary in place of the threads |
 | `src/home/goals.rs` | the goals of all computers above the conversation of the companion, and the form for one |
 | `src/learned.rs`, `src/home/learned.rs` | what the companion learned by itself, the picture and the diary: getting and changing it, and its part of the settings |
 | `src/home/voice.rs` | who hears and who speaks, in the settings |

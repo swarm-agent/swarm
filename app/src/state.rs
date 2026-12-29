@@ -58,6 +58,9 @@ pub struct Look {
     pub agents: Panel,
     /// How wide that one is while it shows a file. 0 is the usual width.
     pub file: f32,
+    /// Only the companion: in place of the threads there is a summary, which has a width of its own. 0 is the usual one.
+    pub only: bool,
+    pub slim: f32,
     /// The first start was skipped, so it does not come back.
     pub skipped: bool,
 }

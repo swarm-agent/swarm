@@ -193,7 +193,7 @@ impl App {
         cx.background_executor().spawn(async move { drop(way) }).detach();
         if self.swarm == *on {
             let next = self.all.best(self.known.threads.as_deref(), cx).clone();
-            self.go_to(&next, "", cx);
+            if self.look().only { self.go_to_companion(cx) } else { self.go_to(&next, "", cx) }
         }
         cx.notify();
     }

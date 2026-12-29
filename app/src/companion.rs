@@ -358,6 +358,16 @@ impl App {
         self.companion.awaited = true;
     }
 
+    /// The same without a click: on the page of the threads there is its conversation from now on.
+    pub fn go_to_companion(&mut self, cx: &mut Context<Self>) {
+        if let Some((on, id)) = self.companion(cx) {
+            return self.go_to(&on, &id, cx);
+        }
+        let on = self.companion_on(cx).clone();
+        self.go_to(&on, "", cx);
+        self.companion.awaited = true;
+    }
+
     /// From any program: its conversation, in voice mode if somebody hears and speaks. What is half written stays with
     /// its thread.
     pub fn call_companion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -428,6 +438,14 @@ impl App {
             // A hand that is not quite still would pull the panel by its head instead.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|a, _, window, cx| a.open_companion(window, cx)))
+    }
+
+    /// With only the companion: its picture with its name beside it. A click on either opens its conversation.
+    pub fn companion_row(&self, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let name = self.companion_on(cx).read(cx).world().companion_name();
+        let name = row().id("companion-beside").flex_1().min_w_0().h(px(36.)).px(px(8.)).rounded(t.round(9.)).cursor_pointer().hover(move |s| s.bg(t.hover)).child(cut(14.5, name).font_weight(FontWeight::BOLD));
+        row().px(px(4.)).gap(px(4.)).child(self.companion_icon(cx)).child(name.on_click(cx.listener(|a, _, window, cx| a.open_companion(window, cx))))
     }
 
     /// Its name above its conversation. A double click makes it a field.

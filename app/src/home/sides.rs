@@ -28,6 +28,8 @@ pub struct Panel {
 }
 
 const STRIP: f32 = 46.;
+/// The summary, which is there in place of the threads with only the companion.
+const SLIM: f32 = 220.;
 const LEAST: f32 = 200.;
 const MOST: f32 = 520.;
 /// A file is shown at least so wide, if the window has room, usually so, and the threads give way if it had less than the last.
@@ -77,9 +79,14 @@ impl App {
     fn panel_of(&self, side: Side) -> (Panel, bool) {
         let look = self.look();
         match side {
+            Side::Threads if look.only => (Panel { wide: if look.slim > 0. { look.slim } else { SLIM }, ..look.threads }, !look.no_left && !self.reader.tight),
             Side::Threads => (look.threads, !look.no_left && !self.reader.tight),
             Side::Agents => (look.agents, self.reader.shown || !look.no_right && !self.reader.folded),
         }
+    }
+
+    fn called(&self, side: Side) -> &'static str {
+        if side == Side::Threads && self.look().only { "Summary" } else { side.name() }
     }
 
     pub fn is_open(&self, side: Side) -> bool {
@@ -89,7 +96,8 @@ impl App {
     /// The threads and a file have no room beside the middle.
     pub(super) fn lacks_room(&self) -> bool {
         let look = self.look();
-        let wide = if look.threads.wide > 0. { look.threads.wide.clamp(LEAST, MOST) } else { Side::Threads.usual() };
+        let wide = self.panel_of(Side::Threads).0.wide;
+        let wide = if wide > 0. { wide.clamp(LEAST, MOST) } else { Side::Threads.usual() };
         !look.no_left && self.reader.window - wide - MIDDLE < FILE[2]
     }
 
@@ -160,7 +168,11 @@ impl App {
             .on_drop(cx.listener(|a, e: &Edge, _, cx| {
                 if let Some((side, wide)) = a.pull.wide.take().filter(|(s, _)| *s == e.0) {
                     let file = side == Side::Agents && a.reader.shown;
-                    a.set_look(|l| if file { l.file = wide } else { l.panel(side).wide = wide }, cx);
+                    a.set_look(|l| match side {
+                        _ if file => l.file = wide,
+                        Side::Threads if l.only => l.slim = wide,
+                        _ => l.panel(side).wide = wide,
+                    }, cx);
                 }
             }))
             .on_drop(cx.listener(|a, e: &Head, _, cx| {
@@ -186,6 +198,7 @@ impl App {
         let (left, open) = (self.is_left(side), self.panel_of(side).1);
         let inside = match (side, open) {
             (_, false) => self.strip(side, cx),
+            (Side::Threads, _) if self.look().only => self.summary(cx),
             (Side::Threads, _) => self.threads(cx),
             (Side::Agents, _) => match self.swarm.read(cx).beside().filter(|_| self.reader.shown) {
                 Some(b) => self.file_beside(b, cx),
@@ -207,6 +220,7 @@ impl App {
         let on = self.all.working(cx);
         let d = col().size_full().items_center().py(px(11.)).gap(px(8.)).child(self.fold(side, cx));
         match side {
+            Side::Threads if self.look().only => d.child(self.companion_icon(cx)),
             Side::Threads => d.child(self.companion_icon(cx)).child(
                 row()
                     .id("strip-new")
@@ -229,7 +243,7 @@ impl App {
     /// panel to the other side.
     pub fn side_head(&self, side: Side, what: impl IntoElement, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
-        let left = self.is_left(side);
+        let (left, called) = (self.is_left(side), self.called(side));
         let what = div().flex_1().min_w_0().child(what);
         row()
             .id(("head", side as usize))
@@ -241,9 +255,8 @@ impl App {
             .gap(px(6.))
             .cursor(CursorStyle::OpenHand)
             .map(|d| if left { d.child(what).child(self.fold(side, cx)) } else { d.child(self.fold(side, cx)).child(what) })
-            .on_drag(Head(side), move |h, _, _, cx| {
-                let name = h.0.name();
-                cx.new(|_| Name(t, name))
+            .on_drag(Head(side), move |_, _, _, cx| {
+                cx.new(|_| Name(t, called))
             })
     }
 
@@ -259,7 +272,7 @@ impl App {
             (false, Side::Threads) => "Ctrl B",
             (false, Side::Agents) => "Ctrl Alt B",
         };
-        let tip = format!("{} the {}", if open { "Hide" } else { "Show" }, side.name().to_lowercase());
+        let tip = format!("{} the {}", if open { "Hide" } else { "Show" }, self.called(side).to_lowercase());
         row()
             .id(("fold", side as usize))
             .flex_none()

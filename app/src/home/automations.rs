@@ -137,8 +137,12 @@ impl Automation {
     }
 
     /// The person should look at it.
-    fn calls(&self) -> bool {
+    pub fn calls(&self) -> bool {
         matches!(self.state.as_str(), "failed" | "question") || self.paused && !self.why.is_empty()
+    }
+
+    pub fn sign_of(&self, t: &Theme) -> Div {
+        sign(t, self.sign())
     }
 
     fn sign(&self) -> State {
