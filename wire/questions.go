@@ -10,13 +10,16 @@ type Question struct {
 	Text   string `json:"text"`   // one short sentence
 	// Choices are the two answers that the one who asked thought of, the one that it recommends first. Own words are always possible too.
 	Choices []string `json:"choices"`
-	Waits   bool     `json:"waits,omitempty"` // the one who asked cannot go on without the answer
-	Offer   bool     `json:"offer,omitempty"` // what to do next: nobody waits, and it goes when the person writes something else there
-	With    string   `json:"with,omitempty"`  // who has it now: the last one of Way. Empty once it is not open any more
-	Way     []Hand   `json:"way"`             // who asked, and then everybody who got it, one after the other
-	Run     *Run     `json:"run,omitempty"`   // it is no question, but a command that only the person can run, and Text says why
-	Status  string   `json:"status"`          // QuestionOpen, QuestionAnswered or QuestionWithdrawn
-	Why     string   `json:"why,omitempty"`   // it was withdrawn, for the person
+	// Files are what somebody has to look at to answer: paths in the folder for files of the computer that it was asked on, with slashes.
+	// Each was there then, and can be gone since.
+	Files  []string `json:"files,omitempty"`
+	Waits  bool     `json:"waits,omitempty"` // the one who asked cannot go on without the answer
+	Offer  bool     `json:"offer,omitempty"` // what to do next: nobody waits, and it goes when the person writes something else there
+	With   string   `json:"with,omitempty"`  // who has it now: the last one of Way. Empty once it is not open any more
+	Way    []Hand   `json:"way"`             // who asked, and then everybody who got it, one after the other
+	Run    *Run     `json:"run,omitempty"`   // it is no question, but a command that only the person can run, and Text says why
+	Status string   `json:"status"`          // QuestionOpen, QuestionAnswered or QuestionWithdrawn
+	Why    string   `json:"why,omitempty"`   // it was withdrawn, for the person
 
 	Answer  *QuestionAnswer `json:"answer,omitempty"`
 	Created int64           `json:"created"`
@@ -66,7 +69,8 @@ type NewQuestion struct {
 	Key     string   `json:"key,omitempty"`
 	From    string   `json:"from"` // the session that asks
 	Text    string   `json:"text"`
-	Choices []string `json:"choices"` // two
+	Choices []string `json:"choices"`         // two
+	Files   []string `json:"files,omitempty"` // as in Question, or full paths below that folder. An older Swarm refuses them
 	Waits   bool     `json:"waits,omitempty"`
 	Offer   bool     `json:"offer,omitempty"`
 	Command string   `json:"command,omitempty"` // for the person to run in a terminal; then Text says why, and there are no choices

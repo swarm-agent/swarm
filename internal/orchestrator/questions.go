@@ -20,7 +20,7 @@ const sayNotSaid = "nobody said these words to you, so this is not an answer tha
 var questionTools = []tools.Tool[*bench]{
 	tools.New("ask", "Ask for a decision about the work that nobody has answered yet. It goes to who has to answer, and the answer comes to you by itself. They see the question and both choices, so do not repeat them in your text.", tools.AskSchema,
 		func(ctx context.Context, b *bench, in tools.AskInput) (string, error) {
-			q, err := b.core.Ask(ctx, wire.NewQuestion{From: b.chat.ID, Text: in.Question, Choices: in.Choices, Waits: in.Waits})
+			q, err := b.core.Ask(ctx, wire.NewQuestion{From: b.chat.ID, Text: in.Question, Choices: in.Choices, Files: in.Files, Waits: in.Waits})
 			if err != nil {
 				return "", err
 			}

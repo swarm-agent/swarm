@@ -11,12 +11,14 @@ import (
 type AskInput struct {
 	Question string
 	Choices  []string
+	Files    []string
 	Waits    bool
 }
 
 const AskSchema = `{"type":"object","properties":{
 		"question":{"type":"string","description":"one short sentence that somebody understands who does not see your work"},
 		"choices":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":2,"description":"two answers of a few words, the one you recommend first. Own words are always possible too, so do not offer that"},
+		"files":{"type":"array","items":{"type":"string"},"maxItems":5,"description":"what the question is about, if it can be looked at, such as the page or the pictures to choose between: files in the folder for files, by their path in it or their full path. Whatever the person has to look at to decide belongs here, never only its path in the question. A file from elsewhere has to be copied there first"},
 		"waits":{"type":"boolean","description":"true if you can do nothing more without the answer"}},
 	"required":["question","choices"],"additionalProperties":false}`
 
@@ -27,7 +29,7 @@ const TakeBackAbout = "Take back a question of yours that nobody has to answer a
 
 var ask = New("ask", "Ask for a decision that is not yours and that neither the task nor the code answers. It goes to who gave you the task, and to the person if they have not said it yet. The answer comes to you by itself.", AskSchema,
 	func(ctx context.Context, at Place, in AskInput) (string, error) {
-		id, err := at.Ask(ctx, in.Question, in.Choices, in.Waits)
+		id, err := at.Ask(ctx, in)
 		if err != nil {
 			return "", err
 		}

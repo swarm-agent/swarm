@@ -588,6 +588,10 @@ A question is data of its own: who asks, one short sentence, and two choices tha
 - **`way`** has who asked, and then everybody who got it, with the one who has it now last. `who` is `agent`, `orchestrator`, `companion` or `person`; the person has no `session`. So `way[0]` asks, and with a `companion` between
   that one and the person, the companion passed it on: show it in its conversation too.
 - **`choices`** are always two, and the first is what the one who asks recommends. `waits` says that they cannot go on without the answer. Nothing else waits for it.
+- **`files`** is what somebody has to look at to answer, such as the pages to choose between: up to five paths in the [folder for files](#files), such as `["site/logo-ideas.html"]`. It is missing if there are none. **Show them at the question**,
+  also where the companion passed it on. They are on the computer that has the question, so ask that one: `GET /v1/files?path=site/logo-ideas.html`, with one `path` for each.
+  Each file was there when it was asked. One that was just written can be missing in that list for a moment, and then comes as an event `file`. One that was deleted or moved since is not in the list: say so with its path.
+  The question keeps only the path, so what you get is the file as it is now.
 - **`offer`** marks "what next": two next steps after something is done. Show the same block, but not as something that waits: it is not in `waits` of the counts and there is no notification.
   It becomes `withdrawn` by itself when somebody writes in that chat, or with a newer offer. There is at most one for each chat, and it goes to the person at once.
 - The list has all open ones, the oldest first, and then up to `limit` that ended, the last one first. Each change is an event `question` with all of it. Follow from the `seq`. Nothing removes a question.
@@ -616,13 +620,13 @@ What the one who asks and the ones in between do has requests too, but an app do
 
 | Request | What it does |
 | --- | --- |
-| `POST /v1/questions` `{key, from, text, choices, waits, offer, command}` | the session `from` asks. With `command`, `text` says why, and there are no choices. `text` has at most 300 bytes and each choice 120. A session can have three open questions |
+| `POST /v1/questions` `{key, from, text, choices, files, waits, offer, command}` | the session `from` asks. With `command`, `text` says why, and there are no choices. `text` has at most 300 bytes and each choice 120. `files` are paths in the folder for files, or full ones below it, and may be left out. If one is not there or lies elsewhere, nothing is asked, and `error` says which. A session can have three open questions |
 | `POST /v1/questions/{id}/pass` `{from}` | the session `from`, which has it now, passes it on |
 | `POST /v1/questions/{id}/withdraw` `{from, why}` | the session `from`, which asked, takes it back |
 
 There is no request for an answer of an Orchestrator or the companion: each answer that comes over the API is the person's.
 
-**An older Swarm** answers `GET /v1/questions` with 404. Then say that this computer needs a newer Swarm before its questions can be shown. Commands of agents can neither read, ask nor answer questions with these requests.
+**An older Swarm** answers `GET /v1/questions` with 404. Then say that this computer needs a newer Swarm before its questions can be shown. One that does not know `files` never has them in a question, and refuses to be asked with them. Commands of agents can neither read, ask nor answer questions with these requests.
 
 ### Commands for the person
 

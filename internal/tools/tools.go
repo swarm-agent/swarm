@@ -30,7 +30,7 @@ type Place interface {
 	// With stop it ends it, or all of them.
 	Wait(ctx context.Context, n int, stop bool) (string, error)
 	// Ask asks a question for the agent and gives its ID. TakeBack takes one of its own back, or without an ID the only one.
-	Ask(ctx context.Context, question string, choices []string, waits bool) (string, error)
+	Ask(ctx context.Context, in AskInput) (string, error)
 	TakeBack(ctx context.Context, question string) error
 	// Give gives the person a command to run themselves, and gives its ID, with which TakeBack takes it back.
 	Give(ctx context.Context, command, why string, waits bool) (string, error)

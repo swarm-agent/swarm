@@ -88,8 +88,8 @@ func (b *bench) Unfinished() bool {
 // NotDone is what the tool of that name says.
 func (b *bench) NotDone() { b.unfinished = true }
 
-func (b *bench) Ask(ctx context.Context, question string, choices []string, waits bool) (string, error) {
-	q, err := b.job.Ask(ctx, wire.NewQuestion{Text: question, Choices: choices, Waits: waits})
+func (b *bench) Ask(ctx context.Context, in tools.AskInput) (string, error) {
+	q, err := b.job.Ask(ctx, wire.NewQuestion{Text: in.Question, Choices: in.Choices, Files: in.Files, Waits: in.Waits})
 	return q.ID, err
 }
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -25,10 +26,11 @@ import (
 //   - An offer is what to do next. It goes to the person at once, waits for nobody, and is over when somebody writes there.
 
 const (
-	mostAsk    = 300 // bytes
-	mostChoice = 120
-	mostReply  = 10_000
-	mostOpen   = 3 // questions of one session
+	mostAsk      = 300 // bytes
+	mostChoice   = 120
+	mostReply    = 10_000
+	mostOpen     = 3 // questions of one session
+	mostAttached = 5 // files of one question
 
 	// mostHeld is how long the companion can have a question that it is not at: it works on something long, or is on a
 	// computer that is off. Then the person gets it.
@@ -202,6 +204,7 @@ func (c *Core) Ask(ctx context.Context, in wire.NewQuestion) (out wire.Question,
 	if err := noSecret(in.Text, choices[0], choices[1]); err != nil {
 		return out, err
 	}
+	shown, wrong := c.shown(in.Files)
 	err = c.write(ctx, nil, func(t *Tx) error {
 		if in.Key != "" {
 			if old, err := questionRows(t.conn, "key=?", in.Key); err != nil || len(old) > 0 {
@@ -210,6 +213,9 @@ func (c *Core) Ask(ctx context.Context, in wire.NewQuestion) (out wire.Question,
 				}
 				return err
 			}
+		}
+		if wrong != nil {
+			return wrong
 		}
 		s, err := scanSession(t.row(sessionCols+" where id=?", in.From))
 		if err == ErrNotFound {
@@ -244,7 +250,7 @@ func (c *Core) Ask(ctx context.Context, in wire.NewQuestion) (out wire.Question,
 				return err
 			}
 			for _, q := range open { // it did not hear that it had asked, as Swarm ended just then
-				if q.Text == in.Text && (q.Run == nil && in.Command == "" || q.Run != nil && q.Run.Command == in.Command) {
+				if q.Text == in.Text && slices.Equal(q.Files, shown) && (q.Run == nil && in.Command == "" || q.Run != nil && q.Run.Command == in.Command) {
 					out = q.Question
 					return nil
 				}
@@ -266,7 +272,7 @@ func (c *Core) Ask(ctx context.Context, in wire.NewQuestion) (out wire.Question,
 				return err
 			}
 		}
-		q := questionRow{Question: wire.Question{ID: newID("q"), Thread: thread.ID, Title: thread.Title, Place: c.place, Text: in.Text, Choices: choices, Waits: in.Waits, Offer: in.Offer,
+		q := questionRow{Question: wire.Question{ID: newID("q"), Thread: thread.ID, Title: thread.Title, Place: c.place, Text: in.Text, Choices: choices, Files: shown, Waits: in.Waits, Offer: in.Offer,
 			Way: []wire.Hand{{Who: who, Session: s.ID, Title: s.Title, At: t.now}}, Status: wire.QuestionOpen, Created: t.now}, key: in.Key}
 		if in.Command != "" {
 			q.Run = &wire.Run{Command: in.Command, State: wire.RunWaits}
@@ -278,6 +284,34 @@ func (c *Core) Ask(ctx context.Context, in wire.NewQuestion) (out wire.Question,
 		return nil
 	})
 	return out, err
+}
+
+// shown gives the paths in the folder for files of what a question is about. It looks at the disk, as Swarm can have yet to notice a
+// file that was just written.
+func (c *Core) shown(paths []string) (list []string, err error) {
+	if len(paths) > mostAttached {
+		return nil, refuse("a question has at most %d files. Give those that matter most, or one page that shows all", mostAttached)
+	}
+	s := c.Shelf("")
+	for _, given := range paths {
+		p := strings.TrimPrefix(strings.TrimSpace(given), "$SWARM_FILES/")
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(s.Dir(), p)
+		}
+		if !s.Has(p) {
+			return nil, refuse("nothing was asked, because %s is not in the folder for files, %s. Copy it there first, and then ask with the path of the copy", p, s.Dir())
+		}
+		if p, err = s.in(p); err != nil {
+			return nil, err
+		}
+		if _, err := c.shelf.Look(p); err != nil {
+			return nil, refuse("nothing was asked, because there is no file %q in the folder for files, %s. Look for its right path, or put it there first, and then ask again", p, s.Dir())
+		}
+		if !slices.Contains(list, p) {
+			list = append(list, p)
+		}
+	}
+	return list, noSecret(list...)
 }
 
 // give hands a question to the next one, who hears of it in the same change.
@@ -321,8 +355,12 @@ func (q *questionRow) asks() string {
 	if from.Who == wire.ByOrchestrator {
 		who = "The thread"
 	}
-	return fmt.Sprintf("%s %s, %q, asks something. %s\nThe question %s: %q\n1. %q (it recommends this)\n2. %q",
+	text := fmt.Sprintf("%s %s, %q, asks something. %s\nThe question %s: %q\n1. %q (it recommends this)\n2. %q",
 		who, from.Session, from.Title, how, q.ID, q.Text, q.Choices[0], q.Choices[1])
+	if len(q.Files) > 0 {
+		text += fmt.Sprintf("\nIt is about these files, in the folder for files on the computer %s: %q. They stay with the question when you pass it on.", q.Place, q.Files)
+	}
+	return text
 }
 
 // PassOn gives a question to the next one. from is the session that has it.
