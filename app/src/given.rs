@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use futures::channel::oneshot;
 use gpui::prelude::*;
-use gpui::{Context, Div, ElementId, Entity, FontWeight, HighlightStyle, Pixels, ScrollHandle, div, px};
+use gpui::{Context, Div, ElementId, Entity, FontWeight, HighlightStyle, Pixels, ScrollHandle, Stateful, div, px};
 
 use crate::app::App;
 use crate::block::{Copy, frame};
@@ -31,6 +31,9 @@ const BEGINS: [Duration; 2] = [Duration::from_secs(6), Duration::from_secs(20)];
 
 /// A block that is in sight for less time takes no click to run: it was meant for what was there before.
 const SEEN: Duration = Duration::from_millis(800);
+
+/// With less room than this for the computer beside the buttons, it stands above them.
+const PLACE: f32 = 190.;
 
 /// What came of a click.
 enum Try {
@@ -73,6 +76,13 @@ impl Run {
             _ => (format!("Swarm lost the terminal. {unknown} The AI was told."), false),
         }
     }
+}
+
+/// The name of a computer in so much room. If it is too long, its middle goes: names of servers often differ only at an end.
+fn shortened(name: &str, room: Pixels, wide: impl Fn(&str) -> Pixels) -> String {
+    let all: Vec<char> = name.chars().collect();
+    let part = |n: usize| all[..n.div_ceil(2)].iter().chain(&['…']).chain(&all[all.len() - n / 2..]).collect::<String>();
+    if wide(name) <= room { name.into() } else { (2..all.len()).rev().map(part).find(|s| wide(s) <= room).unwrap_or_else(|| part(all.len().min(2))) }
 }
 
 /// The command as it is shown, and where in it something stands for what nobody could see.
@@ -187,11 +197,18 @@ impl App {
         };
         const HEARS: &str = "type this line in a terminal. Then the AI hears how it went, which it does not if you run a copy of the command:";
         let state = match r.state.as_str() {
-            "running" if !s.is_up() => say(format!("{} does not answer now, so nobody here knows how it goes.", capital(&there))),
-            "running" => row().gap(px(8.)).child(busy(&t, name("busy"))).child(say(format!("Runs in a terminal since {}. If it asks for something, answer it there. To end it, close that terminal.", since(r.started)))),
+            "running" => {
+                let (before, after) = match s.is_up() {
+                    true => ("Runs on ", format!(" in a terminal since {}. If it asks for something, answer it there. To end it, close that terminal.", since(r.started))),
+                    false => ("Began on ", ", which does not answer now, so nobody here knows how it goes.".into()),
+                };
+                let bold = HighlightStyle { color: Some(t.text), font_weight: Some(FontWeight::BOLD), ..Default::default() };
+                let text = words(format!("{before}{there}{after}")).marks(vec![(before.len()..before.len() + there.len(), bold)]);
+                row().gap(px(8.)).when(s.is_up(), |d| d.child(busy(&t, name("busy")))).child(div().flex_1().min_w_0().text_size(px(13.)).line_height(px(19.)).text_color(t.faint).child(text))
+            }
             "waits" => match tried {
-                _ if !s.is_up() => say(format!("{} does not answer now. This can run once it does.", capital(&there))).text_color(t.err),
-                _ if elsewhere => say(format!("Swarm can run this for you only on Linux, and {there} has another system. You can run a copy, but the AI does not hear of that: tell it how it went.")),
+                _ if !s.is_up() => say("That computer does not answer now. This can run once it does.".into()).text_color(t.err),
+                _ if elsewhere => say("Swarm can run this for you only on Linux, and that computer has another system. You can run a copy, but the AI does not hear of that: tell it how it went.".into()),
                 _ if !may => by_hand(format!("The app opens a terminal only on Linux. To run it, {HEARS}")),
                 Some(Try::Opens) => say("Opening a terminal …".into()),
                 Some(Try::Opened(with, false)) => say(format!("A terminal was opened with {with}. The command begins there.")),
@@ -208,30 +225,53 @@ impl App {
                 say(how).text_color(if good { t.ok } else { t.err })
             }
         };
-        let foot = match r.state.as_str() {
+        let mut foot: Vec<(&str, Stateful<Div>)> = vec![];
+        match r.state.as_str() {
             "waits" => {
-                let (to, id) = (on.clone(), q.id.clone());
-                let label = if matches!(tried, Some(Try::Wrong(_) | Try::Opened(_, true))) { "Try again" } else { "Run in a terminal" };
-                let run = button(&t, name("run"), label, true, may && !opens).h(px(34.)).when(may && !opens, |d| d.on_click(cx.listener(move |a, _, _, cx| a.run_given(&to, &id, cx))));
-                let (to, id) = (on.clone(), q.id.clone());
-                let no = button(&t, name("no"), "Don't run it", false, s.is_up()).h(px(34.)).when(s.is_up(), |d| d.on_click(cx.listener(move |a, _, _, cx| a.answer_question(&to, &id, 2, "", cx))));
-                Some(row().gap(px(8.)).when(!elsewhere, |d| d.child(run)).child(no))
+                if !elsewhere {
+                    let (to, id) = (on.clone(), q.id.clone());
+                    let label = if matches!(tried, Some(Try::Wrong(_) | Try::Opened(_, true))) { "Try again" } else { "Run in a terminal" };
+                    foot.push((label, button(&t, name("run"), label, true, may && !opens).when(may && !opens, |d| d.on_click(cx.listener(move |a, _, _, cx| a.run_given(&to, &id, cx))))));
+                }
+                let (to, id, label) = (on.clone(), q.id.clone(), "Don't run it");
+                foot.push((label, button(&t, name("no"), label, false, s.is_up()).when(s.is_up(), |d| d.on_click(cx.listener(move |a, _, _, cx| a.answer_question(&to, &id, 2, "", cx))))));
             }
-            "running" => None,
+            // There the line above says where.
+            "running" => {}
             _ => {
                 let away = of.clone();
-                Some(row().child(button(&t, name("away"), "OK", false, true).h(px(34.)).on_click(cx.listener(move |a, _, _, cx| {
+                foot.push(("OK", button(&t, name("away"), "OK", false, true).on_click(cx.listener(move |a, _, _, cx| {
                     a.given.away.insert(away.clone());
                     a.questions.open = None;
                     cx.notify();
-                }))))
+                }))));
             }
-        };
+        }
+        let foot = (!foot.is_empty()).then(|| {
+            // Beside what is clicked, for all above it can be scrolled out of sight.
+            let what = if r.is_over() { "Ran on" } else if elsewhere { "For" } else { "Runs on" };
+            let (all, gap) = (width - px(26.), px(8.));
+            let taken = foot.iter().fold(px(0.), |sum, (label, _)| sum + wide_bold(&t, 14.5, label, cx) + px(38.) + gap);
+            let bold = |text: &str| wide_bold(&t, 13., text, cx);
+            let before = wide(&t, 13., what, cx) + px(4.);
+            let beside = all - taken >= px(PLACE).min(before + bold(&there));
+            let short = shortened(&there, if beside { all - taken } else { all } - before, bold);
+            let full = s.place.server.clone().filter(|full| *full != short);
+            let place = row()
+                .id(name("place"))
+                .flex_none()
+                .gap(px(4.))
+                .whitespace_nowrap()
+                .child(small(&t, what))
+                .child(small(&t, short).text_color(t.text).font_weight(FontWeight::BOLD))
+                .when_some(full, |d, full| d.tooltip(self.tip(&full)));
+            let buttons = row().flex_wrap().gap(gap).children(foot.into_iter().map(|(_, b)| b.h(px(34.)).when(!beside, |d| d.px(px(12.)))));
+            if beside { buttons.child(place) } else { col().items_start().gap(px(6.)).child(place).child(buttons) }
+        });
         let lines = match r.command.trim_end().lines().count() {
             0..=10 => String::new(),
             n => format!(", {n} lines"),
         };
-        let runs = if r.is_over() { "ran" } else { "runs" };
         let inside = col()
             .w(width - px(26.))
             .gap(px(10.))
@@ -241,7 +281,7 @@ impl App {
             .child(state)
             .children(self.not_arrived(on, q, cx))
             .children(foot);
-        frame(&t, format!("Command from {}, {runs} on {there}{lines}", self.who_asks(on, q, cx).0), buttons, inside).w(width)
+        frame(&t, format!("Command from {}{lines}", self.who_asks(on, q, cx).0.trim_end_matches(',')), buttons, inside).w(width)
     }
 
     /// The person clicked: their terminal opens, and this begins there.
@@ -282,9 +322,4 @@ impl App {
         })
         .detach();
     }
-}
-
-/// The name of a computer at the start of a sentence.
-fn capital(there: &str) -> String {
-    if there == "this PC" { "This PC".into() } else { there.into() }
 }
