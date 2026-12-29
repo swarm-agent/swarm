@@ -194,6 +194,7 @@ impl App {
         if self.swarm == *on {
             let next = self.all.best(self.known.threads.as_deref(), cx).clone();
             self.go_to(&next, "", cx);
+            self.moved_itself(format!("{} is not in the list any more, and this is a new thread on {}.", on.read(cx).place.short(), self.all.there(&next, cx)), cx);
         }
         cx.notify();
     }

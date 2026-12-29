@@ -178,6 +178,17 @@ func got(c *client.Client, id, role string) (text string) {
 	return
 }
 
+// wrote is how often the person said this lately.
+func (p *person) wrote(id, text string) (n int) {
+	have := need(p.C.Session(bg, id)).Messages
+	for _, m := range need(p.C.Messages(bg, id, max(have-30, 0), 1000)) {
+		if m.Role == "user" && m.Text == text {
+			n++
+		}
+	}
+	return
+}
+
 func (p *person) begins() {
 	p.app = p.command("swarm-app") // with the servers that it knows
 	need(0, p.start(p.app, "app.log"))
@@ -302,19 +313,38 @@ func (p *person) oneCompanion(here *Swarm, s *server) {
 	arrives("the same after a start")
 	p.quits()
 
-	// Whoever wrote to that of the server keeps that one.
+	// Whoever wrote to that of the server last goes on with the one that works in its place. Enter before the server is
+	// there sends nothing and says so, also after the app went over. Then it goes to the one that is on the screen, once.
 	knows(`{"servers": ["` + named + `"], "companion": "` + named + `", "threads": ""}`)
 	s.goes()
 	p.begins()
 	opens("that is on a server which is away")
 	time.Sleep(500 * time.Millisecond) // a sign that it connects moves all the time
 	p.modelPicture("the companion of a server that is away")
-	s.comes()
 	p.write("hey server")
 	p.key("Return")
-	p.until("what was written did not arrive at the companion of the server", func() bool { return got(s.C, other, "user") == "hey server" })
+	p.until("nothing says why the words are still in the box", func() bool { return strings.Contains(p.log("app.log"), "kept Not sent: ") })
+	p.modelPicture("what was not sent")
+	s.comes()
+	p.until("the app did not go over to the companion of this computer, or does not say that the words were not sent", func() bool {
+		return strings.Contains(p.log("app.log"), "kept The companion on this PC works in place of ")
+	})
+	time.Sleep(1500 * time.Millisecond) // before that Enter could still mean the one before
+	p.modelPicture("what was not sent, and another companion")
 	if t := got(p.C, id, "user"); t != "the same after a start" {
-		fail("%q went to the companion of this computer", t)
+		fail("%q was sent without the person", t)
+	}
+	p.key("Return")
+	p.until("what is in the box did not arrive at the companion of this computer, or was not answered", func() bool {
+		return got(p.C, id, "user") == "hey server" && got(p.C, id, "assistant") == heyHere && need(p.C.Session(bg, id)).Status == wire.Idle
+	})
+	p.key("Return")
+	time.Sleep(time.Second)
+	if n := p.wrote(id, "hey server"); n != 1 {
+		fail("the companion of this computer got it %d times", n)
+	}
+	if t := got(s.C, other, "user"); t != "" {
+		fail("%q went to the companion of the server", t)
 	}
 	p.quits()
 	knows(`{"servers": ["` + named + `"]}`)
@@ -405,8 +435,9 @@ func (p *person) longChats(thread string) {
 	p.click(center(companionIcon))
 	p.until("a click did not open the companion", p.companionOpen)
 	p.still()
+	at := p.inList(0) // it opens the list first, which is no part of the time
 	start := time.Now()
-	p.click(p.inList(0))
+	p.click(at)
 	p.until("the last answer of the thread is not there", func() bool {
 		return p.look().accents(image.Rect(middle.Min.X, middle.Max.Y-120, middle.Max.X, middle.Max.Y)) > 40
 	})
@@ -417,7 +448,7 @@ func (p *person) longChats(thread string) {
 	p.toFirst("the thread")
 	p.wheel("4", 60)
 	p.still()
-	at, _ := p.look().rightAccent()
+	at, _ = p.look().rightAccent()
 	p.click(at)
 	p.until("a thread that was taken over long ago was not given back", func() bool { return need(p.C.Session(bg, thread)).Lead.Taken == 0 })
 
@@ -434,7 +465,7 @@ func (p *person) longChats(thread string) {
 	p.key("ctrl+alt+space")
 	p.listens()
 	n := need(p.C.Session(bg, id)).Messages
-	p.still()
+	p.stillBut(bigPip) // while he listens he never stands quite still
 	p.modelPicture("a long chat in voice mode")
 	if p.look().ink(image.Rect(middle.Min.X+20, 20, middle.Max.X-20, 56)) < 60 {
 		fail("voice mode does not show what the companion said last")

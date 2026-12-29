@@ -750,7 +750,7 @@ impl App {
 
     /// Something is above the words.
     pub fn is_crowded(&self, cx: &Context<Self>) -> bool {
-        !self.all.asking(cx).is_empty() || self.voice_trouble(cx).is_some() || self.talk.trouble().is_some() || !self.swarm.read(cx).model_problem.is_empty()
+        !self.all.asking(cx).is_empty() || self.voice_trouble(cx).is_some() || self.talk.trouble().is_some() || self.kept.is_some() || !self.swarm.read(cx).model_problem.is_empty()
     }
 
     /// Says what is to be seen of the talk.
@@ -1240,7 +1240,7 @@ impl App {
             .when(seen == 1., |d| {
                 let width = (wide - px(56.)).max(px(0.)).min(px(COMPOSER_MAX));
                 let above = div().id("voice-above").absolute().top(px(64.)).left_0().w_full().bottom(px(WORDS + 124.)).overflow_y_scroll();
-                d.children(self.companion_large(cx)).child(above.child(row().justify_center().px(px(28.)).child(self.known_first(width, cx)))).child(keys)
+                d.children(self.companion_large(cx)).child(above.child(row().justify_center().px(px(28.)).child(self.known_first(width, cx).children(self.kept_line(cx))))).child(keys)
             })
     }
 

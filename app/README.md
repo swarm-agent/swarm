@@ -149,8 +149,10 @@ bottom right are the computers, with what keeps one from being reached.
   up to every 30. A network that is gone without a word is noticed after about 20 seconds. If the
   server refuses you, it only tries again when you say so. Until then what was there can be read, does
   not count as running, and nothing can be sent there.
+- **Enter never does nothing.** What is in the box goes to the conversation on the screen, or a line in the box says why it was not sent, such as that the computer did not answer yet, and the words stay. The line is there until they are gone, also when the reason is over. Nothing is sent later by itself.
+  If the app goes over to another companion while something is in the box, that line says so, and Enter counts again after a second: until then it could still mean the one before. If the open companion begins to rest, the words stand in place of the box, with a way to the one that works.
 - Nothing is sent twice by itself. A message that got no answer is in the box again, or in the thread
-  if it had arrived; sent again it arrives once.
+  if it had arrived; sent again it arrives once. If something else is in the box by then, it stands above the box, with **Send it again**.
 - If a provider needs a program there to sign in, the app shows the command for it. Starting with the computer is only for this PC.
 - `--server NAME`, also more than once, shows these servers in place of those that the app knows, for
   this time only. With `--dir` alone they are those in the list of the Swarm in that folder.
@@ -503,7 +505,7 @@ time of each step says what took long.
   another body for one with a shape of its own, and back to the last one. Another client puts one on, and one that cannot be drawn. It is there in voice mode, after a restart of the app, and without Swarm, where nothing can be chosen.
   "Describe one" has to arrive at the companion. The colors on the screen say whether it is the right one.
 - In another window the person has a second computer. Its `ssh` is a script that comes in when the benchmark wants it, and its way takes 0.2 seconds each way. They write to the companion before that server is connected, after it, while it goes and comes with the companion open and closed,
-  after new threads went to each computer, while this PC does not answer, and after a new start: all has to arrive at the same companion. Then a thread and a companion with 2,500 messages each open with the last answer, the companion also in voice mode, and the wheel leads to the first.
+  after new threads went to each computer, while this PC does not answer, and after a new start: all has to arrive at the same companion. Who wrote to that of the server last presses Enter before the server is there: the app has to say that nothing was sent, go over to the companion that works in its place, and send it there once at the next Enter. Then a thread and a companion with 2,500 messages each open with the last answer, the companion also in voice mode, and the wheel leads to the first.
   From the server the older ones come late, and nothing that is read may move.
 - A small window has Pip alone, once that of voice mode is closed, from `examples/designs.rs`, and gives him 22 bad designs one after the other. Each has to be refused with its reason. While each is tried and after it the screen
   has to show Pip, and he has to move. All bad ones are red, and at the end so is a good one that he does put on: that shows that the screen would tell.

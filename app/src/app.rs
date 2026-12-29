@@ -30,6 +30,7 @@ use crate::swarm::Held;
 use crate::talk::Talk;
 use crate::text_input::TextInput;
 use crate::theme::themes;
+use crate::unsent::Kept;
 use crate::update::Update;
 use crate::voice::Room;
 
@@ -51,6 +52,8 @@ pub struct App {
     pub menu: Menu,
     pub theme: Theme,
     pub input: Entity<TextInput>,
+    /// Why what is in it was not sent.
+    pub kept: Option<Kept>,
     pub reading: Reading,
     /// Of the settings, and of the page before anything is said.
     pub scroll: ScrollHandle,
@@ -133,6 +136,9 @@ impl App {
         .detach();
         cx.observe(&input, |a, _, cx| {
             a.box_typed(cx);
+            if a.input.read(cx).is_empty() {
+                a.kept = None;
+            }
             a.voice_typed(cx)
         })
         .detach();
@@ -141,7 +147,7 @@ impl App {
         let companion = Companion::new(theme, cx);
         // Whatever is different here can be different for it too.
         cx.observe_self(|a, cx| a.show_companion(cx)).detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), old_threads: false, stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), old_threads: false, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
         let (ways, changes) = ways.unzip();
@@ -221,6 +227,9 @@ impl App {
                 a.wrote_to(&on, to, cx);
             }
             if on != a.swarm {
+                if let Told::Unsent(text) = told {
+                    on.update(cx, |s, _| s.untold(text));
+                }
                 return;
             }
             match told {
@@ -228,19 +237,8 @@ impl App {
                 Told::End => a.reading.follow(),
                 Told::Added if !a.inside => a.enter(cx),
                 Told::Added => {}
-                // The person decides whether to send it again. What is typed since stays.
-                Told::Unsent(text) => {
-                    let voiced = a.is_voiced(cx);
-                    a.box_has_message(cx);
-                    a.input.update(cx, |i, cx| {
-                        if i.is_empty() {
-                            i.set_text(text.clone(), cx);
-                        } else if voiced {
-                            // What the person said since then is the rest of it.
-                            i.set_text(format!("{text} {}", i.text().trim_start()), cx);
-                        }
-                    })
-                }
+                // What is typed since stays.
+                Told::Unsent(text) => a.may_be_lost(text, cx),
                 Told::Arrived(text) => a.input.update(cx, |i, cx| {
                     if i.text() == *text {
                         i.set_text("", cx);
@@ -320,14 +318,11 @@ impl App {
     }
 
     pub fn send(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        match self.box_goes(cx) {
-            Goes::Answer(on, id) => return self.send_answer(&on, &id, cx),
-            Goes::Nowhere(_) => return,
-            Goes::Message => {}
-        }
-        let s = self.swarm.read(cx);
-        if !s.can_send() || self.companion.awaited || s.example.is_some() || s.sending.is_some() || self.voice_waits(cx) || self.input.read(cx).text().trim().is_empty() {
+        if self.input.read(cx).text().trim().is_empty() || !self.may_send(cx) {
             return;
+        }
+        if let Goes::Answer(on, id) = self.box_goes(cx) {
+            return self.send_answer(&on, &id, cx);
         }
         // Later words would be in the box for the next message.
         self.stop_listening(cx);
@@ -425,11 +420,16 @@ impl App {
     fn enter(&mut self, cx: &mut Context<Self>) {
         (self.keying, self.picking) = (None, None);
         self.settled(cx);
-        self.swarm.update(cx, |s, cx| {
+        let moved = self.swarm.update(cx, |s, cx| {
+            let had = !s.open.is_empty();
             if s.world().agents(|a| a.chat == s.open).is_empty() {
                 s.open("", cx);
             }
+            had && s.open.is_empty()
         });
+        if moved {
+            self.moved_itself("Swarm is set up, and this is a new thread.".into(), cx);
+        }
         cx.notify();
     }
 

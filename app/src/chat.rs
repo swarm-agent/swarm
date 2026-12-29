@@ -446,7 +446,7 @@ impl App {
                 if stop {
                     d.child(button(&t, "stop", "Stop", false, true).on_click(cx.listener(move |_, _, _, cx| there.update(cx, |s, cx| s.halt(&open, false, cx)))))
                 } else {
-                    d.child(button(&t, "send", label, false, send).when(send, |d| d.on_click(cx.listener(|a, _, window, cx| a.send(window, cx)))))
+                    d.child(button(&t, "send", label, false, send).on_click(cx.listener(|a, _, window, cx| a.send(window, cx))))
                 }
             });
         let bar = col()
@@ -462,6 +462,7 @@ impl App {
             .border_1()
             .border_color(t.frame)
             .children(self.goes_line(&goes, cx))
+            .children(self.kept_line(cx).map(|d| d.px(px(7.))))
             .children(self.listening(&To::Box).map(|d| d.px(px(7.))))
             .children(self.voice_line(cx))
             .child(

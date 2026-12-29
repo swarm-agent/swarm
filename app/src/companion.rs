@@ -59,7 +59,7 @@ pub struct Companion {
     /// The person opened it, and nothing is known of it yet: its computer has not answered.
     pub awaited: bool,
     /// For bench/app, which cannot see it: the state is written down.
-    says: bool,
+    pub says: bool,
 }
 
 impl Companion {
@@ -155,6 +155,11 @@ impl App {
         let by = on.world().companion().and_then(|x| x.rests_for()).unwrap_or_default();
         let is = |o: &&Entity<Swarm>| o.read(cx).world().companion().is_some_and(|x| x.id == by);
         let who = self.all.iter().find(is).map_or_else(|| format!("{} on another computer", on.world().leader_called()), |o| format!("{} on {}", o.read(cx).world().companion_called(), self.all.there(o, cx)));
+        // What is half written comes along.
+        let works = self.companion(cx).filter(|(o, _)| *o != self.swarm).map(|(o, id)| {
+            let name = o.read(cx).world().companion_called();
+            link(&t, "to-working", format!("Go to {name} on {}", self.all.there(&o, cx))).text_color(t.accent).on_click(cx.listener(move |a, _, window, cx| a.open(&o, &id, window, cx)))
+        });
         let again = link(&t, "work-again", "Let this one work again").text_color(t.accent).tooltip(self.tip("For when that computer is gone for good. Until you remove this one there and add it again, that companion does nothing here"));
         col()
             .w_full()
@@ -165,7 +170,8 @@ impl App {
             .border_1()
             .border_color(t.frame)
             .child(small(&t, format!("This companion rests: {who} works here now. Everything can still be read.")).w_full())
-            .child(row().ml(px(-8.)).when(on.is_up(), |d| d.child(again.on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.work_again(cx)))))))
+            .children(Some(self.input.read(cx).text()).filter(|x| !x.trim().is_empty()).map(|x| small(&t, format!("Not sent, and still there: “{}”", x.trim())).text_color(t.err).w_full()))
+            .child(row().ml(px(-8.)).children(works).when(on.is_up(), |d| d.child(again.on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.work_again(cx)))))))
     }
 
     /// None as long as nothing is known of it.
@@ -194,7 +200,12 @@ impl App {
             && self.page == Page::Thread
             && let Some((on, id)) = self.companion(cx)
         {
+            let was = self.swarm.clone();
             self.go_to(&on, &id, cx);
+            if was != on {
+                let (now, before) = (self.all.there(&on, cx), self.all.there(&was, cx));
+                self.moved_itself(format!("The companion on {now} works in place of the one on {before}, and is here now."), cx);
+            }
         }
     }
 

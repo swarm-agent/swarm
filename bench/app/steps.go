@@ -283,12 +283,15 @@ func (p *person) as(what string, in image.Rectangle, old *picture) {
 func least(in image.Rectangle) int { return in.Dx() * in.Dy() / 400 }
 
 // still waits until nothing moves but Pip, who always does a little.
-func (p *person) still() {
+func (p *person) still() { p.stillBut(image.Rectangle{}) }
+
+// stillBut is the same where something else is meant to move too.
+func (p *person) stillBut(in image.Rectangle) {
 	p.until("the window does not come to rest", func() bool {
 		was := p.look()
 		time.Sleep(200 * time.Millisecond)
 		now := p.look()
-		return now.changed(was, p.view)-now.changed(was, pip) < 100
+		return now.changed(was, p.view)-now.changed(was, pip)-now.changed(was, in) < 100
 	})
 }
 

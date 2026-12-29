@@ -179,6 +179,8 @@ struct Unsent {
     key: String,
     /// The person has it back in the box. If not, they were somewhere else.
     told: bool,
+    /// Something else was in the box, so it is shown above that.
+    apart: bool,
 }
 
 pub struct Swarm {
@@ -620,10 +622,25 @@ impl Swarm {
     /// Opens a thread or an agent; nothing for a new thread.
     pub fn open(&mut self, id: &str, cx: &mut Context<Self>) {
         self.go_to(id, cx);
-        if let Some(u) = self.unsent.iter_mut().find(|u| u.open == id && !u.told) {
+        for u in self.unsent.iter_mut().filter(|u| u.open == id && !u.told) {
             u.told = true;
             cx.emit(Told::Unsent(u.text.clone()));
         }
+    }
+
+    /// What may not have arrived could not go back into the box, as something else is there.
+    pub fn lies_apart(&mut self, text: &str) {
+        self.unsent.iter_mut().filter(|u| u.open == self.open && u.text == text).for_each(|u| u.apart = true);
+    }
+
+    /// Those of the open one.
+    pub fn apart(&self) -> impl Iterator<Item = &str> {
+        self.unsent.iter().filter(|u| u.apart && u.open == self.open).map(|u| u.text.as_str())
+    }
+
+    /// The person is on another computer, and gets it when they are here again.
+    pub fn untold(&mut self, text: &str) {
+        self.unsent.iter_mut().rev().find(|u| u.text == text).into_iter().for_each(|u| u.told = false); // the newest
     }
 
     /// The person goes on to another computer.
@@ -1796,7 +1813,9 @@ impl Swarm {
         }
         self.wrote_in(&open, cx);
         let title = if self.first { "Setting up" } else { "" };
-        let again = self.unsent.iter().position(|u| u.open == open).map(|i| self.unsent.remove(i));
+        // The same once more, or what became of the one that was in the box again.
+        let same = self.unsent.iter().position(|u| u.open == open && u.text == text);
+        let again = same.or_else(|| self.unsent.iter().position(|u| u.open == open && u.told && !u.apart)).map(|i| self.unsent.remove(i));
         let key = match again {
             Some(u) if u.text == text => u.key,
             _ => format!("app-{}-{}", std::process::id(), now()),
@@ -1835,7 +1854,7 @@ impl Swarm {
                     if told {
                         cx.emit(Told::Unsent(text.clone()));
                     }
-                    s.unsent.push(Unsent { open: to.clone(), after, text, key, told });
+                    s.unsent.push(Unsent { open: to.clone(), after, text, key, told, apart: false });
                 }
                 cx.emit(Told::Sent { from: open, to, n });
                 if waits {

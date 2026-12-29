@@ -289,6 +289,7 @@ impl App {
         col().w(width).gap(px(10.)).child(self.asks(cx)).children(self.chrome_line(cx)).children(self.companion_rests(cx)).children(self.no_way(&self.swarm, cx))
             .when(!s.model_problem.is_empty(), |d| d.child(small_words(&self.theme, s.model_problem.clone()).text_color(self.theme.err)))
             .children(self.talk_trouble(cx))
+            .children(self.lost_lines(cx))
     }
 
     /// "3 agents are working."
