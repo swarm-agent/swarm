@@ -98,6 +98,11 @@ fn whose(x: &Session, companion: &str) -> String {
     }
 }
 
+/// Whether the companion there can get another name now.
+fn can_name(s: &Swarm) -> bool {
+    s.is_up() && s.world().names && s.example.is_none()
+}
+
 /// So wide is one of the nine pictures that the companion gets of a design.
 const TRIED: u32 = 256;
 
@@ -453,7 +458,7 @@ impl App {
             .on_click(cx.listener(|a, _, window, cx| a.icon_clicked(window, cx)))
     }
 
-    /// Its name above its conversation. A double click makes it a field.
+    /// Its name above its conversation. A double click makes it a field, and under the mouse it says so.
     pub fn companion_title(&self, on: &Entity<Swarm>, size: f32, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let all = row().flex_1().min_w_0();
@@ -476,13 +481,18 @@ impl App {
                 .child(n.field.clone());
             return all.child(field);
         }
-        let name = on.read(cx).world().companion_name();
+        let s = on.read(cx);
+        let (name, can) = (s.world().companion_name(), can_name(s));
         let on = on.clone();
-        let wide = wide_bold(&t, size, &name, cx) + px(1.);
+        let wide = wide_bold(&t, size, &name, cx) + px(11.); // with what is beside it
         let name = cut(size, name)
             .id("companion-name")
             .max_w(wide)
+            .mx(px(-5.))
+            .px(px(5.))
+            .rounded(t.round(5.))
             .font_weight(FontWeight::BOLD)
+            .when(can, |d| d.hover(move |s| s.bg(t.hover)).tooltip(self.tip("Double click to rename")))
             .on_click(cx.listener(move |a, e: &ClickEvent, window, cx| {
                 if e.click_count() == 2 {
                     a.ask_name(&on, window, cx);
@@ -491,10 +501,9 @@ impl App {
         all.child(name)
     }
 
-    /// If it can get another name now.
     fn ask_name(&mut self, on: &Entity<Swarm>, window: &mut Window, cx: &mut Context<Self>) {
         let s = on.read(cx);
-        if !s.is_up() || !s.world().names || s.example.is_some() {
+        if !can_name(s) {
             return;
         }
         let (name, colors) = (s.world().companion_name(), self.theme.input());

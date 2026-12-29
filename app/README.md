@@ -23,7 +23,7 @@ Ctrl. How the window looks is the same for all computers.
 opens its conversation, which never ends and is not in the list of threads. While the conversation is open already, a click shows or hides [the threads](#the-left-side). A thread that it
 began has a tag with its small face and its name at its top, and what it wrote there has its name too. Its model is chosen in its own box and changes nothing for threads.
 
-**A double click on its name**, above its conversation, makes that a field. Enter keeps the new name, which can have 20 letters, and Escape or a click elsewhere leaves the old one. Nothing is no name: the field stays.
+**A double click on its name**, above its conversation, makes that a field. Under the mouse the name lights up and says so, but not while it cannot be changed: its computer does not answer, its Swarm is too old, or it is the example. Enter keeps the new name, which can have 20 letters, and Escape or a click elsewhere leaves the old one. Nothing is no name: the field stays.
 Swarm keeps the name, so every client has it, and the companion knows it: "you are Max now" does the same. The tag has this name on every computer that it works for; on one whose own companion works it has the name of that one. Until it has a name it is called Companion, and so it stays on a Swarm that is too old for this.
 
 **It is one conversation.** The app keeps whose companion you last wrote to, and until you did it is the one of this PC. The picture, the key and voice mode all go to that one. If that one [rests](../docs/companion.md#joining-and-taking-off), because another one works in its place, they go to that one from then on. No connection that comes or goes changes it, and neither does
