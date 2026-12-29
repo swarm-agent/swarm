@@ -14,8 +14,32 @@ works in its own copy of your repository, and its finished work goes into the br
 you have open by itself. Their commands run on your computer, as you: a risky one waits
 for your OK, unless you choose Bypass.
 
-    go build -o swarm ./cmd/swarm
-    ./swarm daemon      # everything is kept in ~/.swarm
+## Install
+
+On a PC with Ubuntu 24.04 and an Intel or AMD processor (x86-64), open a terminal and run:
+
+```sh
+wget -qO- https://raw.githubusercontent.com/swarm-agent/swarm/main/install.sh | sh
+```
+
+Then open **Swarm** among your programs. The first start asks how you want to use AI and where your projects are.
+
+- **You also need** Git (`sudo apt install git`), and for Claude the program [Claude Code](https://claude.com/claude-code), signed in.
+- **No sudo.** Swarm is installed only for you, in `~/.local`, and keeps everything in `~/.swarm`. The download is checked before it is used.
+- **On a server without a screen** the same command installs only the command `swarm`. `swarm daemon` starts it.
+- **To update**, click **Update** when the app says that a newer Swarm is there, or run the same command again. Your data stays.
+- **To remove it**, run the command below. Your data in `~/.swarm` stays until you delete that folder.
+
+```sh
+wget -qO- https://raw.githubusercontent.com/swarm-agent/swarm/main/install.sh | sh -s -- --remove
+```
+
+If you have the old Swarm with a window (up to v0.1.59), the installer stops and says how to remove that first.
+[Installing and releasing](docs/releasing.md) says what goes where.
+
+## In a terminal
+
+    swarm daemon        # starts it, if the app has not; everything is kept in ~/.swarm
     swarm chat          # talk to the Orchestrator
     swarm do "fix the failing test"   # or one agent, in this folder
     swarm allow         # risky commands that wait for you; swarm allow ID lets one run
@@ -28,8 +52,11 @@ for your OK, unless you choose Bypass.
     swarm dev on        # stay at the newest commit of the branch dev; see docs/dev.md
     swarm check         # looks for damage, with Swarm stopped
 
-The app is in [`app`](app/README.md):
+## Build it yourself
 
+This needs Go and Rust. The app is in [`app`](app/README.md):
+
+    go build -o swarm ./cmd/swarm
     cd app && cargo build --release && go build -C .. -o app/target/release/swarm ./cmd/swarm
     ./target/release/swarm-app --try    # an empty Swarm to look at, gone when you close it
 
@@ -66,6 +93,9 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `app` | the desktop app: a client like any other |
 | `wire` | the JSON clients see |
 | `client` | a Go client |
+| `install.sh`, `release.sh` | installs the ready-built Swarm on a PC, and makes the files for that |
+| `containers/headless/app` | where the installer of the old Swarm was: says how to install the new one |
+| `bench/install` | installs, updates and removes Swarm on a fresh Ubuntu, and looks at what is really there |
 | `bench/core` | checks storage and streaming; results in `bench/results` |
 | `bench/work` | checks copies, tools and commands, with a script instead of an AI |
 | `bench/permit` | how well risky commands are told from harmless ones; with a model it uses your plan |
@@ -89,6 +119,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `docs/merging.md` | how finished work gets into your branch, and when it does not |
 | `docs/delivering.md` | how checked work gets to a remote, and what an agent could still do |
 | `docs/orchestrator.md` | projects, environments, tasks, automations |
+| `docs/releasing.md` | what the installer does, the old Swarm, making the files, and how the person publishes them |
 | `docs/dev.md` | dev mode: how Swarm keeps itself at the newest commit |
 | `docs/updates.md` | how a Swarm that was installed ready-built goes over to a newer release |
 | `docs/chrome-plugin.md` | your own Chrome for a thread: installing, allowing, ending and removing the plugin, and what it cannot do |

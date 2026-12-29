@@ -4,6 +4,7 @@ package api
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,7 +21,11 @@ import (
 	"swarm/wire"
 )
 
-const Version = "0.1.0"
+//go:embed version.txt
+var version string
+
+// Version is that of the daemon, the app and the release files. version.txt is the only place where it is set.
+var Version = strings.TrimSpace(version)
 
 // Computer is where Swarm runs, as far as clients can look at it.
 type Computer interface {

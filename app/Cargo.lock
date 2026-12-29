@@ -5330,7 +5330,7 @@ dependencies = [
 
 [[package]]
 name = "swarm-app"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "claxon",
  "earshot",

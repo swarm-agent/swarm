@@ -131,7 +131,7 @@ fn main() {
                 return;
             }
             "--version" => {
-                println!("swarm-app {}", env!("CARGO_PKG_VERSION"));
+                println!("swarm-app {}", env!("SWARM_VERSION"));
                 return;
             }
             "--licenses" => {

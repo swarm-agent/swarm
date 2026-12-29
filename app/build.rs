@@ -2,11 +2,16 @@
 //! libX11-xcb. When only their runtime libraries are installed (no -dev
 //! package, so no unversioned .so), point the linker at versioned copies.
 //! Installing libxkbcommon-x11-dev and libx11-xcb-dev makes this a no-op.
+//! It also gives the app its version.
 
 use std::{env, fs, os::unix::fs::symlink, path::PathBuf};
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    // The only place where the version is set, for the daemon too.
+    let version = "../internal/api/version.txt";
+    println!("cargo:rerun-if-changed={version}");
+    println!("cargo:rustc-env=SWARM_VERSION={}", fs::read_to_string(version).expect(version).trim());
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
         return;
     }

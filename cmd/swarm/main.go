@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -205,6 +206,11 @@ func daemon(dir, home, releases string, scripted, notify bool, standIn string, p
 		return err
 	}
 	syscall.Umask(0o077) // everything Swarm makes is for this user only
+	// Claude Code is there, but a desktop knows the folder only after the next sign-in if it is new.
+	person, _ := os.UserHomeDir()
+	if own := filepath.Join(person, ".local", "bin"); person != "" && !slices.Contains(filepath.SplitList(os.Getenv("PATH")), own) {
+		os.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+own)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	try := dev.Arrive(dir) // dev mode is just trying whether this Swarm works
