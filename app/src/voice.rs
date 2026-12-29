@@ -23,6 +23,7 @@ use crate::heard::Course;
 use crate::reel::{How, Reel};
 use crate::sound::{Microphone, Speaker};
 use crate::swarm::{Api, CUT, SILENT};
+use crate::tail::Tail;
 
 /// So many pieces of sound are in a second.
 const PIECES: usize = 20;
@@ -137,6 +138,8 @@ struct Call {
     over: AtomicBool,
     /// The person has finished: what was said until now still counts.
     finished: AtomicBool,
+    /// Or they let go of the key, and the last words can still be on their way.
+    tail: Mutex<Option<Tail>>,
     /// The bits of an f32 from 0 to 1.
     level: AtomicU32,
     /// When the microphone heard the last sound, and whether that goes on.
@@ -263,6 +266,11 @@ impl Hearing {
         self.0.level.store(0, Relaxed);
     }
 
+    /// The same once the last words are there, however late the microphone is. Not with a room.
+    pub fn lets_go(&self, tail: Tail) {
+        *self.0.tail.lock().unwrap_or_else(PoisonError::into_inner) = Some(tail);
+    }
+
     /// How loud it is now, from 0 to 1.
     pub fn level(&self) -> f32 {
         f32::from_bits(self.0.level.load(Relaxed))
@@ -328,7 +336,7 @@ fn record(rate: u32, room: Option<Room>, call: &Arc<Call>, broken: &Arc<Mutex<Op
     thread::spawn(move || {
         let _end = Ends(own.clone());
         let mut turn: VecDeque<i16> = VecDeque::new();
-        let (mut since, mut told) = (0, true);
+        let (mut since, mut told, mut first) = (0, true, None);
         let mut piece = vec![0i16; rate as usize / if room.is_some() { 2 * PIECES } else { PIECES }];
         let mut silence = Silence { last: [f32::MIN; 3], voice: f32::MIN };
         let mut voiced = Voiced::new();
@@ -381,10 +389,15 @@ fn record(rate: u32, room: Option<Room>, call: &Arc<Call>, broken: &Arc<Mutex<Op
                     if voices > 1 && !quiet {
                         *own.voice.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
                         (since, told) = (0, false);
+                        first.get_or_insert_with(Instant::now);
                     } else if since >= PAUSE && !std::mem::replace(&mut told, true) {
                         let _ = tell.unbounded_send(Heard::Pause(turn.iter().copied().collect()));
                     }
                     if to.send(piece[..n].to_vec()).is_err() {
+                        return;
+                    }
+                    let tail = *own.tail.lock().unwrap_or_else(PoisonError::into_inner);
+                    if tail.is_some_and(|t| t.is_over(first, Duration::from_secs_f64(since as f64 / RATE as f64), Instant::now())) {
                         return;
                     }
                 }

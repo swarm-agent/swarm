@@ -54,7 +54,7 @@ pub struct Mode {
     id: String,
     turns: Turns,
     /// What the microphone knows of the loudspeaker, and whether the person wants to say something over it.
-    room: Room,
+    pub room: Room,
     over: Over,
     /// The person stopped Swarm.
     stopped: bool,

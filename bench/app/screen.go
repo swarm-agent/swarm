@@ -33,6 +33,9 @@ type person struct {
 	app    *exec.Cmd
 	words  chan int      // so many words the microphone hears next
 	more   chan int      // and so many after a breath, if they are there before the words
+	sounds chan []byte   // or this, as it is
+	late   atomic.Int64  // how much later than the air the app has it
+	off    atomic.Bool   // the microphone does not run: nothing of now comes out of it later
 	noise  atomic.Int32  // how loud it is where the person is, besides what they say
 	echo   atomic.Int32  // how much of the loudspeaker it hears too, in hundredths
 	human  atomic.Bool   // the words sound like a voice, and not only like a tone
@@ -106,6 +109,7 @@ exit 1`)
 	p.screen = strings.TrimSpace(number)
 	p.env = append(p.env, "DISPLAY=:"+p.screen)
 
+	p.late.Store(int64(micLate))
 	p.sound()
 
 	Must(0, os.WriteFile(p.path("i3"), []byte(`# i3 config file (v4)

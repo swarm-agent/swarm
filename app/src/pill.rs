@@ -21,7 +21,7 @@ const HEIGHT: f32 = 84.;
 const LINE: f32 = 18.;
 /// So many letters are in a line at least, and at most so many lines are shown.
 const LETTERS: usize = 48;
-const LINES: usize = 7;
+const LINES: usize = 9;
 /// So far from the top of the screen.
 const TOP: f32 = 48.;
 

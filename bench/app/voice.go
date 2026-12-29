@@ -40,7 +40,7 @@ func (p *person) sound() {
 pcm.mic { type plug slave.pcm { type file slave.pcm "null" file "/dev/null" infile "%s" format "raw" } }
 pcm.speaker { type plug slave.pcm { type file slave.pcm "null" file "%s" format "raw" } }
 `, p.path(micFile), p.path(speakerFile)), 0o600))
-	p.words, p.more, p.played = make(chan int, 1), make(chan int, 1), &played{}
+	p.words, p.more, p.sounds, p.played = make(chan int, 1), make(chan int, 1), make(chan []byte), &played{}
 	air := make(chan []byte, 100) // what the loudspeaker played, on its way through the room
 	pipe := func(name string) *os.File {
 		f := Must(os.OpenFile(p.path(name), os.O_RDWR, 0))
@@ -53,8 +53,12 @@ pcm.speaker { type plug slave.pcm { type file slave.pcm "null" file "%s" format 
 	const piece = 50 * time.Millisecond // as much as the app asks for at once: ALSA fills up less with silence
 	go func() {
 		var next []byte
-		way := script.Pause(micLate)
+		var late time.Duration
+		var way []byte
 		for range time.Tick(piece) {
+			if now := time.Duration(p.late.Load()); now != late || p.off.Load() {
+				late, way = now, script.Pause(now)
+			}
 			say := func(n int) {
 				for range n {
 					word := script.Tone()
@@ -73,13 +77,15 @@ pcm.speaker { type plug slave.pcm { type file slave.pcm "null" file "%s" format 
 					say(n)
 				default:
 				}
+			case b := <-p.sounds:
+				next = append(next, b...)
 			default:
 			}
 			quiet := script.Pause(piece)
 			n := copy(quiet, next)
 			next = next[n:]
 			if at := loudUntil(quiet[:n]); at > 0 {
-				p.spoke.Store(time.Now().Add(time.Duration(at)*time.Second/2/script.HearRate - piece + micLate).UnixNano()) // for the app that is when it was said
+				p.spoke.Store(time.Now().Add(time.Duration(at)*time.Second/2/script.HearRate - piece + late).UnixNano()) // for the app that is when it was said
 			}
 			if v := int16(p.noise.Load()); v > 0 {
 				for i := 0; i < len(quiet); i += 2 {

@@ -55,6 +55,7 @@ mod spoken;
 mod state;
 mod swarm;
 mod table;
+mod tail;
 mod talk;
 mod text_input;
 mod theme;

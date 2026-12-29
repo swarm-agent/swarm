@@ -90,11 +90,12 @@ A key needs Ctrl, Alt or Super with it, or is one of F1 to F24. If another progr
 - **Ctrl Alt Space** brings the window to the front with the companion: in voice mode if somebody can hear and speak, and if not with its box. Pressed again it leaves voice mode, in whatever thread that is on.
   What is half written stays with the thread that it is for, and is there when you come back.
 - **Ctrl Alt Enter** is for one request to the companion. Hold it, say what you want, and let go: that is sent. The window stays where it is, and the program that you work in keeps the keyboard. The answer is read aloud, and then it is over: nothing goes on listening.
+  You can let go right after the last word, also if your microphone is late, as over a network: it stays on until that word is there.
   If the companion asks something, hold the key again and say your answer. If it asked with two choices, what you say within two minutes is the answer, by the same words as in [voice mode](#voice-mode), and Swarm does not say it back.
 
 **One request** in detail:
 
-- A small sign at the top of the monitor with the mouse shows that it listens, with the words, that it thinks, and what it says. **Stop** there, or a short press of the key, ends it: the voice is silent at once, and if the companion still thinks, it is stopped. A click elsewhere on the sign opens the conversation.
+- A small sign at the top of the monitor with the mouse shows that it listens, with the words, that it thinks, and what it says. If the companion asked something, the question stays there to be read, with its choices, and what is long is shortened. **Stop** there, or a short press of the key, ends it: the voice is silent at once, and if the companion still thinks, it is stopped. A click elsewhere on the sign opens the conversation.
   Who holds the key while something is said cuts that off, and the companion is told up to where you heard it.
 - It is your own message, [spoken](../docs/api.md#messages-that-are-spoken) as in voice mode, so the companion answers in a few short sentences. If a command begins to wait for your OK meanwhile, wherever that is, the voice says so. Only a click allows it.
 - If nobody can hear, a service fails or the message does not arrive, the sign says why, and what was heard is in the box of the companion. If nobody can speak, the sign has the answer to read. A click on it leads to what helps.
@@ -427,6 +428,7 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app over        # only talking over Swarm, with five minutes in which nobody does; it takes 12 minutes
     go run ./bench/app itself      # only Swarm that hears its own voice; it takes two minutes
     go run ./bench/app key         # only the key that opens the companion from any program
+    go run ./bench/app late        # only requests with a late microphone, about 45 seconds
     go run ./bench/app request     # only one request to the companion from any program, with pictures; it takes a minute
     go run ./bench/app chats       # only that the companion stays one chat, and chats with 2,500 messages, with pictures
     go run ./bench/app asks        # only questions that are asked aloud, of two computers; it takes a minute
@@ -475,6 +477,9 @@ time of each step says what took long.
   While nobody presses it, the thread that waits for it must not wake up. `SWARM_APP_SAYS_KEY` has the app write down when the key goes down and up.
 - `go run ./bench/app request` holds the key for a request while another window has the keyboard: the message has to arrive as spoken, the answer has to be read, and the other window has to get what is typed and nothing of the key. It answers a question, with and without choices, says "yes" while a command waits, ends the voice with a short press and with a click,
   uses the command, has voice mode on in another thread, has nobody who speaks and nobody who hears, and takes another key in the settings. It is not among the windows of the whole run.
+- `go run ./bench/app late` lets go of that key 0.1 seconds after the last word, in four windows with a microphone that is 0, 780, 985 and 1500 milliseconds late: with the first request after the start, a pause of 0.4 seconds near the end, one word, words that cut Swarm off, and one word right after Swarm. No word may be missing, and none of Swarm's may be there: when Swarm is cut off the microphone begins with silence, as one over the network that only runs while somebody listens.
+  With one that runs all the time, what Swarm said last comes out of it after that, and gets into the request. Nothing keeps it out yet. It ends with FAIL for now: with the quick microphone two of Swarm's words are in the request that cuts it off, as they were before `tail.rs`.
+  It says how long it takes from letting go until the message is there. It is not among the windows of the whole run either.
 - The companion has a window of its own, with its goals and its character. Its whole way, with the scripted model: the person writes, it begins a thread, the thread ends, it wakes, and what it says stands in its conversation, while Pip thinks, works and is idle again.
   It gets other names with a double click above its conversation, and from another client. Escape, a click elsewhere and an empty field must leave the old one, and one click must change nothing. The tag of a thread has to go when it is taken over and come back.
   A turn with nothing to report must not show, and in voice mode its news must not come while it speaks.
@@ -861,6 +866,7 @@ environment for agents that work on Swarm has
 | `src/talk.rs` | the microphone in the box, reading an answer aloud, and what is wrong with them |
 | `src/hotkey.rs` | the keys that work from any program, the command for a desktop that gives none, and the one place that decides what they do, `App::key`: `src/hotkey_x11.rs` with X11, `src/hotkey_other.rs` where there is none |
 | `src/request.rs` | one request to the companion while a key is held: hearing it, sending it and reading the answer, with `src/turns.rs` |
+| `src/tail.rs` | when the last words of a request are there, however late the microphone is |
 | `src/pill.rs` | the small sign of that over all programs, which never has the keyboard |
 | `src/home/keys.rs` | the keys in the settings |
 | `src/onboarding.rs` | the first start: a conversation that ends with your projects |

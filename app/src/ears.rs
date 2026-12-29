@@ -405,6 +405,12 @@ impl Ears {
         Duration::from_millis(self.louder.late().unwrap_or(self.echo.delay().max(0) as usize) as u64) + GONE_BY
     }
 
+    /// The same, if it was ever heard. Not for `examples/over`.
+    #[allow(dead_code)]
+    pub fn known_late(&self) -> Option<Duration> {
+        self.louder.late().map(|_| self.late())
+    }
+
     /// Whether Swarm speaks, also in a short pause.
     fn plays(&self, now: Instant) -> bool {
         self.is_quiet() || self.sounds.is_some_and(|s| now < s + REST)

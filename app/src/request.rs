@@ -3,6 +3,7 @@
 //! what of the answer is said when is decided in turns.rs, as in voice mode. Nothing goes on listening here.
 
 use std::collections::HashSet;
+use std::sync::PoisonError;
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -16,21 +17,21 @@ use crate::asked::{Asking, answers};
 use crate::avatar::State;
 use crate::computers::key;
 use crate::ears;
+use crate::echo::LATEST;
 use crate::heard::word;
 use crate::mode::{last_words, waits_line};
 use crate::over::join;
 use crate::permit::sentence;
 use crate::pill::{Look, Shown, Sign};
 use crate::state::{Swarm, Told};
-use crate::swarm::{Manner, Message};
+use crate::swarm::{Manner, Message, Question};
+use crate::tail::{MOST, Tail};
 use crate::talk::{MOMENT, told};
 use crate::turns::{Do, FORGOTTEN, Phase, Turns};
 use crate::voice::{self, Heard, Hearing, Speaking, Spoke, Trouble};
 
 /// Who lets go sooner has said nothing: that ends what went on.
 const TAP: Duration = Duration::from_millis(300);
-/// The end of the last word is often still on its way when the person lets go.
-const TAIL: Duration = Duration::from_millis(250);
 /// If the last words do not come in this time, what was heard until then counts.
 const OWED: Duration = Duration::from_secs(8);
 /// For so long after a question of the companion the next words are the answer to it.
@@ -56,6 +57,8 @@ struct Request {
     /// What went on when they began: something that was thought about, or anything at all.
     thought: bool,
     quieted: bool,
+    /// Swarm was silent for so long when they began. None if nothing of its voice can still come out of the microphone.
+    echoes: Option<Duration>,
     /// The person broke it off before it was known whether it arrived.
     stop: bool,
     /// None until the message arrived.
@@ -99,18 +102,29 @@ impl Request {
             None if !self.hears => look(Sign::Busy, "Turning the microphone on", String::new()),
             None if words.is_empty() => look(Sign::Loud, "Listening", if self.held { "Let go of the key to send it" } else { "The same key again sends it" }.into()),
             // The end is what the person looks for.
-            None => look(Sign::Loud, "Listening", ending(&words)),
+            None => look(Sign::Loud, "Listening", ending(&words, 88)),
             Some(Phase::Speaking) if self.sounds => look(Sign::Speaks, "Speaking", self.saying.trim().to_string()),
             _ => look(Sign::Busy, "Thinking", words),
         }
     }
 }
 
-/// The end of a text that is too long for two lines.
-fn ending(text: &str) -> String {
-    const MOST: usize = 88;
+/// The end of a text that has more letters than there is room for, such as 88 for two lines.
+fn ending(text: &str, most: usize) -> String {
     let n = text.chars().count();
-    if n <= MOST { text.to_string() } else { format!("… {}", text.chars().skip(n - MOST).collect::<String>()) }
+    if n <= most { text.to_string() } else { format!("… {}", text.chars().skip(n - most).collect::<String>()) }
+}
+
+/// And its beginning.
+fn beginning(text: &str, most: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= most { text.to_string() } else { format!("{}…", text.chars().take(most).collect::<String>().trim_end()) }
+}
+
+/// A question with its choices, to be read. None of them is cut off for another that is long.
+fn asked(q: &Question) -> String {
+    let choices = q.choices.iter().enumerate().map(|(i, c)| format!("\n{}. {}", i + 1, beginning(c, 88)));
+    beginning(&q.text, 140) + &choices.collect::<String>()
 }
 
 #[derive(Default)]
@@ -127,6 +141,8 @@ pub struct Requests {
     rate: Option<u32>,
     /// What the companion asked last, and when.
     question: Option<(Asking<Entity<Swarm>>, Instant)>,
+    /// When the last one was over.
+    over: Option<Instant>,
     /// Up to which step the last answer was heard.
     step: i64,
     /// The one of the app, and how large its dots are.
@@ -178,13 +194,16 @@ impl App {
             (!r.saying[end..].trim().is_empty()).then(|| last_words(&r.saying[..end]))
         });
         let quieted = self.requests.note.take().is_some() || old.is_some();
+        let sounded = old.is_some() || resumes || self.talk.sounds();
+        let silent = self.requests.over.map(|at| at.elapsed()).filter(|d| *d < Duration::from_millis(LATEST as u64));
+        let echoes = if sounded { Some(Duration::ZERO) } else { silent };
         drop(old);
         self.stop_listening(cx);
         self.stop_speaking(cx);
         self.pause_voice(cx);
         self.requests.trouble = None;
         let asks = self.all.asking(cx).into_iter().filter_map(|(_, x)| Some(x.asks.as_ref()?.call.clone())).collect();
-        self.requests.now = Some(Request { n: 0, on, id, held, since: Instant::now(), ear: None, hears: false, ending: false, sure: before, guess: String::new(), cut_at, thought, quieted, stop: false, turns: None, read: 0, least: 0, reading: false, step: 0, mouth: None, says: 0, sounds: false, saying: String::new(), told: vec![], mute: None, asks, stuck: false, resumes });
+        self.requests.now = Some(Request { n: 0, on, id, held, since: Instant::now(), ear: None, hears: false, ending: false, sure: before, guess: String::new(), cut_at, thought, quieted, echoes, stop: false, turns: None, read: 0, least: 0, reading: false, step: 0, mouth: None, says: 0, sounds: false, saying: String::new(), told: vec![], mute: None, asks, stuck: false, resumes });
         self.request_ear(cx);
         self.request_shows(cx);
     }
@@ -210,14 +229,14 @@ impl App {
         }
         r.ending = true;
         let n = r.n;
+        // What voice mode knew of the room.
+        let room = self.mode.as_ref().map(|m| &m.room).or(self.left.as_ref().map(|(room, _)| room));
+        let late = room.and_then(|r| r.lock().unwrap_or_else(PoisonError::into_inner).known_late());
+        if let Some(ear) = &r.ear {
+            ear.lets_go(Tail { let_go: Instant::now(), pressed: r.since, echoes: r.echoes, late });
+        }
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(TAIL).await;
-            let _ = this.update(cx, |a, _| {
-                if let Some(ear) = a.requests.now.as_ref().filter(|r| r.n == n).and_then(|r| r.ear.as_ref()) {
-                    ear.finish();
-                }
-            });
-            cx.background_executor().timer(OWED).await;
+            cx.background_executor().timer(MOST + OWED).await;
             let _ = this.update(cx, |a, cx| a.request_heard(n, Heard::Ended(Ok(())), cx));
         })
         .detach();
@@ -560,7 +579,10 @@ impl App {
         let Some(r) = &mut self.requests.now else { return };
         let (told_, mute) = (std::mem::take(&mut r.told), r.mute.take());
         self.request_over(cx);
-        let asks = told_.last().is_some_and(|l| l.trim_end().ends_with(['?', '？']));
+        let asks = told_.last().filter(|l| l.trim_end().ends_with(['?', '？'])).map(|l| match &self.requests.question {
+            Some((of, _)) if of.line() == *l => asked(&of.q),
+            _ => ending(l.trim(), 230),
+        });
         match mute {
             Some(why) if !told_.is_empty() => {
                 let text = format!("{}\n{}", told_.join(" "), told(&why));
@@ -568,8 +590,11 @@ impl App {
                 self.request_note("The answer, which nobody could read aloud", text, cx);
             }
             _ if told_.is_empty() => self.request_note("Done", "The companion had nothing to say.".into(), cx),
-            _ if asks => self.request_note("Your answer?", "Hold the key again and say it. If not, it waits in the conversation.".into(), cx),
-            _ => {}
+            _ => {
+                if let Some(asks) = asks {
+                    self.request_note("Your answer?", asks + "\nHold the key again and say it. If not, it waits in the conversation.", cx);
+                }
+            }
         }
     }
 
@@ -633,6 +658,7 @@ impl App {
     fn request_over(&mut self, cx: &mut Context<Self>) {
         let Some(r) = self.requests.now.take() else { return };
         self.requests.step = r.step.max(self.requests.step);
+        self.requests.over = Some(Instant::now());
         if let Some(m) = self.mode.as_mut().filter(|m| m.is_in(&r.on, &r.id)) {
             m.knows(r.step);
         }
