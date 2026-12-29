@@ -36,17 +36,6 @@ func (p *picture) tagIn(in image.Rectangle) bool {
 	return false
 }
 
-// faces is how many marks of the companion are in the list of threads.
-func (p *picture) faces() (n int) {
-	for in := image.Rect(12, companionIcon.Max.Y, 30, height-180); ; n++ {
-		at, ok := p.faceIn(in)
-		if !ok {
-			return
-		}
-		in.Min.Y = at.Y + 12
-	}
-}
-
 // callsIt gives the companion another name with a double click above its conversation.
 func (p *person) callsIt() {
 	was := p.called()
@@ -127,12 +116,11 @@ func (p *person) callsIt() {
 	p.changes("the name from another client above the conversation", nameAbove, old)
 
 	// The tag of a thread, and its tag after another name.
-	n := p.look().faces()
+	p.threads(true)
 	t := need(client.AsCompanion{C: p.C}.Start(bg, wire.NewThread{Title: longTitle, Text: "Find a tea."}))
-	p.until("the new thread has no tag in the list", func() bool { return p.look().faces() == n+1 })
 	p.rest()
 	p.still()
-	p.click(image.Pt(120, p.look().face()))
+	p.click(p.inThreads(0))
 	p.until("the thread is not open, or has no tag at the top", func() bool { return p.look().tagIn(headLine) && !p.companionOpen() })
 	p.still()
 	old = p.look()
@@ -152,16 +140,10 @@ func (p *person) callsIt() {
 	p.key("Return")
 	p.until("the thread is not the person's", func() bool { return need(p.C.Session(bg, t.ID)).Lead.Taken > 0 })
 	p.rest()
-	p.until("the thread has its tag after it was taken over", func() bool {
-		s := p.look()
-		return !s.tagIn(headLine) && s.faces() == n
-	})
+	p.until("the thread has its tag after it was taken over", func() bool { return !p.look().tagIn(headLine) })
 	p.modelPicture("name, taken over")
 	need(p.C.GiveBack(bg, t.ID))
-	p.until("the thread has no tag after it was given back", func() bool {
-		s := p.look()
-		return s.tagIn(headLine) && s.faces() == n+1
-	})
+	p.until("the thread has no tag after it was given back", func() bool { return p.look().tagIn(headLine) })
 	p.set(wire.CompanionName, was)
 	p.rest()
 }
@@ -178,9 +160,9 @@ func (p *person) calledInAll() {
 		p.still()
 		theme := p.looks().Theme
 		p.set(wire.CompanionName, "Max")
-		p.until("there is no tag in the theme "+theme, func() bool { return p.look().face() > 0 })
-		p.still()
-		p.click(image.Pt(120, p.look().face()))
+		p.threads(true)
+		p.click(p.inThreads(0))
+		p.until("there is no tag in the theme "+theme, func() bool { _, ok := p.look().faceIn(headLine); return ok })
 		p.still()
 		p.modelPicture("name, " + theme)
 		p.set(wire.CompanionName, "Maximilian the Third")

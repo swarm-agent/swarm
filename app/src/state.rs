@@ -58,14 +58,26 @@ pub struct Look {
     pub agents: Panel,
     /// How wide that one is while it shows a file. 0 is the usual width.
     pub file: f32,
-    /// Only the companion: in place of the threads there is a summary, which has a width of its own. 0 is the usual one.
-    pub only: bool,
-    pub slim: f32,
+    /// All threads are listed at the left, and not only what waits and what works.
+    pub list: bool,
+    /// Before that the left side was this wide with "Only the companion", which was a choice. Only read, in `fits`.
+    #[serde(skip_serializing)]
+    only: bool,
+    #[serde(skip_serializing)]
+    slim: f32,
     /// The first start was skipped, so it does not come back.
     pub skipped: bool,
 }
 
 impl Look {
+    /// Who had only the companion keeps the width of that. What it showed is how the left side is for everybody now.
+    pub fn fits(mut self) -> Look {
+        if std::mem::take(&mut self.only) {
+            self.threads.wide = if self.slim > 0. { self.slim } else { 220. };
+        }
+        Look { slim: 0., ..self }
+    }
+
     pub fn panel(&mut self, side: Side) -> &mut Panel {
         match side {
             Side::Threads => &mut self.threads,
@@ -272,7 +284,7 @@ const IN_USE: &str = "provider";
 const LOOK: &str = "app";
 /// Before the ID of a thread: whether the person pinned it.
 const PINNED: &str = "pinned:";
-/// The same for whether it is in the archive. If it was taken out it is false, and the thread stays in the list, also as an old one.
+/// The same for whether it is in the archive. If it was taken out it is false.
 const ARCHIVED: &str = "archived:";
 
 pub enum Told {
@@ -1002,15 +1014,14 @@ impl Swarm {
         self.written.iter().chain(self.lives.get(&self.open)).filter(|l| self.example.is_none() && !l.text.trim().is_empty() && !(self.turn.woken && self.is_companion(&self.open)))
     }
 
-    /// A thread that is pinned, was taken out of the archive, has an automation, asks something, is on a goal or has an agent that is not old can be too old
+    /// A thread that is pinned, has an automation, asks something, is on a goal or has an agent that is not old can be too old
     /// to be among those that were loaded.
     fn look_for_threads(&mut self, cx: &mut Context<Self>) {
         let goals = self.world.goals.iter().flatten().flat_map(|g| &g.threads).map(|h| h.id.as_str());
         let automations = self.world.automations.iter().filter(|a| a.lives() && !a.chat.is_empty()).map(|a| a.chat.as_str());
         let pinned = self.settings.keys().filter_map(|k| k.strip_prefix(PINNED)).filter(|id| self.is_pinned(id));
-        let taken_out = self.settings.keys().filter_map(|k| k.strip_prefix(ARCHIVED)).filter(|id| self.is_taken_out(id));
         let asks = self.world.for_person().map(|q| q.thread.as_str());
-        let missing: HashSet<String> = goals.chain(asks).chain(automations).chain(pinned).chain(taken_out).chain(self.world.awake()).filter(|id| !id.is_empty() && self.world.session(id).is_none()).map(str::to_string).collect();
+        let missing: HashSet<String> = goals.chain(asks).chain(automations).chain(pinned).chain(self.world.awake()).filter(|id| !id.is_empty() && self.world.session(id).is_none()).map(str::to_string).collect();
         if missing.is_empty() {
             return;
         }
@@ -1069,11 +1080,6 @@ impl Swarm {
 
     pub fn is_archived(&self, thread: &str) -> bool {
         self.settings.get(&format!("{ARCHIVED}{thread}")).is_some_and(|v| *v == true)
-    }
-
-    /// It was in the archive and is not any more.
-    pub fn is_taken_out(&self, thread: &str) -> bool {
-        self.settings.get(&format!("{ARCHIVED}{thread}")).is_some_and(|v| *v == false)
     }
 
     pub fn pin(&mut self, thread: &str, pinned: bool, cx: &mut Context<Self>) {

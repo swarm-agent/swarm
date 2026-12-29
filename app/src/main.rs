@@ -27,6 +27,7 @@ mod growing;
 mod heard;
 mod home;
 mod hotkey;
+mod icons;
 mod kit;
 mod learned;
 mod louder;
@@ -161,7 +162,7 @@ fn main() {
         servers = all;
     }
     let ways = (!place.trial).then(|| remote::Ways::new(place.dir.clone(), only, old));
-    Application::new().run(move |cx| {
+    Application::new().with_assets(icons::Icons).run(move |cx| {
         use text_input::*;
         let field = Some("TextInput");
         cx.bind_keys([

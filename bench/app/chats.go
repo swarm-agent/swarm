@@ -458,10 +458,11 @@ func (p *picture) rightAccent() (at image.Point, ok bool) {
 	return p.lowestAccent(image.Rect(middle.Max.X-130, middle.Min.Y, middle.Max.X, middle.Max.Y))
 }
 
-// inList is a line of text in the list at the left, counted from the last one. The old thread here has the last one, and
-// that of the server the two above it. What the person took over has no tag to find it by.
+// inList is a line of text in the open list at the left, counted from the last one. The old thread here has the last one, and
+// that of the server the one above it.
 func (p *person) inList(i int) (at image.Point) {
-	list := image.Rect(16, companionIcon.Max.Y+90, 110, height-180)
+	p.threads(true)
+	list := image.Rect(16, toThreads.Y+17, 110, height-180)
 	p.until(fmt.Sprintf("the list has less than %d lines", i+1), func() bool {
 		s, lines, was := p.look(), []int{}, false
 		for y := list.Max.Y; y > list.Min.Y; y-- {

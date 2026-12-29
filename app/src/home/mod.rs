@@ -12,6 +12,7 @@ mod fill;
 mod goals;
 mod keys;
 mod learned;
+mod left;
 mod mcp;
 mod list;
 mod models;
@@ -20,7 +21,6 @@ mod parts;
 mod providers;
 mod settings;
 pub mod sides;
-mod summary;
 mod usage;
 mod voice;
 
@@ -128,36 +128,10 @@ impl App {
                     Page::Character => named.as_deref().unwrap_or("Your companion"),
                     _ => "Usage",
                 }.to_string()).font_weight(FontWeight::BOLD))
+                .children(Some(self.all.running(cx)).filter(|n| p == Page::Now && *n > 0).map(|n| self.stop("head", None, "", n, cx)))
                 .child(link(&t, "close", if p == Page::Character { "Back to the settings" } else { "Close" }).on_click(cx.listener(move |a, _, window, cx| a.show(if p == Page::Character { Page::Settings } else { Page::Thread }, window, cx)))),
         };
         about(row().flex_none().h(px(HEAD)).px(px(28.)).gap(px(10.)).border_b_1().border_color(t.edge))
-    }
-
-    fn threads(&self, cx: &Context<Self>) -> Div {
-        let t = self.theme;
-        let go = |id: &'static str, name: &'static str, side: String, page: Page| {
-            row()
-                .id(id)
-                .px(px(10.))
-                .py(px(6.))
-                .justify_between()
-                .rounded(t.round(8.))
-                .cursor_pointer()
-                .text_size(px(14.))
-                .text_color(t.muted)
-                .hover(move |s| s.bg(t.hover).text_color(t.text))
-                .when(self.page == page, |d| d.bg(t.pick).text_color(t.text))
-                .child(name)
-                .child(small(&t, side))
-                .on_click(cx.listener(move |a, _, window, cx| a.show(page, window, cx)))
-        };
-        col()
-            .size_full()
-            .child(self.side_head(Side::Threads, row().justify_between().child(self.name()).child(self.companion_icon(cx)), cx))
-            .child(col().flex_none().px(px(8.)).pb(px(10.)).gap(px(2.)).child(self.now_card(cx)).child(self.new_thread_row(cx)))
-            .child(div().id("side").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).pb(px(12.)).child(self.thread_list(cx)))
-            .children(self.notice(true, cx))
-            .child(col().flex_none().p(px(8.)).gap(px(1.)).border_t_1().border_color(t.edge).child(go("files", "Files", String::new(), Page::Files)).child(go("archive", "Archive", self.archive_side(cx), Page::Archive)).child(go("automations", "Automations", self.automations_side(cx), Page::Automations)).child(go("usage", "Usage", String::new(), Page::Usage)).child(go("settings", "Settings", String::new(), Page::Settings)))
     }
 
     /// Before anything is said.

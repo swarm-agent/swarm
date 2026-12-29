@@ -14,7 +14,7 @@ import (
 )
 
 var (
-	toFiles     = image.Pt(60, height-170)
+	toFiles     = image.Pt(64, height-22)
 	findFile    = image.Pt(700, 206)
 	firstFile   = image.Pt(500, 285) // once one was looked for by name, and there are tags
 	firstTag    = image.Pt(322, 238)

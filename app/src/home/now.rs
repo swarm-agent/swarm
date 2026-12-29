@@ -1,6 +1,5 @@
 //! What goes on now: how many work, for whom, what they do, what it costs, and the
-//! buttons that stop them. It is in short at the left on every page, and in full on a page
-//! of its own.
+//! buttons that stop them. What stands of it at the left is in list.rs.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -8,8 +7,7 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, Entity, FontWeight, Stateful, div, px};
 
-use super::Page;
-use super::parts::{heading, sign, stat};
+use super::parts::{heading, stat};
 use crate::app::App;
 use crate::computers::key;
 use crate::kit::*;
@@ -153,63 +151,6 @@ impl App {
                 }
                 cx.notify();
             }))
-    }
-
-    /// The short form at the left: how many work, and what the person has to know or do. All else is on the page.
-    pub fn now_card(&self, cx: &Context<Self>) -> AnyElement {
-        let t = self.theme;
-        let (working, all) = (self.all.working(cx), self.all.running(cx));
-        let (asks, lost) = (self.all.asking(cx), self.all.lost(cx));
-        let leads = self.all.busy(cx).iter().filter(|(_, (_, x))| x.leads).count();
-        let only = self.look().only;
-        let first = match (working, leads, asks.len()) {
-            (0, 0, 0) => "Nothing is running".to_string(),
-            (0, 0, _) => "None working".into(),
-            (0, n, _) => format!("{} busy", count(n, "thread")), // only the Orchestrator
-            (n, _, _) => format!("{n} working"),
-        };
-        // Each computer can be paused alone, such as from a terminal there.
-        let (paused, go) = (self.all.with_automations(true, cx), self.all.with_automations(false, cx));
-        let names = |list: &[&Entity<Swarm>]| list.iter().map(|on| self.all.there(on, cx)).collect::<Vec<_>>().join(", ");
-        let rest = if go.is_empty() { if only { "Automations paused" } else { "Automations are paused" }.to_string() } else { format!("Paused on {}", names(&paused)) };
-        let line = |text: String| row().child(cut(13., text).text_color(t.faint));
-        col()
-            .id("now")
-            .px(px(11.))
-            .py(px(6.))
-            .gap(px(2.))
-            .rounded(t.round(9.))
-            .when(self.page == Page::Now, |d| d.bg(t.pick))
-            .cursor_pointer()
-            .hover(move |s| s.bg(t.hover))
-            .on_click(cx.listener(|a, _, window, cx| a.show(Page::Now, window, cx)))
-            .child(
-                row()
-                    .h(px(24.))
-                    .gap(px(8.))
-                    .child(if all > 0 { sign(&t, State::Working) } else { sign(&t, State::Stopped) })
-                    .child(cut(14., first).font_weight(FontWeight::BOLD))
-                    .when(all > 0, |d| d.child(self.stop("card", None, "", all, cx))),
-            )
-            // The summary has a line for each.
-            .children(asks.first().filter(|_| !only).map(|(on, x)| {
-                let (on, id) = ((*on).clone(), x.id.clone());
-                let text = if asks.len() == 1 { "1 waits for you".to_string() } else { format!("{} wait for you", asks.len()) };
-                row().id("wait").gap(px(8.)).cursor_pointer().text_size(px(13.)).line_height(px(21.)).text_color(t.accent).hover(|s| s.underline()).child(sign(&t, State::Asks)).child(text).on_click(cx.listener(move |a, _, window, cx| {
-                    cx.stop_propagation();
-                    a.open(&on, &id, window, cx)
-                }))
-            }))
-            // Each has a line of its own where there is less room.
-            .when(only, |d| d.children(lost.iter().map(|on| line(format!("No answer from {}", self.all.there(on, cx))))))
-            .when(!only && !lost.is_empty(), |d| d.child(line(format!("No answer from {}", names(&lost)))))
-            .when(!paused.is_empty(), |d| {
-                d.child(row().justify_between().child(cut(13., rest).text_color(t.faint)).child(link(&t, "go-on", "Go on").py(px(1.)).on_click(cx.listener(|a, _, _, cx| {
-                    cx.stop_propagation();
-                    a.pause_all(false, cx)
-                }))))
-            })
-            .into_any_element()
     }
 
     /// Everything that works, thread by thread.

@@ -472,7 +472,7 @@ the thread, and sees how it is, but nothing in it wakes it, unless it is on an o
 
 - **What the app shows.** While `lead` has `taken`, one quiet line below the message with that number says that the thread is theirs now, with "Give it back". While it has `stopped`, the line is at the
   end and says that the companion does nothing there after their stop, or with both that the thread is still theirs. A thread with `started` and without `taken` has a tag with the name
-  of the companion, in the list and at its top. So the tag goes when the person takes the thread over, and comes back when they give it back.
+  of the companion at its top. So the tag goes when the person takes the thread over, and comes back when they give it back.
 - **Give it back** is `POST /v1/sessions/{id}/give_back`. Then `taken` is gone, so the line goes too. If the thread is the companion's already and not `stopped`, as another client was first, nothing
   changes and the answer is the session. In a chat that the companion did not begin it is refused.
 - **Telling the companion** to go on with it does the same, and the app has nothing to call: the event comes when the companion takes it back. Swarm lets it do that only with words that

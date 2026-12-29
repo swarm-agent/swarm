@@ -7,6 +7,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, Entity, FontWeight, Pixels, ScrollHandle, SharedString, Size, Stateful, canvas, div, px, relative};
 
 use super::Page;
+use super::sides::Side;
 use crate::app::App;
 use crate::chat::COMPOSER_MAX;
 use crate::computers::key;
@@ -64,6 +65,15 @@ impl Render for Tip {
     }
 }
 
+/// A hover text so far to the right of the mouse.
+struct Beside(Pixels, Entity<Tip>);
+
+impl Render for Beside {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().pl(self.0 + px(4.)).child(self.1.clone())
+    }
+}
+
 impl Usage {
     /// What it cost, and who pays for it.
     pub fn cost(&self) -> (String, &'static str) {
@@ -91,6 +101,16 @@ impl App {
         move |_, cx| cx.new(|_| Tip(t, vec![words.clone()])).into()
     }
 
+    /// The same for something at the left: beside that side, so that it covers no line and no button there.
+    pub fn tip_beside(&self, lines: Vec<SharedString>) -> impl Fn(&mut gpui::Window, &mut gpui::App) -> gpui::AnyView + use<> {
+        let (t, edge) = (self.theme, self.is_left(Side::Threads).then(|| px(self.width(Side::Threads))));
+        move |window, cx| {
+            let away = edge.map_or(px(0.), |x| (x - window.mouse_position().x).max(px(0.)));
+            let tip = cx.new(|_| Tip(t, lines.clone()));
+            cx.new(|_| Beside(away, tip)).into()
+        }
+    }
+
     pub fn name(&self) -> Div {
         row().h(px(30.)).px(px(6.)).gap(px(9.)).child(mark(20.)).child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).child("Swarm"))
     }
@@ -98,24 +118,6 @@ impl App {
     /// Says quietly that something is not on this PC.
     pub fn tag(&self, on: &Entity<Swarm>, cx: &Context<Self>) -> Option<Div> {
         self.all.label(on, cx).map(|name| small(&self.theme, name).text_size(px(12.)).flex_none().max_w(px(110.)).truncate())
-    }
-
-    pub fn new_thread_row(&self, cx: &Context<Self>) -> Stateful<Div> {
-        let t = self.theme;
-        row()
-            .id("new")
-            .px(px(10.))
-            .py(px(8.))
-            .gap(px(10.))
-            .rounded(t.round(8.))
-            .cursor_pointer()
-            .text_size(px(14.5))
-            .hover(move |s| s.bg(t.hover))
-            .child(div().w(px(14.)).text_center().text_color(t.accent).font_weight(FontWeight::BOLD).child("+"))
-            .child(div().flex_1().child("New thread"))
-            .when(self.page == Page::Thread && !self.companion.awaited && self.swarm.read(cx).open.is_empty(), |d| d.bg(t.pick))
-            .child(small(&t, if cfg!(target_os = "macos") { "⌘N" } else { "Ctrl N" }))
-            .on_click(cx.listener(|a, _, window, cx| a.new_thread(window, cx)))
     }
 
     /// With a thread that the companion began: its name, until the person takes the thread over. It is as wide as that
@@ -307,7 +309,7 @@ fn number(on: &Entity<Swarm>, x: &Session) -> usize {
 }
 
 /// How long ago, as short as it can be.
-fn brief(at: i64) -> String {
+pub fn brief(at: i64) -> String {
     let min = (now() - at).max(0) / 60_000;
     match min {
         0 => "now".into(),

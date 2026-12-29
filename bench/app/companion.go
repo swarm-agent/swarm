@@ -98,9 +98,15 @@ func (p *person) companion() {
 	}
 
 	// Its picture follows what goes on.
-	if p.look().face() > 0 {
+	p.threads(true)
+	p.click(p.inThreads(0))
+	p.until("a click did not open the thread of the person", func() bool { return !p.companionOpen() })
+	p.still()
+	if p.look().tagIn(headLine) {
 		fail("a thread of the person has the mark of the companion")
 	}
+	p.click(center(companionIcon))
+	p.until("a click did not open the companion", p.companionOpen)
 	p.set("orchestrator", thinks(2500*time.Millisecond))
 	me := client.AsCompanion{C: p.C}
 	is := func(state string) func() bool {
@@ -112,7 +118,8 @@ func (p *person) companion() {
 	need(p.C.Send(bg, id, "how-is-it-going", "How is it going?"))
 	p.until("Pip does not show that it thinks while a thread works", is("Thinking"))
 	p.modelPicture("companion, it thinks and something works")
-	p.until("the thread of the companion has no mark", func() bool { return p.look().face() > 0 })
+	first := p.inThreads(0)
+	p.until("the thread of the companion is not in the list, or does not show that it works", func() bool { return p.look().accents(image.Rect(16, first.Y-7, 30, first.Y+7)) > 20 })
 	time.Sleep(500 * time.Millisecond)
 	Number("Pip works, % of a core", p.uses(1500*time.Millisecond), 0)
 	p.until("the thread of the companion did not end", func() bool { return need(p.C.Session(bg, t.ID)).Status == wire.Idle })
@@ -120,8 +127,9 @@ func (p *person) companion() {
 	p.modelPicture("companion, all is done")
 
 	// What it wrote there is not like the words of the person.
-	p.click(image.Pt(120, p.look().face()))
+	p.click(p.inThreads(0))
 	p.until("the thread of the companion is not open", func() bool { return !p.companionOpen() })
+	p.until("the thread of the companion has no mark", func() bool { return p.look().tagIn(headLine) })
 	theirs := image.Rect(middle.Min.X, middle.Min.Y, middle.Max.X, 150)
 	p.until("the message of the companion does not have its name", func() bool { return p.look().accents(theirs) > 60 })
 	p.still()
@@ -135,11 +143,12 @@ func (p *person) companion() {
 	}
 
 	// Folded away it is still there.
+	small := image.Rect(5, 48, 41, 90)
 	p.key("ctrl+b")
 	p.until("the threads were not folded away", func() bool {
-		return p.looks().NoLeft && !p.companionOpen() && p.look().blues(image.Rect(48, 48, 250, 104)) == 0
+		s := p.look() // its icon is elsewhere now, and not lit there either
+		return p.looks().NoLeft && apart(s.at(small.Min.X+1, 67), s.at(3, 67)) <= 15 && s.blues(image.Rect(48, 48, 250, 104)) == 0
 	})
-	small := image.Rect(5, 48, 41, 90)
 	p.until("Pip is not there while the threads are folded", func() bool { return p.look().blues(small) > 60 })
 	p.modelPicture("companion, folded")
 	p.click(center(small))
@@ -276,12 +285,6 @@ func (p *person) wholePath() {
 	need(p.C.SetModel(bg, id, wire.Agent{})) // that of the setting again
 }
 
-// face is the line of the first thread that has the mark of the companion, or 0.
-func (p *picture) face() int {
-	at, _ := p.faceIn(image.Rect(12, companionIcon.Max.Y, 30, height-180))
-	return at.Y
-}
-
 // faceIn finds the first mark of the companion. That is a frame 15 wide, in its tag before its name: its sides are
 // of one color for some dots, and beside them is what is behind it.
 func (p *picture) faceIn(in image.Rectangle) (image.Point, bool) {
@@ -406,9 +409,10 @@ func (p *person) lightCompanion() {
 	need(client.AsCompanion{C: p.C}.Write(bg, led.ID, "again", "And one for the evening."))
 	p.until("the thread of the companion did not answer", func() bool { return need(p.C.Session(bg, led.ID)).Status == wire.Idle })
 	time.Sleep(time.Second) // now it is the first in the list
-	p.until("the thread of the companion has no mark in the theme sand", func() bool { return p.look().face() > 0 })
-	p.click(image.Pt(120, p.look().face()))
+	p.threads(true)
+	p.click(p.inThreads(0))
 	p.until("the thread of the companion is not open", func() bool { return !p.companionOpen() })
+	p.until("the thread of the companion has no mark in the theme sand", func() bool { _, ok := p.look().faceIn(headLine); return ok })
 	p.still()
 	p.modelPicture("a thread of the companion, sand")
 

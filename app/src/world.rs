@@ -211,13 +211,6 @@ impl World {
         self.sessions.iter().filter(move |s| s.kind != "chat" && !s.is_companion() && (s.chat.is_empty() || own == Some(&s.chat)))
     }
 
-    /// Threads, and agents without one, that ended since then. Not what the person stopped, or what has a question for them.
-    pub fn ended_since(&self, at: i64) -> Vec<&Session> {
-        let threads = self.threads().into_iter().filter(|s| s.since >= at && self.thread(s).runs() == 0);
-        let all = threads.chain(self.alone().filter(|s| s.since >= at));
-        all.filter(|s| !s.runs() && s.state() != State::Stopped && !s.waits_in_chrome() && !self.has_question(&s.id)).collect()
-    }
-
     /// Those with a command that waits for the person, the longest wait first.
     pub fn asking(&self) -> Vec<&Session> {
         let mut list: Vec<_> = self.sessions.iter().filter(|s| s.state() == State::Asks).collect();

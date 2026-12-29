@@ -20,8 +20,8 @@ begins a thread, Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd
 Ctrl. How the window looks is the same for all computers.
 
 **The companion** is the small picture above the threads, always, also while they are folded away. A **?** at it says that something waits for you, and a dot that it has news. Under the mouse are its name and one line that says how many of its threads work and how much waits for you, over all computers. A click
-opens its conversation, which never ends and is not in the list of threads. A thread that it
-began has a tag with its small face and its name, in the list and at the top of the thread, and what it wrote there has its name too. Its model is chosen in its own box and changes nothing for threads.
+opens its conversation, which never ends and is not in the list of threads. While the conversation is open already, a click shows or hides [the threads](#the-left-side). A thread that it
+began has a tag with its small face and its name at its top, and what it wrote there has its name too. Its model is chosen in its own box and changes nothing for threads.
 
 **A double click on its name**, above its conversation, makes that a field. Enter keeps the new name, which can have 20 letters, and Escape or a click elsewhere leaves the old one. Nothing is no name: the field stays.
 Swarm keeps the name, so every client has it, and the companion knows it: "you are Max now" does the same. The tag has this name on every computer that it works for; on one whose own companion works it has the name of that one. Until it has a name it is called Companion, and so it stays on a Swarm that is too old for this.
@@ -38,26 +38,13 @@ glad for a moment when all has ended well, and has trouble if it failed or its S
 What waits for you is each command that needs your OK, each thread with a question for you or that [waits for you in Chrome](#your-chrome), and each open goal that says so; a goal with such a command, question or wait in one of its threads counts once. While there is any, the line never says that nothing needs you or that all is done.
 For a goal he waves for 5 minutes, and not while the companion works or answers you. After that he stands there awake, and the **?** stays.
 
-**What runs** stands below it: how many work, with **Stop all**, what waits for you, which computer does not answer, and paused automations. A click opens **Running now**, with each thread, what was done today, what it cost, and what comes next if nothing runs.
-
-**Only the companion** is a choice in the settings, under "Look": **Show**, **All threads** or **Only the companion**. The left side is slim then and has a summary in place of the threads, over all computers, which no model writes:
-
-- the companion with its name, which a click opens. Its conversation is in the middle when you turn this on and each time the app starts;
-- how many work, with **Stop all**, each computer that does not answer, and paused automations with **Go on**;
-- what needs you, with how many there are above it, which stays in sight while the list scrolls: each command, each thread that waits for you in Chrome, each question, each open goal that waits for you, and each automation that needs you. All of them are in the list.
-  A goal is there also if something in one of its threads waits, so there can be more lines than the companion counts, and also while its computer does not answer;
-- what runs, at most eight threads, and what ended in the last 12 hours, at most five. Below each it says how many more there are;
-- **Show threads**, which brings the threads back, **Files** and **Settings**.
-
-A click on a line opens what it is about, and all of a line is under the mouse. The summary has a width of its own, and folds and moves like the threads. Folded away, only the companion is left of it. The archive, the usage and the page of the automations have no line of their own there; **Show threads** has them.
-
 The companion also begins by itself when one of its threads ends or needs something. If there is nothing to report, you see only that it worked. Otherwise what it says stands in its conversation,
 and its picture has a dot until you have seen it. In voice mode with it, that is read aloud once nobody has spoken for 1.5 seconds and nothing is being thought about. After a stop it begins nothing by itself until you
 write to it. If that or something else holds it back, the reason stands above its box. A risky command that waits in one of its threads can be allowed or refused from its conversation too.
 
 **Questions** stand above the box to write in: from which thread and computer, what is asked, and two choices. A click on one is the answer, and the question is gone on every computer and in every window.
 They are there in the thread that asks, in the conversation of the companion and where a new thread begins, from all computers. In any other thread each is one line, and a click on it opens it there. With more than one, the others are always lines above the one with its choices.
-A thread that asks has a **?** in the list and is never hidden as an old one.
+A thread that asks has a **?** in the list and is never among the older ones.
 
 The box says at its top what it does. In the thread that asks, what you write is the answer, until you click **Write a message instead**. Everywhere else it is a message, until you click **Answer in your own words**. The first letter decides: a question that comes while you write changes nothing.
 If the question is over before you send your answer, it goes nowhere, and you can make it a message. If an answer does not arrive or comes too late, that is said with your words.
@@ -110,23 +97,39 @@ Where Swarm does that itself, the line in the bar is the point from which it doe
 It is what the model counted at its last answer, and under the mouse is all that is known. What is not known is said: only the tokens if nobody knows how much it holds, **? of 1M** until the model has answered, such as after another one was chosen, and **Context not known** if it says nothing.
 While it is compacted, **Compacting…** stands there. After that a line across the conversation, such as **Compacted by Claude at 390k tokens**, shows where that was, and stays.
 
-## The list of threads
+## The left side
 
-- **Automations** are first: the chats in which an automation was made, whoever began them, as long as it can run again, also while it is paused. All of its runs are in that thread, each with the time when it began, and what came of it. The page Automations shows how the last one went, and **Open thread** there leads to it.
-- **Pinned** are those that you pinned: **Pin** and **Unpin** are in the row of a thread while the mouse is there, beside **Archive**. One with an automation stays above, pinned or not. The Swarm of the thread keeps
-  the pin, also an older one, so every client that knows pins has it. While that Swarm does not answer, it cannot be changed.
-- **Threads** are the others, last changed first. A part without any has no heading, and without the first two there is none at all.
-- **Old threads are hidden**: those in which nothing happened for more than 3 days, also not in their agents. The line at the end says how many, and a click shows them until you hide them again or the app closes. Nothing is deleted.
-  It counts all of them, however many there are. Of those that are not among the newest 1,000 threads and agents of a computer, the app only knows that they are there until you click. An older Swarm does not say so much: then they are neither counted nor shown.
-  Never hidden is one with an automation, a pinned one, the open one, and one in which something works, waits for your OK, asks for or uses your Chrome, has work that cannot go in yet, or is on an open goal that waits for you.
-- **Archive** is always in sight below the list, with how many threads are in it. A click opens the archived threads of all computers in the middle, last changed first: a click on one opens it, and **Unarchive** puts it back. That is also at the top of an archived thread while it is open.
-  **Archive** in the row of a thread puts it there, and stops and deletes nothing. The thread is then not in the list, also if it is pinned or has an automation, except while something in it works, waits for you, or has work that cannot go in yet.
-  When you write in it or to one of its agents, it is unarchived. What was unarchived stays in the list, also as an old one. The Swarm of the thread keeps it like a pin, as the setting `archived:<thread ID>`, so it cannot be changed while that Swarm does not answer.
+It is over all computers, and says only what matters now, each in one line:
+
+- **Active today**, such as **2 of 9**: in 2 threads something works now, of the 9 in which something happened today. Agents that work without a thread count too. Under the mouse is **Stop all**.
+- What is only there at times: each computer that does not answer, and paused automations with a button that lets them go on.
+- What waits for you: each command, each thread that waits for you in Chrome, each question, each open goal that waits for you, and each automation that needs you. A click opens it. With more than three, their number stands above them.
+  A goal is there also if something in one of its threads waits, so there can be more lines than the companion counts, and also while its computer does not answer.
+- What works. One that waits itself is not there twice.
+
+What has finished is not there. **A click on Active today**, or on the companion while its conversation is open, shows all threads, and another one hides them. It stays as you left it, also after a restart. What waits for you stays above the list however far that scrolls.
+
+A thread is one line there: how it is, its title, and how long ago something happened in it. A dot says that something works, **?** that it waits for you, **!** that it failed and **–** that you stopped it.
+Under the mouse is who began it, its agents, its computer and what it cost, and at its end are the buttons to stop, archive and pin it.
+
+- **Pinned** are those that you pinned. The Swarm of the thread keeps the pin, also an older one, so every client that knows pins has it. While that Swarm does not answer, it cannot be changed.
+- **Today** are those in which something happened today, or works, waits for you, uses your Chrome or has work that cannot go in yet. Those that work come first, then the last changed. Without a pinned one, and with nothing that waits, there is no heading.
+- **Older** is one line that says how many others there are, however many. A click shows them until you hide them again or the app closes. The open one is there also without that.
+  Of those that are not among the newest 1,000 threads and agents of a computer, the app only knows that they are there until you click. An older Swarm does not say so much: then they are neither counted nor shown.
+- A thread with an automation is where its last run puts it. All of its runs are in that thread, each with the time when it began, and what came of it. The page Automations shows how the last one went, and **Open thread** there leads to it.
+
+**The small pictures at the lower edge** are the pages, each with its name under the mouse: **Running now**, with each thread, what was done today, what it cost, **Stop all**, and what comes next if nothing runs; then **Files**, **Archive**, **Automations**, **Usage** and **Settings**.
+
+**Archive** shows the archived threads of all computers in the middle, last changed first: a click on one opens it, and **Unarchive** puts it back. That is also at the top of an archived thread while it is open.
+The button in the line of a thread puts it there, and stops and deletes nothing. The thread is then not in the list, also if it is pinned or has an automation, except while something in it works, waits for you, or has work that cannot go in yet.
+When you write in it or to one of its agents, it is unarchived. The Swarm of the thread keeps it like a pin, as the setting `archived:<thread ID>`, so it cannot be changed while that Swarm does not answer.
+
+**Folded away** the strip has the companion, a new thread, how much waits for you, how many work, a **!** if a computer does not answer or automations are paused, files and settings. Under the mouse is what it is about.
 
 ## This PC and servers
 
 All computers are shown together: one list of threads, one of agents, one of automations, and costs
-over all. What is on a server has its name beside it. A thread is talked to where it is. At the
+over all. What is on a server has its name beside it, or in the list of threads under the mouse. A thread is talked to where it is. At the
 bottom right are the computers, with what keeps one from being reached.
 
 - **Add a server** asks for the name you give `ssh`. All of `~/.ssh/config` counts, and the app never
@@ -885,8 +888,9 @@ environment for agents that work on Swarm has
 | `src/mcp.rs`, `src/home/mcp.rs` | the MCP servers of one computer: the list and what the person does with one, and its part of the settings with the form |
 | `src/home/models.rs` | choosing a model and its effort, with a search: in the settings, and from the box to write in |
 | `src/home/character.rs` | the page where you choose what the companion looks like |
-| `src/home/list.rs` | the list of threads: automations, pinned ones, the others, hiding the old ones, and the archive |
-| `src/home/summary.rs` | with only the companion: the summary in place of the threads |
+| `src/home/left.rs` | the left side, also folded away: how it stands, what waits for you, what works, and the small pictures that lead to the pages |
+| `src/home/list.rs` | which threads there are and which of them work, the open list of them, and the archive |
+| `src/icons.rs` | the small pictures on buttons |
 | `src/home/goals.rs` | the goals of all computers above the conversation of the companion, and the form for one |
 | `src/learned.rs`, `src/home/learned.rs` | what the companion learned by itself, the picture, the diary and the notes on its own work: getting and changing it, and its part of the settings |
 | `src/home/voice.rs` | who hears and who speaks, in the settings |

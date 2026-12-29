@@ -97,6 +97,8 @@ pub struct App {
     pub chrome: Installing,
     /// The file that is shown beside what is open.
     pub reader: Reader,
+    /// What waits for the person, above the open list of threads.
+    pub waits: ScrollHandle,
     /// The old threads are in the list too.
     pub old_threads: bool,
     /// The button that stops more than one was clicked once: which one.
@@ -139,7 +141,7 @@ impl App {
         let companion = Companion::new(theme, cx);
         // Whatever is different here can be different for it too.
         cx.observe_self(|a, cx| a.show_companion(cx)).detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), old_threads: false, stopping: None, inside: false, update: Update::None, trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), old_threads: false, stopping: None, inside: false, update: Update::None, trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
         let (ways, changes) = ways.unzip();
@@ -423,9 +425,6 @@ impl App {
     fn enter(&mut self, cx: &mut Context<Self>) {
         (self.keying, self.picking) = (None, None);
         self.settled(cx);
-        if self.look().only {
-            return self.go_to_companion(cx);
-        }
         self.swarm.update(cx, |s, cx| {
             if s.world().agents(|a| a.chat == s.open).is_empty() {
                 s.open("", cx);
@@ -471,9 +470,6 @@ impl App {
         self.swarm.update(cx, |s, cx| s.show_example(here, cx));
         for (name, world) in worlds {
             self.join(|_| Swarm::made_up(Place::server(name.into(), None), world), cx);
-        }
-        if self.look().only {
-            self.go_to_companion(cx);
         }
     }
 

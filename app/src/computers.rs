@@ -154,13 +154,6 @@ impl Computers {
         list
     }
 
-    /// Threads, and agents without one, that ended since then, the last one first.
-    pub fn ended_since<'a>(&'a self, at: i64, cx: &'a App) -> There<'a, &'a Session> {
-        let mut list: Vec<_> = self.once(self.live(cx)).flat_map(|(on, w)| w.ended_since(at).into_iter().filter(|x| !on.read(cx).is_archived(&x.id)).map(move |x| (on, x))).collect();
-        list.sort_by_key(|(_, x)| -x.since);
-        list
-    }
-
     /// Those whose Swarm is too old for questions.
     pub fn without_questions<'a>(&'a self, cx: &'a App) -> Vec<&'a Entity<Swarm>> {
         self.live(cx).filter(|(on, w)| on.read(cx).loaded && w.questions.is_none()).map(|(on, _)| on).collect()

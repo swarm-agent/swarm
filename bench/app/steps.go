@@ -137,9 +137,10 @@ var (
 	stopIt        = image.Pt(right.Min.X-72, height-49) // at the end of the box, while something works
 	agent         = image.Pt(right.Min.X+110, 112)      // the first agent at the right
 	agentRow      = image.Rect(right.Min.X+10, agent.Y-16, width-10, agent.Y+16)
-	toAutomations = image.Pt(60, height-98)
-	toUsage       = image.Pt(60, height-62)
-	toSettings    = image.Pt(60, height-26)
+	toThreads     = image.Pt(80, 97)         // the line that shows all threads or hides them
+	toAutomations = image.Pt(145, height-22) // the pictures at the lower edge, as the next two
+	toUsage       = image.Pt(185, height-22)
+	toSettings    = image.Pt(226, height-22)
 	closePage     = image.Pt(width-38, 26)
 	foldLeft      = image.Pt(left.Max.X-28, 26) // in the heads of the panels, at the edge to the middle
 	foldRight     = image.Pt(right.Min.X+28, 26)
@@ -206,6 +207,7 @@ type look struct {
 	NoRight bool `json:"no_right"`
 	Threads panel
 	Agents  panel
+	List    bool // all threads are at the left
 }
 
 // looks reads how the window looks from the file in which the app keeps it: app/src/place.rs.
@@ -219,6 +221,37 @@ func (p *person) looks() look {
 	need(0, err)
 	need(0, json.Unmarshal(b, &known))
 	return known.Look
+}
+
+// threads shows all threads at the left, or only what waits and what works.
+func (p *person) threads(all bool) {
+	if p.looks().List == all {
+		return
+	}
+	p.click(toThreads)
+	p.until(fmt.Sprint("a click on the line at the left does not do this: all threads are there ", all), func() bool { return p.looks().List == all })
+	p.still()
+}
+
+// inThreads is a line of the open list, the first one with 0, below what waits for the person. None is pinned, and those that work
+// come first.
+func (p *person) inThreads(n int) image.Point {
+	waits := 0
+	for _, s := range p.sessions() {
+		if s.Asks != nil {
+			waits++
+		}
+	}
+	for _, g := range p.goals(wire.GoalOpen) {
+		if g.Waits != "" {
+			waits++
+		}
+	}
+	at := image.Pt(120, 127+30*n)
+	if waits > 0 {
+		at.Y += 30*waits + 28 // with the word above the list
+	}
+	return at
 }
 
 // sides waits until the panels reach this far into the window.
@@ -452,6 +485,7 @@ func (p *person) newThread() {
 	model := plays(answer)
 	model.Model += "&as=anthropic/claude-haiku-5-5&in=2000&out=500" // so the page usage has something to show
 	p.set("orchestrator", model)
+	p.threads(true)
 	chat := p.say("What does my shop do?")
 	if got := p.messages(chat.ID, "assistant"); len(got) != 1 || got[0] != answer {
 		fail("the answer is %q", got)
@@ -541,8 +575,8 @@ func (p *person) asks() {
 // less than a letter fits before its end, or before the button beside it.
 func (p *person) wholeCard() {
 	const gap = 30 // more than a letter, the 8 before the button and the 7 in it
-	first, waits, from, to := image.Rect(0, 61, 0, 79), image.Rect(0, 86, 0, 104), 42, 229
-	p.until("the left does not say that something waits", func() bool { return p.look().accents(image.Rect(from, waits.Min.Y, to, waits.Max.Y)) > 60 })
+	first, waits, from, to := image.Rect(0, 88, 0, 106), image.Rect(0, 118, 0, 136), 36, 233
+	p.until("the left does not say that something waits", func() bool { return p.look().accents(image.Rect(16, waits.Min.Y, from-6, waits.Max.Y)) > 60 })
 	s := p.look()
 	// free is the widest room without ink in a line, from its first word to the end.
 	free := func(line image.Rectangle, from, to int) (most int) {
@@ -584,14 +618,14 @@ func (p *person) stops() {
 	})
 }
 
-// goTo opens a page with the mouse. Its line at the left is lit while it is there, more than
+// goTo opens a page with the mouse. Its picture at the left is lit while it is there, more than
 // the one under the mouse is.
 func (p *person) goTo(name string, line image.Point) {
 	was := p.look()
 	p.click(line)
-	p.until("the line at the left does not say that the page "+name+" is open", func() bool {
+	p.until("the picture at the left does not say that the page "+name+" is open", func() bool {
 		s := p.look()
-		return apart(s.at(left.Min.X+12, line.Y), s.at(left.Min.X+3, line.Y)) > 15
+		return apart(s.at(line.X-12, line.Y), s.at(left.Min.X+3, line.Y)) > 15
 	})
 	p.shows("the page "+name, page, was)
 	if p.all != "" {

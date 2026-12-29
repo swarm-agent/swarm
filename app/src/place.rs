@@ -85,7 +85,8 @@ impl Known {
     }
 
     pub fn read() -> Known {
-        std::fs::read(Known::file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        let known: Known = std::fs::read(Known::file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        Known { look: known.look.map(Look::fits), ..known }
     }
 
     /// Changes it, here and in the file. Another window may have changed the file since.

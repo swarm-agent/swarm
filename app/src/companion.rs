@@ -11,7 +11,8 @@ use crate::app::{App, Send};
 use crate::avatar::{Avatar, State};
 use crate::computers::key;
 use crate::design;
-use crate::home::{Page, Tip, sign};
+use crate::home::sides::Side;
+use crate::home::{Page, sign};
 use crate::kit::*;
 use crate::select::{BUBBLE, Kind, words};
 use crate::spoken::{LINES, WORDS};
@@ -361,14 +362,21 @@ impl App {
         self.companion.awaited = true;
     }
 
-    /// The same without a click: on the page of the threads there is its conversation from now on.
-    pub fn go_to_companion(&mut self, cx: &mut Context<Self>) {
-        if let Some((on, id)) = self.companion(cx) {
-            return self.go_to(&on, &id, cx);
+    /// A click on its icon. While its conversation is there already, that shows or hides the threads.
+    fn icon_clicked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.companion_shown(cx) {
+            return self.open_companion(window, cx);
         }
-        let on = self.companion_on(cx).clone();
-        self.go_to(&on, "", cx);
-        self.companion.awaited = true;
+        let folded = !self.is_open(Side::Threads);
+        if folded {
+            self.fold_side(Side::Threads, cx);
+        }
+        self.set_look(|l| l.list = folded || !l.list, cx);
+    }
+
+    /// Its conversation is in the middle, also while nothing is known of it yet.
+    fn companion_shown(&self, cx: &gpui::App) -> bool {
+        self.in_companion(cx) || self.companion.awaited && self.page == Page::Thread
     }
 
     /// From any program: its conversation, in voice mode if somebody hears and speaks. What is half written stays with
@@ -422,7 +430,9 @@ impl App {
     pub fn companion_icon(&self, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let (line, needs) = self.companion_line(cx);
-        let name = self.companion_on(cx).read(cx).world().companion_name();
+        let shown = self.companion_shown(cx);
+        let mut tip = vec![self.companion_on(cx).read(cx).world().companion_name().into(), line.into()];
+        tip.extend(shown.then(|| if self.look().list && self.is_open(Side::Threads) { "Click to hide the threads" } else { "Click to show the threads" }.into()));
         let at_edge = |d: Div| div().absolute().right(px(-3.)).p(px(2.)).rounded_full().bg(t.panel).child(d);
         row()
             .id("companion")
@@ -433,22 +443,14 @@ impl App {
             .rounded(t.round(9.))
             .cursor_pointer()
             .hover(move |s| s.bg(t.hover))
-            .when(self.in_companion(cx) || self.companion.awaited && self.page == Page::Thread, |d| d.bg(t.pick))
+            .when(shown, |d| d.bg(t.pick))
             .child(div().size(px(32.)).child(self.companion.small.clone()))
             .when(needs, |d| d.child(at_edge(sign(&t, world::State::Asks)).top(px(-3.))))
             .when(self.has_news(cx), |d| d.child(at_edge(div().size(px(8.)).rounded_full().bg(t.accent)).bottom(px(-2.))))
-            .tooltip(move |_, cx| cx.new(|_| Tip(t, vec![name.clone().into(), line.clone().into()])).into())
+            .tooltip(self.tip_beside(tip))
             // A hand that is not quite still would pull the panel by its head instead.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(|a, _, window, cx| a.open_companion(window, cx)))
-    }
-
-    /// With only the companion: its picture with its name beside it. A click on either opens its conversation.
-    pub fn companion_row(&self, cx: &Context<Self>) -> Div {
-        let t = self.theme;
-        let name = self.companion_on(cx).read(cx).world().companion_name();
-        let name = row().id("companion-beside").flex_1().min_w_0().h(px(36.)).px(px(8.)).rounded(t.round(9.)).cursor_pointer().hover(move |s| s.bg(t.hover)).child(cut(14.5, name).font_weight(FontWeight::BOLD));
-        row().px(px(4.)).gap(px(4.)).child(self.companion_icon(cx)).child(name.on_click(cx.listener(|a, _, window, cx| a.open_companion(window, cx))))
+            .on_click(cx.listener(|a, _, window, cx| a.icon_clicked(window, cx)))
     }
 
     /// Its name above its conversation. A double click makes it a field.
