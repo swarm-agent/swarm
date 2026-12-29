@@ -17,6 +17,7 @@ use crate::hotkey::Hotkeys;
 use crate::home::{Doing, Above, Finds, Form, Goals, KeyForm, LearnedPage, McpPage, Menu, Page, Picker, Reader};
 use crate::kit::*;
 use crate::asked::Asked;
+use crate::attached::Filed;
 use crate::mode::Mode;
 use crate::over::Over;
 use crate::questions::{Goes, Questions};
@@ -232,7 +233,13 @@ impl App {
             a.changed(&on, cx)
         })
         .detach();
-        cx.subscribe(on, |a, on, told, cx| {
+        cx.subscribe(on, |a, on, e: &Filed, cx| {
+            if let Filed::Open(f) = e {
+                a.show_file(&on, f, cx);
+            }
+        })
+        .detach();
+        cx.subscribe(on, |a, on, told: &Told, cx| {
             if let Told::Draw(d) = told {
                 a.draw(&on, d.clone(), cx);
                 return;
@@ -418,10 +425,10 @@ impl App {
     pub fn fold_side(&mut self, side: Side, cx: &mut Context<Self>) {
         if self.reader.shown && (side == Side::Agents || self.reader.tight) {
             // The threads come back in place of the file.
-            self.swarm.update(cx, |s, _| s.beside.iter_mut().for_each(|b| b.folded = true));
+            self.with_file(cx, |s, _| s.beside.iter_mut().for_each(|b| b.folded = true));
             cx.notify();
-        } else if side == Side::Agents && self.page == Page::Thread && self.swarm.read(cx).beside().is_some() {
-            self.swarm.update(cx, |s, _| s.beside.iter_mut().for_each(|b| b.folded = false));
+        } else if side == Side::Agents && self.page == Page::Thread && self.file_open(cx).is_some() {
+            self.with_file(cx, |s, _| s.beside.iter_mut().for_each(|b| b.folded = false));
             cx.notify();
         } else if self.inside {
             self.set_look(|l| match side {

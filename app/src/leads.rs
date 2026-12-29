@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, Entity, EntityId, SharedString, Window};
 
-use crate::attached::places;
+use crate::attached::{Filed, places};
 use crate::files::File;
 use crate::opening;
 use crate::providers::open_page;
@@ -192,7 +192,7 @@ impl To {
     pub fn open(&self, window: &mut Window, cx: &mut App) {
         let path = match self {
             To::Page(a) => return open_page(a, cx),
-            To::Kept(k) => return k.on.update(cx, |s, cx| s.show_beside(&k.file, cx)),
+            To::Kept(k) => return k.on.update(cx, |_, cx| cx.emit(Filed::Open(k.file.clone()))),
             To::File(p) => p.clone(),
             To::Nowhere(_) => return,
         };

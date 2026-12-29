@@ -3,14 +3,16 @@
 //! alone, in `box_goes`, and the box says it. A risky command is no question: those are in permit.rs and look different.
 
 use gpui::prelude::*;
-use gpui::{Context, Div, Entity, Focusable, FontWeight, Pixels, Stateful, div, px};
+use gpui::{Context, Div, Entity, Focusable, FontWeight, Pixels, ScrollHandle, Stateful, div, px};
 
 use crate::app::App;
+use crate::attached::Attached;
 use crate::chat::COMPOSER_MAX;
 use crate::computers::key;
 use crate::home::Page;
 use crate::kit::*;
 use crate::named::PLACE;
+use crate::soft::soft_ends;
 use crate::state::Swarm;
 use crate::swarm::{Message, Question};
 
@@ -22,6 +24,12 @@ const SIDE: f32 = 440.;
 
 /// With less room than this for the computer beside the other ways to answer, these go below the choices.
 const LEAST: f32 = 140.;
+
+/// How much of the height of the window a picture at a question can take, and how high it is at least and at most.
+const PART: f32 = 0.22;
+const PICTURE: [f32; 2] = [90., 240.];
+/// So much more is in sight of the files: the name below a picture, and the head of the next one, so that nobody misses it.
+const BELOW: f32 = 68.;
 
 /// Before the name of the computer at the choices.
 const ASKED: &str = "Asked on";
@@ -42,6 +50,8 @@ pub struct Questions {
     aim: Option<Aim>,
     /// It was a click: then it also stays while the box is empty.
     clicked: bool,
+    /// Where the files of the question and of the offer are scrolled to.
+    files: [ScrollHandle; 2],
 }
 
 /// Where what is in the box goes.
@@ -154,7 +164,7 @@ impl App {
     /// Another conversation is open. What is half written answers nothing there.
     pub fn box_moved(&mut self, cx: &mut Context<Self>) {
         let aim = (!self.input.read(cx).is_empty()).then_some(Aim::Message);
-        self.questions = Questions { open: None, aim, clicked: false };
+        self.questions = Questions { aim, ..Questions::default() };
     }
 
     fn aim_box(&mut self, aim: Aim, window: &mut gpui::Window, cx: &mut Context<Self>) {
@@ -369,10 +379,30 @@ impl App {
             .gap(px(9.))
             .child(head)
             .child(div().w_full().min_w_0().text_size(px(15.)).line_height(px(22.)).font_weight(FontWeight::BOLD).child(plain(&t, q.text.clone())))
+            .children(self.files_of(on, q, inner))
             .children(above)
             .child(div().flex().gap(px(8.)).when(width < px(SIDE), |d| d.flex_col()).children(q.choices.iter().take(2).enumerate().map(|(i, c)| choice(i, c))))
             .children(self.not_arrived(on, q, cx))
             .children(below)
+    }
+
+    /// What there is to look at before one answers. However much it is, it takes no more than a part of the window, and scrolls.
+    fn files_of(&self, on: &Entity<Swarm>, q: &Question, inner: Pixels) -> Option<Div> {
+        if q.files.is_empty() {
+            return None;
+        }
+        let t = self.theme;
+        let (inner, gap) = (f32::from(inner), 10.);
+        let high = (self.reader.high * PART).clamp(PICTURE[0], PICTURE[1]);
+        let wide = if q.files.len() > 1 && inner >= SIDE { ((inner - gap) / 2.).floor() } else { inner };
+        let of = key(on, &q.id);
+        let scroll = &self.questions.files[q.offer as usize];
+        let files = q.files.iter().enumerate().map(|(i, path)| {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            div().flex_none().w(px(wide)).child(Attached::new(&t, ("file", i), on.clone(), name, path).within(wide, high))
+        });
+        let list = div().id(gpui::ElementId::Name(format!("files-{of}").into())).w(px(inner)).max_h(px(high + BELOW)).overflow_y_scroll().track_scroll(scroll);
+        Some(div().relative().child(list.child(div().flex().flex_wrap().items_start().gap(px(gap)).children(files))).child(soft_ends(t.card, scroll)))
     }
 
     /// The person's answer to it that Swarm did not confirm.

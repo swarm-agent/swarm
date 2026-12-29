@@ -229,7 +229,7 @@ fn objects(words: &str) -> bool {
 }
 
 impl<C> Asking<C> {
-    /// The question and its choices, and from where it comes.
+    /// The question, the files to look at, its choices, and from where it comes.
     pub fn line(&self) -> String {
         let (q, bare) = (&self.q, |s: &str| s.trim().trim_end_matches(['.', '?', '!', ',']).to_string());
         if q.run.is_some() {
@@ -237,6 +237,12 @@ impl<C> Asking<C> {
         }
         let text = q.text.trim();
         let text = if text.ends_with(['.', '?', '!', '。', '？', '！']) { text.to_string() } else { format!("{text}.") };
+        let names: Vec<_> = q.files.iter().map(|f| f.rsplit('/').next().unwrap_or(f)).collect();
+        let text = match &names[..] {
+            [] => text,
+            [one] => format!("{text} There is a file to look at: {one}."),
+            [all @ .., last] => format!("{text} There are {} files to look at: {} and {last}.", names.len(), all.join(", ")),
+        };
         let choices = q.choices.iter().map(|c| bare(c)).collect::<Vec<_>>().join(", or ");
         if q.offer { format!("What next in {}? {text} {choices}?", self.from) } else { format!("{} asks: {text} {choices}?", self.from) }
     }

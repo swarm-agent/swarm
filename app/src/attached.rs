@@ -41,6 +41,8 @@ const CALM: Duration = Duration::from_secs(5);
 /// What Swarm says about its files.
 pub enum Filed {
     Changed(File),
+    /// The person wants to see it beside what is open.
+    Open(Arc<File>),
     /// Something may have been missed.
     Again,
 }
@@ -151,6 +153,7 @@ impl Held {
                     cx.notify();
                 }
             }
+            Filed::Open(_) => {}
             Filed::Again => h.look(cx),
         })
         .detach();
@@ -356,11 +359,13 @@ pub struct Attached {
     name: SharedString,
     address: SharedString,
     apart: bool,
+    most: (f32, f32),
+    inside: bool,
 }
 
 impl Attached {
     pub fn new(t: &Theme, id: impl Into<ElementId>, on: Entity<Swarm>, name: &str, address: &str) -> Attached {
-        Attached { theme: *t, id: id.into(), on, name: name.to_string().into(), address: address.to_string().into(), apart: false }
+        Attached { theme: *t, id: id.into(), on, name: name.to_string().into(), address: address.to_string().into(), apart: false, most: (WIDE, HIGH), inside: false }
     }
 
     /// In copied text an empty line is before it.
@@ -368,11 +373,17 @@ impl Attached {
         self.apart = apart;
         self
     }
+
+    /// In another card: no picture is larger than this, and a line shows where the card ends.
+    pub fn within(mut self, wide: f32, high: f32) -> Attached {
+        (self.most, self.inside) = ((wide.min(WIDE), high.min(HIGH)), true);
+        self
+    }
 }
 
 impl RenderOnce for Attached {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let t = self.theme;
+        let (t, (most_wide, most_high)) = (self.theme, self.most);
         // Another file at the same place, such as after a new attempt, is another card.
         let id = ElementId::from((self.id, SharedString::from(format!("{}-{}", self.on.entity_id(), self.address))));
         let held = window.use_keyed_state(id, cx, |_, cx| Held::new(self.on, self.address.clone(), cx));
@@ -382,7 +393,7 @@ impl RenderOnce for Attached {
         let path = h.file.as_ref().map_or(self.address.clone(), |f| f.path.clone().into());
         let is_picture = matches!(kind(&path), Kind::Picture | Kind::Drawing);
         let size = h.size.filter(|_| is_picture && trouble.is_none()).map(|(w, h)| {
-            let by = (WIDE / w.max(1.)).min(HIGH / h.max(1.)).min(1.);
+            let by = (most_wide / w.max(1.)).min(most_high / h.max(1.)).min(1.);
             ((w * by).max(1.), (h * by).max(1.))
         });
         let shown = h.picture.as_ref().filter(|_| trouble.is_none()).map(|p| p.image.clone());
@@ -409,10 +420,13 @@ impl RenderOnce for Attached {
             let opens = to.opens().then(|| div().flex_none().pr(px(6.)).child("Open").into_any_element());
             // Its place stays while it is freed, so that nothing moves.
             let page = h.size.filter(|_| trouble.is_none()).map(|_| {
-                let place = div().max_w_full().mb(px(8.)).rounded(t.round(8.)).border_1().border_color(t.frame);
+                // In another card all of this one is to be in sight, also what is around the picture.
+                let by = if self.inside { ((most_wide - 26.) / PAGE.0).min((most_high - 40.) / PAGE.1).min(1.) } else { 1. };
+                let (w, h) = (PAGE.0 * by, PAGE.1 * by);
+                let place = div().max_w_full().mb(px(8.)).rounded(t.round(8.)).border_1().border_color(t.frame).when(self.inside, |d| d.w(px(w)));
                 match shown {
-                    Some(p) => place.child(picture(&t, p, PAGE.0 - 2., PAGE.1 - 2.)),
-                    None => place.h(px(PAGE.1)).bg(t.fill),
+                    Some(p) => place.child(picture(&t, p, w - 2., h - 2.)),
+                    None => place.h(px(h)).bg(t.fill),
                 }
             });
             let below = match trouble {
@@ -425,7 +439,7 @@ impl RenderOnce for Attached {
                 .child(div().text_size(px(15.)).line_height(px(22.)).font_weight(FontWeight::BOLD).text_color(t.text).child(name))
                 .child(div().text_size(px(13.)).line_height(px(20.)).text_color(t.faint).child(below));
             let hand = to.opens();
-            return frame(&t, about, opens.into_iter().collect(), inside).max_w(px(WIDE)).when(hand, |d| d.hover(move |s| s.border_color(t.strong))).child(near).child(leads(t, to));
+            return frame(&t, about, opens.into_iter().collect(), inside).max_w(px(WIDE)).when(self.inside, |d| d.border_color(t.line)).when(hand, |d| d.hover(move |s| s.border_color(t.strong))).child(near).child(leads(t, to));
         };
         let place = match shown {
             Some(p) => picture(&t, p, w, high),

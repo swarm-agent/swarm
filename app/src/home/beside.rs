@@ -33,8 +33,9 @@ pub struct Reader {
     pub folded: bool,
     /// There is no room for the threads beside it, so they are folded away meanwhile.
     pub tight: bool,
-    /// How wide the window is.
+    /// How wide and how high the window is.
     pub window: f32,
+    pub high: f32,
     /// Which version of which file, and where in it the person reads.
     of: (String, Option<i64>),
     pub reading: Reading,
@@ -49,22 +50,23 @@ pub struct Reader {
 
 impl Reader {
     pub fn new(focus: FocusHandle) -> Reader {
-        Reader { shown: false, folded: false, tight: false, window: 0., of: Default::default(), reading: Reading::of_file(), focus, picture: None, page: None, all: false, versions: false }
+        Reader { shown: false, folded: false, tight: false, window: 0., high: 0., of: Default::default(), reading: Reading::of_file(), focus, picture: None, page: None, all: false, versions: false }
     }
 }
 
 impl App {
     /// For each frame, before anything is laid out.
     pub(super) fn look_beside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let b = self.swarm.read(cx).beside().filter(|_| self.page == Page::Thread && !self.companion.awaited);
+        let open = self.file_open(cx).filter(|_| self.page == Page::Thread);
+        let b = open.map(|(_, b)| b);
         let shown = b.is_some_and(|b| !b.folded);
         let folded = b.is_some_and(|b| b.folded);
-        let of = b.map(|b| (key(&self.swarm, &b.file.id), b.old.as_ref().map(|v| v.n)));
+        let of = open.map(|(on, b)| (key(on, &b.file.id), b.old.as_ref().map(|v| v.n)));
         let picture = b.and_then(|b| if let What::Picture(p) = &b.what { Some(p.image.clone()) } else { None });
         let drawn = b.filter(|b| !b.folded).and_then(|b| b.what.drawn());
         let r = &mut self.reader;
         let other = of.as_ref().is_some_and(|of| r.of != *of);
-        (r.shown, r.folded, r.window) = (shown, folded, window.viewport_size().width.into());
+        (r.shown, r.folded, r.window, r.high) = (shown, folded, window.viewport_size().width.into(), window.viewport_size().height.into());
         if let Some(of) = of.filter(|of| r.of != *of) {
             r.versions &= r.of.0 == of.0;
             (r.of, r.reading) = (of, Reading::of_file());
@@ -105,8 +107,33 @@ impl App {
         }
     }
 
-    fn show_file(&mut self, f: &File, cx: &mut Context<Self>) {
-        self.swarm.update(cx, |s, cx| s.show_beside(f, cx));
+    /// What a file is shown beside now. The companion that nobody spoke with yet is no conversation, but has a place too.
+    fn beside_what(&self, cx: &gpui::App) -> String {
+        key(&self.swarm, if self.companion.awaited { "companion" } else { &self.swarm.read(cx).open })
+    }
+
+    /// The file that is shown beside what is open, and the computer that has it: of a question that can be another one.
+    pub fn file_open<'a>(&'a self, cx: &'a gpui::App) -> Option<(&'a Entity<Swarm>, &'a Beside)> {
+        if self.swarm.read(cx).example.is_some() {
+            return None;
+        }
+        let of = self.beside_what(cx);
+        self.all.iter().find_map(|on| on.read(cx).beside.as_ref().filter(|b| b.of == of).map(|b| (on, b)))
+    }
+
+    /// Does something where the file is that is shown.
+    pub fn with_file(&self, cx: &mut Context<Self>, act: impl FnOnce(&mut Swarm, &mut Context<Swarm>)) {
+        if let Some(on) = self.file_open(cx).map(|(on, _)| on.clone()) {
+            on.update(cx, act);
+        }
+    }
+
+    /// Shows a file of this computer beside what is open, in place of the one that was there.
+    pub fn show_file(&mut self, on: &Entity<Swarm>, f: &File, cx: &mut Context<Self>) {
+        self.with_file(cx, |s, cx| s.close_beside(cx));
+        let of = self.beside_what(cx);
+        on.update(cx, |s, cx| s.show_beside(f, of, cx));
+        cx.notify();
     }
 
     /// Escape. What a page has open on top goes first.
@@ -117,7 +144,7 @@ impl App {
     }
 
     pub fn close_file(&mut self, cx: &mut Context<Self>) {
-        self.swarm.update(cx, |s, cx| s.close_beside(cx));
+        self.with_file(cx, |s, cx| s.close_beside(cx));
         cx.notify();
     }
 
@@ -177,7 +204,7 @@ impl App {
                 .when(perhaps, |d| d.child(small(&t, "perhaps").flex_none()))
                 .child(small(&t, ago(f.now.when())).flex_none())
                 .tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into())
-                .on_click(cx.listener(move |a, _, _, cx| a.show_file(&file, cx)))
+                .on_click(cx.listener(move |a, _, _, cx| a.show_file(&a.swarm.clone(), &file, cx)))
         });
         Some(
             col()
@@ -201,13 +228,12 @@ impl App {
     }
 
     /// The file in place of the agents.
-    pub(super) fn file_beside(&self, b: &Beside, cx: &Context<Self>) -> Div {
+    pub(super) fn file_beside(&self, on: &Entity<Swarm>, b: &Beside, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        let on = &self.swarm;
-        let s = on.read(cx);
+        let (s, open) = (on.read(cx), self.swarm.read(cx));
         let (f, v) = (&b.file, b.version());
         let gone = f.now.deleted;
-        let working = s.world().session(&s.open).map(|x| if x.is_agent() { x.chat.clone() } else { x.id.clone() }).map_or(0, |id| s.world().working(|a| a.chat == id));
+        let working = open.world().session(&open.open).map(|x| if x.is_agent() { x.chat.clone() } else { x.id.clone() }).map_or(0, |id| open.world().working(|a| a.chat == id));
         let back = if working > 0 { format!("‹  Agents ({working})") } else { "‹  Agents".into() };
         let head = row()
             .gap(px(4.))
@@ -218,6 +244,9 @@ impl App {
             .child(cut(14.5, f.name().to_string()).font_weight(FontWeight::BOLD).when(gone, |d| d.text_color(t.muted).line_through()))
             .child(link(&t, "close-file", "Close").on_click(cx.listener(|a, _, _, cx| a.close_file(cx))));
         let mut about = vec![];
+        if *on != self.swarm {
+            about.push(format!("on {}", self.all.there(on, cx)));
+        }
         if !f.folder().is_empty() {
             about.push(format!("in {}", f.folder()));
         }
@@ -246,7 +275,7 @@ impl App {
             _ if !failed.is_empty() => Some(format!("Something beside the page could not be read: {failed}")),
             _ => None,
         };
-        let again = (!lost && !failed.is_empty()).then(|| row().child(chip(&t, "read-again", "Try again").on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.read_beside(false, cx))))));
+        let again = (!lost && !failed.is_empty()).then(|| row().child(chip(&t, "read-again", "Try again").on_click(cx.listener(|a, _, _, cx| a.with_file(cx, |s, cx| s.read_beside(false, cx))))));
         col()
             .size_full()
             .child(self.side_head(Side::Agents, head, cx))
@@ -290,7 +319,7 @@ impl App {
             .border_color(t.accent)
             .bg(t.accent.opacity(0.13))
             .child(small_words(&t, text).flex_1().min_w_0().text_color(t.text).font_weight(FontWeight::BOLD))
-            .when(!now.deleted, |d| d.child(chip(&t, "show-now", "Show it as it is now").on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.show_version(&now, cx))))))
+            .when(!now.deleted, |d| d.child(chip(&t, "show-now", "Show it as it is now").on_click(cx.listener(move |a, _, _, cx| a.with_file(cx, |s, cx| s.show_version(&now, cx))))))
     }
 
     fn versions_beside(&self, on: &Entity<Swarm>, b: &Beside, cx: &Context<Self>) -> Stateful<Div> {
@@ -312,7 +341,7 @@ impl App {
                 .child(cut(13., x.who()).text_color(t.muted))
                 .when(now && !x.deleted, |d| d.child(small(&t, "now").flex_none().text_color(t.ok)))
                 .tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into())
-                .when(!x.deleted, |d| d.cursor_pointer().hover(move |s| s.bg(t.hover)).on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.show_version(&version, cx)))))
+                .when(!x.deleted, |d| d.cursor_pointer().hover(move |s| s.bg(t.hover)).on_click(cx.listener(move |a, _, _, cx| a.with_file(cx, |s, cx| s.show_version(&version, cx)))))
         });
         div().id("beside-versions").max_h(px(220.)).overflow_y_scroll().child(col().children(rows)).child(col().gap(px(5.)).pt(px(5.)).children(self.versions_end(on, &b.versions, true, cx).into_iter().map(|d| d.w(px(self.beside_wide())))))
     }
@@ -328,7 +357,7 @@ impl App {
             let before = b.versions.list.iter().find(|x| x.n < v.n && !x.deleted).cloned();
             let made = if before.is_some() { " What was in it before is still there." } else { "" };
             return says(format!("This file is not there any more. {}.{made}", v.who()))
-                .children(before.map(|x| row().child(chip(&t, "before-deletion", format!("Show version {}", x.n)).on_click(cx.listener(move |a, _, _, cx| a.swarm.update(cx, |s, cx| s.show_version(&x, cx)))))))
+                .children(before.map(|x| row().child(chip(&t, "before-deletion", format!("Show version {}", x.n)).on_click(cx.listener(move |a, _, _, cx| a.with_file(cx, |s, cx| s.show_version(&x, cx)))))))
                 .into_any_element();
         }
         let shown = match &b.what {

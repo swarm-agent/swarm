@@ -47,6 +47,8 @@ With more than one computer, the one it runs on stands right at these buttons: b
 
 **Questions** stand above the box to write in: from which thread, what is asked, and two choices. With more than one computer, the one that asks stands right above the choices. A click on one is the answer, and the question is gone on every computer and in every window.
 They are there in the thread that asks, in the conversation of the companion and where a new thread begins, from all computers. In any other thread each is one line, and a click on it opens it there. Its computer is at the end of that line, or under the mouse where the middle is narrow. With more than one, the others are always lines above the one with its choices.
+**What there is to look at** before you answer stands between the question and its choices, [as in an answer](#answers) but smaller: a picture as a picture, any other file as a card. One click opens it [at the right](#files-beside-a-chat) and answers nothing: the question stays, and you can answer beside the file. That also goes where the companion passed the question on, and for a question of another computer, which has its files.
+With several files they scroll, and the choices stay below them. In a very small window all of the question scrolls too. A file that is not there any more or cannot be read says so on its card, and you can answer all the same. While a computer does not answer, its questions are not there at all.
 A thread that asks has a **?** in the list and is never among the older ones.
 
 The box says at its top what it does. In the thread that asks, what you write is the answer, until you click **Write a message instead**. Everywhere else it is a message, until you click **Answer in your own words**. The first letter decides: a question that comes while you write changes nothing.
@@ -251,7 +253,7 @@ The settings have the [MCP servers](../docs/api.md#mcp-servers) of the chosen co
 - **A note** is a quote that begins with `> [!NOTE]`, `[!TIP]` or `[!IMPORTANT]`, and with `[!WARNING]` or `[!CAUTION]` it warns. It has a line at its side and can have all the others in it.
 - **A checklist** is a list with `- [ ]` and `- [x]`. Its boxes only show how it is.
 - All of them are common Markdown, so an older app shows them as text. What the models are told of them is `internal/core/blocks.go`, one text for the companion, Orchestrators and agents.
-- **The card of a file** is `Attached` in `src/attached.rs`. It takes the Swarm that has the file, so it can stand anywhere in the app.
+- **The card of a file** is `Attached` in `src/attached.rs`. It takes the Swarm that has the file, so it can stand anywhere in the app, such as at a question.
 - **A new kind of block** is a variant of `Block` in `src/written.rs`, shown in `prose` in `src/kit.rs` with `frame` from `src/block.rs`, which takes its name and its buttons. `src/aloud.rs` says what of it is heard. Then it gets its line in `internal/core/blocks.go`.
 - While an answer is being written, half a link, half a table or half a block looks like a whole one already. That link opens once all of its address is there, and a file comes once its line is whole.
 - In a block of code nothing of this counts, and in code within a line only addresses and paths.
@@ -320,6 +322,7 @@ you leave it, with Escape while nothing is read aloud. It can only be on in one 
   - **In your own words** too. Then Swarm asks whether that is your answer, and after a "yes" exactly your words go there. After a "no", or something else, they are a message to the thread as always, and the question stays open. So is a question of yours, if who hears writes a question mark, at once.
   - No model decides about this, but the rules in `src/asked.rs`. "Yes", "no" and numbers are known in English and German, and a few in other languages.
   - Once you talk about something else, a choice in its own words still counts, after a "yes". An answer never allows a risky command.
+  - If there is something to look at, the voice says its name before the choices: "There is a file to look at: ideas.html." You see it at the question, in the text of the thread or of the companion.
   - Of a [command for you](../docs/api.md#commands-for-the-person) the voice only says once that it waits for your click. Nothing that you say then runs or refuses it. The same goes for a request with the key.
 - **It gets ready early**, because a Swarm on another computer is some tenths of a second away for each way. While you speak, a connection for the message is opened, and
   once that is sent, `/v1/speak`. That costs nothing without a text. If no answer comes it is closed, after a minute too, and if it broke nobody hears of it: the first
@@ -420,7 +423,8 @@ Changes show by themselves. Nothing can be changed, deleted or restored here: th
 What was made in the open thread, task or conversation with the companion stands at the right, above its agents, last changed first. A thread has the files of its tasks too. New ones come by themselves.
 **perhaps** means that it is not certain that a file was made there. While the panel is folded, its strip says how many files there are.
 
-**A click opens a file** in that panel, in place of the list. Chat and file stay side by side, and each thread keeps its own open file until the app ends or you open another one on that computer.
+**A click opens a file** in that panel, in place of the list. Chat and file stay side by side, and each thread keeps its own open file until the app ends or you open another one of that computer.
+A question can have files of another computer. They open here too, beside the conversation that you are in, and the line below the name says on which computer they are.
 
 - **Back:** "‹ Agents" leads to the agents and files, and says how many work. **Close** and Escape close the file, and the button in the head folds it away.
 - **Width:** pull the edge, and fold the threads for more. The chat keeps at least 420. Where that leaves less than 420 for the file, the threads are folded away meanwhile; open them, and the file folds instead.

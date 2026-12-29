@@ -276,6 +276,8 @@ pub struct Question {
     pub text: String,
     /// Two, the one that is recommended first.
     pub choices: Vec<String>,
+    /// What there is to look at: paths in the folder for files of the computer that has the question.
+    pub files: Vec<String>,
     /// Who asked cannot go on without the answer.
     pub waits: bool,
     pub offer: bool,

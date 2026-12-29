@@ -274,8 +274,8 @@ fn lock<T>(of: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// The file that is shown.
 pub struct Beside {
-    /// The thread, task or companion that it is shown beside.
-    of: String,
+    /// The conversation that it is shown beside, which can be one on another computer. See `beside_what` in home/beside.rs.
+    pub of: String,
     /// As it is now.
     pub file: File,
     pub versions: Versions,
@@ -416,14 +416,10 @@ impl Swarm {
         }
     }
 
-    /// The file that is shown beside what is open.
-    pub fn beside(&self) -> Option<&Beside> {
-        self.beside.as_ref().filter(|b| b.of == self.open && self.example.is_none())
-    }
-
-    pub fn show_beside(&mut self, file: &File, cx: &mut Context<Self>) {
+    /// Shows it beside this conversation.
+    pub fn show_beside(&mut self, file: &File, of: String, cx: &mut Context<Self>) {
         self.beside = Some(Beside {
-            of: self.open.clone(),
+            of,
             file: file.clone(),
             versions: Versions::of(&file.id),
             old: None,

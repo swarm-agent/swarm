@@ -203,8 +203,8 @@ impl App {
         let inside = match (side, open) {
             (_, false) => self.strip(side, cx),
             (Side::Threads, _) => self.threads(cx),
-            (Side::Agents, _) => match self.swarm.read(cx).beside().filter(|_| self.reader.shown) {
-                Some(b) => self.file_beside(b, cx),
+            (Side::Agents, _) => match self.file_open(cx).filter(|_| self.reader.shown) {
+                Some((on, b)) => self.file_beside(on, b, cx),
                 None => self.agents(cx),
             },
         };
