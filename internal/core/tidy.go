@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"swarm/internal/permit"
@@ -33,10 +35,12 @@ const (
 	mostBeside = 20     // older lines of the diary beside its last ones
 	mostJudged = 40_000 // bytes of entries that are judged at once when something is forgotten
 	judgeTime  = 40 * time.Second
+
+	mostSentence = 2_000 // letters of the first sentence of an entry
 )
 
 // tidyRules are for both.
-const tidyRules = `- Newer entries hold over older ones. If a newer one settles, changes or contradicts an older one, write one entry in place of both: how it is now, then what was before, with its day and the reason, and why it changed. "The shop pays with Paddle since 12 May 2026, as it handles the taxes. Before that Stripe, decided on 3 March 2026 for its low fee."
+const tidyRules = `- Newer entries hold over older ones. If a newer one settles, changes or contradicts an older one, write one entry in place of both. Its first sentence says how it is now, since when and why, and the next what was right before that, with its day and reason. Leave out what was before that again. "The shop pays with Paddle since 12 May 2026, as it handles the taxes. Before that Stripe, decided on 3 March 2026 for its low fee."
 - Something that was open and is done now is one entry that says what was done and when. Nothing in it is still open.
 - Entries that say the same become one, with all names, IDs, numbers, days and reasons that any of them has.
 - What was decided and why, what was really done, and what was found out stays, however old. That nothing newer speaks of it is no reason to change it or take it out.
@@ -92,6 +96,34 @@ func (c *Core) learnCosts(t *Tx, asked permit.Asked) error {
 		return nil
 	}
 	return t.countBeside(c.companion, c.place, wire.Learn, asked)
+}
+
+// sentenceEnd is not after "St.", "3." or "29.", which seldom end one, but after "it.", "DB." and "S3.".
+var sentenceEnd = regexp.MustCompile(`([^\s.!?؟]{3}|[a-z]{2}|[A-Z]{2}|[A-Za-z][0-9])[.!?؟]+["'”’»)]*( |$)|[。！？]`)
+
+// fitting makes one line of what a model wrote, of at most so many letters. The rules have it begin with how it is now, so whole
+// sentences go from the end. The first one stays also if it is longer: a change must not be lost for its length.
+func fitting(text string, most int) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if utf8.RuneCountInString(text) <= most {
+		return text
+	}
+	fits := ""
+	for _, at := range sentenceEnd.FindAllStringIndex(text, -1) {
+		if next, _ := utf8.DecodeRuneInString(text[at[1]:]); unicode.IsLower(next) || unicode.IsDigit(next) { // "approx. 40"
+			continue
+		}
+		s := strings.TrimSpace(text[:at[1]])
+		if fits != "" && utf8.RuneCountInString(s) > most {
+			break
+		}
+		fits = s
+	}
+	fits = cmp.Or(fits, text)
+	if r := []rune(fits); len(r) > mostSentence {
+		return string(r[:mostSentence]) + "…"
+	}
+	return fits
 }
 
 // told is an entry as a model gets it to judge.
@@ -244,8 +276,8 @@ func (l *learning) tidies(w tidied, shown []learnedItem, companion string, now i
 	}
 	var made []learnedItem
 	for _, x := range w.Changed {
-		text, err := line("it", x.Text, mostKept)
-		if err != nil || text == "" || noSecret(text) != nil || len(x.Was) == 0 || slices.ContainsFunc(x.Was, func(n int) bool { return !may(n) }) {
+		text := fitting(x.Text, mostKept)
+		if text == "" || noSecret(x.Text, text) != nil || len(x.Was) == 0 || slices.ContainsFunc(x.Was, func(n int) bool { return !may(n) }) {
 			continue // so these stay as they are
 		}
 		i := shown[x.Was[0]-1]

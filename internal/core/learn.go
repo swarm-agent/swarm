@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"swarm/internal/provider"
 	"swarm/wire"
@@ -44,7 +45,7 @@ const (
 	toldSince   = 3 * time.Second // that another computer has to say what they wrote there
 
 	mostItems   = 25
-	mostItem    = 300    // bytes
+	mostItem    = 300    // letters, see fitting
 	mostRead    = 100    // messages in one step
 	mostReading = 40_000 // bytes of them
 	mostOfOne   = 2_000
@@ -497,7 +498,7 @@ const learnRules = `You are the memory of an AI that works for one person. They 
 - Do two lines say much the same? Make one of them. But one line says one thing.
 - A line that they corrected themselves holds until something that they wrote after that goes against it.
 
-"did" is a diary, for when they ask about it, also in years: what they began, made, finished, decided, changed or gave up, and what happened to them. One sentence for each, with the names that they would look for. Not each request or step on the way, and nothing that is in the diary already. You get the lines that can have to do with the new words, the oldest first, and keep them right:
+"did" is a diary, for when they ask about it, also in years: what they began, made, finished, decided, changed or gave up, and what happened to them. One entry of at most 40 words for each, with the names that they would look for. Not each request or step on the way, and nothing that is in the diary already. You get the lines that can have to do with the new words, the oldest first, and keep them right:
 ` + tidyRules + `
 
 For both
@@ -567,8 +568,8 @@ type lessonLine struct {
 // takes puts a lesson into the draft and what they did. notes is what they asked to have remembered.
 func (l *learning) takes(ls lesson, notes []string, r *reading) {
 	line := func(x lessonLine, was []learnedItem) (i learnedItem, ok bool) {
-		text, err := line("it", x.Text, mostItem)
-		if err != nil || text == "" || noSecret(text) != nil || holds(notes, text) {
+		text := fitting(x.Text, mostItem)
+		if text == "" || noSecret(x.Text, text) != nil || holds(notes, text) {
 			return i, false
 		}
 		for _, o := range was {
@@ -734,11 +735,19 @@ func (c *Core) lookIn(list []learnedItem, words string, from, to int64, told boo
 
 // CorrectLearned is the person putting an entry right. ForgetLearned in tidy.go takes one off.
 func (c *Core) CorrectLearned(ctx context.Context, id, text string) (out wire.LearnedItem, err error) {
-	most, own := mostItem, c.learning().Own
-	if i := slices.IndexFunc(own, func(i learnedItem) bool { return i.ID == id }); i >= 0 {
-		most = max(mostKept, len(own[i].Text)) // one that was cut says so, and is a little longer
+	most, l := mostItem, c.learning()
+	for _, p := range l.parts() {
+		if i := slices.IndexFunc(*p, func(i learnedItem) bool { return i.ID == id }); i >= 0 {
+			if p == &l.Own {
+				most = mostKept
+			}
+			most = max(most, utf8.RuneCountInString((*p)[i].Text)) // a long first sentence stays whole
+		}
 	}
-	if text, err = line("this", text, most); err == nil && text == "" {
+	text = strings.Join(strings.Fields(text), " ")
+	if n := utf8.RuneCountInString(text); n > most {
+		err = refuse("this is too long: %d letters, and %d is the most", n, most)
+	} else if text == "" {
 		err = refuse("say what is right, or forget it")
 	}
 	if err = errors.Join(err, noSecret(text)); err != nil {

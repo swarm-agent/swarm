@@ -552,7 +552,7 @@ The companion [learns by itself](companion.md#what-it-learns-by-itself) from wha
     GET /v1/learned/did?text=tea+shop&from=1772402400000&to=1780261200000
     {"did": [{"id": "l…", "text": "Sold the tea shop", …}], "more": 3}
 
-- `items` is the picture of the person now, what matters most first, at most 25 lines of at most 300 bytes each.
+- `items` is the picture of the person now, what matters most first, at most 25 lines of at most 300 letters each, in any script. A line whose first sentence alone is longer has all of that sentence, up to 2,000 letters.
 - `did` is how much there is of what they did. `GET /v1/learned/did` gives that, the newest first and at most 60, and in `more` how many fit too. `from` and `to` are milliseconds and can be left out: go on with the `at` of the last one plus 1 as `to`, and leave out those that you have, as several can be from the same moment.
   With `text`, those with any of the words, and those with most of them first; then no `to` leads to the rest.
 - `GET /v1/learned/kept` gives in the same way what the companion [keeps of its own work](companion.md#what-it-keeps-of-its-own-work), and `kept` is how much there is. It is no word of the person and not about them, so show it apart from `did`.
@@ -560,7 +560,7 @@ The companion [learns by itself](companion.md#what-it-learns-by-itself) from wha
 - `at`, `thread` and `message` say when and where they last wrote what it was learned from. `computer` is the ID in `/v1/computers` and `name` what that one was called; both are missing for
   this one. Open the thread there, or say only the name if it is no longer in the list.
 - `since` is there if an entry of `did` or `kept` was made of several, and says when the first was from. Swarm changes, joins and removes these entries by itself, so an ID can be gone.
-- `PATCH` `{"text": "…"}` puts a line or something they did right and returns it, with `corrected`, the time. `DELETE` forgets it. Of `items` and `did`, `text` has at most 300 bytes, and of `kept` 500, or as many as the entry has now.
+- `PATCH` `{"text": "…"}` puts a line or something they did right and returns it, with `corrected`, the time. `DELETE` forgets it. Of `items` and `did`, `text` has at most 300 letters, and of `kept` 500, or as many as the entry has now.
   `DELETE` gives `{"kept": 3, "learned": 1}`: so many other entries of what the companion keeps of its own work, and of `items` and `did`, went too, because they are [about the same](companion.md#how-both-keep-themselves-right). A model judges that, so the answer can take up to 40 seconds, and nothing is gone before it. An older Swarm leaves out `learned` or both. After either, nothing that the person wrote before it is read for learning any more.
 - `PUT /v1/settings/learning` `false` turns it off, and `true` on again. Without the setting it is on. While it is off nothing is learned, the companion is not told any of it, and nothing goes into `kept` or is found there. It stays here until it is forgotten.
 - `PUT /v1/settings/unlearned:{id}` `true` keeps a thread out: what came from it is forgotten within seconds, and nothing in it is read. Set it on the computer of the thread, before the memory first runs if you can. `false` lets what is written from then on count again.
