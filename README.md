@@ -94,6 +94,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `wire` | the JSON clients see |
 | `client` | a Go client |
 | `install.sh`, `release.sh` | installs the ready-built Swarm on a PC, and makes the files for that |
+| `.github` | the workflow that makes and tests a release and prepares it as a draft, when the person starts it |
 | `containers/headless/app` | where the installer of the old Swarm was: says how to install the new one |
 | `bench/install` | installs, updates and removes Swarm on a fresh Ubuntu, and looks at what is really there |
 | `bench/core` | checks storage and streaming; results in `bench/results` |
@@ -119,7 +120,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `docs/merging.md` | how finished work gets into your branch, and when it does not |
 | `docs/delivering.md` | how checked work gets to a remote, and what an agent could still do |
 | `docs/orchestrator.md` | projects, environments, tasks, automations |
-| `docs/releasing.md` | what the installer does, the old Swarm, making the files, and how the person publishes them |
+| `docs/releasing.md` | what the installer does, the old Swarm, making the files, and how the person publishes them, with the workflow or by hand |
 | `docs/dev.md` | dev mode: how Swarm keeps itself at the newest commit |
 | `docs/updates.md` | how a Swarm that was installed ready-built goes over to a newer release |
 | `docs/chrome-plugin.md` | your own Chrome for a thread: installing, allowing, ending and removing the plugin, and what it cannot do |

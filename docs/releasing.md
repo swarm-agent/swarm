@@ -1,6 +1,7 @@
 # Installing and releasing
 
-`install.sh` puts the ready-built Swarm on a PC, and `release.sh` makes the files that it takes.
+`install.sh` puts the ready-built Swarm on a PC, and `release.sh` makes the files that it takes. A workflow on GitHub makes and
+tests them when the person starts it, and one click publishes them: [see below](#a-release-for-the-person).
 
 ## What the installer does
 
@@ -30,7 +31,7 @@ That is every version up to v0.1.59.
 - **On a server**, in `/opt/swarm`: both can be there at once. It has no command `swarm`, other names for its services, and nothing in `~/.swarm`.
 - **Its updates** do not take a new release, because they look for `swarm-v0.2.0-linux-amd64.tar.gz`, which must never be in one. The one with a window
   will offer the update and then say that this file is missing. The one on a server says that it cannot read which release is
-  newest, and goes on. For that, the release has to be made for a branch and not for the number of a commit: the steps below do so.
+  newest, and goes on. For that, the release has to be made for a branch and not for the number of a commit: the workflow and the steps by hand do so.
 - **Its command** `curl -fsSL https://swarmagent.dev/install | sudo bash` leads to `containers/headless/app/install.sh` on `main`.
   There is now a text that says how the new one is installed.
 
@@ -45,14 +46,71 @@ That is every version up to v0.1.59.
   there: then `release.sh` says so and makes nothing. So use Ubuntu 24.04.
 - `bash bench/install/try.sh release NEWER` tries installing, updating and removing on a fresh Ubuntu 24.04. `NEWER` is the folder of a build with another version.
 
-## Publishing, for the person
+## A release, for the person
 
-In this order, because the installer on `main` needs the files. Only the last commit of `dev` that is meant to be released counts.
+### Once, before 0.2.0
 
-1. Make the files from it, on Ubuntu 24.04:
+GitHub shows the button that starts the workflow only if its file is on `main`. It also refuses the draft if a file in
+`.github/workflows` is not the same on `main` and in the commit that is released. So the folder `.github` goes to `main` first, and
+the workflows of the old Swarm go away with that. `install.sh` on `main` stays the old one until there is a release.
+
+    git fetch origin
+    git switch -c release-workflow origin/main
+    git rm -rq .github
+    git checkout origin/dev -- .github
+    git commit -m "Releases are prepared by a workflow"
+    git push origin release-workflow
+    gh pr create --base main --head release-workflow --fill
+    gh pr merge release-workflow --merge
+
+The same again whenever the workflow has changed on `dev`. If you forget it, the workflow says so before it builds anything.
+
+### Each release, also 0.2.0
+
+1. The number in `internal/api/version.txt` on `dev` has to be the new one. For 0.2.0 it is.
+2. Start it: on GitHub **Actions**, **release**, **Run workflow**, choose the branch **dev**, **Run workflow**. It takes the last
+   commit that `dev` has at that moment. Work can go on.
+3. If it ends green, its page has the link **Open the draft**. Change the text if you like, but leave the tag, the target and **Set as
+   the latest release** as they are. Then click **Publish release**. Only now GitHub makes the tag and everybody can see the files. Nobody can move
+   or remove the tag after that.
+   If it ends red, its page says why, and there is nothing to publish.
+4. Bring what was released into `main`, because the command in README.md takes `install.sh` from there. Take the branch of the
+   release and not `dev`, which may have gone on:
+
+       gh pr create --base main --head release-0.2.0 --title "Swarm 0.2.0" --body "What was released."
+       gh pr merge release-0.2.0 --merge
+
+   GitHub can show the old file for up to five minutes. After that the branch `release-0.2.0` can be deleted, but never before the click in step 3.
+5. Run the command in README.md on a PC, for 0.2.0 on one that never had Swarm, and open the app.
+6. Only for 0.2.0: on the site, let `/install` and `/install.sh` lead to `https://raw.githubusercontent.com/swarm-agent/swarm/main/install.sh`, and
+   change `curl ... | sudo bash` in its texts to `wget -qO- https://swarmagent.dev/install | sh`.
+
+If you do not want a draft, delete it and then its branch. Until then no other one is made for this version.
+
+### What the workflow does
+
+- `.github/workflows/release.yml` runs `release.sh`, `bench/release/ready.sh` and `go run ./bench/release` on a fresh Ubuntu 24.04. Only if
+  each ends with 0, `.github/draft.sh` makes the draft. Before, it compares the files with the SHA-256 from before the tests, and after, with the one that GitHub
+  has for each file in the draft. If something is wrong there, it takes the draft away again.
+- **The tag** is on the tested commit, also if `dev` goes on: the draft is for a branch `release-0.2.0` that the workflow puts at that
+  commit, and GitHub makes the tag from it at the click. That is also a branch and not the number of a commit, as [the old Swarm](#the-old-swarm)
+  needs it. Whoever can write to the repository could move that branch before the click.
+- **Public before the click** are the run with its log and summary, which have the version, the commit and the SHA-256, and the branch, whose commit is on `dev`
+  anyway. The draft and its files are shown only to who can write to the repository. Nothing is kept as an artifact or in a cache.
+- **Nothing but a click starts it**, or the same over the API. Everybody who can write to the repository can do that.
+- **Its rights** are `contents: write` and nothing else, because GitHub has no smaller one for a draft. It uses no key of ours. The one action in it is
+  pinned to a commit. The build and the tests are not given the token, but they run on the same computer.
+
+## By hand, if the workflow cannot run
+
+If there is a draft or a branch `release-0.2.0` from the workflow, delete both first.
+
+1. Make and test the files, on Ubuntu 24.04. `ready.sh` installs with `sudo` what the tests need. Go on only if the last command says that it is safe:
 
        git switch dev && git pull
        bash release.sh
+       bash bench/release/ready.sh
+       go run ./bench/release release/swarm-linux-x86_64.tar.gz
 
 2. Tag that commit. GitHub lets nobody move or remove a tag that begins with `v`, so look twice:
 
@@ -61,16 +119,8 @@ In this order, because the installer on `main` needs the files. Only the last co
 
 3. Publish both files. Leave `--target` out:
 
-       gh release create v0.2.0 release/swarm-linux-x86_64.tar.gz release/swarm-linux-x86_64.tar.gz.sha256 --verify-tag --latest --title "Swarm 0.2.0" --notes "The new Swarm, written from scratch. README.md says how to install it."
+       gh release create v0.2.0 release/swarm-linux-x86_64.tar.gz release/swarm-linux-x86_64.tar.gz.sha256 --verify-tag --latest --title "Swarm 0.2.0" --notes "README.md says how to install it."
 
-4. Bring `dev` into `main`. GitHub takes that only as a pull request, with a merge commit:
+4. Make the branch that step 4 above needs, and go on there:
 
-       gh pr create --base main --head dev --title "The new Swarm" --body "Written from scratch."
-       gh pr merge dev --merge
-
-   From now on the command in README.md works. GitHub can show the old file for up to five minutes.
-5. Run that command on a PC that never had Swarm, and open the app.
-6. On the site, let `/install` and `/install.sh` lead to `https://raw.githubusercontent.com/swarm-agent/swarm/main/install.sh`, and
-   change `curl ... | sudo bash` in its texts to `wget -qO- https://swarmagent.dev/install | sh`.
-
-For the next release change `internal/api/version.txt` first. The command and the site stay as they are.
+       git push origin "v0.2.0^{commit}:refs/heads/release-0.2.0"
