@@ -3,9 +3,9 @@
 //	go run ./cmd/licenses PROGRAM DEPENDENCIES
 //
 // PROGRAM is the built swarm, and DEPENDENCIES the file swarm-app.d that Cargo writes beside the app. The Go
-// modules are those that the program names itself, the crates those that Cargo builds into the app, and the
-// embedded files those that both compilers read. If one has no license that can be found, it names it and
-// writes nothing. What to do then is at the top of kept.go.
+// modules are those that the program names itself, with the notices of others in their compiled files. The crates
+// are those that Cargo builds into the app, and the embedded files those that both compilers read. If one has no
+// license that can be found, it names it and writes nothing. What to do then is at the top of kept.go.
 package main
 
 import (
@@ -113,7 +113,7 @@ func (l *list) golang(program string) error {
 	if err != nil {
 		return err
 	}
-	b, err := output("", "go", "list", "-deps", "-json=ImportPath,Dir,Standard,EmbedFiles,Module", "./cmd/swarm")
+	b, err := output("", "go", "list", "-deps", "-json=ImportPath,Dir,Standard,GoFiles,SFiles,HFiles,EmbedFiles,Module", "./cmd/swarm")
 	if err != nil {
 		return err
 	}
@@ -121,11 +121,14 @@ func (l *list) golang(program string) error {
 	if err != nil {
 		return err
 	}
+	compiled := map[string][]string{} // the files of each module, and under "" those of the standard library
 	dirs, tops := map[string]map[string]bool{}, map[string]string{}
 	for d := json.NewDecoder(bytes.NewReader(b)); ; {
 		var p struct {
 			ImportPath, Dir string
 			Standard        bool
+			GoFiles, SFiles []string
+			HFiles          []string
 			EmbedFiles      []string
 			Module          *struct {
 				Path, Dir string
@@ -136,6 +139,13 @@ func (l *list) golang(program string) error {
 			break
 		} else if err != nil {
 			return err
+		}
+		in := ""
+		if p.Module != nil {
+			in = p.Module.Path
+		}
+		for _, f := range slices.Concat(p.GoFiles, p.SFiles, p.HFiles) {
+			compiled[in] = append(compiled[in], filepath.Join(p.Dir, f))
 		}
 		switch {
 		case p.Standard:
@@ -153,6 +163,12 @@ func (l *list) golang(program string) error {
 				}
 				l.embedded(at)
 			}
+			for _, f := range compiled[in] {
+				if err := l.notices("Swarm, "+strings.TrimPrefix(f, here+"/"), f, here, nil, true); err != nil {
+					return err
+				}
+			}
+			delete(compiled, in)
 		default:
 			m := p.Module
 			if dirs[m.Path] == nil {
@@ -192,6 +208,12 @@ func (l *list) golang(program string) error {
 			l.miss("the Go module %s has no license in %s", name, cmp.Or(tops[m.Path], "what go list says"))
 		}
 		l.parts = append(l.parts, p)
+		for _, f := range compiled[m.Path] {
+			top := tops[m.Path]
+			if err := l.notices(name+", "+strings.TrimPrefix(f, top+"/"), f, top, p.texts, false); err != nil {
+				return err
+			}
+		}
 	}
 
 	root, err := output("", "go", "env", "GOROOT")
@@ -210,6 +232,12 @@ func (l *list) golang(program string) error {
 		l.miss("the program was built with %s, and this is %s", v, runtime.Version())
 	}
 	l.parts = append(l.parts, std)
+	for _, f := range compiled[""] {
+		top := strings.TrimSpace(string(root))
+		if err := l.notices(std.name+", "+strings.TrimPrefix(f, top+"/src/"), f, top, std.texts, false); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

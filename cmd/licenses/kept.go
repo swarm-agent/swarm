@@ -12,6 +12,8 @@ import (
 //     If there is none either, or it says something else than the crate, the person decides.
 //   - A library in the standard library of Rust: its text goes into kept too, as std-NAME.txt. The version is in
 //     library/Cargo.lock of github.com/rust-lang/rust.
+//   - A compiled Go file with a notice of its own: if it names a license, put the text of that into kept, and the
+//     name into named. If it is one in full that is worded in a new way, add its words to terms in notices.go.
 //   - An embedded file: if it was made for Swarm it belongs into ours. If not, its license goes into a file, and both into works.
 
 // kept is a text for crates that come without it.
@@ -57,6 +59,16 @@ func keeps(crate string) (kept, bool) {
 		}
 	}
 	return kept{}, false
+}
+
+// naming is how notices in Go files name a license without its text.
+type naming struct{ name, version, id, file string } // version is as the notice says it
+
+var named = []naming{ // the texts are from glibc 2.31 and GCC 10.2, whose headers these are
+	{"GNU Lesser General Public License", "version 2.1 of the License, or (at your option) any later version", "LGPL-2.1-or-later", "lgpl-2.1.txt"},
+	{"GNU General Public License", "version 3, or (at your option) any later version", "GPL-3.0-or-later", "gpl-3.txt"},
+	{"GPL", "GPL version 3", "GPL-3.0-or-later", "gpl-3.txt"},
+	{"Runtime Library Exception", "GCC Runtime Library Exception, version 3.1", "GCC-exception-3.1", "gcc-exception-3.1.txt"},
 }
 
 // more is what a crate has in it with a license of its own, in files that are not called so. Of code it is the
