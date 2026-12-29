@@ -1723,7 +1723,7 @@ impl Swarm {
             Some(e) => &mut e.sessions,
             None => &mut self.world.sessions,
         };
-        let Some(asked) = list.iter_mut().find(|s| s.id == id).and_then(|s| s.asks.take()) else { return };
+        let Some(asked) = list.iter_mut().find(|s| s.id == id).and_then(|s| s.asks.take_if(|a| a.call == call)) else { return };
         cx.notify();
         if self.example.is_some() {
             return;

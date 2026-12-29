@@ -567,6 +567,7 @@ func (p *person) asks() {
 	// Pip waves above it, so the window does not come to rest.
 	p.until("the companion does not show the command", func() bool { _, there := p.look().button(foot); return there })
 	p.modelPicture("companion, a command waits")
+	time.Sleep(time.Second) // to read it: a click that comes sooner does not count
 	p.press("to allow the command", foot)
 	p.agentOf(chat.ID, "did not go on after the OK", func(t wire.Session) bool { return t.Asks == nil && t.Status == wire.Idle })
 	if _, err := os.Stat(done); err != nil {

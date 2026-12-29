@@ -42,6 +42,8 @@ The companion also begins by itself when one of its threads ends or needs someth
 and its picture has a dot until you have seen it. In voice mode with it, that is read aloud once nobody has spoken for 1.5 seconds and nothing is being thought about. After a stop it begins nothing by itself until you
 write to it. If that or something else holds it back, the reason stands above its box. A risky command that waits in one of its threads can be allowed or refused from its conversation too.
 
+**A command that waits for your OK** takes a click on **Allow** or **Don't allow** only once you had time to read it: when it has been in sight at that place, with its buttons, for 0.8 seconds. That is counted for each command by itself, and anew when it moves, when the window changes or comes to the front, and when it was out of sight, such as scrolled away, below a menu or behind another page. A click that comes sooner does nothing, and the command waits on. So the second click of a double click never answers the command that comes under the mouse.
+
 **Questions** stand above the box to write in: from which thread and computer, what is asked, and two choices. A click on one is the answer, and the question is gone on every computer and in every window.
 They are there in the thread that asks, in the conversation of the companion and where a new thread begins, from all computers. In any other thread each is one line, and a click on it opens it there. With more than one, the others are always lines above the one with its choices.
 A thread that asks has a **?** in the list and is never among the older ones.
@@ -923,7 +925,7 @@ environment for agents that work on Swarm has
 | `src/permit.rs` | Auto or Bypass, and the commands that wait for you |
 | `src/chrome.rs` | that a thread asks for your Chrome or uses it, ending that, and installing the plugin |
 | `src/questions.rs` | questions and "What next" above the box, and whether the box holds an answer or a message, in `box_goes` alone |
-| `src/seen.rs` | a button that comes up in the place of something else, and takes no click before it was in sight for 0.8 seconds |
+| `src/seen.rs` | a button that comes up in the place of something else, and takes no click before it was in sight for 0.8 seconds; and since when each command that waits for your OK is in sight |
 | `src/given.rs` | the commands that an AI gives you to run, above the box: the block, and the click that runs one |
 | `src/terminal.rs` | which terminal program this PC has, and opening it with such a command. It knows no window |
 | `src/home` | the main screen: threads on the left, the open one in the middle, its agents on the right; automations, usage and settings |
