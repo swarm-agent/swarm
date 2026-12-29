@@ -40,6 +40,7 @@ Your own copy of it is the folder %[2]s. Paths are relative to it. Nobody else c
 	if job.Check != "" {
 		fmt.Fprintf(&b, "- Swarm checks finished work once more by itself before it pushes it, with: %s\n  Do not run that yourself, and do not wait for it.\n", job.Check)
 	}
+	b.WriteString("\n" + core.Blocks)
 	if p := job.Project; p != nil {
 		fmt.Fprintf(&b, "\nIt belongs to the project %s. %s\n", p.Name, p.About)
 		if len(p.Notes) > 0 {

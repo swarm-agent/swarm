@@ -226,14 +226,13 @@ pub fn offer(text: String, cx: &App) {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
     Plain,
-    /// A block of code, with room of its own around it.
+    /// A block of code.
     Code,
     /// All of a message of the person, in its bubble.
     Bubble,
 }
 
 /// Room between the text and the edge.
-pub const CODE: f32 = 12.;
 pub const BUBBLE: f32 = 16.;
 
 /// A piece of text. Text of GPUI 0.2.2 keeps the rows of the width it was measured with last,
@@ -575,11 +574,11 @@ struct Drag {
     moved: bool,
 }
 
-/// What the mouse is over, and could be copied with one click.
-#[derive(Clone, Copy, PartialEq)]
-enum Over {
-    Code(Spot),
-    Message(Part),
+/// Whoever is over this block has its own buttons there, and gets none for the message.
+pub fn is_block(bounds: Bounds<Pixels>) {
+    if let Some(s) = here() {
+        s.0.borrow_mut().blocks.push(bounds);
+    }
 }
 
 #[derive(Default)]
@@ -596,7 +595,9 @@ struct State {
     /// The same as numbers in `pieces`, for this frame.
     shown: Option<((usize, usize), (usize, usize))>,
     drag: Option<Drag>,
-    over: Option<Over>,
+    blocks: Vec<Bounds<Pixels>>,
+    /// The message under the mouse, which can be copied with one click.
+    over: Option<Part>,
     copied: bool,
     /// What was written in the message under the mouse, as it came.
     written: Option<(Part, String)>,
@@ -694,39 +695,31 @@ impl State {
         Some((self.pieces.iter().position(|p| p.at.0 == part)?, self.pieces.iter().rposition(|p| p.at.0 == part)?))
     }
 
-    fn over(&self, p: Point<Pixels>) -> Option<Over> {
+    fn over(&self, p: Point<Pixels>) -> Option<Part> {
         if self.button.is_some_and(|b| b.contains(&p)) {
             return self.over;
         }
-        let i = self.pieces.partition_point(|x| x.bounds.bottom() + px(CODE) <= p.y);
-        if let Some(x) = self.pieces.get(i).filter(|x| x.kind == Kind::Code && x.bounds.dilate(px(CODE)).contains(&p)) {
-            return Some(Over::Code(x.at));
+        if self.blocks.iter().any(|b| b.contains(&p)) {
+            return None;
         }
         let i = self.parts.partition_point(|x| x.1.bottom() <= p.y);
         let (part, _) = self.parts.get(i).filter(|x| x.1.top() <= p.y)?;
         let bubble = || self.pieces.iter().skip(self.pieces.partition_point(|x| x.bounds.bottom() <= p.y)).find(|x| x.at.0 == *part).is_some_and(|x| x.kind == Kind::Bubble);
-        (matches!(part, Part::Text(_)) || bubble()).then_some(Over::Message(*part))
+        (matches!(part, Part::Text(_)) || bubble()).then_some(*part)
     }
 
     /// What the small button copies, and where its text is.
     fn target(&self) -> Option<(String, Bounds<Pixels>)> {
-        let (a, b) = match self.over? {
-            Over::Code(spot) => self.pieces.iter().position(|p| p.at == spot).map(|i| (i, i))?,
-            Over::Message(part) => self.of(part)?,
-        };
+        let part = self.over?;
+        let (a, b) = self.of(part)?;
         let (first, last) = (&self.pieces[a], &self.pieces[b]);
         let mut bounds = Bounds::from_corners(first.bounds.origin, last.bounds.bottom_right());
-        bounds.size.width += px(match first.kind {
-            Kind::Bubble => BUBBLE,
-            Kind::Code if a == b => CODE,
-            _ => 0.,
-        });
-        let whole = self.written.as_ref().filter(|w| self.over == Some(Over::Message(w.0))).map(|w| w.1.clone());
-        // A cell at the end does not reach to the right edge.
-        if let (Over::Message(part), Kind::Plain | Kind::Code) = (self.over?, first.kind)
-            && let Some((_, all)) = self.parts.iter().find(|p| p.0 == part)
-        {
-            bounds.size.width = all.right() - bounds.left();
+        let whole = self.written.as_ref().filter(|w| w.0 == part).map(|w| w.1.clone());
+        if first.kind == Kind::Bubble {
+            bounds.size.width += px(BUBBLE);
+        } else if let Some((_, all)) = self.parts.iter().find(|p| p.0 == part) {
+            // A cell at the end does not reach to the right edge, nor the code of a block to its upper one.
+            bounds = Bounds::from_corners(all.origin, point(all.right(), bounds.bottom()));
         }
         Some((whole.unwrap_or_else(|| self.text((a, 0), (b, last.text.len()))), bounds))
     }
@@ -752,7 +745,7 @@ impl Select {
     /// kept only of the message under the mouse.
     pub fn written(&self, part: Part, text: &str) {
         let mut s = self.0.borrow_mut();
-        if s.over == Some(Over::Message(part)) {
+        if s.over == Some(part) {
             s.written = Some((part, text.to_string()));
         }
     }
@@ -786,6 +779,7 @@ impl Select {
     pub fn begin(&self) {
         let mut s = self.0.borrow_mut();
         s.pieces.clear();
+        s.blocks.clear();
         s.parts.clear();
         HERE.set(Some(self.clone()));
     }

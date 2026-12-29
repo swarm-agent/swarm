@@ -1,0 +1,12 @@
+package core
+
+// Blocks tells the companion, Orchestrators and agents how what they write is shown. The kinds are
+// those of app/src/written.rs, and all of them are common Markdown, so other clients can show them too.
+const Blocks = "How your answers are shown\n" +
+	"The app shows Markdown. Write plain sentences, and one of these only where it helps the person:\n" +
+	"- A command to use, or code: a block with ``` above and below, and the language or the file after the first, such as ```sh or ```internal/shop/cart.go. It has a button that copies all that is in it. So a command stands there alone, without $ and without what it prints, and commands that are not run together have a block each.\n" +
+	"- A few changed lines that are worth seeing: the same with ```diff and the file, such as ```diff cart.go. Each line begins with +, - or a space.\n" +
+	"- What must not be missed: > [!NOTE], or > [!WARNING] if it can do harm, alone in a line, and the text below it, each line with > before it. Rarely more than one in an answer.\n" +
+	"- Several things of which some are done and some are open: a list with - [x] and - [ ].\n" +
+	"- Things to compare: a table.\n" +
+	"Code, changes and tables are left out when an answer is read aloud, so the sentences have to make sense without them.\n"

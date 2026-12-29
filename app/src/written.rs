@@ -1,15 +1,72 @@
-//! What a written answer is made of: blocks of code, tables and lines, and the links in a line.
+//! What a written answer is made of: blocks of code, notes, tables and lines, and the points and links in a line.
 //! What is shown and what is read aloud both ask here, so they never differ.
 
 use std::iter::Peekable;
 use std::str::Lines;
 
 pub enum Block<'a> {
-    Code(Vec<&'a str>),
+    /// What stands after its fence, such as the language or the file, and its lines.
+    Code(&'a str, Vec<&'a str>),
+    /// Something that is not to be missed: which kind, and what is in it, written like an answer.
+    Note(&'static Note, String),
     /// Its rows, the head first. All have as many cells as the head.
     Table(Vec<Vec<String>>),
     /// Any other line, also an empty one.
     Line(&'a str),
+}
+
+pub struct Note {
+    sign: &'static str,
+    pub name: &'static str,
+    pub warns: bool,
+}
+
+const NOTES: [Note; 5] = [
+    Note { sign: "[!NOTE]", name: "Note", warns: false },
+    Note { sign: "[!TIP]", name: "Tip", warns: false },
+    Note { sign: "[!IMPORTANT]", name: "Important", warns: false },
+    Note { sign: "[!WARNING]", name: "Warning", warns: true },
+    Note { sign: "[!CAUTION]", name: "Caution", warns: true },
+];
+
+/// The note that a line begins, "> [!NOTE]", and what stands in that line after it.
+pub fn note(line: &str) -> Option<(&'static Note, &str)> {
+    let l = line.trim().strip_prefix('>')?.trim_start();
+    NOTES.iter().find_map(|n| Some((n, l.get(n.sign.len()..).filter(|_| l[..n.sign.len()].eq_ignore_ascii_case(n.sign))?.trim_start())))
+}
+
+/// The line that a block of code begins with.
+pub struct Fence<'a> {
+    sign: char,
+    signs: usize,
+    /// How far in it is. So far in its lines are too, which is not part of them.
+    deep: usize,
+    name: &'a str,
+}
+
+pub fn fence(line: &str) -> Option<Fence<'_>> {
+    let l = line.trim_start();
+    let sign = l.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let name = l.trim_start_matches(sign);
+    let signs = l.len() - name.len();
+    // ```this``` is code in a line.
+    (signs >= 3 && !(sign == '`' && name.contains('`'))).then(|| Fence { sign, signs, deep: line.len() - l.len(), name: name.trim() })
+}
+
+impl Fence<'_> {
+    /// A block can have shorter fences in it.
+    pub fn ends(&self, line: &str) -> bool {
+        self.only(line) && line.trim().len() >= self.signs
+    }
+
+    fn only(&self, line: &str) -> bool {
+        !line.trim().is_empty() && line.trim().chars().all(|c| c == self.sign)
+    }
+
+    fn inside<'a>(&self, line: &'a str) -> &'a str {
+        let room = line.len() - line.trim_start_matches([' ', '\t']).len();
+        &line[room.min(self.deep)..]
+    }
 }
 
 pub struct Blocks<'a> {
@@ -28,8 +85,31 @@ impl<'a> Iterator for Blocks<'a> {
     fn next(&mut self) -> Option<Block<'a>> {
         let line = self.lines.next()?;
         let l = line.trim();
-        if let Some(fence) = ["```", "~~~"].into_iter().find(|f| l.starts_with(f)) {
-            return Some(Block::Code(self.lines.by_ref().take_while(|l| !l.trim_start().starts_with(fence)).collect()));
+        let last = self.is_last();
+        if last && is_half(l) {
+            return Some(Block::Line(""));
+        }
+        if let Some(fence) = fence(line) {
+            let mut lines = vec![];
+            while let Some(l) = self.lines.next().filter(|l| !fence.ends(l)) {
+                // Half of the fence at its end is no code.
+                if !(self.is_last() && fence.only(l)) {
+                    lines.push(fence.inside(l));
+                }
+            }
+            // The name is whole once a line comes after it.
+            return Some(Block::Code(if last { "" } else { fence.name }, lines));
+        }
+        if let Some((note, first)) = note(l) {
+            let mut text = first.to_string();
+            while let Some(l) = self.lines.next_if(|l| l.trim_start().starts_with('>')) {
+                let l = &l.trim_start()[1..];
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text += l.strip_prefix(' ').unwrap_or(l);
+            }
+            return Some(Block::Note(note, text));
         }
         if !self.is_head(l) {
             return Some(Block::Line(line));
@@ -50,7 +130,18 @@ impl<'a> Iterator for Blocks<'a> {
     }
 }
 
+/// The beginning of a fence or of a note, which is no text.
+fn is_half(l: &str) -> bool {
+    let quoted = l.strip_prefix('>').map(str::trim_start);
+    matches!(l, "`" | "``" | "~" | "~~") || quoted.is_some_and(|q| matches!(q, "" | "[") || q.starts_with("[!") && !q.contains(']'))
+}
+
 impl Blocks<'_> {
+    /// Whether the line that was just read is the one that is being written.
+    fn is_last(&mut self) -> bool {
+        self.live && self.lines.peek().is_none()
+    }
+
     /// A table begins with a row that has a line like |---|:-:| below it, with as many cells.
     fn is_head(&mut self, l: &str) -> bool {
         if !is_row(l) {
@@ -67,6 +158,27 @@ impl Blocks<'_> {
         after.next();
         self.live && half && after.next().is_none()
     }
+}
+
+/// A point of a list.
+pub struct Point<'a> {
+    /// For one of a checklist whether it is done.
+    pub done: Option<bool>,
+    pub text: &'a str,
+}
+
+/// The point that a line is, "- this" or "- [x] this". With `live` the line is still being written.
+pub fn point(line: &str, live: bool) -> Option<Point<'_>> {
+    let l = line.trim_start();
+    let rest = ["- ", "* ", "+ "].iter().find_map(|p| l.strip_prefix(p))?;
+    if live && matches!(rest, "[" | "[ " | "[x" | "[X") {
+        return Some(Point { done: None, text: "" });
+    }
+    let boxed = [("[ ]", false), ("[x]", true), ("[X]", true)].iter().find_map(|(b, done)| Some((*done, rest.strip_prefix(b)?)));
+    Some(match boxed.filter(|(_, r)| r.is_empty() || r.starts_with(' ')) {
+        Some((done, r)) => Point { done: Some(done), text: r.trim_start() },
+        None => Point { done: None, text: rest },
+    })
 }
 
 /// With lines at its sides or without. A point or a heading can have such a sign in it too.

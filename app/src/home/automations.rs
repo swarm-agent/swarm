@@ -323,7 +323,7 @@ impl App {
                     .child(small(&t, a.note.clone()).text_color(t.muted))
                     .children(a.through(true).filter(|s| s.chars().count() > 90 || s.contains('\n')).map(|s| small(&t, s)))
                     .when(!a.after.is_empty(), |d| d.child(small(&t, format!("A run begins when no more work went in for {}, and at the latest {} after the first.", span(a.wait), span(5 * a.wait)))))
-                    .when(a.said.trim().chars().count() > 90 || a.said.trim().contains('\n'), |d| d.child(prose(&t, &a.said, false)))
+                    .when(a.said.trim().chars().count() > 90 || a.said.trim().contains('\n'), |d| d.child(prose(&t, ("said", i), &a.said, false)))
                     .children(w.automated.iter().find(|u| u.group.get("automation") == Some(&a.id)).map(|u| small(&t, format!("{} at list price in the last 30 days, without what was said in its thread", dollars(u.cost_nanos)))))
                     .child(match runs.is_empty() {
                         true => small(&t, "Its runs are in its thread. None of them started an agent yet."),

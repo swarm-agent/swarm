@@ -102,6 +102,7 @@ func (b *bench) prompt(ctx context.Context) (string, error) {
 		s.WriteString(delivers)
 	}
 	fmt.Fprintf(&s, shelf, b.files.Dir())
+	s.WriteString("\n" + core.Blocks)
 	if len(envs) > 0 {
 		s.WriteString("\nEnvironments\n")
 	}

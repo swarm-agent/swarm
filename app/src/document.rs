@@ -10,6 +10,7 @@ use gpui::{Div, SharedString, div, px};
 use crate::kit::*;
 use crate::reading::Part;
 use crate::select::words;
+use crate::written::{fence, note};
 
 pub struct Piece {
     pub part: Part,
@@ -26,7 +27,7 @@ enum What {
     /// How deep it is, its sign or number, and its text.
     Point(usize, String, String),
     Text(String),
-    /// A block of code or a table, as it was written.
+    /// A block of code, a note or a table, as it was written.
     Block(String),
     /// Lines of a file that is no Markdown.
     Lines(SharedString),
@@ -122,13 +123,21 @@ fn laid_out(text: &str) -> Vec<What> {
         if l.is_empty() {
             continue;
         }
-        if let Some(fence) = ["```", "~~~"].into_iter().find(|f| l.starts_with(f)) {
+        if let Some(fence) = fence(line) {
             let mut block = vec![line];
             for l in lines.by_ref() {
                 block.push(l);
-                if l.trim_start().starts_with(fence) {
+                if fence.ends(l) {
                     break;
                 }
+            }
+            all.push(What::Block(block.join("\n")));
+            continue;
+        }
+        if note(l).is_some() {
+            let mut block = vec![line];
+            while let Some(l) = lines.next_if(|l| l.trim_start().starts_with('>')) {
+                block.push(l);
             }
             all.push(What::Block(block.join("\n")));
             continue;
@@ -195,7 +204,7 @@ impl Piece {
                 above(line.child(sign).child(div().flex_1().min_w_0().child(words)), if self.goes_on { 6. } else { 12. })
             }
             What::Text(x) => above(text(15., 23.).child(styled(t, x, false, false)), 14.),
-            What::Block(x) => above(div().child(prose(t, x, false)), 14.),
+            What::Block(x) => above(div().child(prose(t, ("block", hash(x)), x, false)), 14.),
             What::Lines(x) => text(13., 20.).font_family(MONO).child(words(x.clone()).close()),
         }
     }

@@ -206,13 +206,19 @@ The settings have the [MCP servers](../docs/api.md#mcp-servers) of the chosen co
   https are opened: another link is only its name, with the address under the mouse.
 - **A table** can have lines at its sides or not. Its text wraps where there is little room, and where not even the words fit beside each
   other, each row is a list with the heads of the columns beside the cells.
-- While an answer is being written, half a link or half a table looks like a whole one already. That link opens once all of its address is there.
+- **A block** of code or of a command, between two lines of ``` or ~~~, has a frame. At its top is what stands after the first line of signs, such as the language or the file, and **Copy**, always in sight, which copies only what is in the block.
+- **Changes** are a block that begins with ```diff, also with a file after it: added lines have one color and removed ones another, and the signs stay.
+- **A note** is a quote that begins with `> [!NOTE]`, `[!TIP]` or `[!IMPORTANT]`, and with `[!WARNING]` or `[!CAUTION]` it warns. It has a line at its side and can have all the others in it.
+- **A checklist** is a list with `- [ ]` and `- [x]`. Its boxes only show how it is.
+- All of them are common Markdown, so an older app shows them as text. What the models are told of them is `internal/core/blocks.go`, one text for the companion, Orchestrators and agents.
+- **A new kind of block** is a variant of `Block` in `src/written.rs`, shown in `prose` in `src/kit.rs` with `frame` from `src/block.rs`, which takes its name and its buttons. `src/aloud.rs` says what of it is heard. Then it gets its line in `internal/core/blocks.go`.
+- While an answer is being written, half a link, half a table or half a block looks like a whole one already. That link opens once all of its address is there.
 - In code nothing of this counts.
 - **No line begins with a mark** that belongs to the word before it, such as ? or a closing bracket or quote, also if that word is bold, code or a link, and none ends with an opening one. That is so for every text that wraps in the app,
   because it is in `patches`: `Marks` in `line_wrapper.rs` of GPUI, which took such a mark for a word of its own. Only where not even one word fits, or for a long row of nothing but marks, a line can still begin with one.
 - **Hebrew, Arabic** and what else is read from the right begins at the right, line by line, in answers, in what you write and in the box. The first letter of a line decides, but a name or two in English before it do not. Code and addresses stay from left to right, and so does a block of code.
   In such a line the arrow keys go to the side that they point to. The columns of a table are still in the order from left to right.
-- **Copy** at an answer gives it as it was written, with all its signs. What is selected with the mouse is copied as it is shown, a table with its lines.
+- **Copy** at an answer comes under the mouse, but not over a block, which has its own. It gives the answer as it was written, with all its signs. What is selected with the mouse is copied as it is shown, a table with its lines, and a block without its frame and name.
 
 ## Long threads
 
@@ -228,7 +234,7 @@ As long as there are older ones, the top says so. In a thread that you took over
 - **The microphone** beside **Send** begins to listen with a click. Another click or Escape ends it, and the last words still come. They appear
   in the box at the cursor while you speak, paler while they are only a guess, and what was typed stays. A line at the top of the box
   says that it listens, with bars for how loud it is. Nothing is sent by itself. Sending, or leaving the threads, ends it too.
-- **Read aloud** is below each finished answer, and stops it as well. Only one thing is read at a time. Blocks of code and what is shown as a table are left out,
+- **Read aloud** is below each finished answer, and stops it as well. Only one thing is read at a time. Blocks of code, changes and what is shown as a table are left out, notes and points are said without their signs,
   of a link only the name is said, of a bare address the site, and of a path in code the file.
 - The Swarm of the open thread does both if it can, else another connected one that can. The next one is only asked when nobody is connected or chosen there, or it
   does not answer, and not when a limit was reached or something else went wrong.

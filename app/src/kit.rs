@@ -6,9 +6,10 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{Animation, AnimationExt, AnyElement, App, canvas, Div, ElementId, FontWeight, HighlightStyle, Hsla, Pixels, SharedString, Stateful, UnderlineStyle, div, font, pulsating_between, px, rgb};
 
-use crate::select::{CODE, Kind, Words, words};
+use crate::block::{Copy, changes, frame};
+use crate::select::{Kind, Words, words};
 use crate::table::table;
-use crate::written::{Block, blocks, is_page, link as link_at};
+use crate::written::{Block, blocks, is_page, link as link_at, point};
 
 pub use crate::theme::{MONO, Theme};
 
@@ -96,21 +97,29 @@ pub fn busy(t: &Theme, id: impl Into<ElementId>) -> AnyElement {
         .into_any_element()
 }
 
-/// Text of a model: paragraphs, points, **bold**, `code`, links, tables and blocks of code.
-/// `live` is text that is still being written.
-pub fn prose(t: &Theme, text: &str, live: bool) -> Div {
+/// Text of a model: paragraphs, points, **bold**, `code`, links, tables, notes and blocks of code.
+/// `id` is one that nothing beside it has, and `live` is text that is still being written.
+pub fn prose(t: &Theme, id: impl Into<ElementId>, text: &str, live: bool) -> Stateful<Div> {
     // Not a column of GPUI: that one measures all of its text again and again.
-    let mut all = div().text_size(px(15.)).line_height(px(23.)).text_color(t.text);
+    let mut all = div().id(id).text_size(px(15.)).line_height(px(23.)).text_color(t.text);
     let mut apart = false; // an empty line was before this one
     let mut first = true;
     let mut next = |d: Div| if std::mem::take(&mut first) { d } else { d.mt(px(8.)) };
-    let block = |lines: Vec<&str>, apart: bool| div().p(px(CODE)).rounded(t.round(8.)).bg(t.card).border_1().border_color(t.frame).font_family(MONO).text_size(px(13.)).line_height(px(20.)).child(words(lines.join("\n")).kind(Kind::Code).after(apart, ""));
-    let mut parts = blocks(text, live).peekable();
-    while let Some(part) = parts.next() {
+    let mut parts = blocks(text, live).enumerate().peekable();
+    while let Some((n, part)) = parts.next() {
         let live = live && parts.peek().is_none();
         let l = match part {
-            Block::Code(lines) => {
-                all = all.child(next(block(lines, std::mem::take(&mut apart))));
+            Block::Code(name, lines) => {
+                let code: SharedString = lines.join("\n").into();
+                let (name, marks) = changes(t, name, &lines).unwrap_or((name, vec![]));
+                let inside = div().font_family(MONO).text_size(px(13.)).line_height(px(20.)).child(words(code.clone()).marks(marks).kind(Kind::Code).after(std::mem::take(&mut apart), ""));
+                all = all.child(next(frame(t, name.to_string(), vec![Copy::new(t, ("copy", n), code).into_any_element()], inside)));
+                continue;
+            }
+            Block::Note(note, text) => {
+                let color = if note.warns { t.err } else { t.accent };
+                let name = div().text_size(px(13.)).line_height(px(20.)).font_weight(FontWeight::BOLD).text_color(color).child(words(note.name).after(std::mem::take(&mut apart), ""));
+                all = all.child(next(div().pl(px(12.)).border_l_2().border_color(color).child(name).child(prose(t, ("note", n), &text, live))));
                 continue;
             }
             Block::Table(rows) => {
@@ -132,12 +141,15 @@ pub fn prose(t: &Theme, text: &str, live: bool) -> Div {
             apart = true;
             continue;
         }
-        let point = inner.strip_prefix("- ").or_else(|| inner.strip_prefix("* "));
         let head = inner.trim_start_matches('#');
-        let line = match point {
+        let line = match point(l, live) {
             Some(p) => {
-                let words = styled(t, p, false, live).after(apart, &l[..l.len() - p.len()]);
-                div().flex().when(words.begins_right(), |d| d.flex_row_reverse()).gap(px(9.)).child(div().flex_none().text_color(t.faint).child("•")).child(div().flex_1().min_w_0().child(words))
+                let words = styled(t, p.text, false, live).after(apart, &l[..l.len() - p.text.len()]);
+                let sign = match p.done {
+                    Some(done) => div().flex_none().py(px(3.5)).child(tick(t, done).size(px(16.)).rounded(t.round(4.)).text_size(px(11.)).line_height(px(14.))),
+                    None => div().flex_none().text_color(t.faint).child("•"),
+                };
+                div().flex().when(words.begins_right(), |d| d.flex_row_reverse()).gap(px(9.)).child(sign).child(div().flex_1().min_w_0().when(p.done == Some(true), |d| d.text_color(t.muted)).child(words))
             }
             None => div().child(styled(t, head.trim_start(), head.len() < inner.len(), live).after(apart, "")),
         };

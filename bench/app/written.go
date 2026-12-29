@@ -35,7 +35,7 @@ func (p *person) linksAndTables() {
 	for _, other := range []string{"[Read this](file:///etc/hosts)", "[Read this](javascript:alert(1))", "[Read this](xdg-open)", "`[Read this](" + guide + ")`", "```\n" + bare + "\n```"} {
 		answers(other)
 		p.click(at)
-		p.click(at.Add(image.Pt(12, 14))) // in a block of code
+		p.click(at.Add(image.Pt(12, 34))) // in a block of code, below its name
 	}
 	answers(bare + ". And more.")
 	p.click(at)

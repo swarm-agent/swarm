@@ -239,7 +239,7 @@ impl App {
         let select = &self.reading.select;
         let written = |l: &Live| {
             select.written(Part::Text(l.step), l.text.trim());
-            (Part::Text(l.step), prose(&t, l.text.trim(), true).into_any_element())
+            (Part::Text(l.step), prose(&t, ("text", l.step as u64), l.text.trim(), true).into_any_element())
         };
         let mut lives = s.lives().peekable();
         self.reading.select.of(&s.open, t);
@@ -304,13 +304,13 @@ impl App {
                     // What an automation did, or what it wants done: the lines that are quoted.
                     None => {
                         let (first, quoted) = (automated(m), quoted(&m.text));
-                        col().gap(px(4.)).child(small_words(&t, first)).when(!quoted.is_empty(), |d| d.child(prose(&t, &quoted, false))).into_any_element()
+                        col().gap(px(4.)).child(small_words(&t, first)).when(!quoted.is_empty(), |d| d.child(prose(&t, ("quoted", m.n as u64), &quoted, false))).into_any_element()
                     }
                 })),
                 "assistant" => {
                     if !m.text.trim().is_empty() {
                         self.reading.select.written(Part::Text(m.step), m.text.trim());
-                        parts.push((Part::Text(m.step), div().child(prose(&t, m.text.trim(), false)).children(self.read_button(m.n, &m.text, cx)).into_any_element()));
+                        parts.push((Part::Text(m.step), div().child(prose(&t, ("text", m.step as u64), m.text.trim(), false)).children(self.read_button(m.n, &m.text, cx)).into_any_element()));
                     }
                     if !m.failed.is_empty() {
                         parts.push((Part::Failed(m.n), small_words(&t, m.failed.clone()).text_color(t.err).into_any_element()));
