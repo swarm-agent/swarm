@@ -71,9 +71,11 @@ const mailHosts = `(?:gmail|googlemail|icloud|me|mac|msn|aol|ymail|rocketmail|fa
 	`(?:outlook|hotmail|live|yahoo|gmx|yandex)\.(?:com?\.[a-z]{2}|com|[a-z]{2}|net)|` +
 	`(?:proton|pm)\.me|protonmail\.(?:com|ch)|(?:web|t-online|freenet|posteo|tutanota)\.de|mailbox\.org|fastmail\.fm|tuta\.io|mail\.ru`
 
+const beforeHome = `(?:^|[^\p{L}\p{N}_.~})\]]|\\[nrt])`
+
 // homes leaves out folders with the name home that are inside of others, as in app/src/home,
 // but not where Fedora and Windows keep the homes for Linux.
-var homes = regexp.MustCompile(`(?:^|[^\p{L}\p{N}_.~})\]]|\\[nrt])(?:/var|/mnt/[a-z])?/(?:home|Users)/([\p{L}\p{N}_][\p{L}\p{N}_.-]*)`)
+var homes = regexp.MustCompile(beforeHome + `(?:/var|/mnt/[a-z])?/(?:home|Users)/([\p{L}\p{N}_][\p{L}\p{N}_.-]*)`)
 
 // nobody are names in examples, and folders there that belong to no person.
 var nobody = []string{"me", "you", "user", "username", "name", "yourname", "your-name", "someone", "example", "ann", "linuxbrew", "runner", "shared"}

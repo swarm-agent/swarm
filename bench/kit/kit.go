@@ -194,6 +194,7 @@ var byHand bool // the part that runs now is
 const (
 	Lists   = "SWARM_BENCH_LIST"   // only print the names of the parts that are not run by hand
 	Tests   = "SWARM_BENCH_SWARM"  // the program to test, which is already built
+	Window  = "SWARM_BENCH_WINDOW" // the app to test, which is already built
 	Results = "SWARM_BENCH_RESULT" // the file for the result
 	Gate    = "SWARM_BENCH_GATE"   // the socket that says when nothing else runs
 )

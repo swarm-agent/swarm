@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -67,7 +68,7 @@ func (r *run) sit() *person {
 		Must(0, os.Mkdir(p.path(d), 0o700))
 	}
 	// A copy, so an app that is built meanwhile neither changes this run nor is offered in it.
-	Must(0, os.WriteFile(p.path("bin", "swarm-app"), Must(os.ReadFile("app/target/release/swarm-app")), 0o700))
+	Must(0, os.WriteFile(p.path("bin", "swarm-app"), Must(os.ReadFile(cmp.Or(os.Getenv(Window), "app/target/release/swarm-app"))), 0o700))
 	// The app starts Swarm by itself, as always, but gets one that also has the script.
 	// The services that take a key are played on this computer, so no real one is asked.
 	p.good = "made-up-" + strings.ToLower(rand.Text())

@@ -73,6 +73,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `bench/merge` | checks how finished work gets into the person's branch, with a script instead of an AI |
 | `bench/usage` | checks cost, live totals and the speed of both, with made-up numbers |
 | `bench/app` | goes through the real app like a person, from the first start to themes and panels, on a screen that nobody sees, with a script instead of an AI |
+| `bench/release` | says whether a packed release is safe to publish, with the very file that people download |
 | `bench/orchestrator` | how well a real model does what a person asks |
 | `bench/agents` | many real agents at the same time on one project; it uses your plan |
 | `bench/provider` | checks a provider with real calls; the same checks for every one |
@@ -145,6 +146,21 @@ It ends with **GOOD**, **BAD** and why, or **NOT CHECKED** and why. Only GOOD ex
 - It needs what `bench/app` needs. If `$SWARM_NOT_CHECKED` names a file, NOT CHECKED also writes there why.
 
 `go run ./bench/app works` does the same with the folder as it is, and keeps a picture of every step.
+
+## Is a release safe to publish?
+
+    go run ./bench/release swarm-linux-x86_64.tar.gz
+
+Only for a release, on Ubuntu 24.04, from the source that the release was built from. It takes the file that people will
+download, builds neither `swarm` nor `swarm-app`, and prints the sha256 of what it tested. It ends with 0 only if every test
+ran and passed. Each other one is **FAILED** or **NOT RUN**, with the reason, and nothing is tried twice.
+
+- **Nothing private**: every file and the archive's own notes are searched with the list in `internal/keys`, also inside the
+  programs. It names file and place, never the value. What only looks like a value is shown with the reason: the name of a
+  source file, or texts of the source that Go put side by side. A value that a library brings along is a find too.
+  Rust writes the folder of the build into the app, so build it with `RUSTFLAGS="--remap-path-prefix=$HOME=/build"`.
+- **The app works**: what `go run ./bench/app works` does, with the two packed programs.
+- A new test is one more line in `bench/release/main.go`. It needs what `bench/app` needs, and Go and Git.
 
 ## Rules for changes
 

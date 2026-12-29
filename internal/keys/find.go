@@ -17,18 +17,13 @@ func Unpublishable(s string) (found []string, rest string) { return find(s, fals
 
 func find(text string, chat bool, gone string) (found []string, rest string) {
 	for _, k := range kinds {
-		if k.sign != "" && !slices.ContainsFunc(strings.Fields(k.sign), func(s string) bool { return strings.Contains(text, s) }) {
+		if !k.signIn(text) {
 			continue
 		}
 		var b strings.Builder
 		end := 0
 		for _, m := range k.is.FindAllStringSubmatchIndex(text, -1) {
-			from, to := m[0], m[1]
-			for i := 2; i < len(m); i += 2 {
-				if m[i] >= 0 {
-					from, to = m[i], m[i+1]
-				}
-			}
+			from, to := value(m)
 			if k.passes != nil && k.passes(text[from:to], chat) {
 				continue
 			}
@@ -43,4 +38,20 @@ func find(text string, chat bool, gone string) (found []string, rest string) {
 		}
 	}
 	return found, text
+}
+
+// signIn is a quick look whether a value of this kind can be in a text at all.
+func (k kind) signIn(text string) bool {
+	return k.sign == "" || slices.ContainsFunc(strings.Fields(k.sign), func(s string) bool { return strings.Contains(text, s) })
+}
+
+// value is where the value is in a match: the group that matched, or all of it.
+func value(m []int) (from, to int) {
+	from, to = m[0], m[1]
+	for i := 2; i < len(m); i += 2 {
+		if m[i] >= 0 {
+			from, to = m[i], m[i+1]
+		}
+	}
+	return
 }

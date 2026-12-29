@@ -60,8 +60,10 @@ func main() {
 		build.Args = append(build.Args, "--example", "designs")
 	}
 	build.Dir = "app"
-	if out, err := build.CombinedOutput(); err != nil {
-		Must(0, fmt.Errorf("build of the app: %w\n%s", err, out))
+	if os.Getenv(Window) == "" { // else it is there already, as in a release
+		if out, err := build.CombinedOutput(); err != nil {
+			Must(0, fmt.Errorf("build of the app: %w\n%s", err, out))
+		}
 	}
 	Main("app", Part{Name: "app", Run: func() {
 		if onlyWorks {
