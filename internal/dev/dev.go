@@ -264,7 +264,7 @@ func (u *Updater) find(ctx context.Context, src *source, set wire.DevSetting, ru
 	if _, err := restarts(); err != nil {
 		return "", "", "", err
 	}
-	if u.program, err = programFile(); err != nil {
+	if u.program, err = Program(); err != nil {
 		return "", "", "", err
 	}
 	if runs == "" {

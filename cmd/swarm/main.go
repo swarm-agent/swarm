@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -314,7 +315,7 @@ func daemon(dir, home, releases string, scripted, notify bool, standIn string, p
 		}}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
-	log.Printf("Swarm %s is running in %s", api.Version, dir)
+	log.Printf("Swarm %s is running in %s", cmp.Or(dev.Release(), api.Version), dir)
 	go updates.Run(ctx, try)
 	delivering, endDelivering := context.WithCancel(context.Background())
 	delivered := make(chan struct{})
@@ -363,7 +364,11 @@ func autostart(dir, want string) error {
 				return fmt.Errorf("this Swarm cannot use %s, so nothing was changed: %w", dir, err)
 			}
 		}
-		if err := desktop.SetStarts(want == "on", "daemon", "--notify", "--dir", dir); err != nil {
+		program, err := dev.Program()
+		if err != nil {
+			return err
+		}
+		if err := desktop.SetStarts(want == "on", program, "daemon", "--notify", "--dir", dir); err != nil {
 			return err
 		}
 	case "":

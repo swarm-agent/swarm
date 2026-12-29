@@ -101,13 +101,10 @@ func places() (all []string, there []string, err error) {
 
 func registered(at string) string { return filepath.Join(at, "NativeMessagingHosts", host+".json") }
 
-// Install writes the plugin, registers the helper for this person alone, and says what they do then.
-func Install(dir string) (steps []string, err error) {
+// Install writes the plugin, registers the helper for this person alone, and says what they do then. The helper is
+// the program, which is the one of dev.Program.
+func Install(dir, program string) (steps []string, err error) {
 	dir, err = filepath.Abs(dir)
-	if err != nil {
-		return nil, err
-	}
-	program, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}

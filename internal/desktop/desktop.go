@@ -73,8 +73,8 @@ func Starts() bool {
 }
 
 // SetStarts makes Swarm start when the person signs in, or no longer. What runs now is
-// left alone.
-func SetStarts(on bool, args ...string) error {
+// left alone. The program is the one of dev.Program, or it could be gone at the next sign-in.
+func SetStarts(on bool, program string, args ...string) error {
 	path, err := file()
 	if err != nil {
 		return err
@@ -93,10 +93,6 @@ func SetStarts(on bool, args ...string) error {
 			}
 		}
 		return os.Remove(path)
-	}
-	program, err := os.Executable()
-	if err != nil {
-		return err
 	}
 	args = append([]string{program}, args...)
 	search := os.Getenv("PATH") // claude and git are found there, and not always in what the system sets

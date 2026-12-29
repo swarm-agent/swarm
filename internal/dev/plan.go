@@ -123,7 +123,7 @@ func (h home) recover(l *os.File) error {
 	if err != nil {
 		return fmt.Errorf("the plan of an update cannot be read: %w", err)
 	}
-	program, err := programFile()
+	program, err := Program()
 	if err != nil {
 		return err
 	}
@@ -174,10 +174,18 @@ func (h home) recover(l *os.File) error {
 	return nil
 }
 
-// programFile is the place of the program that runs, also if another one is there by now.
-func programFile() (string, error) {
+// Program is the place of the program that runs, also if another one is there by now. Whoever writes down where Swarm
+// is takes it from here: a new Swarm that is being tried runs from beside its place, under a name that is soon gone.
+func Program() (string, error) {
 	path, err := os.Readlink("/proc/self/exe")
-	return strings.TrimSuffix(path, " (deleted)"), err
+	if err != nil { // not on Linux, where there are no updates
+		return os.Executable()
+	}
+	path = strings.TrimSuffix(path, " (deleted)")
+	if own, is := strings.CutSuffix(path, next("")); is && exists(own) { // the old one is there until the new one is
+		path = own
+	}
+	return path, nil
 }
 
 // become makes this process another program, with the same arguments.

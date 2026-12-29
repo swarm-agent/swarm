@@ -426,7 +426,7 @@ func (u *Updater) seek(ctx context.Context) error {
 
 func (u *Updater) bring(ctx context.Context, version string) (l loaded, err error) {
 	u.is(wire.ReleaseLoads, version, "")
-	if u.program, err = programFile(); err != nil {
+	if u.program, err = Program(); err != nil {
 		return l, err
 	}
 	if err := os.MkdirAll(u.home.file("old"), 0o700); err != nil {

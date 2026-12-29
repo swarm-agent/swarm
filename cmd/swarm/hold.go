@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	"swarm/client"
+	"swarm/internal/dev"
 	"swarm/internal/holder"
 )
 
@@ -43,9 +44,10 @@ func link(dir, what string) error {
 	return holder.Link(client.Socket(dir))
 }
 
-// leave puts a link to this program into Swarm's folder, where that ssh finds it.
+// leave puts a link to this program into Swarm's folder, where that ssh finds it. While an update is tried it leads to
+// the old program, and then to the new one in the same place.
 func leave(dir string) error {
-	program, err := os.Executable()
+	program, err := dev.Program()
 	if err != nil {
 		return err
 	}

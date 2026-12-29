@@ -23,7 +23,7 @@ const (
 // Watch is the process that looks at an update from outside. See plan.go.
 func Watch(args []string) error {
 	if len(args) == 2 && args[0] == "apart" {
-		self, err := programFile()
+		self, err := Program()
 		if err != nil {
 			return err
 		}

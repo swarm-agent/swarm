@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"swarm/internal/chrome"
+	"swarm/internal/dev"
 )
 
 // chromePlugin installs the plugin for the person's Chrome, or takes it away.
@@ -21,7 +22,11 @@ func chromePlugin(dir, want string, asJSON bool) error {
 	default:
 		return fmt.Errorf("it is swarm chrome, or swarm chrome off, not %q", want)
 	}
-	steps, err := chrome.Install(dir)
+	program, err := dev.Program()
+	if err != nil {
+		return err
+	}
+	steps, err := chrome.Install(dir, program)
 	if err != nil {
 		return err
 	}

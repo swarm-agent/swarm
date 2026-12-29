@@ -241,6 +241,8 @@ func (p *person) looksNow() {
 
 func (p *person) lives() {
 	p.programs()
+	// The terminal of the person, who presses Enter now and then.
+	program(p.path("bin", "xdg-terminal-exec"), `while sleep 1; do echo; done | script -qec "$*" "`+p.path("terminal")+`"`)
 	shelf.lived = need(Live(p.C, p.swarm, "Shop"))
 }
 
@@ -257,7 +259,7 @@ func (p *person) opens() {
 	p.still()
 	p.click(firstFile)
 	p.until("the file was not opened", func() bool { return len(p.log("shown")) > seen })
-	if got, want := last(p.log("shown")[seen:]), "editor "+shelf.lived.Plan; strings.TrimSpace(got) != want {
+	if got, want := last(strings.TrimSpace(p.log("shown")[seen:])), "editor "+shelf.lived.Plan; got != want {
 		fail("%q was opened, and not %q", got, want)
 	}
 	if p.all != "" {
@@ -365,6 +367,35 @@ func (p *person) allThere(before had, database int) {
 	p.say("Are you still there?")
 }
 
+// leads sees that the link in Swarm's folder leads to the place of the program, and that this does what the ssh of another computer asks first.
+func (p *person) leads() {
+	at := filepath.Join(p.swarm, "program")
+	if to, err := os.Readlink(at); err != nil || filepath.Base(to) != "swarm" {
+		fail("%s leads to %q: %v", at, to, err)
+	}
+	if out, err := p.command(at, "link", "check").CombinedOutput(); err != nil {
+		fail("%s link check: %v %s", at, err, out)
+	}
+}
+
+// runsGiven runs a command that an AI gave, with one click that opens a terminal.
+func (p *person) runsGiven(version string) {
+	done, thread := p.path("given-"+version), p.thread
+	p.set("orchestrator", plays("Run it, please.", call("give_command", in{"command": "touch " + done, "why": "It needs you."})))
+	chat := p.say("Give me a command")
+	p.still()
+	time.Sleep(time.Second) // to read it: a click that comes sooner does not count
+	p.press("to run the command in a terminal", middle)
+	p.until("the command did not run in a terminal", func() bool { _, err := os.Stat(done); return err == nil })
+	p.until("the AI did not hear how the command ended", func() bool {
+		list, _, err := p.C.Questions(bg)
+		return slices.ContainsFunc(need(list, err), func(q wire.Question) bool {
+			return q.Way[0].Session == chat.ID && q.Run != nil && q.Run.State == wire.RunEnded && q.Run.Code == 0
+		}) && need(p.C.Status(bg)).Running == 0
+	})
+	p.thread = thread
+}
+
 func (p *person) goesOver() { p.goesTo("0.2.0", "0.2.1", "over.txt", 1) }
 
 // goesOverWithout goes over once the content of an old version is gone. That is no fault of the new Swarm.
@@ -379,7 +410,14 @@ func (p *person) goesTo(now, version, file string, steps int) {
 	before := p.has(p.thread)
 	p.ended = nil // the app ends once the new one shows the same
 	chat := p.clicksUpdate(now, version, file)
-	p.long("Swarm "+version+" does not run", func() bool { return p.runs(version) })
+	p.long("Swarm "+version+" does not run", func() bool {
+		p.leads() // at any time, also while the new one is tried
+		return p.runs(version)
+	})
+	p.leads()
+	if says := "Swarm " + version + " is running in "; !strings.Contains(p.log("swarm/app-start.log"), says) {
+		fail("the log does not have %q: %s", says, last(p.log("swarm/app-start.log")))
+	}
 	p.long("the new app did not open by the same click, or the old one is still there", func() bool {
 		return len(p.running("swarm-app", version)) == 1 && len(p.running("swarm-app", now)) == 0
 	})
@@ -394,6 +432,7 @@ func (p *person) goesTo(now, version, file string, steps int) {
 	p.still()
 	p.opens()
 	p.allThere(before, before.database+steps)
+	p.runsGiven(version)
 }
 
 func (p *person) comesBackFrom() {
@@ -405,6 +444,7 @@ func (p *person) comesBackFrom() {
 		return err == nil && s.Release != nil && s.Release.Failed != nil && s.Release.Failed.Commit == "0.2.2"
 	})
 	p.long("Swarm 0.2.1 does not run again", func() bool { return p.runs("0.2.1") })
+	p.leads()
 	p.comesIn(chat, "back.txt")
 	if p.all != "" {
 		time.Sleep(3 * time.Second) // the window asks every few seconds
