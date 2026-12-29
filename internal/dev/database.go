@@ -10,12 +10,12 @@ import (
 	"path/filepath"
 	"time"
 
-	"modernc.org/sqlite"
+	"github.com/ncruces/go-sqlite3/driver"
 )
 
 // snapshot copies a database that is in use, as it is at one moment. A reader holds up nobody.
 func snapshot(ctx context.Context, from, to string) error {
-	db, err := sql.Open("sqlite", "file:"+from+"?mode=ro&_pragma=busy_timeout(10000)")
+	db, err := sql.Open("sqlite3", "file:"+from+"?mode=ro&_pragma=busy_timeout(10000)")
 	if err != nil {
 		return err
 	}
@@ -26,23 +26,21 @@ func snapshot(ctx context.Context, from, to string) error {
 	}
 	defer c.Close()
 	return c.Raw(func(d any) error {
-		b, err := d.(interface {
-			NewBackup(string) (*sqlite.Backup, error)
-		}).NewBackup(to)
+		b, err := d.(driver.Conn).Raw().BackupInit("main", to)
 		if err != nil {
 			return err
 		}
-		for more := true; more && err == nil; {
-			more, err = b.Step(-1)
+		for done := false; !done && err == nil; {
+			done, err = b.Step(-1)
 		}
-		return errors.Join(err, b.Finish())
+		return errors.Join(err, b.Close())
 	})
 }
 
 // version gives the version of a database that nobody uses, and the number of its newest saved
 // change. Afterwards all of it is in the one file.
 func version(path string) (version int, change int64, err error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=rw&_pragma=synchronous(FULL)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite3", "file:"+path+"?mode=rw&_pragma=busy_timeout(5000)&_pragma=synchronous(FULL)")
 	if err != nil {
 		return 0, 0, err
 	}

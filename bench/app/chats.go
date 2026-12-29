@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 
 	. "swarm/bench/kit"
 	"swarm/bench/services/standin"
@@ -121,7 +121,7 @@ func (p *person) old(s *Swarm, companion bool) (id string) {
 	}
 	s.End(syscall.SIGTERM)
 	defer s.Start()
-	db := need(sql.Open("sqlite", filepath.Join(s.Dir, "swarm.db")))
+	db := need(sql.Open("sqlite3", filepath.Join(s.Dir, "swarm.db")))
 	defer db.Close()
 	t := need(db.Begin())
 	put := need(t.Prepare("insert into messages(session,n,step,try,role,model,text,think,calls,cut,quiet,at) values(?,?,?,1,?,'',?,'',?,0,?,?)"))

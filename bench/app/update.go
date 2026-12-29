@@ -22,7 +22,7 @@ import (
 	"sync"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 
 	. "swarm/bench/kit"
 	"swarm/wire"
@@ -181,7 +181,7 @@ func (r *releases) database(version string) int {
 }
 
 func databaseIn(dir string) (n int) {
-	db := need(sql.Open("sqlite", "file:"+dir+"/swarm.db?mode=ro&_pragma=busy_timeout(5000)"))
+	db := need(sql.Open("sqlite3", "file:"+dir+"/swarm.db?mode=ro&_pragma=busy_timeout(5000)"))
 	defer db.Close()
 	need(0, db.QueryRow("pragma user_version").Scan(&n))
 	return

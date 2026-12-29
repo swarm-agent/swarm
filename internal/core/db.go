@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 )
 
 // Each entry moves the database one version up. Never change one that shipped.
@@ -435,8 +435,9 @@ func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
 	// synchronous=FULL and fullfsync: a write is confirmed only when the disk has it.
 	// wal_autocheckpoint: up to 16 MB wait in the log, as most pages change again soon and are
 	// then copied into the database only once. After a crash they are read from the log.
-	dsn := fileOf(dir) + "?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=fullfsync(1)&_pragma=busy_timeout(5000)&_pragma=journal_size_limit(67108864)&_pragma=wal_autocheckpoint(4000)"
-	if wdb, err = sql.Open("sqlite", dsn); err != nil {
+	// They are set in this order: busy_timeout is first, as all others can have to wait.
+	dsn := fileOf(dir) + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=fullfsync(1)&_pragma=journal_size_limit(67108864)&_pragma=wal_autocheckpoint(4000)"
+	if wdb, err = sql.Open("sqlite3", dsn); err != nil {
 		return
 	}
 	defer func() {
@@ -462,7 +463,7 @@ func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
 			return
 		}
 	}
-	if r, err = sql.Open("sqlite", dsn+"&_pragma=query_only(1)"); err != nil {
+	if r, err = sql.Open("sqlite3", dsn+"&_pragma=query_only(1)"); err != nil {
 		return
 	}
 	r.SetMaxOpenConns(8)
@@ -483,7 +484,7 @@ func Opens(dir string) error {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite3", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return err
 	}

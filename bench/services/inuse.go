@@ -15,7 +15,7 @@ import (
 	. "swarm/bench/services/standin"
 	"swarm/wire"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 )
 
 // inUse is that nothing but the person changes which provider is used.
@@ -56,7 +56,7 @@ func inUse() {
 	}
 	again := func(change ...string) {
 		w.End(syscall.SIGKILL)
-		db := Must(sql.Open("sqlite", filepath.Join(w.Dir, "swarm.db")))
+		db := Must(sql.Open("sqlite3", filepath.Join(w.Dir, "swarm.db")))
 		for _, q := range change {
 			Must(db.Exec(q))
 		}

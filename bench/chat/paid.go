@@ -39,7 +39,7 @@ func paid() {
 	}
 	// The script is one provider and its voice costs nothing, so its steps are made into those of others.
 	changes := func(table, set, where, id string) {
-		db := Must(sql.Open("sqlite", "file:"+filepath.Join(w.Dir, "swarm.db")))
+		db := Must(sql.Open("sqlite3", "file:"+filepath.Join(w.Dir, "swarm.db")))
 		if n := Must(Must(db.Exec("update "+table+" set "+set+" where "+where+"=?", id)).RowsAffected()); n != 1 {
 			Wrong("%s of %s changed %d rows, so this checks nothing", set, table, n)
 		}

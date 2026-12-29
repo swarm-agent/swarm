@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 
 	. "swarm/bench/kit"
 	"swarm/internal/provider"
@@ -437,7 +437,7 @@ func held() {
 	of = pieces("midnight")
 	w.waits(id, 10, 2, "limit")
 	w.End(syscall.SIGTERM)
-	db := Must(sql.Open("sqlite", "file:"+filepath.Join(w.Dir, "swarm.db")))
+	db := Must(sql.Open("sqlite3", "file:"+filepath.Join(w.Dir, "swarm.db")))
 	Must(db.Exec("update automations set body=json_set(body,'$.day','2020-01-01') where id=?", id))
 	Must(0, db.Close())
 	w.Start()

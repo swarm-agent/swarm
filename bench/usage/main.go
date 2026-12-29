@@ -21,7 +21,7 @@ import (
 	"syscall"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 
 	. "swarm/bench/kit"
 	"swarm/wire"
@@ -221,7 +221,7 @@ func history(sessions int) {
 	s := Begin()
 	defer s.Finish()
 	s.End(syscall.SIGTERM)
-	db := Must(sql.Open("sqlite", "file:"+filepath.Join(s.Dir, "swarm.db")))
+	db := Must(sql.Open("sqlite3", "file:"+filepath.Join(s.Dir, "swarm.db")))
 	db.SetMaxOpenConns(1)
 	now := time.Now().UnixMilli()
 	run := func(q string, args ...any) { Must(db.Exec(q, args...)) }

@@ -15,7 +15,7 @@ func Trial(dir string) ([]string, error) {
 		err error // such as a column that only the update makes: then nobody can say what was damaged before
 	}
 	was := make([]answer, len(questions))
-	old, err := sql.Open("sqlite", fileOf(dir)+"?_pragma=query_only(1)")
+	old, err := sql.Open("sqlite3", fileOf(dir)+"?_pragma=query_only(1)")
 	if err != nil {
 		return nil, err
 	}

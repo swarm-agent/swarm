@@ -204,6 +204,13 @@ func (l *list) golang(program string) error {
 				}
 			}
 		}
+		if file := translated[m.Path]; file != "" {
+			t, err := read(file)
+			if err != nil {
+				l.miss("the Go module %s: %v", name, err)
+			}
+			p.texts = append(p.texts, t)
+		}
 		if !whole(p.texts) {
 			l.miss("the Go module %s has no license in %s", name, cmp.Or(tops[m.Path], "what go list says"))
 		}

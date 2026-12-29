@@ -64,11 +64,12 @@ func keeps(crate string) (kept, bool) {
 // naming is how notices in Go files name a license without its text.
 type naming struct{ name, version, id, file string } // version is as the notice says it
 
-var named = []naming{ // the texts are from glibc 2.31 and GCC 10.2, whose headers these are
-	{"GNU Lesser General Public License", "version 2.1 of the License, or (at your option) any later version", "LGPL-2.1-or-later", "lgpl-2.1.txt"},
-	{"GNU General Public License", "version 3, or (at your option) any later version", "GPL-3.0-or-later", "gpl-3.txt"},
-	{"GPL", "GPL version 3", "GPL-3.0-or-later", "gpl-3.txt"},
-	{"Runtime Library Exception", "GCC Runtime Library Exception, version 3.1", "GCC-exception-3.1", "gcc-exception-3.1.txt"},
+var named []naming // now no compiled Go file does
+
+// translated is a text for a Go module with code that was made from C and has another license than its Go files.
+// SQLite in it is in the public domain. Its memory and its small C library are from the translator.
+var translated = map[string]string{
+	"github.com/ncruces/go-sqlite3-wasm/v6": "cmd/licenses/kept/wasm2go.txt", // github.com/ncruces/wasm2go, folder libc-gen
 }
 
 // more is what a crate has in it with a license of its own, in files that are not called so. Of code it is the

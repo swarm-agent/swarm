@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 
 	"swarm/client"
 
@@ -290,7 +290,7 @@ func (w *world) goesWrong(me client.AsCompanion, id string) {
 	}
 	t := Must(me.Start(bg, wire.NewThread{Title: "long", Text: "x", Minutes: 30, Model: "script/tokens=5000&rate=10"})).ID
 	w.End(syscall.SIGTERM)
-	db := Must(sql.Open("sqlite", filepath.Join(w.Dir, "swarm.db")))
+	db := Must(sql.Open("sqlite3", filepath.Join(w.Dir, "swarm.db")))
 	Must(db.Exec("update messages set at=at-1800000 where session=?", t)) // half an hour ago
 	db.Close()
 	w.Start()

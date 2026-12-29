@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/ncruces/go-sqlite3/driver"
 
 	. "swarm/bench/kit"
 	"swarm/internal/provider"
@@ -84,7 +84,7 @@ func (w *stands) times(name string) int {
 }
 
 func (w *stands) sql(do string) {
-	db := Must(sql.Open("sqlite", "file:"+filepath.Join(w.Dir, "swarm.db")+"?_pragma=busy_timeout(5000)"))
+	db := Must(sql.Open("sqlite3", "file:"+filepath.Join(w.Dir, "swarm.db")+"?_pragma=busy_timeout(5000)"))
 	defer db.Close()
 	Must(db.Exec(do))
 }
