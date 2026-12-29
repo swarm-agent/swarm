@@ -1,6 +1,7 @@
 //! Not in GPUI: draws the avatars of src/avatar.rs with avatar.wgsl. Each gets a texture of its own, which is
 //! drawn again only when its picture has changed. Whatever else moves in the window costs it nothing.
 
+use super::blade_shift::{self, Shift};
 use crate::{AvatarLook, AvatarMaker, AvatarPicture, AvatarShape, Look, PaintAvatar};
 use blade_graphics as gpu;
 use gpu::ShaderData as _;
@@ -10,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const FORMAT: gpu::TextureFormat = gpu::TextureFormat::Rgba8Unorm;
+pub(super) const FORMAT: gpu::TextureFormat = gpu::TextureFormat::Rgba8Unorm;
 /// Larger ones are drawn like this and pulled up: they cost too much otherwise.
 const MOST: f32 = 640.;
 /// The picture that is drawn to get ready.
@@ -186,7 +187,11 @@ impl AvatarMaker for BladeAvatarMaker {
                 reach
             }
             Some(reach) => reach,
-            None => self.try_out(shape, *usual, &[])?.0,
+            None => {
+                // Pip alone needs none: whoever turns into another one, one of the two comes by here.
+                blade_shift::get_ready(&self.gpu);
+                self.try_out(shape, *usual, &[])?.0
+            }
         };
         let source = source(shape)?;
         clear(&self.gpu);
@@ -206,6 +211,11 @@ impl AvatarMaker for BladeAvatarMaker {
     fn pictures(&self, shape: &AvatarShape, pictures: &[AvatarPicture]) -> Result<Vec<(Duration, Vec<u8>)>, String> {
         let usual = *self.usual.lock().unwrap_or_else(|e| e.into_inner());
         Ok(self.try_out(shape, usual, pictures)?.1)
+    }
+
+    fn shift_took(&self, side: f32) -> Option<Duration> {
+        let side = side.min(MOST);
+        blade_shift::ready(&self.gpu).map(|s| s.took(side * side))
     }
 }
 
@@ -229,7 +239,7 @@ fn source(shape: &AvatarShape) -> Result<String, String> {
     Ok(engine.replace("//SHAPE", &code))
 }
 
-fn own_device() -> Result<gpu::Context, String> {
+pub(super) fn own_device() -> Result<gpu::Context, String> {
     let desc = gpu::ContextDesc { presentation: false, ..Default::default() };
     unsafe { gpu::Context::init(desc) }.map_err(|e| format!("The graphics cannot try it: {e:?}"))
 }
@@ -321,18 +331,27 @@ fn clear(gpu: &gpu::Context) {
 }
 
 /// A picture that was drawn.
-struct Kept {
-    texture: gpu::Texture,
-    view: gpu::TextureView,
-    size: [u32; 2],
-    shows: Option<(AvatarPicture, AvatarLook)>,
+pub(super) struct Kept {
+    pub texture: gpu::Texture,
+    pub view: gpu::TextureView,
+    pub size: [u32; 2],
+    pub shows: Option<(AvatarPicture, AvatarLook)>,
+    /// Whose place it is, and the last turn into another one that it knows of.
+    id: usize,
+    turn: u32,
+    /// It is on the way from one to another.
+    shift: Option<Box<Shift>>,
 }
 
 impl Kept {
     fn new(gpu: &gpu::Context, size: [u32; 2]) -> Self {
+        Self::with(gpu, size, FORMAT)
+    }
+
+    pub fn with(gpu: &gpu::Context, size: [u32; 2], format: gpu::TextureFormat) -> Self {
         let texture = gpu.create_texture(gpu::TextureDesc {
             name: "avatar",
-            format: FORMAT,
+            format,
             size: gpu::Extent { width: size[0], height: size[1], depth: 1 },
             array_layer_count: 1,
             mip_level_count: 1,
@@ -341,11 +360,22 @@ impl Kept {
             usage: gpu::TextureUsage::COPY | gpu::TextureUsage::RESOURCE | gpu::TextureUsage::TARGET,
             external: None,
         });
-        let view = gpu.create_texture_view(
-            texture,
-            gpu::TextureViewDesc { name: "avatar", format: FORMAT, dimension: gpu::ViewDimension::D2, subresources: &Default::default() },
-        );
-        Self { texture, view, size, shows: None }
+        let view = gpu.create_texture_view(texture, gpu::TextureViewDesc { name: "avatar", format, dimension: gpu::ViewDimension::D2, subresources: &Default::default() });
+        Self { texture, view, size, shows: None, id: 0, turn: 0, shift: None }
+    }
+
+    /// One like it, for this frame on.
+    pub fn another(&self, gpu: &gpu::Context, encoder: &mut gpu::CommandEncoder) -> Self {
+        let new = Self::new(gpu, self.size);
+        encoder.init_texture(new.texture);
+        new
+    }
+
+    /// Both show what the other one did.
+    pub fn swap(&mut self, other: &mut Self) {
+        std::mem::swap(&mut self.texture, &mut other.texture);
+        std::mem::swap(&mut self.view, &mut other.view);
+        std::mem::swap(&mut self.shows, &mut other.shows);
     }
 
     fn draw(&self, encoder: &mut gpu::CommandEncoder, pipeline: &gpu::RenderPipeline, avatar: AvatarPicture) {
@@ -356,7 +386,28 @@ impl Kept {
         pass.draw(0, 3, 0, 1);
     }
 
-    fn destroy(self, gpu: &gpu::Context) {
+    /// Draws it if it does not show that yet. Says whether it did.
+    pub fn show(&mut self, encoder: &mut gpu::CommandEncoder, gpu: &Arc<gpu::Context>, picture: AvatarPicture, look: &AvatarLook) -> bool {
+        if self.shows.as_ref().is_some_and(|(p, l)| *p == picture && Arc::ptr_eq(&l.0, &look.0)) {
+            return false;
+        }
+        // Only the graphics that made a pipeline can use it.
+        let made = look.0.made.downcast_ref::<Made>().filter(|m| Arc::ptr_eq(&m.gpu, gpu));
+        let Some(pipeline) = made.and_then(|m| m.pipeline.as_ref()) else { return false };
+        self.draw(encoder, pipeline, picture);
+        self.shows = Some((picture, look.clone()));
+        true
+    }
+
+    /// Whether it is on a way that ends now.
+    fn arrives(&self, avatar: &PaintAvatar) -> bool {
+        self.shift.is_some() && (avatar.handle.way().is_none() || self.id != avatar.handle.id())
+    }
+
+    pub fn destroy(self, gpu: &gpu::Context) {
+        if let Some(shift) = self.shift {
+            shift.destroy(gpu);
+        }
         gpu.destroy_texture_view(self.view);
         gpu.destroy_texture(self.texture);
     }
@@ -373,8 +424,16 @@ impl BladeAvatars {
     }
 
     /// Whether `prepare` will give back a texture, which the last frame must not use any more.
-    pub fn lets_go(&self, avatars: &[PaintAvatar]) -> bool {
-        self.kept.len() > avatars.len() || self.kept.iter().zip(avatars).any(|(k, a)| k.size != dots(a))
+    pub fn lets_go(&mut self, avatars: &[PaintAvatar]) -> bool {
+        if self.kept.iter().any(|k| k.shift.is_some()) {
+            // Another place came or went, and who is on the way goes on.
+            for (i, a) in avatars.iter().enumerate().take(self.kept.len()) {
+                if let Some(at) = (i..self.kept.len()).find(|n| self.kept[*n].id == a.handle.id()) {
+                    self.kept.swap(i, at);
+                }
+            }
+        }
+        self.kept.len() > avatars.len() || self.kept.iter().zip(avatars).any(|(k, a)| k.size != dots(a) || k.arrives(a))
     }
 
     /// Draws those that have changed, before the pass for the window begins.
@@ -396,15 +455,27 @@ impl BladeAvatars {
             let kept = &mut self.kept[i];
             let picture = AvatarPicture { size: size.map(|n| n as f32), ..a.handle.get() };
             let Some(look) = a.handle.look() else { continue };
-            if kept.shows.as_ref().is_some_and(|(p, l)| *p == picture && Arc::ptr_eq(&l.0, &look.0)) {
-                continue;
+            if kept.arrives(a)
+                && let Some(shift) = kept.shift.take()
+            {
+                shift.end(kept, gpu);
             }
-            // Only the graphics that made a pipeline can use it.
-            let made = look.0.made.downcast_ref::<Made>().filter(|m| Arc::ptr_eq(&m.gpu, gpu));
-            if let Some(pipeline) = made.and_then(|m| m.pipeline.as_ref()) {
-                kept.draw(encoder, pipeline, picture);
-                kept.shows = Some((picture, look));
+            let begins = kept.id == a.handle.id() && kept.turn != a.handle.turn();
+            (kept.id, kept.turn) = (a.handle.id(), a.handle.turn());
+            if let Some(way) = a.handle.way()
+                && let Some(shifter) = blade_shift::ready(gpu)
+            {
+                if begins && kept.shows.is_some() {
+                    let shift = kept.shift.take();
+                    kept.shift = Some(Shift::begin(shift, kept, gpu, encoder));
+                }
+                if let Some(mut shift) = kept.shift.take() {
+                    shift.draw(kept, shifter, gpu, encoder, picture, &look, way);
+                    kept.shift = Some(shift);
+                    continue;
+                }
             }
+            kept.show(encoder, gpu, picture, &look);
         }
     }
 

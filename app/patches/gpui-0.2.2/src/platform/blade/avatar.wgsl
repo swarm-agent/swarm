@@ -590,7 +590,8 @@ fn fs_avatar(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let more = (shown(ground + tone(c) - tone(ground)) - plain) * seen;
     let room_for = select(plain, 1.0 - plain, more > vec3<f32>(0.0));
     let need = abs(more) / max(room_for, vec3<f32>(0.001));
-    let thin = clamp(max(need.x, max(need.y, need.z)), 0.0, 1.0);
+    // Never as thick as the figure itself, which shift.wgsl knows by that.
+    let thin = clamp(max(need.x, max(need.y, need.z)), 0.0, 0.9);
     let halo = plain + more / max(thin, 0.0001);
     let alpha = cover + (1.0 - cover) * thin;
     return vec4<f32>(clamp(mix(halo, shown(tone(figure)), cover / max(alpha, 0.0001)), vec3<f32>(0.0), vec3<f32>(1.0)), alpha);

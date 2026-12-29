@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{ClipboardItem, Context, Entity, RenderImage, Task};
+use gpui::{ClipboardItem, Context, Entity, EntityId, RenderImage, Task};
 use serde_json::{Value, json};
 
 use crate::app::App;
@@ -49,6 +49,8 @@ pub struct Character {
     sending: bool,
     /// What Swarm has cannot be shown here: its text, and why.
     refused: Option<(String, String)>,
+    /// The computer whose companion was seen as it is there. Only after that a change to it is one.
+    met: Option<EntityId>,
     /// What came of the last thing that the person did, and whether that is bad.
     pub note: Option<(String, bool)>,
     /// The body that takes the place of a shape, if the person is sure.
@@ -73,6 +75,7 @@ impl Character {
             queue: VecDeque::new(),
             sending: false,
             refused: None,
+            met: None,
             note: None,
             sure: None,
             fields: None,
@@ -150,14 +153,19 @@ impl App {
             return;
         }
         let Some(kept) = self.kept(cx) else { return };
+        let on = self.character_on(cx).entity_id();
         let c = &mut self.character;
-        if c.making && c.text == kept || c.refused.as_ref().is_some_and(|r| r.0 == kept) {
+        if c.making && c.text == kept {
+            return;
+        }
+        if c.refused.as_ref().is_some_and(|r| r.0 == kept) {
+            c.met = Some(on);
             return;
         }
         if c.making || c.worn.as_ref().is_none_or(|w| w.text != kept) {
             return self.dress(kept, By::Swarm, cx);
         }
-        c.refused = None;
+        (c.refused, c.met) = (None, Some(on));
         let kept = if kept == READY[0] { String::new() } else { kept };
         if self.known.worn != kept {
             self.known.change(|k| k.worn = kept.clone());
@@ -204,9 +212,18 @@ impl App {
                 return cx.notify();
             }
         };
+        let other = c.worn.as_ref().is_some_and(|w| w.design.is_another(&worn.design));
         c.worn = Some(worn.clone());
+        let turns = other
+            && match by {
+                By::Choice(_) => true,
+                // Another body, but the same character.
+                By::Change { written } => !written,
+                // What was put on while the app was closed is no news, and neither is the companion of another computer.
+                By::Swarm => self.character.met == Some(self.character_on(cx).entity_id()),
+            };
         for a in self.companion.avatars().into_iter().chain([&self.character.stage]) {
-            a.update(cx, |a, cx| a.put_on(worn.clone(), cx));
+            a.update(cx, |a, cx| a.put_on(worn.clone(), turns, cx));
         }
         let c = &mut self.character;
         let written = matches!(by, By::Change { written: true });

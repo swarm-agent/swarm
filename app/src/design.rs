@@ -134,6 +134,12 @@ impl Design {
         Ok(d)
     }
 
+    /// Whether this is somebody else, and not only one with other colors, eyes or numbers, or with another name.
+    pub fn is_another(&self, d: &Design) -> bool {
+        let body = self.shape.body != d.shape.body || self.shape.code != d.shape.code;
+        body || self.name != d.name && (self.shape != d.shape || (self.color, self.light) != (d.color, d.light))
+    }
+
     /// Where its hands are farther from it.
     pub fn is_wide(&self) -> bool {
         matches!(self.shape.body, 1 | 4)

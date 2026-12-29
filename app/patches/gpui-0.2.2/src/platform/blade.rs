@@ -3,6 +3,7 @@ mod apple_compat;
 mod blade_atlas;
 mod avatar_check;
 mod blade_avatar;
+mod blade_shift;
 mod blade_context;
 mod blade_renderer;
 

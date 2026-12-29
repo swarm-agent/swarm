@@ -770,6 +770,14 @@ The companion has a body that moves. It is Pip until you choose another characte
   The companion tries a design with these: Swarm asks the app over the live stream, and `App::draw` in `src/companion.rs` answers, also while the window is behind others. What it puts on then is worn in every client, as if the person had chosen it.
   `avatar_check.rs` beside `avatar.wgsl` reads the shape before any graphics see it, and `blade_avatar.rs` tries it on a device of its own.
   Pip is only compiled there and not judged: when he was, and 24 windows began at once without a graphics card, he was too slow for every one of them and never came. Now he came to all, after 70 seconds.
+- Another character does not jump in: the one that is seen turns into it, in 0.75 seconds. `put_on` in `src/avatar.rs` begins that, and `blade_shift.rs` with `shift.wgsl` beside `avatar.wgsl` draws it.
+  It only knows the pictures of both, so it works between any two and is compiled once, beside the window. What was seen last stays as a picture, also in the middle of another turn, and the new one goes on moving in its state.
+  Each picture becomes a field of 64 by 64: how far every place is from the edge of the figure. The edge goes from one to the other and takes the dots along, so there is one figure all the time. In the middle it is a smooth mass without a face.
+  For that the light around a figure is never as thick as the figure itself: `avatar.wgsl` ends it at 0.9.
+- `Character::dressed` says when: for another character that the person or the companion put on, and for another body. Not for colors, numbers, eyes or what is being written, not for the first one, and not for what was put on while the app was closed.
+- Graphics that need more than a quarter of the time for a picture of the new one draw it once, and it moves again when it is there. If the turn alone would take them more than 16 ms at that size, it changes at once.
+  Without a graphics card it always changes at once: Mesa's software graphics took 2 seconds for the first picture of each turn, and the window waited for that. When nothing turns, nothing of this is drawn or kept.
+  It is tried on a device of its own first. If that goes wrong, all change at once.
 - `src/character.rs` has everything wear what Swarm keeps, and `src/home/character.rs` is the page. What the person changes shows at once, and goes to Swarm 1.2 seconds after they let go, 3 seconds after they wrote. If it cannot be shown, all stay who they were and the page says why.
   Other colors, energy and glow need nothing compiled, so they show with the next picture. The text worn last is also in `swarm-app.json`, so that Pip is not seen first at the start.
 - The small pictures of the eighteen are files in `src/looks`, for a dark and a light theme, 430 KB in all. After a change to one of them make them again: `cargo run --release --example designs -- stills src/looks`. Those of other characters are drawn when the page opens.

@@ -130,6 +130,7 @@ impl AvatarLook {
 pub(crate) trait AvatarMaker: Send + Sync {
     fn make(&self, shape: &AvatarShape, known: Option<f32>) -> Result<AvatarLook, String>;
     fn pictures(&self, shape: &AvatarShape, pictures: &[AvatarPicture]) -> Result<Vec<(Duration, Vec<u8>)>, String>;
+    fn shift_took(&self, side: f32) -> Option<Duration>;
 }
 
 static MAKER: OnceLock<Box<dyn AvatarMaker>> = OnceLock::new();
@@ -155,12 +156,21 @@ pub fn avatar_pictures(shape: &AvatarShape, pictures: &[AvatarPicture]) -> Resul
     MAKER.get().ok_or(NOBODY)?.pictures(shape, pictures)
 }
 
+/// So long one picture on the way from one character to another takes if it is so many dots wide, beside that of the new one.
+/// Nothing if they cannot turn into each other here: then [`AvatarHandle::shift_to`] is the same as [`AvatarHandle::wear`].
+pub fn avatar_shift_took(side: f32) -> Option<Duration> {
+    MAKER.get()?.shift_took(side)
+}
+
 const NOBODY: &str = "Nothing here can draw it.";
 
 #[derive(Default)]
 struct Shown {
     picture: Cell<AvatarPicture>,
     look: RefCell<Option<AvatarLook>>,
+    /// So often it began to turn into another one, and how far it is, from 0 to 1. Nothing if it is not on the way.
+    turn: Cell<u32>,
+    way: Cell<Option<f32>>,
 }
 
 /// The picture that is on the screen. Who holds it can change it and then ask only for
@@ -182,6 +192,35 @@ impl AvatarHandle {
     /// From the next picture on it is this character. Before the first one its place is empty.
     pub fn wear(&self, look: AvatarLook) {
         self.0.look.replace(Some(look));
+        self.0.way.set(None);
+    }
+
+    /// From the next picture on what is seen now turns into this character, as far as `shifts` says.
+    pub fn shift_to(&self, look: AvatarLook) {
+        self.0.look.replace(Some(look));
+        self.0.turn.set(self.0.turn.get().wrapping_add(1));
+        self.0.way.set(Some(0.));
+    }
+
+    /// How far it is on that way, from 0 to 1. With nothing it has arrived.
+    pub fn shifts(&self, way: Option<f32>) {
+        self.0.way.set(way);
+    }
+
+    #[allow(dead_code)] // not every platform draws it
+    pub(crate) fn turn(&self) -> u32 {
+        self.0.turn.get()
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn way(&self) -> Option<f32> {
+        self.0.way.get()
+    }
+
+    /// Tells it from the others.
+    #[allow(dead_code)]
+    pub(crate) fn id(&self) -> usize {
+        Rc::as_ptr(&self.0) as usize
     }
 
     #[allow(dead_code)] // not every platform draws it

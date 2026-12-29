@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
-use gpui::{App, AvatarHandle, AvatarPicture, Bounds, Context, Corners, Hsla, Pixels, Rgba, Task, WeakEntity, Window, canvas};
+use gpui::{App, AvatarHandle, AvatarPicture, Bounds, Context, Corners, Hsla, Pixels, Rgba, Task, WeakEntity, Window, avatar_shift_took, canvas};
 
 use crate::design::{self, Design, Worn};
 
@@ -28,6 +28,11 @@ const BEGUN: f32 = 0.7;
 const BLINKS: f32 = 0.04;
 /// The graphics draw it at most this part of the time, so slow ones get fewer pictures.
 const SHARE: u32 = 4;
+/// So many seconds it takes to turn into another character. A picture that comes late takes it on by at most this many, so
+/// that nothing is skipped, and after so long it has arrived in any case.
+const TURNS: f32 = 0.75;
+const LATE: f32 = 0.1;
+const ENDS: Duration = Duration::from_secs(2);
 /// After so many seconds in a state it has arrived there, or a silence is one.
 const ARRIVED: f32 = 2.5;
 /// Less is no voice.
@@ -249,11 +254,21 @@ impl Life {
 /// Hands beside a wide body are so much farther out.
 const WIDER: f32 = 1.13;
 
+/// It turns from one character into another.
+struct Turning {
+    /// How much of the time is over, from 0 to 1.
+    over: f32,
+    began: Instant,
+    /// The graphics are too slow to draw the new one each time, so it only begins to move when it is there.
+    still: bool,
+}
+
 /// The view. It fills the box that it is in.
 pub struct Avatar {
     life: Life,
     /// Who it is. Nobody until the graphics are ready for the first one.
     worn: Option<Arc<Worn>>,
+    turning: Option<Turning>,
     /// Tells the one that was asked for last from those before.
     asked: usize,
     /// Not even the first one could be made, so nobody asks again.
@@ -283,7 +298,7 @@ impl Avatar {
     /// so there is no card to be seen, however large it is: the second value changes nothing any more.
     pub fn new(ground: impl Into<Hsla>, _large: bool) -> Self {
         let now = Instant::now();
-        Self { life: Life::new(), worn: None, asked: 0, failed: false, state: State::Idle, agents: 0, heard: 0., said: 0., voice: now, ground: linear_of(ground.into().into()), handle: AvatarHandle::default(), side: [0.; 2], stepped: now, runs: false, rests: false, soft: false, turns: 0 }
+        Self { life: Life::new(), worn: None, turning: None, asked: 0, failed: false, state: State::Idle, agents: 0, heard: 0., said: 0., voice: now, ground: linear_of(ground.into().into()), handle: AvatarHandle::default(), side: [0.; 2], stepped: now, runs: false, rests: false, soft: false, turns: 0 }
     }
 
     #[allow(dead_code)] // the app uses `put_on`: see character.rs
@@ -308,23 +323,59 @@ impl Avatar {
             };
             let _ = this.update(cx, |a, cx| {
                 if a.asked == asked {
-                    a.put_on(worn, cx);
+                    a.put_on(worn, false, cx);
                 }
             });
             Ok(())
         })
     }
 
-    /// It becomes this one at once, whatever was asked for before.
+    /// It becomes this one, whatever was asked for before: at once, or what is seen now `turns` into it if the graphics
+    /// are quick enough for that.
     #[allow(dead_code)] // the examples only use `wear`
-    pub fn put_on(&mut self, worn: Arc<Worn>, cx: &mut Context<Self>) {
+    pub fn put_on(&mut self, worn: Arc<Worn>, turns: bool, cx: &mut Context<Self>) {
         self.asked += 1;
-        self.handle.wear(worn.look.clone());
+        let turns = turns && self.worn.is_some() && self.handle.is_painted() && self.shift_took().is_some_and(|t| t * SHARE <= FRAME * 2);
+        self.turning = None;
+        if turns {
+            self.handle.shift_to(worn.look.clone());
+        } else {
+            self.handle.wear(worn.look.clone());
+        }
         self.worn = Some(worn);
         self.life.since = 0.;
         self.rouse();
+        if turns {
+            self.life.blink = self.life.blink.max(TURNS + 0.5); // it comes with open eyes
+        }
         self.step();
+        if turns {
+            self.turning = Some(Turning { over: 0., began: Instant::now(), still: self.took() * SHARE > FRAME });
+        }
         cx.notify();
+    }
+
+    /// How long the graphics take for a picture of it here.
+    fn took(&self) -> Duration {
+        self.worn.as_ref().map_or(Duration::ZERO, |w| w.look.took().mul_f32(self.side[1] * self.side[1] / 10_000.))
+    }
+
+    /// And how much longer while it turns into another one, if it can.
+    fn shift_took(&self) -> Option<Duration> {
+        avatar_shift_took(self.side[1])
+    }
+
+    /// Goes on with turning into another one. Says whether that is all that moves.
+    fn turn(&mut self, dt: f32) -> bool {
+        let Some(t) = &mut self.turning else { return false };
+        t.over += dt.min(LATE) / TURNS;
+        if t.over >= 1. || t.began.elapsed() > ENDS {
+            self.turning = None;
+            self.handle.shifts(None);
+            return false;
+        }
+        self.handle.shifts(Some(t.over * t.over * (3. - 2. * t.over)));
+        t.still
     }
 
     /// Somebody else says who it is. If not, it begins as Pip by itself.
@@ -380,6 +431,9 @@ impl Avatar {
         let Some(worn) = self.worn.clone() else { return };
         let dt = self.stepped.elapsed().as_secs_f32().min(0.25);
         self.stepped = Instant::now();
+        if self.turn(dt) {
+            return;
+        }
         if std::mem::take(&mut self.rests) {
             self.life.blink = self.life.blink.min(BLINKS);
         }
@@ -401,7 +455,12 @@ impl Avatar {
 
     /// How long until the next picture, or nothing while it stands still.
     fn pace(&mut self) -> Option<Duration> {
-        let took = self.worn.as_ref()?.look.took().mul_f32(self.side[1] * self.side[1] / 10_000.);
+        self.worn.as_ref()?;
+        let took = self.took();
+        if let Some(t) = &self.turning {
+            let took = self.shift_took().unwrap_or_default() + if t.still { Duration::ZERO } else { took };
+            return Some(FRAME.max(took * SHARE));
+        }
         let arrived = self.life.since > ARRIVED;
         let wait = match self.state {
             State::Asleep if arrived => return None,
