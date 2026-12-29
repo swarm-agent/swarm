@@ -97,9 +97,10 @@ automations if there are any, and with them new repairs.
 
 ## While agents work
 
-**Nobody waits for a check.** It runs beside the commands of agents and holds none of their turns. On Linux it has the lowest
-priority: it gets what they leave of the processors, and the disk when no other program wants it. Swarm runs one check at a
-time, for all projects. It only waits itself, for up to 2 minutes, until there is memory.
+**Nobody waits for a check.** It runs beside the commands of agents and holds none of their turns. It has the same
+share of the processors and the disk as one command of an agent. So it also comes to an end while many agents work, and
+slows their commands as one more command would. Swarm runs one check at a time, for all projects. It only waits itself,
+for up to 2 minutes, until there is memory.
 
 It runs once, and its answer counts. So the check should not measure time: other programs can make it late, and then
 a good commit is called bad. A check that takes too long for that reason is ended after `--minutes`.

@@ -26,16 +26,15 @@ func ownGroup() *syscall.SysProcAttr {
 // this user. A program cannot leave its group. It gets a part of the memory, and the
 // person's own programs go first: a part of the processors is left to them alone.
 type groups struct {
-	name    string // how all of them begin
-	dir     string // where the system shows them; empty if it cannot
-	memory  int64
-	behind  []string // put before a command, so that it comes after what the person does
-	further []string // and this too, if it also comes after other commands, see last
+	name   string // how all of them begin
+	dir    string // where the system shows them; empty if it cannot
+	memory int64
+	behind []string // put before a command, so that it comes after what the person does
 }
 
 func newGroups(name string) (g groups, memory int64) {
-	g = groups{name: name, memory: max(total()/4, 2<<30), behind: behind(), further: further()}
-	args := append(g.args("first", first), "cat", "/proc/self/cgroup")
+	g = groups{name: name, memory: max(total()/4, 2<<30), behind: behind()}
+	args := append(g.args("first"), "cat", "/proc/self/cgroup")
 	cmd := exec.Command(args[0], args[1:]...)
 	word, err := mayBegin(cmd)
 	if err != nil {
@@ -101,30 +100,23 @@ func (g groups) asking(pid string) bool {
 	return g.work() && bytes.HasPrefix(line, []byte("systemd-run\x00")) && bytes.Contains(line, []byte("\x00--unit="+g.name))
 }
 
-func (g groups) args(id string, weight int) []string {
+func (g groups) args(id string) []string {
 	return []string{"systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=swarm-commands", "--unit=" + g.name + id,
 		"-p", "MemoryMax=" + strconv.FormatInt(g.memory, 10), "-p", "MemorySwapMax=0", "-p", "TasksMax=4000", "-p", "CPUWeight=" + strconv.Itoa(weight), "--",
 		"setpriv", "--pdeathsig", "KILL", "bash", "--posix", "-c", begin, strconv.Itoa(os.Getpid())}
 }
 
-// When the processors are full, each command gets a part by its weight; what the person does has 100. One that comes
-// after all others still gets a little, or it would never end while agents build.
-const (
-	first = 20
-	last  = 5
-)
+// weight is the part of the processors that a command gets when they are full; what the person does has 100. It is the
+// same for all, also for the check of a commit: with less, that would never end while many agents build.
+const weight = 20
 
-// limited gives what to put before a command. One that is behind others comes after them.
-func (g groups) limited(id string, behind bool) []string {
-	weight := first
+// limited gives what to put before a command.
+func (g groups) limited(id string) []string {
 	args := slices.Clone(g.behind)
-	if behind {
-		weight, args = last, append(args, g.further...)
-	}
 	if !g.work() {
 		return args
 	}
-	return append(g.args(id, weight), args...)
+	return append(g.args(id), args...)
 }
 
 // behind gives a command a low priority, and all processors but a quarter. Programs that
@@ -136,16 +128,6 @@ func behind() (args []string) {
 	if n := runtime.NumCPU(); n > 1 {
 		some := []string{"taskset", "-c", fmt.Sprintf("0-%d", n-max(1, n/4)-1)}
 		if exec.Command(some[0], append(some[1:], "true")...).Run() == nil { // not if Swarm itself has only others
-			args = append(args, some...)
-		}
-	}
-	return args
-}
-
-// further gives a command the lowest priority there is, and the disk only when no other program wants it.
-func further() (args []string) {
-	for _, some := range [][]string{{"ionice", "-c", "3"}, {"nice", "-n", "19"}} {
-		if exec.Command(some[0], append(some[1:], "true")...).Run() == nil {
 			args = append(args, some...)
 		}
 	}

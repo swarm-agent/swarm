@@ -20,8 +20,8 @@ import (
 //
 // Full processors only make everything slower, and a long build can keep them full for an
 // hour. So nobody waits long for them, as most commands are short. Memory is different:
-// without it programs die. The check of a commit runs beside the commands, comes after them for
-// the processors and the disk, and holds none of the turns: see Beside.
+// without it programs die. The check of a commit runs beside the commands, with the same
+// share as one of them, and holds none of the turns: see Beside.
 type turns struct {
 	always int
 	most   int

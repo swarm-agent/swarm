@@ -49,9 +49,9 @@ type answer struct {
 	said string // the end of the output
 }
 
-// check finds out whether the newest commit is good. It runs beside the commands of agents and comes
-// after them for the processors and the disk, so it holds up nobody. It runs once, and that counts: so a check
-// that measures time is no good one, as others can make it late.
+// check finds out whether the newest commit is good. It runs beside the commands of agents, with the
+// same share of the processors and the disk as one of them, and nobody waits for it. It runs once, and that counts:
+// so a check that measures time is no good one, as others can make it late.
 func (j *job) check(ctx context.Context, there string) (time.Duration, error) {
 	err := j.note(ctx, nil, func(p *core.Delivery) {
 		p.State, p.Commit, p.Why, p.Said, p.Good = wire.DeliverWaits, j.tip, "the check waits for memory", "", ""
@@ -179,7 +179,7 @@ func (j *job) try(ctx context.Context, commit, there string) (a answer, err erro
 		}
 	}()
 	var out end
-	code, err := j.runner.Run(limited, run.Job{Args: run.Shell(j.p.Check), Dir: dir, Heavy: true, Behind: true, Out: &out,
+	code, err := j.runner.Run(limited, run.Job{Args: run.Shell(j.p.Check), Dir: dir, Heavy: true, Out: &out,
 		Env: []string{"TMPDIR=" + tmp, "SWARM_NOT_CHECKED=" + says}})
 	if ctx.Err() != nil {
 		return a, context.Cause(ctx)

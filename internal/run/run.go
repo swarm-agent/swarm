@@ -23,15 +23,14 @@ import (
 
 // Job is one command.
 type Job struct {
-	Args   []string
-	Dir    string   // where it starts
-	Env    []string // besides what the person's own programs get
-	Heavy  bool     // it runs something unknown, so its memory and processes are limited
-	Behind bool     // all others go first, for the processors and the disk
-	In     *os.File // what it reads, if anything; Run closes it
-	Out    io.Writer
-	Err    io.Writer // nil sends it to Out
-	Left   *[]string // if set, gets what else still ran when its shell ended or ctx ended it
+	Args  []string
+	Dir   string   // where it starts
+	Env   []string // besides what the person's own programs get
+	Heavy bool     // it runs something unknown, so its memory and processes are limited
+	In    *os.File // what it reads, if anything; Run closes it
+	Out   io.Writer
+	Err   io.Writer // nil sends it to Out
+	Left  *[]string // if set, gets what else still ran when its shell ended or ctx ended it
 }
 
 // Killed is the code of a command that the system ended.
@@ -93,7 +92,7 @@ func (r *Runner) Run(ctx context.Context, j Job) (int, error) {
 	id := strings.ToLower(rand.Text()[:12])
 	args := j.Args
 	if j.Heavy {
-		args = append(r.groups.limited(id, j.Behind), args...)
+		args = append(r.groups.limited(id), args...)
 	}
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir, cmd.SysProcAttr = j.Dir, ownGroup()
