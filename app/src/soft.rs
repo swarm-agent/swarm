@@ -1,7 +1,7 @@
 //! Text that does not all fit: it ends in "…" after two lines, or runs out softly where one can scroll on.
 
 use gpui::prelude::*;
-use gpui::{App, Bounds, Div, Font, Hsla, LineFragment, Pixels, ScrollHandle, canvas, div, fill, linear_color_stop, linear_gradient, point, px, size};
+use gpui::{App, Bounds, Div, ElementId, Font, Hsla, LineFragment, Pixels, ScrollHandle, Window, canvas, div, fill, linear_color_stop, linear_gradient, point, px, size};
 
 /// So much of what goes on above or below is half in sight.
 const SOFT: Pixels = px(24.);
@@ -23,6 +23,34 @@ pub fn two_lines(size: f32, text: &str, font: Font, width: Pixels, cx: &App) -> 
         _ => text,
     };
     whole(size, &text).line_clamp(2)
+}
+
+/// In how many lines a text wraps.
+pub fn lines(font: Font, size: f32, text: &str, width: Pixels, cx: &App) -> usize {
+    let mut wrapper = cx.text_system().line_wrapper(font, px(size));
+    text.split('\n').map(|line| 1 + wrapper.wrap_line(&[LineFragment::text(line)], width.max(px(size))).count()).sum()
+}
+
+/// Something in a column that gets lower if there is no room for all of it, and then scrolls, with soft ends.
+#[derive(IntoElement)]
+pub struct Soft {
+    of: ElementId,
+    ground: Hsla,
+    inside: Div,
+}
+
+impl Soft {
+    pub fn new(of: ElementId, ground: Hsla, inside: Div) -> Soft {
+        Soft { of, ground, inside }
+    }
+}
+
+impl RenderOnce for Soft {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let scroll = window.use_keyed_state(self.of.clone(), cx, |_, _| ScrollHandle::new()).read(cx).clone();
+        let inside = div().id(self.of).min_h_0().overflow_y_scroll().track_scroll(&scroll).child(self.inside.flex_none());
+        div().flex().flex_col().relative().min_h_0().child(inside).child(soft_ends(self.ground, &scroll))
+    }
 }
 
 /// Goes over what scrolls, in a part that is `relative` and as large as that: it runs out into the color behind it,

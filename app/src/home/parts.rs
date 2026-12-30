@@ -1,6 +1,6 @@
 //! The small parts of the main screen.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gpui::prelude::*;
@@ -51,6 +51,10 @@ pub struct Above {
     scroll: ScrollHandle,
     /// The height that this and the box left for all else in the last frame, if all of this is shown.
     pub left: Rc<Cell<Option<Pixels>>>,
+    /// The height that there was for this, with the box as high as it was.
+    room: Rc<Cell<Option<Pixels>>>,
+    /// The commands that were first here.
+    first: RefCell<String>,
 }
 
 /// A few words under the mouse.
@@ -277,20 +281,29 @@ impl App {
         let (pad, top, gap) = (px(28.), px(4.), px(10.));
         space.width = (space.width - pad * 2.).max(px(0.));
         let width = space.width.min(px(COMPOSER_MAX));
-        let (scroll, left) = (self.above.scroll.clone(), self.above.left.clone());
+        let (scroll, left, room) = (self.above.scroll.clone(), self.above.left.clone(), self.above.room.clone());
+        // Until the first frame is there, the box is taken for a usual one.
+        let high = room.get().unwrap_or(space.height - px(230.)) - self.goals_least(cx);
+        // A new command is in sight from its top to its buttons, however far down one was.
+        let first = self.all.asking(cx).first().map(|(on, x)| key(on, &x.id)).unwrap_or_default();
+        if self.above.first.replace(first.clone()) != first && !first.is_empty() {
+            scroll.set_offset(Default::default());
+        }
         // Whatever waits, the box stays in sight: only what is above it gets lower, and scrolls.
         let above = div()
             .flex()
             .flex_col()
             .relative()
             .min_h_0()
-            .child(div().id("above-box").w(width).min_h_0().overflow_y_scroll().track_scroll(&scroll).child(self.known_first(width, cx).children(self.questions(width, cx))))
+            .child(div().id("above-box").w(width).min_h_0().overflow_y_scroll().track_scroll(&scroll).child(self.known_first(width, high, cx).children(self.questions(width, cx))))
             .child(soft_ends(self.theme.bg, &scroll));
         // What there is besides all of that is for the goals and the conversation.
         let measure = canvas(
             move |at, window, _| {
-                let now = at.top() - gap - (scroll.bounds().size.height + scroll.max_offset().height) - top - px(HEAD);
-                if left.replace(Some(now)).is_none_or(|old| (old - now).abs() > px(0.5)) {
+                let all = at.top() - gap - top - px(HEAD);
+                let now = all - (scroll.bounds().size.height + scroll.max_offset().height);
+                let moved = |of: &Cell<Option<Pixels>>, now: Pixels| of.replace(Some(now)).is_none_or(|old| (old - now).abs() > px(0.5));
+                if moved(&left, now) | moved(&room, all - px(TALK)) {
                     window.on_next_frame(|window, _| window.refresh());
                 }
             },
@@ -302,13 +315,17 @@ impl App {
 
     /// What waits for the person, or is wrong: above the box to write in, or above the words of voice mode.
     /// They have their width in numbers: without it their text is first measured as if it had no room, and they get as high as that.
-    pub fn known_first(&self, width: Pixels, cx: &Context<Self>) -> Div {
+    /// In `high` there is room for the commands with their buttons, and for the line about Chrome. The rest can scroll.
+    pub fn known_first(&self, width: Pixels, high: Pixels, cx: &Context<Self>) -> Div {
         let s = self.swarm.read(cx);
-        col().w(width).gap(px(10.)).child(self.asks(width, cx)).children(self.chrome_line(cx)).children(self.companion_rests(cx)).children(self.no_way(&self.swarm, cx))
+        let chrome = self.chrome_line(cx);
+        let high = if chrome.is_some() { high - px(36.) } else { high };
+        let (asks, taken) = self.asks(width, high, cx);
+        col().w(width).gap(px(10.)).child(asks).children(chrome).children(self.companion_rests(cx)).children(self.no_way(&self.swarm, cx))
             .when(!s.model_problem.is_empty(), |d| d.child(small_words(&self.theme, s.model_problem.clone()).text_color(self.theme.err)))
             .children(self.talk_trouble(cx))
             .children(self.lost_lines(cx))
-            .children(self.given(width, cx))
+            .children(self.given(width, high - taken - px(10.), cx))
     }
 
     /// "3 agents are working."

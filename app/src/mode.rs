@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use futures::StreamExt;
 use futures::channel::mpsc::unbounded;
 use gpui::prelude::*;
-use gpui::{Context, Div, Entity, Focusable, FontWeight, Hsla, Pixels, Stateful, Window, canvas, div, px};
+use gpui::{Context, Div, Entity, Focusable, FontWeight, Hsla, Pixels, Size, Stateful, Window, canvas, div, px};
 
 use crate::aloud::{aloud, leaves_out};
 use crate::app::App;
@@ -1206,8 +1206,9 @@ impl App {
 
     /// In place of the thread and the box: room for the words, see spoken.rs. What waits for the person
     /// is above them, and what one can do below.
-    pub fn talking(&self, seen: f32, wide: Pixels, cx: &Context<Self>) -> Div {
+    pub fn talking(&self, seen: f32, space: Size<Pixels>, cx: &Context<Self>) -> Div {
         let t = self.theme;
+        let wide = space.width;
         let empty = self.input.read(cx).is_empty();
         let place = self.spoken.read(cx).place.clone();
         let low = if place.get().size.width < px(NARROW) { 12. } else { 20. };
@@ -1240,8 +1241,9 @@ impl App {
             // Until then all of it is in the thread that goes.
             .when(seen == 1., |d| {
                 let width = (wide - px(56.)).max(px(0.)).min(px(COMPOSER_MAX));
-                let above = div().id("voice-above").absolute().top(px(64.)).left_0().w_full().bottom(px(WORDS + 124.)).overflow_y_scroll();
-                d.children(self.companion_large(cx)).child(above.child(row().justify_center().px(px(28.)).child(self.known_first(width, cx).children(self.kept_line())))).child(keys)
+                let (top, bottom) = (px(64.), px(WORDS + 124.));
+                let above = div().id("voice-above").absolute().top(top).left_0().w_full().bottom(bottom).overflow_y_scroll();
+                d.children(self.companion_large(cx)).child(above.child(row().justify_center().px(px(28.)).child(self.known_first(width, space.height - top - bottom, cx).children(self.kept_line())))).child(keys)
             })
     }
 

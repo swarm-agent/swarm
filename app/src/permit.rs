@@ -1,18 +1,54 @@
 //! Commands of agents: whether risky ones wait for the person, and those that wait.
 
 use gpui::prelude::*;
-use gpui::{Context, Div, Entity, FontWeight, MouseButton, Pixels, div, px};
+use gpui::{Context, Div, ElementId, Entity, FontWeight, MouseButton, Pixels, div, font, px};
 
 use crate::app::App;
 use crate::computers::key;
 use crate::home::Menu;
 use crate::kit::*;
 use crate::named::PLACE;
-use crate::seen::BUTTONS;
+use crate::soft::{Soft, lines};
 use crate::state::Swarm;
 
 /// As many are shown at once; the next ones follow when these are answered.
 const SHOWN: usize = 2;
+
+/// With less room than this for the reason beside the buttons, it stands above them. The computer needs more.
+const REASON: f32 = 110.;
+/// So much of what is above the buttons is in sight, however low the window is: two lines of the command, and half of one that says that there is more.
+const LEAST: Pixels = px(60.);
+/// Two cards are shown only if each has so much of that: rather one that can be read than two that cannot.
+const READ: Pixels = px(110.);
+const GAP: Pixels = px(8.);
+
+/// How high the parts of a card are. The buttons have to be in sight in full, so this is known before anything is drawn.
+struct Heights {
+    /// All but what scrolls.
+    fixed: Pixels,
+    /// The command, and the reason if that is not beside the buttons.
+    text: Pixels,
+    foot: Pixels,
+    /// The reason is beside the buttons.
+    beside: bool,
+}
+
+/// How many cards are shown in so much room, and how high each can be. One that needs less leaves the rest to the other.
+fn share(all: &[Heights], high: Pixels) -> Vec<Pixels> {
+    let whole = |h: &Heights| h.fixed + h.text;
+    let least = |h: &Heights, text: Pixels| h.fixed + h.text.min(text);
+    // The line that says how many more wait.
+    let line = px(19.) + GAP;
+    let two = high - GAP - if all.len() > SHOWN { line } else { px(0.) };
+    match all {
+        [] => vec![],
+        [a, b, ..] if least(a, READ) + least(b, READ) <= two => {
+            let first = whole(a).min((two / 2.).max(two - whole(b)).min(two - least(b, READ)).max(least(a, READ)));
+            vec![first, two - first]
+        }
+        [a, rest @ ..] => vec![(high - if rest.is_empty() { px(0.) } else { line }).max(least(a, LEAST))],
+    }
+}
 
 /// Enough of a command to judge it. The agent's own page is one click away.
 fn part(command: &str) -> String {
@@ -56,23 +92,42 @@ impl App {
             .child(one("bypass", "Bypass", "", "Every command just runs. Nothing is checked, and nobody asks you.", true))
     }
 
-    /// The commands that wait for the person, on whatever computer their agents are.
-    pub fn asks(&self, width: Pixels, cx: &Context<Self>) -> Div {
+    /// The commands that wait for the person, on whatever computer their agents are. In less room than they need the text of each scrolls, and fewer are shown: the buttons are always there in full.
+    /// Also says how high they are.
+    pub fn asks(&self, width: Pixels, high: Pixels, cx: &Context<Self>) -> (Div, Pixels) {
         let t = self.theme;
         let all = self.all.asking(cx);
         let inner = width - px(30.);
-        // The computer has its place at the buttons: beside them below the reason, or above them where that is too narrow.
+        // The computer has its place at the buttons: beside them below the reason, or above them where that is too narrow. A reason of more than two lines is below the command.
         let mixed = self.all.is_mixed(cx);
-        let gap = px(8.);
-        let beside = inner - ["Don't allow", "Allow"].iter().fold(px(0.), |sum, label| sum + wide_bold(&t, 14.5, label, cx) + px(38.) + gap);
-        let above = mixed && beside < px(PLACE);
-        let below = if !above { BUTTONS } else if beside >= -gap { BUTTONS + px(25.) } else { BUTTONS * 2. + px(25.) };
-        let more = all.len().saturating_sub(SHOWN);
+        let beside = inner - ["Don't allow", "Allow"].iter().fold(px(0.), |sum, label| sum + wide_bold(&t, 14.5, label, cx) + px(38.) + GAP);
+        let above = beside < px(if mixed { PLACE } else { REASON });
+        let heights: Vec<_> = all
+            .iter()
+            .filter_map(|(_, x)| x.asks.as_ref())
+            .map(|a| {
+                let why = |width: Pixels| px(20.) * lines(font(t.font()), 14., &sentence(&a.why), width, cx) as f32;
+                let short = why(beside);
+                let next_to = !above && short <= px(40.);
+                let place = if mixed { px(19.) } else { px(0.) };
+                let foot = match above {
+                    true => (if mixed { place + px(6.) } else { place }) + if beside >= -GAP { px(38.) } else { px(76.) + GAP },
+                    false => px(38.).max(if next_to { short + place } else { place }),
+                };
+                let command = px(19.) * lines(font(MONO), 13., &part(&a.command), inner - px(20.), cx) as f32 + px(14.);
+                // Around it are the room and the line of the card, and above it is who asks.
+                Heights { fixed: px(30.) + px(31.) + GAP * 2. + foot, text: if next_to { command } else { command + GAP + why(inner) }, foot, beside: next_to }
+            })
+            .collect();
+        let shares = share(&heights, high);
+        let more = all.len().saturating_sub(shares.len());
+        let gaps = GAP * shares.len().saturating_sub(1) as f32 + if more > 0 { px(19.) + GAP } else { px(0.) };
+        let taken = heights.iter().zip(&shares).fold(gaps, |sum, (h, most)| sum + (h.fixed + h.text).min(*most));
         // Each of these lists opens over what is above the box, or can.
         let covered = self.doing.is_some() || self.picking.is_some() || matches!(self.menu, Menu::Where | Menu::Commands(_));
-        col()
-            .gap(px(8.))
-            .children(all.into_iter().take(SHOWN).enumerate().filter_map(|(i, (on, x))| {
+        let list = col()
+            .gap(GAP)
+            .children(all.into_iter().zip(heights).zip(shares).enumerate().filter_map(|(i, (((on, x), h), most))| {
                 let a = x.asks.as_ref()?;
                 let project = on.read(cx).world().project(&x.project).map(|p| format!("in {} ", p.name)).unwrap_or_default();
                 let place = mixed.then(|| self.named(("asks-place", i), on, "Runs on", if above { inner } else { beside }, cx));
@@ -90,11 +145,13 @@ impl App {
                 };
                 Some(
                     panel(&t)
+                        .max_h(most)
                         .p(px(14.))
-                        .gap(px(8.))
+                        .gap(GAP)
                         .border_color(t.accent)
                         .child(
                             row()
+                                .flex_none()
                                 .gap(px(8.))
                                 .child(div().id(("asks", i)).flex_none().w(wide_bold(&t, 14., &x.name(), cx).min(px(330.)).min(inner * 0.6)).py(px(4.)).text_size(px(14.)).font_weight(FontWeight::BOLD).cursor_pointer().hover(move |s| s.text_color(t.accent)).child(row().child(cut(14., x.name()))).on_click(cx.listener(move |a, _, window, cx| a.open(&there, &to, window, cx))))
                                 .child(cut(13., format!("{project}wants to run")).text_color(t.faint)),
@@ -102,19 +159,25 @@ impl App {
                         .child(
                             col()
                                 .relative()
-                                .gap(px(8.))
+                                .min_h_0()
+                                .gap(GAP)
                                 .map(|d| {
-                                    let command = div().w_full().min_w_0().px(px(10.)).py(px(7.)).rounded(t.round(7.)).bg(t.bg).font_family(MONO).text_size(px(13.)).line_height(px(19.)).child(part(&a.command));
-                                    let buttons = row().flex_none().when(above, |d| d.max_w_full().flex_wrap()).gap(gap).child(answer("refuse", "Don't allow", false, false)).child(answer("allow", "Allow", true, true));
-                                    match place {
-                                        Some(place) if above => d.child(why.w_full()).child(command).child(col().items_start().gap(px(6.)).child(place).child(buttons)),
-                                        place => d.child(command).child(row().when(place.is_some(), |d| d.items_end()).gap(gap).child(col().flex_1().min_w_0().child(why.w_full()).children(place)).child(buttons)),
-                                    }
+                                    let command = div().w(inner).px(px(10.)).py(px(7.)).rounded(t.round(7.)).bg(t.bg).font_family(MONO).text_size(px(13.)).line_height(px(19.)).child(part(&a.command));
+                                    let buttons = row().flex_none().when(above, |d| d.max_w_full().flex_wrap()).gap(GAP).child(answer("refuse", "Don't allow", false, false)).child(answer("allow", "Allow", true, true));
+                                    let (next_to, over) = if h.beside { (Some(why.w_full()), None) } else { (None, Some(why.w(inner))) };
+                                    // Only this gets lower and scrolls, and never the buttons.
+                                    let text = Soft::new(ElementId::Name(format!("asks-{of}").into()), t.card, col().w(inner).gap(GAP).child(command).children(over));
+                                    let foot = match above {
+                                        true => col().items_start().gap(px(6.)).children(place).child(buttons),
+                                        false => row().when(place.is_some(), |d| d.items_end()).gap(GAP).child(col().flex_1().min_w_0().children(next_to).children(place)).child(buttons),
+                                    };
+                                    d.child(text).child(foot.flex_none())
                                 })
-                                .child(self.in_sight.keep(of, below, covered)),
+                                .child(self.in_sight.keep(of, h.foot + GAP, covered)),
                         ),
                 )
             }))
-            .when(more > 0, |d| d.child(small(&t, format!("{} after this", if more == 1 { "1 more waits".to_string() } else { format!("{more} more wait") }))))
+            .when(more > 0, |d| d.child(small(&t, format!("{} after this", if more == 1 { "1 more waits".to_string() } else { format!("{more} more wait") }))));
+        (list, taken)
     }
 }

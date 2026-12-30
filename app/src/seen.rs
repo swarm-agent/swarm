@@ -59,8 +59,6 @@ impl RenderOnce for Seen {
 const EDGE: Pixels = px(8.);
 /// One line of it, as in permit.rs.
 const LINE: Pixels = px(19.);
-/// The buttons below it, with the room above them.
-pub const BUTTONS: Pixels = px(46.);
 
 /// The commands that wait for an OK and are in sight, and since when each is at its place. A click counts only for one that the person had time to read, so all of the command counts here, and any move.
 #[derive(Clone, Default)]

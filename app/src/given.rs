@@ -26,6 +26,9 @@ use crate::world::since;
 
 /// So high is a command before it scrolls: half a line says that there is more.
 const COMMAND: f32 = 210.;
+/// Around it are at most two lines of what it is for, how it stands and the buttons, which are to be in sight too. A line and a half of the command always are.
+const AROUND: f32 = 250.;
+const LEAST: f32 = 30.;
 /// How it ended is shown for so long, if the person does not put it away.
 const ENDED: i64 = 10 * 60_000;
 /// So long after its terminal opened a command should have begun, here and on a server.
@@ -112,7 +115,7 @@ impl App {
     }
 
     /// All of them, above the box or the words of voice mode: one with all that belongs to it, and each other one in a line that opens it.
-    pub fn given(&self, width: Pixels, cx: &Context<Self>) -> Option<Div> {
+    pub fn given(&self, width: Pixels, high: Pixels, cx: &Context<Self>) -> Option<Div> {
         let list = if self.inside { self.commands(cx) } else { vec![] };
         let t = self.theme;
         let all = self.in_companion(cx) || self.swarm.read(cx).open.is_empty() || self.is_voiced(cx);
@@ -144,10 +147,10 @@ impl App {
         if shown.is_none() {
             self.given.shown.take();
         }
-        (!list.is_empty()).then(|| col().w(width).gap(px(8.)).children(lines).children(shown.map(|i| self.given_block(list[i], width, cx))))
+        (!list.is_empty()).then(|| col().w(width).gap(px(8.)).children(lines).children(shown.map(|i| self.given_block(list[i], width, high, cx))))
     }
 
-    fn given_block(&self, (on, q, r): (&Entity<Swarm>, &Question, &Run), width: Pixels, cx: &Context<Self>) -> Div {
+    fn given_block(&self, (on, q, r): (&Entity<Swarm>, &Question, &Run), width: Pixels, high: Pixels, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let of = key(on, &q.id);
         let name = |what: &str| ElementId::Name(format!("given-{what}-{of}").into());
@@ -168,7 +171,7 @@ impl App {
         let (text, marks) = visible(&r.command);
         let hidden = marks.iter().any(|m| text[m.clone()].starts_with("<U+"));
         let marks = marks.into_iter().map(|m| (m, HighlightStyle { color: Some(t.err), ..Default::default() })).collect();
-        let command = div().id(name("command")).max_h(px(COMMAND)).overflow_y_scroll().track_scroll(&scroll).font_family(MONO).text_size(px(13.)).line_height(px(20.)).text_color(t.text).child(words(text).marks(marks).kind(Kind::Code));
+        let command = div().id(name("command")).max_h((high - px(AROUND)).clamp(px(LEAST), px(COMMAND))).overflow_y_scroll().track_scroll(&scroll).font_family(MONO).text_size(px(13.)).line_height(px(20.)).text_color(t.text).child(words(text).marks(marks).kind(Kind::Code));
         let say = |text: String| small(&t, text).w_full();
 
         let tried = self.given.tries.get(&of);

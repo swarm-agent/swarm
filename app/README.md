@@ -53,7 +53,7 @@ and its picture has a dot until you have seen it. In voice mode with it, that is
 write to it. If that or something else holds it back, the reason stands above its box. A risky command that waits in one of its threads can be allowed or refused from its conversation too.
 
 **A command that waits for your OK** takes a click on **Allow** or **Don't allow** only once you had time to read it: when it has been in sight at that place, with its buttons, for 0.8 seconds. That is counted for each command by itself, and anew when it moves, when the window changes or comes to the front, and when it was out of sight, such as scrolled away, below a menu or behind another page. A click that comes sooner does nothing, and the command waits on. So the second click of a double click never answers the command that comes under the mouse.
-With more than one computer, the one it runs on stands right at these buttons: beside them below the reason, or above them where the middle is narrow, and then the reason is above the command. A name that is too long loses its middle, and all of the address is under the mouse.
+With more than one computer, the one it runs on stands right at these buttons: beside them below the reason, or above them where the middle is narrow. A name that is too long loses its middle, and all of the address is under the mouse.
 
 **Questions** stand above the box to write in: from which thread, what is asked, and two choices. With more than one computer, the one that asks stands right above the choices. A click on one is the answer, and the question is gone on every computer and in every window.
 They are there in the thread that asks, in the conversation of the companion and where a new thread begins, from all computers. In any other thread each is one line, and a click on it opens it there. Its computer is at the end of that line, or under the mouse where the middle is narrow. With more than one, the others are always lines above the one with its choices.
@@ -92,6 +92,8 @@ It is about the one companion that works, whatever computer you choose below. Wh
 
 **Goals** are what you want to get done. The open ones stand above the conversation of the companion: where each stands, what waits for you, and its threads, which a click opens.
 A click on the line above them, such as **1 open goal**, folds them to that line, which then says what waits for you, and another one unfolds them. They stay as you left them, also after a restart. Until you click it, they are folded while nothing waits for you.
+Both buttons are always there in full. Where there is less room than the command and the reason need, these scroll above the buttons, and only one command is shown if two could not be read. A line says how many more wait.
+
 The box to write in is always in sight. Where the window is too low for all of it, what waits above the box comes first and scrolls, and the goals are only their line, without **Hide**, until there is room again.
 A long text stops after two lines. **More** shows all of it and what counts as done, and there you can change a goal, finish it, or open it again. **Add a goal** and **Done goals** are at the top. Without a goal nothing else is there. The goals are kept by Swarm, so every client has the same.
 With servers, the goals of all computers are there, first those of this PC, each with its computer beside **More**. A goal stays on the computer of its threads, so for a new one the form asks where it will be worked on. While a server does not answer, its goals cannot be changed.

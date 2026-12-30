@@ -117,6 +117,14 @@ impl App {
         )
     }
 
+    /// How high the goals are at least, where little room is left for them.
+    pub fn goals_least(&self, cx: &Context<Self>) -> Pixels {
+        let of = self.goals_of(cx);
+        let form = !of.is_empty() && self.goals.form.as_ref().is_some_and(|f| f.above == self.swarm);
+        let open = of.iter().any(|on| on.read(cx).world().goals.iter().flatten().any(|g| g.is_open()));
+        px(if form { FORM + 130. } else { 0. } + if open { 48. } else { 0. })
+    }
+
     /// Nothing, if there is nothing to show.
     pub fn goals(&self, space: Size<Pixels>, cx: &Context<Self>) -> Option<Div> {
         let t = self.theme;
