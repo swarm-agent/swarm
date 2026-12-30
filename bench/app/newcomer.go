@@ -22,11 +22,11 @@ import (
 	"swarm/wire"
 )
 
-// newcomers is somebody who never had Swarm: the whole first start with nothing but a key for one provider, and one small
-// change by an agent. No script plays a model. It looks at what is there afterwards, and at no words of a model.
+// newcomers is somebody who never had Swarm: the whole first start with nothing but a key for one provider, or a sign-in there, and
+// one small change by an agent. No script plays a model. It looks at what is there afterwards, and at no words of a model.
 var newcomers = []doing{
 	{"the first page", (*person).firstPage},
-	{"connect the provider", (*person).connectsByKey},
+	{"connect the provider", func(p *person) { p.seller.connect(p) }},
 	{"choose a cheap model", (*person).choosesCheap},
 	{"add the project", (*person).addsProject},
 	{"make the companion", (*person).makesCompanion},
@@ -42,8 +42,14 @@ const (
 	openingLine = "Open every day from 9 to 5"
 )
 
-// firstBar is the box to write in on the first start, which has no panels beside it.
-var firstBar = image.Rect((width-720)/2, height-20-92, (width+720)/2, height-20)
+// firstBar is the box to write in on the first start, which has no panels beside it. It is higher where a line below it says whose plan is used.
+func (p *person) firstBar() image.Rectangle {
+	bar := image.Rect((width-720)/2, height-20-92, (width+720)/2, height-20)
+	if need(p.C.Providers(bg))[p.seller.id].Use != nil {
+		bar = bar.Sub(image.Pt(0, 31))
+	}
+	return bar
+}
 
 var (
 	talkLeft = image.Rect(0, 0, width/2, height)       // without the buttons of the providers
@@ -51,7 +57,7 @@ var (
 	getKey   = image.Pt(95, 0)                         // from the button to connect
 )
 
-// seller is a provider that takes a key: the real one, or the stand-in for it.
+// seller is a provider: the real one, or the stand-in for it.
 type seller struct {
 	id, name string
 	base     string // the address of its API
@@ -61,11 +67,13 @@ type seller struct {
 	words    string // to find a cheap model in the list, for the threads and the agents
 	cheap    string // that model
 
+	signIn func(*person) // how somebody signs in, if it takes no key. Then there is only the stand-in: see signin.go
+
 	key  string
 	real bool
 }
 
-// sellers are all providers that take a key and have models. All that is special to one is in its line.
+// sellers are all providers that have models. All that is special to one is in its line.
 var sellers = []seller{
 	// The cheapest one whose price is not about to change.
 	{id: "google", name: "Google", base: "https://generativelanguage.googleapis.com/v1", free: "/models?pageSize=1000",
@@ -77,6 +85,8 @@ var sellers = []seller{
 		think: "/chat/completions", question: chatQuestion, words: flashWords, cheap: "deepseek/deepseek-v4.1-flash-1214"},
 	{id: "fireworks", name: "Fireworks", base: "https://api.fireworks.ai/inference/v1", free: "/models",
 		think: "/chat/completions", question: chatQuestion, words: "flash 1214", cheap: "accounts/fireworks/models/deepseek-v4p1-flash-1214"},
+	{id: "chatgpt", name: "ChatGPT", signIn: (*person).signsInToChatGPT, words: "6.2-sol", cheap: "gpt-6.2-sol"},
+	{id: "claude", name: "Claude", signIn: (*person).signsInToClaude, words: "haiku", cheap: "haiku"},
 }
 
 var chatQuestion = in{"messages": []in{{"role": "user", "content": "Say yes."}}}
@@ -86,7 +96,9 @@ func newcomersOf(tmp, id string) {
 	var all sync.WaitGroup
 	for _, s := range sellers {
 		if id == "" || id == s.id {
-			s.key = "made-up-" + strings.ToLower(rand.Text())
+			if s.signIn == nil {
+				s.key = "made-up-" + strings.ToLower(rand.Text())
+			}
 			all.Go(func() { newRun(tmp).newcomer(s) })
 		}
 	}
@@ -106,7 +118,20 @@ func (r *run) newcomer(s seller) {
 	all := Must(os.MkdirTemp(r.tmp, "swarm-newcomer-"+s.id+"-"))
 	fmt.Printf("  %s: pictures of every step are in %s\n", s.name, all)
 	defer r.end()
-	r.goesWith(s.name+": ", newcomers, all, func(p *person) { Must(0, p.seller.lists()) })
+	r.goesWith(s.name+": ", newcomers, all, func(p *person) {
+		p.onlyPlayedClaude()
+		if s.signIn == nil {
+			Must(0, p.seller.lists())
+		}
+	})
+}
+
+func (s *seller) connect(p *person) {
+	if s.signIn != nil {
+		s.signIn(p)
+	} else {
+		p.connectsByKey()
+	}
 }
 
 func (s *seller) model() string { return s.id + "/" + s.cheap }
@@ -287,6 +312,7 @@ func (p *person) givesKey(in image.Rectangle, id, key string) {
 
 // choosesCheap takes the same model for the threads and for the agents, in the list above the box to write in.
 func (p *person) choosesCheap() {
+	firstBar := p.firstBar()
 	at := image.Pt(firstBar.Min.X+36, firstBar.Max.Y-27)
 	p.openModels(firstBar, at)
 	p.takeModel(firstBar, p.seller.words)
@@ -376,12 +402,17 @@ func (p *person) leaksNothing(name, key string, real bool) {
 			fail("%s was not asked as it wants to be: %s", name, strings.Join(wrong, "; "))
 		}
 	}
+	secrets := p.shop.Account.Saw().Secrets // of the sign-in with ChatGPT; else there are none
+	if key != "" {
+		secrets = append(secrets, key)
+	}
 	need(0, filepath.WalkDir(p.dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() || filepath.Dir(path) == filepath.Join(p.swarm, "keys") {
 			return nil
 		}
-		if b, _ := os.ReadFile(path); bytes.Contains(b, []byte(key)) {
-			fail("the key is in the file %s", strings.TrimPrefix(path, p.dir))
+		b, _ := os.ReadFile(path)
+		if slices.ContainsFunc(secrets, func(s string) bool { return bytes.Contains(b, []byte(s)) }) {
+			fail("the key, or a part of the sign-in, is in the file %s", strings.TrimPrefix(path, p.dir))
 		}
 		return nil
 	}))

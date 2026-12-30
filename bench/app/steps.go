@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -757,43 +756,10 @@ const service, paged = "openrouter", "chatgpt"
 // to Swarm. At first the person does not allow the use of the plan, which is a state of its own.
 func (p *person) signsIn() {
 	is := func() wire.Provider { return need(p.C.Providers(bg))[paged] }
-	visit := func(n int) {
-		var link string
-		p.until("no page was opened in the browser", func() bool {
-			all := strings.Fields(p.log("opened"))
-			if len(all) == n {
-				link = all[n-1]
-			}
-			return link != ""
-		})
-		back := need(url.Parse(need(url.Parse(link)).Query().Get("redirect_uri")))
-		if back.Hostname() != "127.0.0.1" {
-			fail("the page does not lead back to this computer: %s", back.Host)
-		}
-		door := "http://" + back.Host
-		get := func(link string) int {
-			r := need(http.Get(link))
-			r.Body.Close()
-			return r.StatusCode
-		}
-		if code := get(door + "/favicon.ico"); code != http.StatusNotFound {
-			fail("another path than that of the answer gave %d", code)
-		}
-		if code := get(link); code != http.StatusOK { // it leads back by itself
-			fail("the browser came back and got %d", code)
-		}
-		p.until("the app still waits for the browser after it came back", func() bool {
-			r, err := http.Get(door)
-			if err == nil {
-				r.Body.Close()
-			}
-			return err != nil
-		})
-	}
 	p.shop.Account.Be(standin.Person{Name: "ada", Lasts: 3600, NoPlan: true})
 	p.click(signIn)
 	p.shows("that it waits for the browser", page, p.before)
-	visit(1)
+	p.visits(1)
 	if now := is(); !now.Connected || now.Ready {
 		fail("signed in without the use of the plan, but it is %+v", now)
 	}
@@ -804,7 +770,7 @@ func (p *person) signsIn() {
 	}
 	p.shop.Account.Be(standin.Person{Name: "ada", Lasts: 3600})
 	p.click(allow)
-	visit(2)
+	p.visits(2)
 	if now := is(); !now.Ready || now.Use == nil {
 		fail("signed in, but it is %+v", now)
 	}

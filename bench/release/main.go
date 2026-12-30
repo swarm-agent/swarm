@@ -1,13 +1,14 @@
 // Command release says whether a release is safe to publish. From the top folder, on Ubuntu 24.04:
 //
-//	go run ./bench/release swarm-linux-x86_64.tar.gz [providers|google|openai|openrouter|fireworks|elevenlabs]...
+//	go run ./bench/release swarm-linux-x86_64.tar.gz [providers|chatgpt|claude|google|openai|openrouter|fireworks|elevenlabs]...
 //
 // It takes the file that people will download, with its .sha256 beside it, builds neither of the programs in it, and runs
 // every test in the list once, all at the same time. The code is 0 only if each of them ran and passed. Only then there
 // is also a file beside the archive, with .tested behind its name: the first line is that of sha256sum for the archive,
 // and then comes the name of each test. A new test is one more line in the list.
 // With words behind it only the tests with these providers run, and "providers" is all of them. That never says that a release is safe.
-// Each of these needs a key for its provider, such as SWARM_RELEASE_GOOGLE_KEY: see keys.go.
+// Each of these needs a key for its provider, such as SWARM_RELEASE_GOOGLE_KEY: see keys.go. Only those with a sign-in need none,
+// as a stand-in plays it.
 // On a fresh computer, "bash bench/release/ready.sh" puts all there that it needs.
 package main
 
@@ -29,7 +30,7 @@ import (
 type test struct {
 	name     string
 	run      func(*try, context.Context) error
-	provider string // whose key it needs, if it needs one
+	provider string // that it is about, if it is about one
 }
 
 var tests = []test{
@@ -39,6 +40,8 @@ var tests = []test{
 	{"somebody new gets a change made with a real OpenAI model", (*try).newcomer, "openai"},
 	{"somebody new gets a change made with a real OpenRouter model", (*try).newcomer, "openrouter"},
 	{"somebody new gets a change made with a real Fireworks model", (*try).newcomer, "fireworks"},
+	{"somebody new signs in to a STAND-IN for ChatGPT, not the real one, and gets a change made", (*try).signsIn, "chatgpt"},
+	{"somebody new signs in to a STAND-IN for Claude Code, not the real one, and gets a change made", (*try).signsIn, "claude"},
 	{"the real ElevenLabs is connected, speaks and hears", (*try).voices, "elevenlabs"},
 	{"install.sh installs it on a fresh Ubuntu 24.04", (*try).installs, ""},
 	{"an update from the release before keeps everything", (*try).over, ""},
@@ -78,7 +81,7 @@ func main() {
 		tests = chosen(os.Args[2:])
 	}
 	if tests == nil {
-		fmt.Fprintln(os.Stderr, "usage: go run ./bench/release swarm-linux-x86_64.tar.gz [providers|google|openai|openrouter|fireworks|elevenlabs]...")
+		fmt.Fprintln(os.Stderr, "usage: go run ./bench/release swarm-linux-x86_64.tar.gz [providers|chatgpt|claude|google|openai|openrouter|fireworks|elevenlabs]...")
 		os.Exit(2)
 	}
 	some := len(os.Args) > 2

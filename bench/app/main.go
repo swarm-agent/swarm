@@ -9,7 +9,7 @@
 // With "pictures" it keeps one of every step, and says where. With "far" it only talks with a Swarm on another
 // computer, with "voice" it does only voice mode, with pictures, and with "over" somebody talks
 // over Swarm, which takes 12 minutes, with "first" only over the first answer, with "itself" Swarm hears its own voice, with "key" it only presses the key that works from any program, with "request" it only says requests to the companion from another program, with "late" only lets go of that key right after the last word while the microphone is late,
-// with "companion" it does only what has to do with the companion, with pictures, with "chats" only that it stays one chat and chats that are long, with "asks" only that questions are asked aloud in voice mode, with "files" only the page with files, with pictures, with "update" only that a ready-built Swarm goes over to a newer release, and back from one that does not start, with pictures, with "newcomer" somebody new goes through the first start with each provider that takes a key, or only with the one whose name comes behind it, and gets a small change, with pictures: see newcomer.go, with "elevenlabs" ElevenLabs is connected, speaks, and hears what it spoke, with pictures: see elevenlabs.go, and with "designs" the person chooses what the companion looks like, and it gets bad designs. A script plays the model, and
+// with "companion" it does only what has to do with the companion, with pictures, with "chats" only that it stays one chat and chats that are long, with "asks" only that questions are asked aloud in voice mode, with "files" only the page with files, with pictures, with "update" only that a ready-built Swarm goes over to a newer release, and back from one that does not start, with pictures, with "newcomer" somebody new goes through the first start with each provider, or only with the one whose name comes behind it, and gets a small change, with pictures: see newcomer.go, with "elevenlabs" ElevenLabs is connected, speaks, and hears what it spoke, with pictures: see elevenlabs.go, and with "designs" the person chooses what the companion looks like, and it gets bad designs. A script plays the model, and
 // a Claude Code that is signed out stands before the real one, so no plan is used.
 package main
 
@@ -26,11 +26,16 @@ import (
 	"time"
 
 	. "swarm/bench/kit"
+	"swarm/bench/services/standin"
 )
 
 func main() {
 	if len(os.Args) == 3 && os.Args[1] == keeps {
 		keep(os.Args[2])
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == playsClaude {
+		standin.Claude(os.Args[2:], newcomersModel)
 		return
 	}
 	pictures := len(os.Args) == 2 && os.Args[1] == "pictures"
@@ -50,7 +55,7 @@ func main() {
 	onlyUpdate := len(os.Args) == 2 && os.Args[1] == "update"
 	onlyFiles := len(os.Args) == 2 && os.Args[1] == "files"
 	onlyNewcomer := len(os.Args) > 1 && os.Args[1] == "newcomer" && (len(os.Args) == 2 ||
-		(len(os.Args) == 3 || len(os.Args) == 4 && os.Args[3] == "real") && slices.ContainsFunc(sellers, func(s seller) bool { return s.id == os.Args[2] }))
+		(len(os.Args) == 3 || len(os.Args) == 4 && os.Args[3] == "real") && slices.ContainsFunc(sellers, func(s seller) bool { return s.id == os.Args[2] && (s.signIn == nil || len(os.Args) == 3) }))
 	onlyEleven := len(os.Args) > 1 && os.Args[1] == voice && (len(os.Args) == 2 || len(os.Args) == 3 && os.Args[2] == "real")
 	onlyPacked := len(os.Args) > 3 && os.Args[1] == "packed" // for bench/release: over|back|broken, and folders that release.sh made
 	if len(os.Args) > 1 && !onlyPacked && !onlyNewcomer && !onlyEleven && !onlyWorks && !onlyUpdate && !onlyFiles && !onlyAsks && !onlyDesigns && !onlyChats && !onlyCompanion && !onlyFirst && !onlyKey && !onlyRequest && !onlyLate && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {

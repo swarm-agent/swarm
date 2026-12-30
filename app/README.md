@@ -536,7 +536,7 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app designs     # only choosing a character, with pictures, and bad designs; it takes two minutes
     go run ./bench/app files       # only the page with files, of two computers, with pictures
     go run ./bench/app update      # only going over to a newer release with a click, and back from one that does not start, with pictures
-    go run ./bench/app newcomer    # only the first start of somebody new, with a stand-in for Google, and a small change, with pictures; it takes 20 seconds
+    go run ./bench/app newcomer    # only the first start of somebody new, with a stand-in for each provider, and a small change, with pictures; it takes about a minute
     go run ./bench/app elevenlabs  # only that ElevenLabs is connected, speaks, and hears what it spoke, with a stand-in, with pictures; it takes 25 seconds
     go run ./bench/app companion   # only the companion, with pictures, also in a light theme
 

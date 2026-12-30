@@ -26,6 +26,17 @@ func (t *try) pictured(ctx context.Context, folder string, args ...string) error
 	if err := t.needsKey(); err != nil {
 		return err
 	}
+	return t.shown(ctx, folder, args...)
+}
+
+// signsIn goes the way of newcomer where a person signs in, for which no key can be stored. It needs none, and only a stand-in on
+// this computer plays the sign-in and the models: it says nothing about the real service.
+func (t *try) signsIn(ctx context.Context) error {
+	return t.shown(ctx, "swarm-newcomer*", "newcomer", t.provider)
+}
+
+// shown is pictured without a key.
+func (t *try) shown(ctx context.Context, folder string, args ...string) error {
 	err := t.app(ctx, args...)
 	made, _ := filepath.Glob(filepath.Join(t.own, folder))
 	for _, dir := range made {

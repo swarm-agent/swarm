@@ -94,7 +94,7 @@ Then the three steps, each only if the one before ended with 0. What is exported
     bash .github/draft.sh make COMMIT release
 
 1. **Make** puts the two files into the folder `release`: [see above](#making-the-files).
-2. **Test** runs all thirteen tests at the same time. Only if every one ran and passed, it writes `swarm-linux-x86_64.tar.gz.tested` beside the archive.
+2. **Test** runs all tests at the same time. Only if every one ran and passed, it writes `swarm-linux-x86_64.tar.gz.tested` beside the archive.
 3. **Draft** puts exactly the tested files into a draft on GitHub and says where it is. It needs `curl`, `jq` and a token that can write to the
    repository, in `GH_TOKEN`. Give it only to `draft.sh`, and never to the build or the tests.
 
@@ -144,6 +144,21 @@ that arrive. Its word is `elevenlabs`, and its secret `SWARM_RELEASE_ELEVENLABS_
 - ElevenLabs keeps the text and the sound in the history of the account. Nothing in them is private.
 
 Without a key, `go run ./bench/app elevenlabs` goes the same way with a stand-in. That says nothing about the real ElevenLabs.
+
+### The sign-ins: only a stand-in
+
+ChatGPT and Claude are used with the sign-in of a person, so there is no key to store for them. The same first start runs for both, up to an agent's change in the
+project, but a **stand-in** on this computer plays the service: `bench/services/standin/signin.go` for ChatGPT, and `claude.go` beside it for the program `claude` and its models.
+Their tests need no key, cost nothing, and have the words `chatgpt` and `claude`. They say STAND-IN in their names, also in `.tested`: that they passed is no proof for the real service.
+
+- **What they show**: the buttons, waiting for the browser, coming back from it, choosing models, and that Swarm's own side goes together from there to the change.
+- **What only a real sign-in shows**, for both: that the page of the service takes what Swarm asks for, that a person gets through it, and that the plan then allows these models and answers.
+- **ChatGPT**: also whether the models of the account, its limits and the renewing of a sign-in are as the documentation says.
+- **Claude**: also that Claude Code is found and installed, that `claude auth login` opens the browser when the app starts it, and that its version of today speaks as Swarm expects. The stand-in is written after
+  what Swarm expects, so it cannot find a difference there. `go run ./bench/claudecode` tries a real Claude Code, without a sign-in.
+- No Claude Code of this computer can be reached: its program is not in the `PATH` of these tests, and their home folder is a new one.
+
+So before a release, somebody goes through the first start once with each real sign-in, on a PC that never had Swarm.
 
 ### Publish, for the person
 
