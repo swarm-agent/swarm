@@ -96,6 +96,12 @@ type work struct{ of, name, license, file string }
 
 var works = []work{
 	{"app/src/finished/smart-turn-v3.2-cpu.onnx", "Smart Turn v3.2, the model", "BSD-2-Clause", beside},
+	// From latofonts.com/files/Lato2OFL.zip and github.com/JetBrains/JetBrainsMono/releases/tag/v2.304. Never change
+	// a font: a changed Lato may not have that name any more.
+	{"app/src/fonts/Lato-Regular.ttf", "Lato Regular 2.015, the font", "OFL-1.1", "app/src/fonts/Lato-OFL.txt"},
+	{"app/src/fonts/Lato-Bold.ttf", "Lato Bold 2.015, the font", "OFL-1.1", "app/src/fonts/Lato-OFL.txt"},
+	{"app/src/fonts/JetBrainsMono-Regular.ttf", "JetBrains Mono Regular 2.304, the font", "OFL-1.1", "app/src/fonts/JetBrainsMono-OFL.txt"},
+	{"app/src/fonts/JetBrainsMono-Bold.ttf", "JetBrains Mono Bold 2.304, the font", "OFL-1.1", "app/src/fonts/JetBrainsMono-OFL.txt"},
 }
 
 // ours are the embedded files that were made for Swarm, and these licenses.

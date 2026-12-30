@@ -1,6 +1,8 @@
 //! How the app looks. A theme is colors, corners, lines and a font. All of them are flat:
 //! no shadows, and either lines or different areas, never both.
 
+use std::borrow::Cow;
+
 use gpui::{Hsla, Pixels, Rgba, SharedString, px, rgb};
 
 #[derive(Clone, Copy)]
@@ -46,6 +48,17 @@ pub struct Voice {
 }
 pub const SANS: &str = "Lato";
 pub const MONO: &str = "JetBrains Mono";
+
+/// Both are in the app, in the only two weights that it uses. Letters that they lack come from the fonts of the computer.
+pub fn fonts() -> Vec<Cow<'static, [u8]>> {
+    let all: [&[u8]; 4] = [
+        include_bytes!("fonts/Lato-Regular.ttf"),
+        include_bytes!("fonts/Lato-Bold.ttf"),
+        include_bytes!("fonts/JetBrainsMono-Regular.ttf"),
+        include_bytes!("fonts/JetBrainsMono-Bold.ttf"),
+    ];
+    all.map(Cow::Borrowed).into()
+}
 
 /// The areas from back to front, the text from strong to weak, and the colors that mean
 /// something. Everything else follows from the text.

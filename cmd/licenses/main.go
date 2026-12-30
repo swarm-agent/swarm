@@ -494,6 +494,8 @@ func (l *list) embedded(at string) {
 		t, err := read(w.file)
 		if err != nil {
 			l.miss("%s: %v", at, err)
+		} else if !whole([]string{t}) {
+			l.miss("%s: there is no license in %s", at, w.file)
 		}
 		l.parts = append(l.parts, part{name: w.name, license: w.license, texts: []string{t}})
 		return

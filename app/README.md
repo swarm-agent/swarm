@@ -917,6 +917,7 @@ environment for agents that work on Swarm has
 | `src/state.rs` | what the app knows of one Swarm and can do there; no screen has knowledge of its own |
 | `src/computers.rs` | all of them together: what is asked over all computers is answered here |
 | `src/theme.rs` | the themes: colors, corners, lines and a font. A new one is one more line there |
+| `src/fonts` | the two fonts that the themes use, Lato and JetBrains Mono, unchanged, with their licenses. They are built in and are drawn also where the computer has another version of them. Letters that they lack, such as Hebrew, Chinese or emoji, come from the fonts of the computer |
 | `src/kit.rs` | small parts |
 | `src/chat.rs` | the conversation, and the box to write in with the model |
 | `src/reading.rs` | where you are in the conversation: at the end it follows, further up the text stays in place |

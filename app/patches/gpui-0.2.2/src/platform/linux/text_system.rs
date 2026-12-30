@@ -7,7 +7,7 @@ use anyhow::{Context as _, Ok, Result};
 use collections::HashMap;
 use cosmic_text::{
     Attrs, AttrsList, CacheKey, Family, Font as CosmicTextFont, FontFeatures as CosmicFontFeatures,
-    FontSystem, ShapeBuffer, ShapeLine, SwashCache,
+    FontSystem, ShapeBuffer, ShapeLine, SwashCache, fontdb::Source,
 };
 
 use itertools::Itertools;
@@ -190,18 +190,26 @@ impl CosmicTextSystemState {
         &self.loaded_fonts[font_id.0]
     }
 
+    /// What the computer has of the same families is taken out, in all weights and versions, so that it is
+    /// always these that are drawn. So this comes before the first text.
     #[profiling::function]
     fn add_fonts(&mut self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
         let db = self.font_system.db_mut();
+        let before = db.faces().map(|face| face.id).collect::<Vec<_>>();
         for bytes in fonts {
-            match bytes {
-                Cow::Borrowed(embedded_font) => {
-                    db.load_font_data(embedded_font.to_vec());
-                }
-                Cow::Owned(bytes) => {
-                    db.load_font_data(bytes);
-                }
-            }
+            db.load_font_source(Source::Binary(Arc::new(bytes)));
+        }
+        let (old, new): (Vec<_>, Vec<_>) = db.faces().partition(|face| before.contains(&face.id));
+        let same = old
+            .into_iter()
+            .filter(|face| {
+                let is = |name: &String| new.iter().any(|n| n.families.iter().any(|f| f.0 == *name));
+                face.families.iter().any(|family| is(&family.0))
+            })
+            .map(|face| face.id)
+            .collect::<Vec<_>>();
+        for id in same {
+            db.remove_face(id);
         }
         Ok(())
     }
