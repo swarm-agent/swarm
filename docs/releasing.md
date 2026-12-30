@@ -182,8 +182,10 @@ It is for a computer of that person, before publishing, on exactly the files of 
 
 **Signing in**, once, by the person, also on a server without a screen. The command shows an address for the browser of any computer, and then takes the code from that page:
 
-    mkdir -p -m 700 ~/.config/swarm-release-claude && cd ~/.config/swarm-release-claude && env -i HOME="$PWD" CLAUDE_CONFIG_DIR="$PWD" PATH=/usr/bin:/bin TERM="$TERM" DISABLE_AUTOUPDATER=1 "$(command -v claude)" auth login
+    (set -o pipefail; mkdir -p -m 700 ~/.config/swarm-release-claude && cd ~/.config/swarm-release-claude && env -i HOME="$PWD" CLAUDE_CONFIG_DIR="$PWD" PATH=/usr/bin:/bin TERM="$TERM" DISABLE_AUTOUPDATER=1 "$(command -v claude)" auth login 2>&1 | sed -unE 's|^https://\S+/oauth/authorize\?\S+$|Open this address in your browser:\n\n&\n\nThen paste the code from that page here and press Enter. You will not see it. To stop, close this terminal.|p; s/.*(That doesn.t look like the full code|That.s a web address, not the code|Login successful|Couldn.t log in).*/\1./p')
 
+- **What is shown**: Claude Code itself writes the code on the screen, and can name the account. If an AI gave the command to the person in Swarm, it gets what the terminal shows. So `sed` lets through only the
+  address to open and fixed words on how it went. The code is not seen while it is pasted. If it was not whole, paste it again. The exit code is that of Claude Code: 0 is signed in. Ctrl+C does not stop it, closing the terminal does.
 - **Its own place**: the sign-in is only in `~/.config/swarm-release-claude`, where Claude Code itself keeps it. The one in `~/.claude` is not used, changed or signed out. If the folder
   leads to that one, or another program uses it, the test stops. It uses the sign-in where it is, as a copy could end the original when it is renewed.
 - **Afterwards** only the files of the sign-in are left there. Conversations are removed. Claude Code is not updated by the test.
