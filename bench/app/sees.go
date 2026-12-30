@@ -82,8 +82,8 @@ func (p *person) sendsFiles() {
 	}
 	p.key("ctrl+n")
 	p.still()
-	p.click(box)
 	bar := p.abovePlan(p.composer())
+	p.click(image.Pt(box.X, bar.Min.Y+28)) // the words, not the buttons below them
 	above := func() bool { return p.look().at(bar.Min.X+4, bar.Min.Y-10) == card }
 	if above() {
 		fail("the box is high before there is a file")
