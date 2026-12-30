@@ -108,12 +108,17 @@ pub fn busy(t: &Theme, id: impl Into<ElementId>) -> AnyElement {
         .into_any_element()
 }
 
-/// Text of a model: paragraphs, points, **bold**, `code`, links, tables, notes, files and blocks of code.
+/// Text of a model: paragraphs, points, **bold**, `code`, links, tables, notes, quotes, files and blocks of code.
 /// `id` is one that nothing beside it has, and `live` is text that is still being written.
 pub fn prose(t: &Theme, id: impl Into<ElementId>, text: &str, live: bool) -> Stateful<Div> {
+    prose_in(t, id, text, live, (0, 0), false)
+}
+
+/// The same in so many quotes, and in how many of them what is before its first piece is. `apart` says that this is an empty line.
+fn prose_in(t: &Theme, id: impl Into<ElementId>, text: &str, live: bool, (deep, mut before): (usize, usize), mut apart: bool) -> Stateful<Div> {
     // Not a column of GPUI: that one measures all of its text again and again.
     let mut all = div().id(id).text_size(px(15.)).line_height(px(23.)).text_color(t.text);
-    let mut apart = false; // an empty line was before this one
+    let mut quoted = || (deep, std::mem::replace(&mut before, deep));
     let mut first = true;
     let mut next = |d: Div| if std::mem::take(&mut first) { d } else { d.mt(px(8.)) };
     let mut parts = blocks(text, live).enumerate().peekable();
@@ -123,23 +128,29 @@ pub fn prose(t: &Theme, id: impl Into<ElementId>, text: &str, live: bool) -> Sta
             Block::Code(name, lines) => {
                 let code: SharedString = lines.join("\n").into();
                 let (name, marks) = changes(t, name, &lines).unwrap_or((name, vec![]));
-                let inside = div().font_family(MONO).text_size(px(13.)).line_height(px(20.)).child(words(code.clone()).marks(marks).kind(Kind::Code).after(std::mem::take(&mut apart), ""));
+                let inside = div().font_family(MONO).text_size(px(13.)).line_height(px(20.)).child(words(code.clone()).marks(marks).kind(Kind::Code).after(std::mem::take(&mut apart), "").quoted(quoted()));
                 all = all.child(next(frame(t, name.to_string(), vec![Copy::new(t, ("copy", n), code).into_any_element()], inside)));
                 continue;
             }
             Block::Note(note, text) => {
                 let color = if note.warns { t.err } else { t.accent };
-                let name = div().text_size(px(13.)).line_height(px(20.)).font_weight(FontWeight::BOLD).text_color(color).child(words(note.name).after(std::mem::take(&mut apart), ""));
-                all = all.child(next(div().pl(px(12.)).border_l_2().border_color(color).child(name).child(prose(t, ("note", n), &text, live))));
+                let name = div().text_size(px(13.)).line_height(px(20.)).font_weight(FontWeight::BOLD).text_color(color).child(words(note.name).after(std::mem::take(&mut apart), "").quoted(quoted()));
+                all = all.child(next(div().pl(px(12.)).border_l_2().border_color(color).child(name).child(prose_in(t, ("note", n), &text, live, (deep, deep), false))));
+                continue;
+            }
+            Block::Quote(text) => {
+                let inside = prose_in(t, ("quote", n), &text, live, (deep + 1, quoted().1), std::mem::take(&mut apart)).text_color(t.muted);
+                all = all.child(next(div().pl(px(12.)).border_l_2().border_color(t.strong).child(inside)));
                 continue;
             }
             Block::Table(rows) => {
                 let columns = rows[0].len();
                 let rule = format!(" |\n|{}", "---|".repeat(columns));
                 let last = rows.len() * columns - 1;
+                let quoted = quoted();
                 let cells = rows.iter().flatten().enumerate().map(|(i, c)| {
                     let tail = if i + 1 == columns { &rule } else if i % columns + 1 == columns { " |" } else { "" };
-                    styled(t, c, i < columns, live && i == last).after(apart && i == 0, "| ").cell(i % columns > 0, tail)
+                    styled(t, c, i < columns, live && i == last).after(apart && i == 0, "| ").quoted(quoted).cell(i % columns > 0, tail)
                 });
                 all = all.child(next(div().child(table(cells.collect(), columns, t.line))));
                 apart = false;
@@ -147,7 +158,7 @@ pub fn prose(t: &Theme, id: impl Into<ElementId>, text: &str, live: bool) -> Sta
             }
             Block::File(f) => match files_of(f.address) {
                 Some((on, address)) => {
-                    all = all.child(next(div().child(Attached::new(t, ("file", n), on, f.name, &address).after(std::mem::take(&mut apart)))));
+                    all = all.child(next(div().child(Attached::new(t, ("file", n), on, f.name, &address).after(std::mem::take(&mut apart)).quoted(quoted()))));
                     continue;
                 }
                 None => f.line.trim_end(),
@@ -162,14 +173,14 @@ pub fn prose(t: &Theme, id: impl Into<ElementId>, text: &str, live: bool) -> Sta
         let head = inner.trim_start_matches('#');
         let line = match point(l, live) {
             Some(p) => {
-                let words = styled(t, p.text, false, live).after(apart, &l[..l.len() - p.text.len()]);
+                let words = styled(t, p.text, false, live).after(apart, &l[..l.len() - p.text.len()]).quoted(quoted());
                 let sign = match p.done {
                     Some(done) => div().flex_none().py(px(3.5)).child(tick(t, done).size(px(16.)).rounded(t.round(4.)).text_size(px(11.)).line_height(px(14.))),
                     None => div().flex_none().text_color(t.faint).child("•"),
                 };
                 div().flex().when(words.begins_right(), |d| d.flex_row_reverse()).gap(px(9.)).child(sign).child(div().flex_1().min_w_0().when(p.done == Some(true), |d| d.text_color(t.muted)).child(words))
             }
-            None => div().child(styled(t, head.trim_start(), head.len() < inner.len(), live).after(apart, "")),
+            None => div().child(styled(t, head.trim_start(), head.len() < inner.len(), live).after(apart, "").quoted(quoted())),
         };
         apart = false;
         all = all.child(next(line));

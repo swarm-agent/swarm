@@ -359,18 +359,25 @@ pub struct Attached {
     name: SharedString,
     address: SharedString,
     apart: bool,
+    quoted: (usize, usize),
     most: (f32, f32),
     inside: bool,
 }
 
 impl Attached {
     pub fn new(t: &Theme, id: impl Into<ElementId>, on: Entity<Swarm>, name: &str, address: &str) -> Attached {
-        Attached { theme: *t, id: id.into(), on, name: name.to_string().into(), address: address.to_string().into(), apart: false, most: (WIDE, HIGH), inside: false }
+        Attached { theme: *t, id: id.into(), on, name: name.to_string().into(), address: address.to_string().into(), apart: false, quoted: (0, 0), most: (WIDE, HIGH), inside: false }
     }
 
     /// In copied text an empty line is before it.
     pub fn after(mut self, apart: bool) -> Attached {
         self.apart = apart;
+        self
+    }
+
+    /// See `Words::quoted`.
+    pub fn quoted(mut self, quoted: (usize, usize)) -> Attached {
+        self.quoted = quoted;
         self
     }
 
@@ -411,7 +418,7 @@ impl RenderOnce for Attached {
             };
             canvas(look, |_, _, _, _| {}).absolute().top_0().left_0().size_full()
         };
-        let name = words(self.name).after(self.apart, "");
+        let name = words(self.name).after(self.apart, "").quoted(self.quoted);
         let Some((w, high)) = size else {
             let mut about = called(&path);
             if let Some(f) = h.file.as_ref().filter(|f| !f.now.deleted) {

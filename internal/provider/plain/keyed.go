@@ -126,6 +126,9 @@ func (k *Keyed) SetKey(ctx context.Context, key string) error {
 	}
 	var e *provider.Error
 	if err != nil && !(errors.As(err, &e) && (e.Kind == provider.Busy || e.Kind == provider.Limit)) {
+		if NotAccepted(err.Error()) { // whoever reads this has just typed it
+			return &provider.Error{Kind: provider.SignIn, Text: k.Name + notAccepted + ". Check the key and paste it again."}
+		}
 		return err
 	}
 	k.mu.Lock()

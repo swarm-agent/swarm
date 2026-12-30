@@ -248,6 +248,8 @@ pub struct Words {
     lead: SharedString,
     /// An empty line is before it.
     apart: bool,
+    /// In how many quotes it is, and that empty line.
+    quoted: (usize, usize),
     /// In copied text it is in the line of the piece before it, and this comes after it.
     beside: bool,
     /// In copied text it is the next line, also if a part begins with it.
@@ -261,7 +263,7 @@ pub struct Words {
 }
 
 pub fn words(text: impl Into<SharedString>) -> Words {
-    Words { text: text.into(), marks: vec![], lead: "".into(), apart: false, beside: false, close: false, tail: "".into(), kind: Kind::Plain, links: vec![], code: vec![], theme: None }
+    Words { text: text.into(), marks: vec![], lead: "".into(), apart: false, quoted: (0, 0), beside: false, close: false, tail: "".into(), kind: Kind::Plain, links: vec![], code: vec![], theme: None }
 }
 
 impl Words {
@@ -272,6 +274,12 @@ impl Words {
 
     pub fn after(mut self, apart: bool, lead: &str) -> Self {
         (self.apart, self.lead) = (apart, lead.to_string().into());
+        self
+    }
+
+    /// In copied text its lines begin with the sign of a quote.
+    pub fn quoted(mut self, quoted: (usize, usize)) -> Self {
+        self.quoted = quoted;
         self
     }
 
@@ -422,7 +430,7 @@ impl Words {
         });
         let of = here().filter(|_| own).map(|s| {
             let laid = seen.as_ref().map(|s| s.0.clone());
-            let n = s.add(Piece { at: (Part::Passing, 0), text: self.text.clone(), lead: self.lead.clone(), apart: self.apart, beside: self.beside, close: self.close, tail: self.tail.clone(), kind: self.kind, links: self.links.clone(), laid, bounds });
+            let n = s.add(Piece { at: (Part::Passing, 0), text: self.text.clone(), lead: self.lead.clone(), apart: self.apart, quoted: self.quoted, beside: self.beside, close: self.close, tail: self.tail.clone(), kind: self.kind, links: self.links.clone(), laid, bounds });
             (s, n)
         });
         let mouse = window.mouse_position();
@@ -589,6 +597,7 @@ struct Piece {
     text: SharedString,
     lead: SharedString,
     apart: bool,
+    quoted: (usize, usize),
     kind: Kind,
     links: Vec<(Range<usize>, To)>,
     /// None out of view.
@@ -717,16 +726,23 @@ impl State {
             if part.is_empty() && from.0 != to.0 && !cell {
                 continue;
             }
+            let sign = "> ".repeat(if from.0 == to.0 { 0 } else { p.quoted.0 });
             if !all.is_empty() {
-                all += if p.beside { " " } else if p.close { "\n" } else if p.apart || p.at.1 == 0 { "\n\n" } else { "\n" };
+                if !p.beside && !p.close && (p.apart || p.at.1 == 0) {
+                    all += "\n";
+                    all += "> ".repeat(if p.at.1 == 0 { 0 } else { p.quoted.1 }).trim_end();
+                }
+                all += if p.beside { " " } else { "\n" };
             }
             if part.start == 0 && from.0 != to.0 {
+                all += if p.beside { "" } else { &sign };
                 all += &p.lead;
             }
             let end = part.end == p.text.len();
-            all += &p.text[part];
+            let next = format!("\n{sign}");
+            all += &p.text[part].replace('\n', &next);
             if end && i != to.0 || end && from.0 != to.0 && !p.tail.contains('\n') {
-                all += &p.tail;
+                all += &p.tail.replace('\n', &next);
             }
         }
         all

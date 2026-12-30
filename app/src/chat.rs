@@ -116,9 +116,15 @@ pub fn did(calls: &[Call], done: bool) -> Vec<String> {
     let say = |past: &str, now: &str| if done { past.to_string() } else { now.to_string() };
     let field = |c: &Call, k: &str| c.input[k].as_str().unwrap_or("").to_string();
     let mut lines = vec![];
+    // Such as the environment Tests, or an environment if its name is not there.
+    let environment = |c: &Call, k: &str| match field(c, k) {
+        name if name.is_empty() => "an environment".to_string(),
+        name => format!("the environment {name}"),
+    };
     let mut places: Vec<String> = vec![];
     for c in calls {
         match c.name.as_str() {
+            "search" if field(c, "path").is_empty() => lines.push(say("Searched the project", "Searching the project")),
             "read" | "search" | "read_project" => {
                 let path = if c.name == "read_project" { field(c, "project") } else { field(c, "path") };
                 let path = path.trim_end_matches('/');
@@ -149,12 +155,23 @@ pub fn did(calls: &[Call], done: bool) -> Vec<String> {
             "character" => lines.push(match field(c, "do").as_str() {
                 "try" => say("Tried a character", "Trying a character"),
                 "wear" => say("Put on a character", "Putting on a character"),
+                "name" => say("Took another name", "Taking another name"),
                 _ => say("Looked at its character", "Looking at its character"),
             }),
+            "look_back" => lines.push(say("Looked in its memory", "Looking in its memory")),
+            "read_computer" => lines.push(say("Looked at another computer", "Looking at another computer")),
             "read_thread" | "list_threads" => lines.push(say("Looked at your threads", "Looking at your threads")),
             "search_threads" => lines.push(say("Searched your threads", "Searching your threads")),
             "arrange_threads" => lines.push(say("Arranged your threads", "Arranging your threads")),
             "read_task" | "list_tasks" => lines.push(say("Looked at your agents", "Looking at your agents")),
+            "message_task" => lines.push(say("Wrote to an agent", "Writing to an agent")),
+            "stop_task" => lines.push(say("Stopped an agent", "Stopping an agent")),
+            "merge_task" => lines.push(say("Brought in the work of an agent", "Bringing in the work of an agent")),
+            "take_tasks" => lines.push(say("Took over agents of another thread", "Taking over agents of another thread")),
+            "read_environment" => lines.push(format!("{} {}", say("Looked at", "Looking at"), environment(c, "environment"))),
+            "add_environment" => lines.push(format!("{} {}", say("Added", "Adding"), environment(c, "name"))),
+            "update_environment" => lines.push(format!("{} {}", say("Changed", "Changing"), environment(c, "environment"))),
+            "remove_environment" => lines.push(format!("{} {}", say("Removed", "Removing"), environment(c, "environment"))),
             "edit" => lines.push(format!("{} {}", say("Changed", "Changing"), file(&field(c, "path")))),
             "write" => lines.push(format!("{} {}", say("Wrote", "Writing"), file(&field(c, "path")))),
             "bash" => {
@@ -163,6 +180,9 @@ pub fn did(calls: &[Call], done: bool) -> Vec<String> {
                 let line = if line.chars().count() > most { line.chars().take(most).collect::<String>() + "…" } else { line.to_string() };
                 lines.push(if line.is_empty() { say("Ran a command", "Running a command") } else { format!("{} {line}", say("Ran", "Running")) });
             }
+            "wait" if c.input["stop"] == true => lines.push(say("Stopped a command", "Stopping a command")),
+            "wait" => lines.push(say("Waited for a command", "Waiting for a command")),
+            "not_done" => lines.push(say("Said that it is not finished", "Saying that it is not finished")),
             "automations" => lines.push(say("Looked at your automations", "Looking at your automations")),
             "set_automation" => lines.push(format!("{} an automation", if c.input["automation"].is_string() { say("Changed", "Changing") } else { say("Set up", "Setting up") })),
             "run_automation" => lines.push(say("Started an automation", "Starting an automation")),
@@ -171,9 +191,24 @@ pub fn did(calls: &[Call], done: bool) -> Vec<String> {
             "answer_question" => lines.push(say("Answered a question", "Answering a question")),
             "pass_question" => lines.push(say("Passed a question on", "Passing a question on")),
             "take_back" => lines.push(say("Took a question back", "Taking a question back")),
+            "give_command" => lines.push(say("Gave you a command to run", "Giving you a command to run")),
             "offer_next" => lines.push(say("Offered what to do next", "Offering what to do next")),
             "remember" => lines.push(say("Made a note about you", "Making a note about you")),
-            other => lines.push(other.replace('_', " ")),
+            "use_browser" => lines.push(say("Asked for your Chrome", "Asking for your Chrome")),
+            "leave_browser" => lines.push(say("Gave your Chrome back", "Giving your Chrome back")),
+            "browser" => lines.push(match field(c, "do").as_str() {
+                "open" | "go" => say("Opened a page in your Chrome", "Opening a page in your Chrome"),
+                "read" | "tabs" | "scroll" => say("Looked at a page in your Chrome", "Looking at a page in your Chrome"),
+                _ => say("Used a page in your Chrome", "Using a page in your Chrome"),
+            }),
+            "find_tools" => lines.push(say("Looked for tools of your MCP servers", "Looking for tools of your MCP servers")),
+            "use_tool" => lines.push(match (field(c, "server"), field(c, "tool")) {
+                (server, tool) if server.is_empty() || tool.is_empty() => say("Used an MCP server", "Using an MCP server"),
+                (server, tool) => format!("{} {tool} of {server}", say("Used", "Using")),
+            }),
+            "save_file" => lines.push(format!("{} {}", say("Saved", "Saving"), file(&field(c, "path")))),
+            // Such as from a newer Swarm.
+            other => lines.push(format!("{} {}", say("Used the tool", "Using the tool"), other.replace('_', " "))),
         }
     }
     // The same thing twice in a row is one line.

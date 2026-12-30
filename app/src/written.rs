@@ -1,4 +1,4 @@
-//! What a written answer is made of: blocks of code, notes, tables and lines, and the points and links in a line.
+//! What a written answer is made of: blocks of code, notes, quotes, tables and lines, and the points and links in a line.
 //! What is shown and what is read aloud both ask here, so they never differ.
 
 use std::iter::Peekable;
@@ -9,6 +9,8 @@ pub enum Block<'a> {
     Code(&'a str, Vec<&'a str>),
     /// Something that is not to be missed: which kind, and what is in it, written like an answer.
     Note(&'static Note, String),
+    /// What is quoted, written like an answer.
+    Quote(String),
     /// Its rows, the head first. All have as many cells as the head.
     Table(Vec<Vec<String>>),
     /// A file that is shown there, alone in its line.
@@ -42,6 +44,14 @@ const NOTES: [Note; 5] = [
 pub fn note(line: &str) -> Option<(&'static Note, &str)> {
     let l = line.trim().strip_prefix('>')?.trim_start();
     NOTES.iter().find_map(|n| Some((n, l.get(n.sign.len()..).filter(|_| l[..n.sign.len()].eq_ignore_ascii_case(n.sign))?.trim_start())))
+}
+
+/// What a line quotes, "> this". With more signs than anybody means, such as a line of nothing else, it is only text.
+fn quote(line: &str) -> Option<&str> {
+    let l = line.trim_start();
+    let deep = l.chars().take_while(|c| matches!(c, '>' | ' ')).filter(|c| *c == '>').count();
+    let l = l.strip_prefix('>').filter(|_| deep <= 8)?;
+    Some(l.strip_prefix(' ').unwrap_or(l))
 }
 
 /// The line that a block of code begins with.
@@ -119,6 +129,18 @@ impl<'a> Iterator for Blocks<'a> {
                 text += l.strip_prefix(' ').unwrap_or(l);
             }
             return Some(Block::Note(note, text));
+        }
+        if let Some(first) = quote(line) {
+            let mut text = first.to_string();
+            // A note can come right below it.
+            while let Some(l) = self.lines.next_if(|l| quote(l).is_some() && note(l).is_none()) {
+                if self.is_last() && is_half(l.trim()) {
+                    break;
+                }
+                text.push('\n');
+                text += quote(l).unwrap_or_default();
+            }
+            return Some(if text.trim().is_empty() { Block::Line("") } else { Block::Quote(text) });
         }
         if let Some(file) = attached(line) {
             return Some(Block::File(file));

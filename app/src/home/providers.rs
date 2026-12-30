@@ -69,7 +69,9 @@ impl App {
             _ if used => Some(small(&t, "New work cannot begin until this is connected again, or you use another one").text_color(t.err)),
             _ => None,
         };
-        let problem = (!p.ready && !p.problem.is_empty() && (p.connected || !matches!(way, Way::Key | Way::Page))).then(|| small(&t, sentence(&p.problem)).text_color(t.muted));
+        // Where a button connects it, nobody has to read what to run. On a server there is none for a command.
+        let by_button = matches!(way, Way::Key | Way::Page) || matches!(way, Way::Command(_)) && s.place.server.is_none();
+        let problem = (!p.ready && !p.problem.is_empty() && (p.connected || !by_button)).then(|| small(&t, sentence(&p.problem)).text_color(t.muted));
         let said = c.said.as_ref().filter(|(n, _)| *n == name).map(|(_, why)| small(&t, sentence(why)).text_color(t.err));
 
         // Only somebody on the server can run a program there.

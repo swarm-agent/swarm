@@ -253,6 +253,7 @@ The settings have the [MCP servers](../docs/api.md#mcp-servers) of the chosen co
 - **A block** of code or of a command, between two lines of ``` or ~~~, has a frame. At its top is what stands after the first line of signs, such as the language or the file, and **Copy**, always in sight, which copies only what is in the block.
 - **Changes** are a block that begins with ```diff, also with a file after it: added lines have one color and removed ones another, and the signs stay.
 - **A note** is a quote that begins with `> [!NOTE]`, `[!TIP]` or `[!IMPORTANT]`, and with `[!WARNING]` or `[!CAUTION]` it warns. It has a line at its side and can have all the others in it.
+- **A quote** is any other line that begins with `>`, with all such lines below it, also empty ones and quotes in it. It has a line at its side and can have all the others in it too. What is selected of it is copied with its signs, once that is more than one line, and nobody hears them.
 - **A checklist** is a list with `- [ ]` and `- [x]`. Its boxes only show how it is.
 - All of them are common Markdown, so an older app shows them as text. What the models are told of them is `internal/core/blocks.go`, one text for the companion, Orchestrators and agents.
 - **The card of a file** is `Attached` in `src/attached.rs`. It takes the Swarm that has the file, so it can stand anywhere in the app, such as at a question.
