@@ -137,15 +137,20 @@ impl App {
         about(row().flex_none().h(px(HEAD)).px(px(28.)).gap(px(10.)).border_b_1().border_color(t.edge))
     }
 
+    /// While nobody can think there: what is missing, and the way to connect it.
+    pub fn connects(&self, cx: &Context<Self>) -> Option<Div> {
+        let s = self.swarm.read(cx);
+        let lacks = s.is_up() && !s.providers.is_empty() && !s.is_ready() && s.example.is_none();
+        lacks.then(|| col().items_center().gap(px(12.)).child(body(&self.theme, s.needs()).text_center()).child(div().w_full().child(self.providers(&self.swarm, true, cx))))
+    }
+
     /// Before anything is said.
     fn start(&self, space: Size<Pixels>, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
-        let s = self.swarm.read(cx);
         let page = col().w_full().items_center().gap(px(12.)).px(px(28.)).py(px(20.)).child(mark(&t, 42.));
-        let page = if s.is_up() && !s.providers.is_empty() && !s.is_ready() && s.example.is_none() {
-            page.child(body(&t, s.needs())).child(div().w_full().max_w(px(640.)).child(self.providers(&self.swarm, false, cx)))
-        } else {
-            page.child(title(&t, "Ready").text_size(px(24.))).child(body(&t, self.now_line(cx))).child(div().pt(px(8.)).child(self.project_chips(cx).justify_center()))
+        let page = match self.connects(cx) {
+            Some(way) => page.child(way.w_full().max_w(px(640.))),
+            None => page.child(title(&t, "Ready").text_size(px(24.))).child(body(&t, self.now_line(cx))).child(div().pt(px(8.)).child(self.project_chips(cx).justify_center())),
         };
         col()
             .size_full()
@@ -159,7 +164,7 @@ impl App {
         col()
             .size_full()
             .children(self.goals(space, cx))
-            .child(div().id("start").flex_1().min_h(px(TALK)).overflow_y_scroll().track_scroll(&self.scroll).flex().flex_col().justify_center().child(div().w(space.width).child(self.companion_greets(cx))))
+            .child(div().id("start").flex_1().min_h(px(TALK)).overflow_y_scroll().track_scroll(&self.scroll).flex().flex_col().child(div().flex_none().w(space.width).my_auto().child(self.companion_greets(space.width, cx))))
             .child(self.foot(space, cx))
             .into_any_element()
     }

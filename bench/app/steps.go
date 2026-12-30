@@ -156,6 +156,7 @@ var (
 	another       = image.Pt(270, 355)                  // below the provider there that is ready
 	modelOf       = image.Pt(-84, 263)                  // of the Orchestrator, from where the service had its button for a key
 	lowest        = image.Pt(440, 302)                  // the first effort of that, once the list of models was open
+	skipIt        = image.Pt(130, 0)                    // from the main button of the step for the companion
 )
 
 const strip = 46 // the width of a folded panel
@@ -464,9 +465,36 @@ func (p *person) firstProject() {
 		list := need(p.C.Projects(bg))
 		return len(list) == 1 && list[0].Name == "Shop" && len(list[0].Folders) == 1 && list[0].Folders[0] == filepath.Join(p.home, "shop")
 	})
+	p.skipsCompanion()
 	for name, part := range map[string]image.Rectangle{"the threads": left, "the agents": right, "the main screen": middle} {
 		p.shows(name, part, was)
 	}
+}
+
+// skipsCompanion goes on without the last step of the first start. An older app, which has no such step, never says that it is to come.
+func (p *person) skipsCompanion() {
+	toCome := func() bool {
+		var known struct {
+			Step bool `json:"companion_step"`
+		}
+		b, _ := os.ReadFile(filepath.Join(p.home, ".config", "swarm-app.json"))
+		json.Unmarshal(b, &known)
+		return known.Step
+	}
+	if !toCome() {
+		return
+	}
+	var at image.Point
+	same := 0
+	p.until("the step for the companion does not come", func() bool { // its character moves, so the window never rests
+		now, ok := p.look().button(image.Rect(0, height-80, width, height))
+		if same++; !ok || now != at {
+			at, same = now, 0
+		}
+		return same == 5
+	})
+	p.click(at.Add(skipIt))
+	p.until("the step for the companion cannot be skipped", func() bool { return !toCome() })
 }
 
 // drawn waits for the first picture of the window. On a busy computer it can stay away until the

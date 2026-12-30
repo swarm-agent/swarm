@@ -50,6 +50,9 @@ that nothing is there twice. A client shows the last such call as cards to accep
 adds them with `POST /v1/projects`; the person can also just answer. A changed
 suggestion is a new call with all of it.
 
+After the projects, or without them, the app has one more step: the person [chooses who their companion is](../app/README.md).
+No model is asked for that. It is the last step, and what they do next they can ask the companion for.
+
 ## Tasks
 
 - A task belongs to one chat. Every chat can see it, but only its own can direct or

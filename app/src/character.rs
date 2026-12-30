@@ -96,6 +96,9 @@ impl Character {
 
     pub fn on(&self, t: Theme, cx: &mut Context<App>) {
         self.stage.update(cx, |a, cx| a.on(t.bg, cx));
+        if let Some(f) = &self.fields {
+            f.on(t, cx);
+        }
     }
 
     /// As the others, but it does not sleep while the person looks at it.
@@ -381,7 +384,8 @@ impl App {
     /// The app ends, and what was changed last is not in Swarm yet. It does not wait long.
     pub fn keep_character(&mut self, cx: &gpui::App) {
         let c = &mut self.character;
-        let last = if c.draft { c.worn.as_ref().map(|w| json!({ "text": w.text })) } else { None };
+        // One of Swarm's that is still being drawn was chosen too.
+        let last = if c.making && c.mine && READY.contains(&c.text.as_str()) { Some(json!({ "text": c.text })) } else if c.draft { c.worn.as_ref().map(|w| json!({ "text": w.text })) } else { None };
         let all: Vec<Value> = c.queue.drain(..).chain(last).collect();
         let Some(api) = self.character_on(cx).read(cx).api().filter(|_| !all.is_empty()) else { return };
         let (done, wait) = std::sync::mpsc::channel();

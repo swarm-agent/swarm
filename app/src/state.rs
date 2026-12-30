@@ -37,6 +37,9 @@ pub struct Card {
     pub error: String,
 }
 
+/// What the thread is called in which the person sets Swarm up.
+const SETTING_UP: &str = "Setting up";
+
 /// The step that is being written now.
 #[derive(Default)]
 pub struct Live {
@@ -1243,19 +1246,27 @@ impl Swarm {
         });
     }
 
-    /// Calls the companion something else, here at once and with the stream in every client.
-    pub fn name_companion(&mut self, name: String, cx: &mut Context<Self>) {
-        let Some(x) = self.world.sessions.iter_mut().find(|x| x.is_companion()) else { return };
+    /// Whether nobody did anything here yet but set it up, and its companion can be made.
+    pub fn is_untouched(&self) -> bool {
+        let w = self.world();
+        let never = w.companion().is_some_and(|x| x.messages == 0) && w.older.is_empty() && w.threads().iter().all(|c| c.title == SETTING_UP);
+        self.loaded && w.names && self.designs.is_some() && never
+    }
+
+    /// Calls the companion something else, here at once and with the stream in every client. It is done when Swarm has
+    /// answered, and the old name is back if it did not take it.
+    pub fn name_companion(&mut self, name: String, cx: &mut Context<Self>) -> Task<()> {
+        let Some(x) = self.world.sessions.iter_mut().find(|x| x.is_companion()) else { return Task::ready(()) };
         let old = std::mem::replace(&mut x.title, name.clone());
-        self.ask(cx, move |api| api.set("companion_name", json!(name)), move |s, got, _| {
+        cx.notify();
+        self.asked(cx, move |api| api.set("companion_name", json!(name)), move |s, got, _| {
             if let Err(why) = got {
                 if let Some(x) = s.world.sessions.iter_mut().find(|x| x.is_companion()) {
                     x.title = old;
                 }
                 s.problem = why;
             }
-        });
-        cx.notify();
+        })
     }
 
     /// Shows the runs of an automation, or hides them if they are shown.
@@ -1842,7 +1853,7 @@ impl Swarm {
             cx.notify();
         }
         self.wrote_in(&open, cx);
-        let title = if self.first { "Setting up" } else { "" };
+        let title = if self.first { SETTING_UP } else { "" };
         // The same once more, or what became of the one that was in the box again.
         let same = self.unsent.iter().position(|u| u.open == open && u.text == text);
         let again = same.or_else(|| self.unsent.iter().position(|u| u.open == open && u.told && !u.apart)).map(|i| self.unsent.remove(i));

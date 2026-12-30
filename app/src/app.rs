@@ -119,6 +119,8 @@ pub struct App {
     pub doing: Option<Doing>,
     /// The first start is over.
     pub inside: bool,
+    /// All of it but its last step: the companion.
+    pub making: bool,
     /// A newer build of the app.
     pub update: Update,
     /// The releases that the person clicked, at most one for each computer.
@@ -159,8 +161,14 @@ impl App {
         let spoken = cx.new(|_| Spoken::new(theme));
         let companion = Companion::new(theme, cx);
         // Whatever is different here can be different for it too.
-        cx.observe_self(|a, cx| a.show_companion(cx)).detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), given: Given::default(), in_sight: InSight::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), side: ScrollHandle::new(), old_threads: false, all_done: false, doing: None, inside: false, update: Update::None, clicks: vec![], trial };
+        cx.observe_self(|a, cx| {
+            a.show_companion(cx);
+            if a.making {
+                a.fill_name(cx);
+            }
+        })
+        .detach();
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), given: Given::default(), in_sight: InSight::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), side: ScrollHandle::new(), old_threads: false, all_done: false, doing: None, inside: false, making: false, update: Update::None, clicks: vec![], trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
         let (ways, changes) = ways.unzip();
@@ -196,6 +204,10 @@ impl App {
         Held::no_more();
         self.requests.close(cx);
         self.keep_character(cx);
+        // What is half written in the last step of the first start.
+        if let Some((name, true)) = self.character.fields.as_ref().filter(|_| self.making).map(|f| f.called(cx)) {
+            self.known.change(|k| k.named = name.clone());
+        }
         let ways: Vec<_> = self.all.iter().map(|on| on.update(cx, |s, _| s.end())).collect();
         // At the same time: each can take a moment.
         std::thread::scope(|all| {
@@ -258,7 +270,7 @@ impl App {
             match told {
                 Told::Sent { .. } | Told::Writes { .. } | Told::News(_) | Told::Stopped(_) | Told::Draw(_) => {}
                 Told::End => a.reading.follow(),
-                Told::Added if !a.inside => a.enter(cx),
+                Told::Added if !a.inside => a.set_up(cx),
                 Told::Added => {}
                 // What is typed since stays.
                 Told::Unsent(text) => a.may_be_lost(text, cx),
@@ -282,9 +294,10 @@ impl App {
         if let Some(old) = s.old_look().filter(|_| self.known.look.is_none()) {
             self.set_look(|l| *l = old, cx);
         }
-        if !self.inside && self.is_set_up(cx) {
-            self.enter(cx);
+        if !self.inside {
+            if self.is_set_up(cx) { self.set_up(cx) } else { self.sees_new(cx) }
         }
+        self.send_name(cx);
         self.meet_companion(cx);
         self.aim(cx);
         self.voice_changed(on, cx);
@@ -440,7 +453,7 @@ impl App {
 
     /// From the first start into the app. If agents work already it stays with them; if
     /// not, everything is ready for the first thing to do.
-    fn enter(&mut self, cx: &mut Context<Self>) {
+    pub fn enter(&mut self, cx: &mut Context<Self>) {
         (self.keying, self.picking) = (None, None);
         self.settled(cx);
         let moved = self.swarm.update(cx, |s, cx| {
@@ -458,6 +471,10 @@ impl App {
 
     pub fn settled(&mut self, cx: &mut Context<Self>) {
         self.inside = true;
+        if std::mem::take(&mut self.making) {
+            self.character.fields = None;
+        }
+        self.known.change(|k| k.companion_step = Some(false));
         self.all.here().update(cx, |s, _| s.first = false);
     }
 
@@ -465,13 +482,14 @@ impl App {
     pub fn skip(&self, id: &'static str, label: &'static str, cx: &Context<Self>) -> impl IntoElement + use<> {
         link(&self.theme, id, label).on_click(cx.listener(|a, _, _, cx| {
             a.set_look(|l| l.skipped = true, cx);
-            a.enter(cx);
+            a.set_up(cx);
         }))
     }
 
     fn again(&mut self, cx: &mut Context<Self>) {
         self.show_example(false, cx);
-        self.inside = false;
+        (self.inside, self.making, self.character.fields) = (false, false, None);
+        self.known.change(|k| (k.companion_step, k.named) = (None, String::new()));
         self.reader.page = None;
         (self.keying, self.picking, self.more) = (None, None, false);
         self.reading = Reading::default();
@@ -527,6 +545,7 @@ impl Render for App {
         let screen = match () {
             _ if self.inside => self.home(window, cx).into_any_element(),
             _ if !self.trial && !self.all.iter().any(|on| on.read(cx).loaded) => self.waiting(cx),
+            _ if self.making => self.companion_step(window, cx).into_any_element(),
             _ => self.onboarding(window, cx).into_any_element(),
         };
         let menu = self.does_menu(window, cx);

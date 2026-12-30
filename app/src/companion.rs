@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
-use gpui::{AnyElement, ClickEvent, Context, Div, Entity, Focusable, FontWeight, MouseButton, Stateful, Subscription, Window, div, px};
+use gpui::{AnyElement, ClickEvent, Context, Div, Entity, Focusable, FontWeight, MouseButton, Pixels, Stateful, Subscription, Window, div, px};
 
 use crate::app::{App, Send};
 use crate::avatar::{Avatar, State};
@@ -17,13 +17,15 @@ use crate::kit::*;
 use crate::select::{BUBBLE, Kind};
 use crate::spoken::{LINES, WORDS};
 use crate::state::Swarm;
-use crate::swarm::{Counts, Drawing, Session};
+use crate::swarm::{CUT, Counts, Drawing, SILENT, Session};
 use crate::talk::To;
 use crate::text_input::TextInput;
 use crate::world;
 
 /// It is glad for so long after everything has ended.
 const GLAD: Duration = Duration::from_secs(4);
+/// If Swarm did not answer, the name is sent again after this.
+const AGAIN: Duration = Duration::from_secs(3);
 /// If nothing happens for so long it falls asleep. Then it does not move, and costs nothing.
 const NAP: Duration = Duration::from_secs(5 * 60);
 /// Swarm takes no more letters in its name.
@@ -58,6 +60,8 @@ pub struct Companion {
     pub drafts: HashMap<String, String>,
     /// The person opened it, and nothing is known of it yet: its computer has not answered.
     pub awaited: bool,
+    /// The name from the first start is on its way.
+    calling: bool,
     /// For bench/app, which cannot see it: the state is written down.
     pub says: bool,
 }
@@ -65,7 +69,7 @@ pub struct Companion {
 impl Companion {
     pub fn new(t: Theme, cx: &mut Context<App>) -> Companion {
         let [small, large, greets] = [(t.panel, false), (t.bg, true), (t.bg, true)].map(|(ground, fades)| cx.new(|_| Avatar::new(ground, fades).is_given()));
-        Companion { naming: None, state: State::Asleep, small, large, greets, worked: false, done: None, goals: (0, Instant::now()), awake: Instant::now(), drafts: HashMap::new(), awaited: false, says: std::env::var_os("SWARM_APP_SAYS_KEY").is_some() }
+        Companion { naming: None, state: State::Asleep, small, large, greets, worked: false, done: None, goals: (0, Instant::now()), awake: Instant::now(), drafts: HashMap::new(), awaited: false, calling: false, says: std::env::var_os("SWARM_APP_SAYS_KEY").is_some() }
     }
 
     pub fn avatars(&self) -> [&Entity<Avatar>; 3] {
@@ -105,6 +109,15 @@ fn can_name(s: &Swarm) -> bool {
 
 /// So wide is one of the nine pictures that the companion gets of a design.
 const TRIED: u32 = 256;
+
+/// Three things to begin with that fit these projects. One that ends with a space is for the person to go on with.
+fn first_words(projects: &[&str]) -> [String; 3] {
+    match projects {
+        [] => ["What can you do for me?".into(), "Find the repositories that I use, and add them as projects.".into(), "Help me start something new: ".into()],
+        [one] => [format!("What is {one}, and what should I do next in it?"), format!("Look for a small mistake in {one}, and put it right."), format!("In {one}, ")],
+        [one, two, ..] => [format!("What is {one}, and what should I do next in it?"), "Look at all of my projects. What is not finished?".into(), format!("In {two}, ")],
+    }
+}
 
 impl App {
     /// Draws a design that the companion tries, on what it stands on here. Nothing of it is seen in the window, which can
@@ -546,9 +559,34 @@ impl App {
     pub fn call_companion_so(&self, on: &Entity<Swarm>, name: &str, cx: &mut Context<Self>) -> bool {
         let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
         if !name.is_empty() && name != on.read(cx).world().companion_name() {
-            on.update(cx, |s, cx| s.name_companion(name.clone(), cx));
+            on.update(cx, |s, cx| s.name_companion(name.clone(), cx)).detach();
         }
         !name.is_empty()
+    }
+
+    /// The name from the first start goes to Swarm as soon as that answers, also if the app was closed since.
+    pub fn send_name(&mut self, cx: &mut Context<Self>) {
+        let (on, name) = (self.all.here().clone(), self.known.named.clone());
+        if name.is_empty() || self.companion.calling || !can_name(on.read(cx)) {
+            return;
+        }
+        self.companion.calling = true;
+        let asks = on.update(cx, |s, cx| s.name_companion(name.clone(), cx));
+        cx.spawn(async move |this, cx| {
+            asks.await;
+            let lost = on.read_with(cx, |s, _| s.world().companion_name() != name && ["", SILENT, CUT].contains(&s.problem.as_str())).unwrap_or(false);
+            if lost {
+                cx.background_executor().timer(AGAIN).await;
+            }
+            let _ = this.update(cx, |a, cx| {
+                a.companion.calling = false;
+                if !lost {
+                    a.known.change(|k| if k.named == name { k.named.clear() });
+                }
+                a.send_name(cx);
+            });
+        })
+        .detach();
     }
 
     /// The name stays as it is.
@@ -589,9 +627,11 @@ impl App {
     }
 
     /// Before anything was said to it.
-    pub fn companion_greets(&self, cx: &Context<Self>) -> Div {
+    pub fn companion_greets(&self, wide: Pixels, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        let name = Some(self.swarm.read(cx).world().companion_name()).filter(|n| n != world::UNNAMED);
+        let s = self.swarm.read(cx);
+        let wide = (wide - px(56.)).max(px(0.));
+        let name = Some(s.world().companion_name()).filter(|n| n != world::UNNAMED);
         col()
             .w_full()
             .items_center()
@@ -600,7 +640,30 @@ impl App {
             .py(px(20.))
             .child(div().flex_none().size(px(150.)).child(self.companion.greets.clone()))
             .child(title(&t, name.unwrap_or("Your companion".into())).text_size(px(24.)))
-            .child(body(&t, "One conversation that is always here."))
+            .map(|d| match self.connects(cx) {
+                Some(way) => d.child(way.w(wide.min(px(640.)))),
+                None => d
+                    .child(body(&t, "Ask me for anything, in any of your projects. I start the work, keep an eye on it, and tell you when something needs you.").w(wide.min(px(460.))).text_center())
+                    .children((s.is_unused() && s.example.is_none() && !s.is_resting()).then(|| self.begins_with(cx).w(wide.min(px(460.))))),
+            })
+    }
+
+    /// What the person could say first. A click only puts it into the box, so nothing is said that they did not see.
+    fn begins_with(&self, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let lines = first_words(&self.swarm.read(cx).world().projects.iter().map(|p| p.name.as_str()).collect::<Vec<_>>());
+        col().gap(px(8.)).pt(px(8.)).children(lines.clone().into_iter().enumerate().map(|(i, words)| {
+            let shown = if words.ends_with(' ') { format!("{}…", words.trim_end_matches([' ', ',', ':'])) } else { words.clone() };
+            let lines = lines.clone();
+            chip(&t, ("begin", i), shown).px(px(14.)).py(px(9.)).text_size(px(14.)).line_height(px(20.)).on_click(cx.listener(move |a, _, window, cx| {
+                // What they wrote themselves stays.
+                let own = a.input.read(cx).text();
+                let own = own.trim_end();
+                let free = own.is_empty() || lines.iter().any(|l| l.trim_end() == own);
+                let text = if free { words.clone() } else { format!("{own}\n{words}") };
+                a.start_with(&text, window, cx);
+            }))
+        }))
     }
 
     /// Whose a thread is, below the message with which the person took it over, or at the end after they stopped it.

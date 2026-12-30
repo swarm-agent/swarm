@@ -1,14 +1,16 @@
 //! The first start is a conversation: the Orchestrator says hello, connects one
 //! provider, looks at the repositories and suggests projects, while the person can say
-//! anything.
+//! anything. After the projects, or without them, its last step is the companion.
 
 use gpui::prelude::*;
-use gpui::{Context, Div, FontWeight, Window, div, px};
+use gpui::{Context, Div, Focusable, FontWeight, Window, div, px};
 
 use crate::app::App;
-use crate::home::{Menu, TALK};
+use crate::companion::NAMED;
+use crate::home::{Fields, Menu, Page, TALK};
 use crate::kit::*;
 use crate::state::Role;
+use crate::world::UNNAMED;
 
 const LOOK: &str = "Look at the repositories I use and suggest which to add.";
 
@@ -125,4 +127,116 @@ impl App {
         button(&self.theme, "accept", label, true, on).when(on, |d| d.on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.accept(cx)))))
     }
 
+    /// Somebody begins with an empty Swarm. That is kept, because later nothing tells them from who has used it for long.
+    pub fn sees_new(&mut self, cx: &mut Context<Self>) {
+        let s = self.all.here().read(cx);
+        let w = s.world();
+        let empty = w.projects.is_empty() && w.companion_name() == UNNAMED && s.designs.as_ref().is_some_and(|d| d.worn.is_none());
+        if self.known.companion_step.is_none() && empty && s.is_untouched() {
+            self.known.change(|k| k.companion_step = Some(true));
+        }
+    }
+
+    /// The projects are there, or the person goes on without. Who is new makes their companion now.
+    pub fn set_up(&mut self, cx: &mut Context<Self>) {
+        if self.making {
+            return;
+        }
+        if self.known.companion_step != Some(true) || !self.all.servers().is_empty() || !self.all.here().read(cx).is_untouched() {
+            return self.enter(cx);
+        }
+        self.making = true;
+        (self.keying, self.picking, self.menu) = (None, None, Menu::Closed);
+        self.left_talk(Page::Character, cx);
+        self.character.fields = Some(Fields::new(self.theme, cx));
+        self.fill_name(cx);
+        cx.notify();
+    }
+
+    /// What stands in the field for the name until the person writes another one: the character has one already.
+    pub fn name_to_be(&self, cx: &gpui::App) -> String {
+        let name = self.character_on(cx).read(cx).world().companion_name();
+        match () {
+            _ if !self.known.named.is_empty() => self.known.named.clone(),
+            _ if name != UNNAMED => name,
+            _ => self.character_now().map_or(name, |d| d.name.chars().take(NAMED).collect()),
+        }
+    }
+
+    /// The person wrote a name and went on to something else.
+    pub fn keep_chosen_name(&mut self, cx: &mut Context<Self>) {
+        if let Some((name, true)) = self.character.fields.as_ref().map(|f| f.called(cx)) {
+            self.call_it(name, cx);
+        }
+        self.leave_name(cx);
+    }
+
+    fn call_it(&mut self, name: String, cx: &mut Context<Self>) {
+        self.known.change(|k| k.named = name.clone());
+        self.send_name(cx);
+    }
+
+    /// With what is chosen now, into its conversation.
+    pub fn take_companion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.character.fields.as_ref().map_or_else(|| self.name_to_be(cx), |f| f.called(cx).0);
+        if name != self.all.here().read(cx).world().companion_name() {
+            self.call_it(name.clone(), cx);
+        }
+        self.settled(cx);
+        self.open_companion(window, cx);
+        self.moved_itself(format!("Swarm is set up, and this is your conversation with {name}."), cx);
+    }
+
+    /// The last step of the first start. What can be chosen is that of the settings, in home/character.rs.
+    pub fn companion_step(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let t = self.theme;
+        let place = window.viewport_size();
+        let all = (f32::from(place.width) - 56.).min(780.);
+        let side = (all * 0.32).clamp(190., 250.);
+        let large = side.min(f32::from(place.height) - 420.).max(130.);
+        let can = self.can_change_character(cx);
+        let name = self.character.fields.as_ref().map_or(String::new(), |f| f.called(cx).0);
+        let left = col()
+            .flex_none()
+            .w(px(side))
+            .items_center()
+            .gap(px(10.))
+            .child(div().flex_none().size(px(large)).child(self.character.stage.clone()))
+            .child(small(&t, "Its name"))
+            .child(self.character_name(side, true, cx))
+            // Its line is there before it says something, so that nothing moves then.
+            .child(div().w(px(side)).min_h(px(19.)).children(self.character_says()));
+        // In numbers, so that the rows of the gallery are as high as they are.
+        let right = div().flex_none().w(px((all - side - 36.).min(490.))).when(!can, |d| d.opacity(0.5)).child(self.ready_ones(cx));
+        let page = col()
+            .w(px(all))
+            .gap(px(26.))
+            .child(
+                col()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(title(&t, "Make your companion"))
+                    .child(body(&t, "It is who you talk to about all of your projects: it starts the work, keeps an eye on it, and tells you when something needs you.").w(px(all.min(560.))).text_center()),
+            )
+            .child(row().items_start().justify_center().gap(px(36.)).child(left).child(right));
+        let go = button(&t, "take-companion", format!("Go on with {name}"), true, true).on_click(cx.listener(|a, _, window, cx| a.take_companion(window, cx)));
+        let skip = link(&t, "skip-companion", "Skip for now").on_click(cx.listener(|a, _, window, cx| {
+            a.enter(cx);
+            window.focus(&a.input.focus_handle(cx));
+        }));
+        col()
+            .size_full()
+            .child(row().flex_none().px(px(12.)).pt(px(12.)).child(self.name()))
+            .child(div().id("companion-step").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll).flex().flex_col().child(col().flex_none().w(place.width).my_auto().items_center().py(px(16.)).child(page)))
+            .child(
+                col()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(10.))
+                    .px(px(28.))
+                    .py(px(16.))
+                    .children(self.no_way(self.all.here(), cx).map(|d| d.w(px(all.min(560.)))))
+                    .child(row().gap(px(10.)).child(go).child(skip)),
+            )
+    }
 }

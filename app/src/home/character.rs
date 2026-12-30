@@ -56,6 +56,20 @@ impl Fields {
         }
         fields
     }
+
+    /// The theme is another one.
+    pub fn on(&self, t: Theme, cx: &mut Context<App>) {
+        for f in [&self.name, &self.describe].into_iter().chain(&self.colors) {
+            f.update(cx, |f, _| f.set_colors(t.input()));
+        }
+    }
+
+    /// What stands in the field for the name, and whether the person wrote it.
+    pub fn called(&self, cx: &gpui::App) -> (String, bool) {
+        let name = self.name.read(cx).text().split_whitespace().collect::<Vec<_>>().join(" ");
+        let own = !name.is_empty() && name != self.named;
+        (if name.is_empty() { self.named.clone() } else { name }, own)
+    }
 }
 
 fn hex(color: u32) -> String {
@@ -71,7 +85,7 @@ fn label(name: &str) -> String {
 
 impl App {
     /// The one that is there, or that is being made.
-    fn character_now(&self) -> Option<Design> {
+    pub fn character_now(&self) -> Option<Design> {
         Design::read(&self.character.text).ok()
     }
 
@@ -90,7 +104,7 @@ impl App {
     /// The name in its field is that of the companion, also after another client changed it. What is half written stays
     /// until then.
     pub fn fill_name(&mut self, cx: &mut Context<Self>) {
-        let name = self.character_on(cx).read(cx).world().companion_name();
+        let name = if self.making { self.name_to_be(cx) } else { self.character_on(cx).read(cx).world().companion_name() };
         if let Some(f) = self.character.fields.as_mut().filter(|f| f.named != name) {
             f.named = name.clone();
             f.name.update(cx, |f, cx| f.set_text(name, cx));
@@ -98,7 +112,7 @@ impl App {
     }
 
     /// The person did not press Enter, so the old one stays.
-    fn leave_name(&mut self, cx: &mut Context<Self>) {
+    pub fn leave_name(&mut self, cx: &mut Context<Self>) {
         if let Some(f) = self.character.fields.as_mut() {
             f.named.clear();
         }
@@ -166,10 +180,7 @@ impl App {
                     .child(chip(&t, "character-copy", "Copy").on_click(cx.listener(|a, _, _, cx| a.copy_character(cx))))
                     .when(can, |d| d.child(chip(&t, "character-paste", "Paste").on_click(cx.listener(|a, _, _, cx| a.paste_character(cx))))),
             )
-            .children(match self.character_note() {
-                Some((text, bad)) => Some(small(&t, text).text_center().when(bad, |d| d.text_color(t.err))),
-                None => self.character.making.then(|| small(&t, "Getting it ready").text_center()),
-            })
+            .children(self.character_says())
             .when(can, |d| d.children(self.characters_before(cx)));
         let right = div().id("character-choices").flex_1().min_w_0().h_full().overflow_y_scroll().track_scroll(&self.scroll).child(
             col().w_full().max_w(px(560.)).py(px(26.)).gap(px(22.)).map(|d| match self.character_now().filter(|_| can) {
@@ -180,7 +191,16 @@ impl App {
         row().size_full().items_start().justify_center().px(px(28.)).gap(px(32.)).child(div().id("character-shown").flex_none().w(px(side)).h_full().overflow_y_scroll().child(left)).child(right).into_any_element()
     }
 
-    fn character_name(&self, side: f32, can: bool, cx: &Context<Self>) -> Div {
+    /// What came of the last choice, or that it takes a moment.
+    pub fn character_says(&self) -> Option<Div> {
+        let t = self.theme;
+        match self.character_note() {
+            Some((text, bad)) => Some(small(&t, text).text_center().when(bad, |d| d.text_color(t.err))),
+            None => self.character.making.then(|| small(&t, "Getting it ready").text_center()),
+        }
+    }
+
+    pub fn character_name(&self, side: f32, can: bool, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let on = self.character_on(cx);
         let w = on.read(cx).world();
@@ -190,8 +210,8 @@ impl App {
                 .w(px(side))
                 .text_size(px(16.))
                 .key_context("Composer")
-                .on_action(cx.listener(|a, _: &Send, window, cx| a.keep_name_there(window, cx)))
-                .on_mouse_down_out(cx.listener(|a, _, _, cx| a.leave_name(cx))),
+                .on_action(cx.listener(|a, _: &Send, window, cx| if a.making { a.take_companion(window, cx) } else { a.keep_name_there(window, cx) }))
+                .on_mouse_down_out(cx.listener(|a, _, _, cx| if a.making { a.keep_chosen_name(cx) } else { a.leave_name(cx) })),
             None => div().text_center().text_size(px(16.)).text_color(t.text).child(w.companion_name()),
         }
     }
@@ -259,7 +279,7 @@ impl App {
             }))
     }
 
-    fn ready_ones(&self, cx: &Context<Self>) -> Div {
+    pub fn ready_ones(&self, cx: &Context<Self>) -> Div {
         let t = self.theme;
         wrap().children(READY.iter().enumerate().map(|(i, text)| {
             let on = self.character.text == *text;

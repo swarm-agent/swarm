@@ -19,12 +19,18 @@ head to put it on the other side. The settings have five themes to choose from. 
 begins a thread, Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd instead of
 Ctrl. How the window looks is the same for all computers.
 
+**The last step of the first start is the companion**, after the projects were added, "Go on without these" or "Skip for now". The eighteen ready characters and the field for the name are those of the settings, with one sentence on what it does. Pip is chosen already, and until you write a name the field has that of the character,
+so one click on **Go on with Pip** is enough. It ends in the conversation with the companion. **Skip for now** leads to a new thread, and keeps what was chosen. A click on a character goes to Swarm at once. The app keeps the name until Swarm has it, so nothing is lost if the app is closed or Swarm does not answer: the step is there again then, with what was chosen.
+Only who begins with an empty Swarm sees it, and once. It does not come with a server in the list, if the companion was written to, or if there is a thread besides "Setting up". A name and a character that were there before the first start keep it away too. `src/onboarding.rs` decides that, in `sees_new` and `set_up`.
+
 **The companion** is the small picture above the threads, always, also while they are folded away. A **?** at it says that something waits for you, and a dot that it has news. Under the mouse are its name and one line that says how many of its threads work and how much waits for you, over all computers. That stands below the title of the page, and is gone after a click until the mouse comes back. A click
 opens its conversation, which never ends and is not in the list of threads. While the conversation is open already, a click shows or hides [the threads](#the-left-side). A thread that it
 began has a tag with its small face and its name at its top, and what it wrote there has its name too. Its model is chosen in its own box and changes nothing for threads.
 
 **A double click on its name**, above its conversation, makes that a field. Under the mouse the name lights up and says so, but not while it cannot be changed: its computer does not answer, its Swarm is too old, or it is the example. Enter keeps the new name, which can have 20 letters, and Escape or a click elsewhere leaves the old one. Nothing is no name: the field stays.
 Swarm keeps the name, so every client has it, and the companion knows it: "you are Max now" does the same. The tag has this name on every computer that it works for; on one whose own companion works it has the name of that one. Until it has a name it is called Companion, and so it stays on a Swarm that is too old for this.
+
+**Before anything was said** its page says what it can do, with three lines to begin with that fit your projects. A click only puts the line into the box, after what you wrote there, and Enter sends it. If nobody can think there yet, the page says so, with the providers to connect.
 
 **It is one conversation.** The app keeps whose companion you last wrote to, and until you did it is the one of this PC. The picture, the key and voice mode all go to that one. If that one [rests](../docs/companion.md#joining-and-taking-off), because another one works in its place, they go to that one from then on. No connection that comes or goes changes it, and neither does
 where new threads go. If its computer does not answer, its line under the mouse and its conversation say so, and what was said is there as far as this window had it open; no other companion takes its place. If nothing is known of it yet, it opens as soon as its computer answers.
@@ -186,7 +192,7 @@ bottom right are the computers, with what keeps one from being reached.
 - If a provider needs a program there to sign in, the app shows the command for it. Starting with the computer is only for this PC.
 - `--server NAME`, also more than once, shows these servers in place of those that the app knows, for
   this time only. With `--dir` alone they are those in the list of the Swarm in that folder.
-- `~/.config/swarm-app.json` has where new threads go, whose companion you last wrote to, how the window looks, and which first messages were read.
+- `~/.config/swarm-app.json` has where new threads go, whose companion you last wrote to, how the window looks, which first messages were read, and whether the companion's step of the first start is still to come, with the name from there until Swarm has it.
 
 ## Providers and models
 
@@ -955,7 +961,7 @@ environment for agents that work on Swarm has
 | `src/tail.rs` | when the last words of a request are there, however late the microphone is |
 | `src/pill.rs` | the small sign of that over all programs, which never has the keyboard |
 | `src/home/keys.rs` | the keys in the settings |
-| `src/onboarding.rs` | the first start: a conversation that ends with your projects |
+| `src/onboarding.rs` | the first start: a conversation that ends with your projects, and then the companion |
 | `src/providers.rs` | connecting, changing and removing a provider on one computer |
 | `src/shown.rs` | scrolls so that what was opened is in view |
 | `src/signin.rs` | waiting for the browser after a sign-in on a page, of a provider or an MCP server |
