@@ -85,7 +85,7 @@ impl State {
         }
         match self.link_at(p) {
             Some(To::Kept(k)) => all.push(("Copy path", Offer::Copy(k.full.to_string()))),
-            Some(To::File(path)) => all.push(("Copy path", Offer::Copy(path.to_string()))),
+            Some(To::File(path) | To::Unseen(path, _)) => all.push(("Copy path", Offer::Copy(path.to_string()))),
             Some(To::Page(address) | To::Nowhere(address)) => all.push(("Copy link address", Offer::Copy(address.to_string()))),
             None => {}
         }

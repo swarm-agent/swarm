@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{App, Entity, EntityId, SharedString, Window};
+use gpui::{App, Entity, EntityId, SharedString, WeakEntity, Window};
 
 use crate::attached::{Filed, decoded, places};
 use crate::files::File;
@@ -24,6 +24,8 @@ pub enum To {
     Page(SharedString),
     /// As it was written, so perhaps with "~".
     File(SharedString),
+    /// The same on a card, where nobody has looked whether it is there: only a click does. Why it was not opened is noted for the card.
+    Unseen(SharedString, WeakEntity<Option<String>>),
     /// In the folder for files of a Swarm.
     Kept(Kept),
     /// Only its address is shown.
@@ -111,6 +113,15 @@ fn file(path: &str) -> Option<PathBuf> {
     full(path).filter(|f| f.symlink_metadata().is_ok_and(|m| m.is_file()))
 }
 
+/// Why there is no such file, once somebody clicked.
+fn missing(path: &str) -> String {
+    match full(path).map(|f| f.symlink_metadata()) {
+        Some(Ok(_)) => "This is a folder, a link or no ordinary file, so it is not opened.".into(),
+        Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => format!("This file cannot be opened: {e}."),
+        _ => "This file was not found on this PC.".into(),
+    }
+}
+
 /// Before the text of a conversation is made.
 pub fn begin(here: bool, on: &Entity<Swarm>, folder: &str) {
     HERE.set(here);
@@ -147,12 +158,13 @@ fn whose(address: &str) -> Option<(Entity<Swarm>, String, String)> {
     }
 }
 
-/// The same, for a card. There is one too for a path outside of the folder for files, which is not looked up: see `trouble` in
-/// attached.rs. None for what is no file, such as "#top".
-pub fn files_of(address: &str) -> Option<(Entity<Swarm>, String)> {
-    let (on, _, address) = whose(address)?;
-    let address = address.strip_prefix("file://").filter(|p| p.starts_with('/')).unwrap_or(&address).to_string();
-    (!address.starts_with('#') && !address.contains("://")).then_some((on, address))
+/// The same, for a card, and whether a click may look for it on this PC, as for a link: it is a full path outside of the folder for
+/// files, as far as that is known. It is not looked up here. None for what is no file, such as "#top".
+pub fn files_of(address: &str) -> Option<(Entity<Swarm>, String, bool)> {
+    let (on, folder, path) = whose(address)?;
+    let path = path.strip_prefix("file://").filter(|p| p.starts_with('/')).unwrap_or(&path).to_string();
+    let outside = HERE.get() && full(address).is_some() && places(&path, &folder).is_empty();
+    (!path.starts_with('#') && !path.contains("://")).then_some((on, path, outside))
 }
 
 /// Looks for all of these at once. Nothing if that Swarm is too old for files.
@@ -238,7 +250,7 @@ impl To {
     /// What is shown under the mouse.
     pub fn about(&self) -> SharedString {
         match self {
-            To::File(p) => OPENED.with_borrow(|o| o.as_ref().filter(|o| o.0 == *p && o.2.elapsed() < SAID).map_or(p.clone(), |o| o.1.clone().into())),
+            To::File(p) | To::Unseen(p, _) => OPENED.with_borrow(|o| o.as_ref().filter(|o| o.0 == *p && o.2.elapsed() < SAID).map_or(p.clone(), |o| o.1.clone().into())),
             To::Kept(k) => k.file.path.clone().into(),
             To::Page(a) | To::Nowhere(a) => a.clone(),
         }
@@ -248,14 +260,19 @@ impl To {
         let path = match self {
             To::Page(a) => return open_page(a, cx),
             To::Kept(k) => return k.on.update(cx, |_, cx| cx.emit(Filed::Open(k.file.clone()))),
-            To::File(p) => p.clone(),
+            To::File(p) | To::Unseen(p, _) => p.clone(),
             To::Nowhere(_) => return,
         };
         let (done, got) = futures::channel::oneshot::channel();
         let name = path.to_string();
-        std::thread::spawn(move || done.send(file(&name).ok_or("It is not there any more.".to_string()).and_then(|f| opening::open(&f))));
+        let card = if let To::Unseen(_, card) = self { Some(card.clone()) } else { None };
+        let gone = if card.is_some() { missing } else { |_: &str| "It is not there any more.".to_string() };
+        std::thread::spawn(move || done.send(file(&name).ok_or_else(|| gone(&name)).and_then(|f| opening::open(&f))));
         let say = async move |cx: &mut gpui::AsyncWindowContext| {
             let Ok(got) = got.await else { return };
+            if let Some(card) = card {
+                let _ = card.update(cx, |c, _| *c = got.as_ref().err().cloned());
+            }
             let text = match got {
                 Ok(o) if o.copy => format!("Opened with {}, which may not read the folder. So it has a copy that can only be read.", o.with),
                 Ok(o) => format!("Opened with {}.", o.with),

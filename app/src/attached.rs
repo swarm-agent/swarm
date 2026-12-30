@@ -119,6 +119,8 @@ struct Held {
     /// Swarm has answered. Without a file there is none then.
     looked: bool,
     old: bool,
+    /// Why a click did not open it, if it lies outside of the folder for files.
+    unopened: Entity<Option<String>>,
     /// Why Swarm did not answer, or the picture could not be shown.
     failed: String,
     wrong: String,
@@ -164,7 +166,7 @@ impl Held {
         })
         .detach();
         let mut h = Held {
-            on, address, places: vec![], folder: String::new(), file: None, looked: false, old: false, failed: String::new(), wrong: String::new(), asked: 0, drawn: 0, hash: String::new(), picture: None, size: None, away: None, used: vec![], undrawn: false, seen: false, changed: None,
+            on, address, places: vec![], folder: String::new(), file: None, looked: false, old: false, unopened: cx.new(|_| None), failed: String::new(), wrong: String::new(), asked: 0, drawn: 0, hash: String::new(), picture: None, size: None, away: None, used: vec![], undrawn: false, seen: false, changed: None,
         };
         h.look(cx);
         h
@@ -332,8 +334,8 @@ impl Held {
             Some(f) if large(f) => "It is too large to be shown here.".into(),
             Some(_) if !self.wrong.is_empty() => self.wrong.clone(),
             _ if self.old => format!("The Swarm on {there} is too old to show files."),
-            // Whether it is there is not looked up, or what an AI wrote could tell something about private files. So this is true for both.
-            None if self.looked && self.places.is_empty() => format!("This file was not found in the folder for files on {there}. Only files from that folder are shown here."),
+            // Nobody looked whether it is there.
+            None if self.looked && self.places.is_empty() => format!("It is not in the folder for files on {there}, so it cannot be shown here."),
             None if self.looked => format!("This file was not found in the folder for files on {there}."),
             _ if self.picture.is_some() => return None,
             _ if !s.is_up() => format!("There is no answer from {there}, so this cannot be shown now."),
@@ -359,6 +361,7 @@ pub struct Attached {
     on: Entity<Swarm>,
     name: SharedString,
     address: SharedString,
+    outside: bool,
     apart: bool,
     quoted: (usize, usize),
     most: (f32, f32),
@@ -367,7 +370,14 @@ pub struct Attached {
 
 impl Attached {
     pub fn new(t: &Theme, id: impl Into<ElementId>, on: Entity<Swarm>, name: &str, address: &str) -> Attached {
-        Attached { theme: *t, id: id.into(), on, name: name.to_string().into(), address: address.to_string().into(), apart: false, quoted: (0, 0), most: (WIDE, HIGH), inside: false }
+        Attached { theme: *t, id: id.into(), on, name: name.to_string().into(), address: address.to_string().into(), outside: false, apart: false, quoted: (0, 0), most: (WIDE, HIGH), inside: false }
+    }
+
+    /// It is on this PC, and not in the folder for files if that has no such place. Then a click opens it as a link does, and only that
+    /// looks whether it is there, or what an AI wrote could tell something about private files.
+    pub fn outside(mut self, outside: bool) -> Attached {
+        self.outside = outside;
+        self
     }
 
     /// In copied text an empty line is before it.
@@ -397,7 +407,8 @@ impl RenderOnce for Attached {
         let held = window.use_keyed_state(id, cx, |_, cx| Held::new(self.on, self.address.clone(), cx));
         held.update(cx, |h, cx| h.free(window, cx));
         let h = held.read(cx);
-        let (trouble, to) = (h.trouble(cx), h.to());
+        let outside = self.outside && h.file.is_none() && h.places.is_empty();
+        let (trouble, to) = if outside { (h.unopened.read(cx).clone(), To::Unseen(self.address.clone(), h.unopened.downgrade())) } else { (h.trouble(cx), h.to()) };
         let path = h.file.as_ref().map_or(self.address.clone(), |f| f.path.clone().into());
         let is_picture = matches!(kind(&path), Kind::Picture | Kind::Drawing);
         let size = h.size.filter(|_| is_picture && trouble.is_none()).map(|(w, h)| {
@@ -441,6 +452,7 @@ impl RenderOnce for Attached {
                 // All of the path, so that one sees what was meant.
                 Some(why) if h.file.is_none() => div().child(div().text_color(t.muted).child(why)).child(path),
                 Some(why) => div().text_color(t.muted).child(why),
+                None if outside => div().child(path),
                 None => cut(13., path),
             };
             let inside = col()
