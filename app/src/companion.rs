@@ -463,7 +463,7 @@ impl App {
             .child(div().size(px(32.)).child(self.companion.small.clone()))
             .when(needs, |d| d.child(at_edge(sign(&t, world::State::Asks)).top(px(-3.))))
             .when(self.has_news(cx), |d| d.child(at_edge(div().size(px(8.)).rounded_full().bg(t.accent)).bottom(px(-2.))))
-            .tooltip(self.tip_beside(tip))
+            .tooltip(self.tip_below_head(tip))
             // A hand that is not quite still would pull the panel by its head instead.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|a, _, window, cx| a.icon_clicked(window, cx)))

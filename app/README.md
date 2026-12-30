@@ -19,7 +19,7 @@ head to put it on the other side. The settings have five themes to choose from. 
 begins a thread, Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd instead of
 Ctrl. How the window looks is the same for all computers.
 
-**The companion** is the small picture above the threads, always, also while they are folded away. A **?** at it says that something waits for you, and a dot that it has news. Under the mouse are its name and one line that says how many of its threads work and how much waits for you, over all computers. A click
+**The companion** is the small picture above the threads, always, also while they are folded away. A **?** at it says that something waits for you, and a dot that it has news. Under the mouse are its name and one line that says how many of its threads work and how much waits for you, over all computers. That stands below the title of the page, and is gone after a click until the mouse comes back. A click
 opens its conversation, which never ends and is not in the list of threads. While the conversation is open already, a click shows or hides [the threads](#the-left-side). A thread that it
 began has a tag with its small face and its name at its top, and what it wrote there has its name too. Its model is chosen in its own box and changes nothing for threads.
 

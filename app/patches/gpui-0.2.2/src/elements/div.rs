@@ -20,7 +20,7 @@ use crate::{
     DispatchPhase, Display, Element, ElementId, Entity, FocusHandle, Global, GlobalElementId,
     Hitbox, HitboxBehavior, HitboxId, InspectorElementId, IntoElement, IsZero, KeyContext,
     KeyDownEvent, KeyUpEvent, KeyboardButton, KeyboardClickEvent, LayoutId, ModifiersChangedEvent,
-    MouseButton, MouseClickEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Overflow,
+    MouseButton, MouseClickEvent, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Overflow,
     ParentElement, Pixels, Point, Render, ScrollWheelEvent, SharedString, Size, Style,
     StyleRefinement, Styled, Task, TooltipId, Visibility, Window, WindowControlArea, point, px,
     size,
@@ -2604,6 +2604,8 @@ pub(crate) enum ActiveTooltip {
         tooltip: AnyTooltip,
         _task: Task<()>,
     },
+    /// The element was pressed. Its tooltip stays away until the mouse has left the element.
+    Pressed,
 }
 
 pub(crate) fn clear_active_tooltip(
@@ -2612,7 +2614,7 @@ pub(crate) fn clear_active_tooltip(
 ) {
     match active_tooltip.borrow_mut().take() {
         None => {}
-        Some(ActiveTooltip::WaitingForShow { .. }) => {}
+        Some(ActiveTooltip::WaitingForShow { .. } | ActiveTooltip::Pressed) => {}
         Some(ActiveTooltip::Visible { .. }) => window.refresh(),
         Some(ActiveTooltip::WaitingForHide { .. }) => window.refresh(),
     }
@@ -2624,7 +2626,7 @@ pub(crate) fn clear_active_tooltip_if_not_hoverable(
 ) {
     let should_clear = match active_tooltip.borrow().as_ref() {
         None => false,
-        Some(ActiveTooltip::WaitingForShow { .. }) => false,
+        Some(ActiveTooltip::WaitingForShow { .. } | ActiveTooltip::Pressed) => false,
         Some(ActiveTooltip::Visible { is_hoverable, .. }) => !is_hoverable,
         Some(ActiveTooltip::WaitingForHide { .. }) => false,
     };
@@ -2640,7 +2642,7 @@ pub(crate) fn set_tooltip_on_window(
 ) -> Option<TooltipId> {
     let tooltip = match active_tooltip.borrow().as_ref() {
         None => return None,
-        Some(ActiveTooltip::WaitingForShow { .. }) => return None,
+        Some(ActiveTooltip::WaitingForShow { .. } | ActiveTooltip::Pressed) => return None,
         Some(ActiveTooltip::Visible { tooltip, .. }) => tooltip.clone(),
         Some(ActiveTooltip::WaitingForHide { tooltip, .. }) => tooltip.clone(),
     };
@@ -2659,7 +2661,13 @@ pub(crate) fn register_tooltip_mouse_handlers(
         let active_tooltip = active_tooltip.clone();
         let build_tooltip = build_tooltip.clone();
         let check_is_hovered = check_is_hovered.clone();
-        move |_: &MouseMoveEvent, phase, window, cx| {
+        move |event: &MouseMoveEvent, phase, window, cx| {
+            // While a button is held, nothing counts as hovered.
+            if event.pressed_button.is_some()
+                && matches!(*active_tooltip.borrow(), Some(ActiveTooltip::Pressed))
+            {
+                return;
+            }
             handle_tooltip_mouse_move(
                 &active_tooltip,
                 &build_tooltip,
@@ -2674,9 +2682,24 @@ pub(crate) fn register_tooltip_mouse_handlers(
 
     window.on_mouse_event({
         let active_tooltip = active_tooltip.clone();
-        move |_: &MouseDownEvent, _phase, window: &mut Window, _cx| {
+        move |_: &MouseDownEvent, phase, window: &mut Window, _cx| {
             if !tooltip_id.is_some_and(|tooltip_id| tooltip_id.is_hovered(window)) {
                 clear_active_tooltip_if_not_hoverable(&active_tooltip, window);
+                // In the capture phase, as the element itself may stop the event.
+                if phase == DispatchPhase::Capture && check_is_hovered(window) {
+                    *active_tooltip.borrow_mut() = Some(ActiveTooltip::Pressed);
+                }
+            }
+        }
+    });
+
+    // The mouse can leave the window without a move outside the element.
+    window.on_mouse_event({
+        let active_tooltip = active_tooltip.clone();
+        move |_: &MouseExitEvent, _phase, _window, _cx| {
+            let mut active_tooltip = active_tooltip.borrow_mut();
+            if matches!(*active_tooltip, Some(ActiveTooltip::Pressed)) {
+                active_tooltip.take();
             }
         }
     });
@@ -2728,7 +2751,7 @@ fn handle_tooltip_mouse_move(
                 Action::None
             }
         }
-        Some(ActiveTooltip::WaitingForShow { .. }) => {
+        Some(ActiveTooltip::WaitingForShow { .. } | ActiveTooltip::Pressed) => {
             let is_hovered = check_is_hovered(window);
             if is_hovered {
                 Action::None
@@ -2745,7 +2768,7 @@ fn handle_tooltip_mouse_move(
     match action {
         Action::None => {}
         Action::CancelShow => {
-            // Cancel waiting to show tooltip when it is no longer hovered.
+            // When it is no longer hovered, cancel waiting to show the tooltip, or let it come again.
             active_tooltip.borrow_mut().take();
         }
         Action::ScheduleShow => {
@@ -2835,7 +2858,7 @@ fn handle_tooltip_check_visible_and_update(
                 Action::None
             }
         }
-        None | Some(ActiveTooltip::WaitingForShow { .. }) => Action::None,
+        None | Some(ActiveTooltip::WaitingForShow { .. } | ActiveTooltip::Pressed) => Action::None,
     };
 
     match action {
@@ -2869,7 +2892,10 @@ fn handle_tooltip_check_visible_and_update(
         }
     }
 
-    active_tooltip.borrow().is_some()
+    matches!(
+        *active_tooltip.borrow(),
+        Some(ActiveTooltip::Visible { .. } | ActiveTooltip::WaitingForHide { .. })
+    )
 }
 
 #[derive(Default)]

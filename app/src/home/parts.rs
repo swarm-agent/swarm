@@ -69,12 +69,13 @@ impl Render for Tip {
     }
 }
 
-/// A hover text so far to the right of the mouse.
-struct Beside(Pixels, Entity<Tip>);
+/// A hover text so far to the right of the mouse, and so far below it.
+struct Beside(Pixels, Pixels, Entity<Tip>);
 
 impl Render for Beside {
     fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().pl(self.0 + px(4.)).child(self.1.clone())
+        // Inside, as GPUI does not move the outermost one.
+        div().pl(self.0 + px(4.)).child(div().relative().top(self.1).child(self.2.clone()))
     }
 }
 
@@ -107,11 +108,22 @@ impl App {
 
     /// The same for something at the left: beside that side, so that it covers no line and no button there.
     pub fn tip_beside(&self, lines: Vec<SharedString>) -> impl Fn(&mut gpui::Window, &mut gpui::App) -> gpui::AnyView + use<> {
+        self.tip_beside_at(None, lines)
+    }
+
+    /// The same for the companion's picture: below the head of the page too, so that its title can be read.
+    pub fn tip_below_head(&self, lines: Vec<SharedString>) -> impl Fn(&mut gpui::Window, &mut gpui::App) -> gpui::AnyView + use<> {
+        self.tip_beside_at(Some(px(46.)), lines)
+    }
+
+    fn tip_beside_at(&self, top: Option<Pixels>, lines: Vec<SharedString>) -> impl Fn(&mut gpui::Window, &mut gpui::App) -> gpui::AnyView + use<> {
         let (t, edge) = (self.theme, self.is_left(Side::Threads).then(|| px(self.width(Side::Threads))));
         move |window, cx| {
-            let away = edge.map_or(px(0.), |x| (x - window.mouse_position().x).max(px(0.)));
+            let mouse = window.mouse_position();
+            let away = edge.map_or(px(0.), |x| (x - mouse.x).max(px(0.)));
+            let down = top.filter(|_| edge.is_some()).map_or(px(0.), |y| y - mouse.y);
             let tip = cx.new(|_| Tip(t, lines.clone()));
-            cx.new(|_| Beside(away, tip)).into()
+            cx.new(|_| Beside(away, down, tip)).into()
         }
     }
 

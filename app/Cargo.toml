@@ -49,5 +49,6 @@ cosmic-text = { path = "patches/cosmic-text-0.14.2" }
 # A window is never blurred on Wayland: the part for KDE is out, because the crate wayland-protocols-plasma has a file under the LGPL.
 # That was in src/platform/linux/wayland/client.rs and window.rs there.
 # It also has one more thing to paint, the avatar of the companion: src/avatar.rs there.
+# After a click a tooltip stays away until the mouse has left: see ActiveTooltip::Pressed in src/elements/div.rs there.
 # The fonts in the app win over the same ones of the computer: add_fonts in src/platform/linux/text_system.rs there.
 gpui = { path = "patches/gpui-0.2.2" }
