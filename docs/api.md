@@ -893,11 +893,11 @@ Both are refused for commands of agents. Going over is as in dev mode, and there
 ## Delivering
 
 Swarm [puts checked work on a branch of a remote](delivering.md) if the person turned it on for a project. `GET
-/v1/projects/{ref}/delivery` and each entry of `deliveries` in the status have the setting: `on`, `check`,
+/v1/projects/{ref}/delivery` and each entry of `deliveries` in the status have the setting: `on`, `check`, `quick` (may be empty),
 `remote`, `branch`, `key` (a path), `folder`, `from` and `minutes`. And how it is:
 
 - `state`: `off`, `waits`, `checks`, `pushes`, `done`, `bad`, `behind` (the remote has something that is not here), or `stuck` (no answer about the
-  commit, or it was refused).
+  commit, or it was refused, also by the [quick part](delivering.md#the-quick-part) when it is in the branch already).
 - `commit` is the one that this is about, `since` when it began, and `why` says more, for `bad` also what is done about it, such as which task repairs it. `said` is the end of the output of a check
   that was not good, and `failed` how many in a row.
 - `done` is the last commit that is on the branch of the remote, seen there at `done_at`.

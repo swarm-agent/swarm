@@ -115,6 +115,9 @@ func (j *job) judge(ctx context.Context, a answer) (time.Duration, error) {
 
 // failed notes a commit that is not good. What is done about it is in mend.go.
 func (j *job) failed(ctx context.Context, a answer) error {
+	if is, err := j.stays(ctx, true); is || err != nil {
+		return err
+	}
 	first, work, by := j.p.First, j.p.Broke, j.p.BrokeBy
 	if j.p.Failed == 0 && (first == "" || !j.repo.Holds(ctx, j.tip, first)) {
 		first, work, by = j.tip, "", ""

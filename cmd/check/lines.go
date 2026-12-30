@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
@@ -24,7 +25,28 @@ func (c *check) lines(ctx context.Context) (bool, error) {
 	} else {
 		say("new lines: those of this commit, because this folder has no upstream")
 	}
-	var bad []string
+	bad, err := c.look(ctx, commits, merges)
+	if err != nil {
+		return false, err
+	}
+	if len(bad) > 0 {
+		c.wrong("nothing was built because of that. Every new commit is published, so it does not help to remove a value in a later one: change the commit that adds it")
+	}
+	return len(bad) == 0, nil
+}
+
+// quick is the part that no later commit can repair, for one commit. Swarm runs it before work goes in, and reads why
+// not in a file: go run makes 1 of every code, also if this does not build.
+func (c *check) quick(ctx context.Context) error {
+	bad, err := c.look(ctx, []string{c.commit}, "combined")
+	if to := os.Getenv("SWARM_REFUSED"); err == nil && len(bad) > 0 && to != "" {
+		return os.WriteFile(to, []byte(strings.Join(c.bad, "\n")+"\n"), 0o600)
+	}
+	return err
+}
+
+// look goes through commits, notes what must not be published in them, and gives all of that.
+func (c *check) look(ctx context.Context, commits []string, merges string) (bad []string, err error) {
 	for _, id := range commits {
 		look := func(text, place string, line int) {
 			found, _ := keys.Unpublishable(text)
@@ -34,7 +56,7 @@ func (c *check) lines(ctx context.Context) (bool, error) {
 		}
 		message, err := git(ctx, c.repo, "log", "-1", "--no-show-signature", "--format=%B", id)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		for i, l := range strings.Split(message, "\n") {
 			look(l, "the message", i+1)
@@ -42,7 +64,7 @@ func (c *check) lines(ctx context.Context) (bool, error) {
 		diff, err := git(ctx, c.repo, "-c", "core.quotePath=false", "diff-tree", "-r", "--root", "--no-commit-id", "--patch", "--unified=0", "--text", "--find-renames",
 			"--diff-merges="+merges, "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", id)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		added(diff, look)
 	}
@@ -53,10 +75,7 @@ func (c *check) lines(ctx context.Context) (bool, error) {
 	if len(bad) > most {
 		c.wrong("and %d more like these", len(bad)-most)
 	}
-	if len(bad) > 0 {
-		c.wrong("nothing was built because of that. Every new commit is published, so it does not help to remove a value in a later one: change the commit that adds it")
-	}
-	return len(bad) == 0, nil
+	return bad, nil
 }
 
 // added goes through the lines that a diff of Git adds. In that of a merge every line has a

@@ -21,8 +21,9 @@ import (
 type Finished struct {
 	Repo, Branch, Into, Title string
 
-	Given string   // the Clash.Tip that its agent already got
-	Held  []string // files that others settle now: work that changes one waits for them
+	Given string     // the Clash.Tip that its agent already got
+	Held  []string   // files that others settle now: work that changes one waits for them
+	Rules []Delivery // whose check has a quick part that looks at it first
 }
 
 // Landed is what became of it. One of the fields is set.
@@ -31,6 +32,9 @@ type Landed struct {
 	Clash  *Clash // it does not fit
 	Wait   string // it cannot go in now, and why
 	Held   bool   // it changes a file that is held
+	No     string // the quick part of a check refused it, and why. Its agent gets it back
+
+	Unsure map[string]string // for each project whose quick part gave no answer, why. It holds up nothing
 }
 
 // Clash is what an agent has to settle. Its branch holds both sides now.
@@ -160,10 +164,20 @@ func (c *Core) tryLand(ctx context.Context, s sessionRow) (held bool, err error)
 			return false, err
 		}
 	}
+	if f.Rules, err = c.rules(ctx, s); err != nil {
+		return false, err
+	}
 	// It is quick, and cut off halfway it would only have to be done again.
 	in, cancel := context.WithTimeoutCause(context.WithoutCancel(ctx), landTime, errors.New("it took too long"))
 	defer cancel()
 	l, failed := c.workshop.Land(in, f)
+	for _, d := range f.Rules {
+		if why := l.Unsure[d.Project]; why != "" {
+			if err := c.Unsure(in, d, why); err != nil && err != ErrChanged {
+				log.Printf("session %s: %v", s.ID, err)
+			}
+		}
+	}
 	if l.Held || l.Wait != "" && l.Wait == s.Waits {
 		return l.Held, nil
 	}
@@ -190,6 +204,12 @@ func (c *Core) tryLand(ctx context.Context, s sessionRow) (held bool, err error)
 				if ends {
 					s.Waits = l.Wait
 				}
+			case l.No != "" && s.clashes >= mostClashes:
+				end(wire.Failed, fmt.Sprintf("nothing of its work is in %s, and it got it back %d times. The quick part of the check still says no to it: %s", s.Into, mostClashes, l.No))
+			case l.No != "":
+				s.settles, s.Waits = nil, ""
+				s.clashes++
+				back = true
 			case s.clashes >= mostClashes:
 				s.base, s.given = l.Clash.Base, l.Clash.Tip
 				end(wire.Failed, fmt.Sprintf("its work does not fit with what is new in %s, and it got it back %d times. Still open: %s", s.Into, mostClashes, strings.Join(some(l.Clash.Files), ", ")))
@@ -204,7 +224,13 @@ func (c *Core) tryLand(ctx context.Context, s sessionRow) (held bool, err error)
 			return err
 		}
 		if back {
-			_, err = t.hear(s.ID, update, "", settle(now, *l.Clash), true)
+			text := ""
+			if l.No != "" {
+				text = sayNo(now, l.No)
+			} else {
+				text = settle(now, *l.Clash)
+			}
+			_, err = t.hear(s.ID, update, "", text, true)
 		} else if late && l.Wait == "" && now.Chat != "" {
 			err = t.tell(sessionRow{Session: now})
 		}
@@ -267,6 +293,13 @@ func settle(s wire.Session, c Clash) string {
 	return "Others finished something in the meantime that does not fit with your work, so it is not in " + s.Into + " yet. Your copy now starts from the newest " + s.Into + ", with your work in it. Look at these files again:" + files +
 		"\n\nGit says:\n" + Quote(c.Said) +
 		"\n\nWhere both sides changed the same lines, the file has both: first what is in " + s.Into + " now, from <<<<<<< to =======, then yours, up to >>>>>>>. Make both changes do what they were made for, and undo nothing of the others. Leave none of these lines. Build it, try once what you settled if that is quick, and end with a short report. Your earlier report is kept."
+}
+
+// sayNo tells an agent what the quick part of a check has against its work.
+func sayNo(s wire.Session, why string) string {
+	return "Nothing of your work is in " + s.Into + " yet. The quick part of the check says no to the commit that it would become:\n" + Quote(why) +
+		"\n\nIt looks for what no later commit could repair, so it has to be right before it goes in. Take that out of your files and end again with a short report. Your work goes in as one new commit, so what is no longer in your files is in no commit there. " +
+		"The rule is the one in " + s.Into + ", not that in your copy: never get around it or make it easier. If it is wrong about your work, call not_done and say why. Your earlier report is kept."
 }
 
 // freed is closed when an agent has settled its files, or has given up.

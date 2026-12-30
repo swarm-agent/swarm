@@ -69,6 +69,7 @@ func changed(ctx context.Context, p wire.Project, set wire.DeliverySetting, in w
 		}
 	}
 	put(&set.Check, in.Check)
+	put(&set.Quick, in.Quick)
 	put(&set.Remote, in.Remote)
 	put(&set.Branch, in.Branch)
 	put(&set.Key, in.Key)
@@ -88,6 +89,9 @@ func changed(ctx context.Context, p wire.Project, set wire.DeliverySetting, in w
 	}
 	if len(set.Check) > mostCheck || strings.ContainsRune(set.Check, 0) {
 		return set, core.Refuse("the check command is too long: %d characters are the most. Put it into a script of the project", mostCheck)
+	}
+	if len(set.Quick) > mostCheck || strings.ContainsRune(set.Quick, 0) {
+		return set, core.Refuse("the quick part is too long: %d characters are the most. Put it into a script of the project", mostCheck)
 	}
 	if set.Remote != "" {
 		remote, err := address(set.Remote)

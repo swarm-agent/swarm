@@ -25,6 +25,11 @@ type Delivery struct {
 	Tries   int    `json:"tries,omitempty"`   // how often, or how often in a row the remote was not reached
 	Again   int64  `json:"again,omitempty"`   // not before then
 	Told    string `json:"told,omitempty"`    // the trouble that the person heard of last
+	Unsure  string `json:"unsure,omitempty"`  // why the quick part gave no answer, when the person heard of it last
+	// Looked is the commit up to which the quick part looked at all, and Stays has those that it refused and that are
+	// in the branch all the same.
+	Looked string   `json:"looked,omitempty"`
+	Stays  []string `json:"stays,omitempty"`
 	Mending
 
 	// Before is how it was when the folder here could no longer be read.
@@ -136,7 +141,7 @@ func (c *Core) SetDelivery(ctx context.Context, project string, set func(*Delive
 		if err := set(&d); err != nil {
 			return err
 		}
-		if err := noSecret(d.Check, d.Remote, d.Branch, d.Key, d.Folder, d.From); err != nil {
+		if err := noSecret(d.Check, d.Quick, d.Remote, d.Branch, d.Key, d.Folder, d.From); err != nil {
 			return err
 		}
 		if d.DeliverySetting != was.DeliverySetting {
@@ -146,7 +151,10 @@ func (c *Core) SetDelivery(ctx context.Context, project string, set func(*Delive
 			}
 		}
 		// Who sets it again without a change only wants it to go on.
-		d.Settled, d.Seen, d.Tried, d.Told, d.GaveUp, d.Before, d.Search = "", "", "", "", "", nil, nil
+		d.Settled, d.Seen, d.Tried, d.Told, d.Unsure, d.GaveUp, d.Before, d.Search = "", "", "", "", "", "", nil, nil
+		if d.Quick != was.Quick || d.Folder != was.Folder || d.From != was.From || d.Remote != was.Remote || d.Branch != was.Branch {
+			d.Looked, d.Stays = "", nil
+		}
 		if d.Check != was.Check || d.Folder != was.Folder || d.From != was.From { // what was good says nothing now
 			d.Mending = Mending{Repair: d.Repair, Undo: d.Undo, Back: d.Back}
 		}
@@ -196,6 +204,33 @@ func (c *Core) NoteDelivery(ctx context.Context, project string, set wire.Delive
 		return t.putDelivery(d)
 	})
 	return d, err
+}
+
+// rules are the deliveries whose check has a quick part for the branch that the work of a session goes into.
+func (c *Core) rules(ctx context.Context, s sessionRow) (list []Delivery, err error) {
+	all, err := c.Deliveries(ctx)
+	for _, d := range all {
+		if d.On && d.Quick != "" && d.Folder == s.Repo && d.From == s.Into {
+			list = append(list, d)
+		}
+	}
+	return list, err
+}
+
+// Unsure tells the person once that the quick part of a check gives no answer: nothing waits for that, so nobody
+// would see it.
+func (c *Core) Unsure(ctx context.Context, d Delivery, why string) error {
+	if d.Unsure == why {
+		return nil
+	}
+	_, err := c.NoteDelivery(ctx, d.Project, d.DeliverySetting, func(d *Delivery) *News {
+		if d.Unsure == why {
+			return nil
+		}
+		d.Unsure = why
+		return &News{Title: "The quick part of a check gave no answer", Short: "For " + d.From + " in " + d.Folder + ": " + why + ". Work goes in without it, and the whole check decides."}
+	})
+	return err
 }
 
 // hears gives news to the chat of a task, if there is one.

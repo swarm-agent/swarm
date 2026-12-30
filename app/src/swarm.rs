@@ -457,6 +457,8 @@ pub struct Delivery {
     pub project: String,
     pub on: bool,
     pub check: String,
+    /// Its quick part, before work goes in. Mostly empty.
+    pub quick: String,
     pub remote: String,
     pub branch: String,
     /// Only the path.

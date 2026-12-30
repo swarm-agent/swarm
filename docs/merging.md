@@ -33,6 +33,12 @@ and ends again. You see nothing of that but a task that takes a little longer.
 - After three times in a row the task fails and says which files are open. Nothing of it is in
   your branch. A message to the task lets it try again.
 
+## Work that the quick part of a check refuses
+
+If Swarm [delivers](delivering.md#the-quick-part) the branch and its check has a quick part, that looks at the commit before it goes in. If it says
+no, nothing goes in, and the agent gets its work back at once, with why. This and work that does not fit count together: after three
+times in a row the task fails.
+
 ## When work stays out
 
 Its branch, `swarm/...`, keeps it, and a message to the task or `merge_task` brings it in.

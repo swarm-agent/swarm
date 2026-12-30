@@ -1,6 +1,7 @@
 package deliver
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -61,6 +62,37 @@ Have it brought in by one task in this project. The commit is already in the rep
 It settles what does not fit, keeps what both sides want, builds it, and tries it once if that is quick. When its work is in, Swarm checks and delivers again by itself.
 `, j.p.Branch, j.name, there, j.p.From, core.Quote("git merge "+there))
 	return n
+}
+
+// sayStays is about commits that no later one can repair. It never has their titles: what is wrong can be there.
+func (j *job) sayStays(ctx context.Context, no []string, said map[string]Answer) (*core.News, error) {
+	arrived, err := j.core.Arrived(ctx, no)
+	if err != nil {
+		return nil, err
+	}
+	n := &core.News{Title: "Work of " + j.name + " needs your decision"}
+	var b strings.Builder
+	for i := len(no) - 1; i >= 0; i-- { // the newest first
+		if s, ok := arrived[no[i]]; ok && s.Chat != "" {
+			n.Task = s.ID
+			break
+		}
+	}
+	for i, c := range no {
+		if i == mostListed {
+			fmt.Fprintf(&b, "- and %d more\n", len(no)-i)
+			break
+		}
+		fmt.Fprintf(&b, "- %.12s: %s\n", c, oneLine(said[c].No))
+	}
+	n.Short = fmt.Sprintf("Commit %.9s cannot be pushed: %s. No later commit can repair that. Nothing is pushed until the history of %s is rewritten without it. Do you want that?", no[0], oneLine(said[no[0]].No), j.p.From)
+	n.Text = fmt.Sprintf(`Nothing of %[1]s can be pushed until the person decides something. The quick part of the check says no to what is in %[2]s already, and not on the remote:
+%[3]s
+No later commit can repair that, also not one that takes the work out: every commit is pushed, with all that it adds. So Swarm begins no repair and takes nothing out. Start no task for it either.
+
+What is needed: the history of %[2]s has to be rewritten from the first of these commits on, so that none has it any more. Only the person decides that. Ask them once whether they want it, and say which commit it is and what is wrong with it. Change nothing before they said yes. Swarm looks again by itself when %[2]s changes, and writes no more about this when newer commits come.
+`, j.name, j.p.From, b.String())
+	return n, nil
 }
 
 // newest names the task whose work went in last and belongs to a chat.

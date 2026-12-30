@@ -164,6 +164,15 @@ func (j *job) undo(ctx context.Context, repaired []string) (time.Duration, error
 			text += w + "\n"
 		}
 		commit, err := j.repo.Undo(ctx, j.tip, works, text)
+		if err == nil && j.p.Quick != "" { // it can bring a line again that the work removed
+			said, e := j.quick(ctx, []string{commit})
+			if e != nil {
+				return 0, e
+			}
+			if said[commit].No != "" {
+				err = fmt.Errorf("%w: that would bring back what the quick part of the check refuses", repo.ErrTangled)
+			}
+		}
 		if err == nil {
 			if err = j.note(ctx, nil, func(p *core.Delivery) {
 				p.Repaired, p.Undo = repaired, &core.Undo{Commit: commit, Top: j.tip}

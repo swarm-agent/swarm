@@ -164,6 +164,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 
     go run ./cmd/check                 # the last commit of this folder
     go run ./cmd/check COMMIT          # or any other: a branch, or the start of its number
+    go run ./cmd/check -quick COMMIT   # only the new lines and the message of this one commit
 
 Looks for keys and home folders in the new lines, builds the daemon and the app, runs `go vet`, and then opens the app on
 a screen that nobody sees and uses it like a person, from the first start on: a project, a message and its answer, an agent
@@ -181,6 +182,8 @@ It ends with **GOOD**, **BAD** and why, or **NOT CHECKED** and why. Only GOOD ex
   and also if a later commit removes it. It names file, line and commit, never the value. Names in examples, such as
   `/home/me`, `user:password@host` and hosts like `example.com`, are fine. The list is in
   `internal/keys/kinds.go`, and what is left out of chats comes from it too.
+- With `-quick` it looks for the same in one commit and builds nothing. Swarm can run that [before work goes in](docs/delivering.md#for-this-repository),
+  as no later commit can repair it. If `$SWARM_REFUSED` names a file, it writes there why.
 - It needs what `bench/app` needs. If `$SWARM_NOT_CHECKED` names a file, NOT CHECKED also writes there why.
 
 `go run ./bench/app works` does the same with the folder as it is, and keeps a picture of every step.

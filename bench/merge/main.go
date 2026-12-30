@@ -33,6 +33,7 @@ func main() {
 		Part{Name: "person", Run: person},
 		Part{Name: "choices", Run: choices},
 		Part{Name: "clash", Run: clash},
+		Part{Name: "quick", Run: quick},
 		Part{Name: "many", Run: func() { many(12, 6) }},
 		Part{Name: "stop", Run: func() { stop(40) }},
 		Part{Name: "crash", Run: crash},

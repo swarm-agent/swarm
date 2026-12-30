@@ -14,8 +14,9 @@ use crate::text_input::TextInput;
 use crate::world::zone;
 
 /// What the form asks for: the name that Swarm knows, what it is, and an example.
-const ASKS: [(&str, &str, &str); 5] = [
+const ASKS: [(&str, &str, &str); 6] = [
     ("check", "Check command: the code 0 is good, and nothing else", "make test"),
+    ("quick", "Its quick part, before work goes in, for what no later commit can repair. It can stay empty", "sh keys.sh"),
     ("remote", "Address of the remote", "git@github.com:me/shop.git"),
     ("branch", "Its branch", "main"),
     ("from", "The branch here, if it has another name", "main"),
@@ -118,6 +119,7 @@ impl App {
         let fields = ASKS.into_iter().chain(folder).map(|(name, about, example)| {
             let text = now.map_or("", |d| match name {
                 "check" => &d.check,
+                "quick" => &d.quick,
                 "remote" => &d.remote,
                 "branch" => &d.branch,
                 "from" => &d.from,

@@ -22,7 +22,7 @@ func deliverWork(dir string, args []string) error {
 	f.StringVar(&dir, "dir", dir, "")
 	project := f.String("project", "", "")
 	var in wire.DeliveryChange
-	for name, to := range map[string]**string{"check": &in.Check, "remote": &in.Remote, "branch": &in.Branch, "key": &in.Key, "folder": &in.Folder, "from": &in.From} {
+	for name, to := range map[string]**string{"check": &in.Check, "quick": &in.Quick, "remote": &in.Remote, "branch": &in.Branch, "key": &in.Key, "folder": &in.Folder, "from": &in.From} {
 		f.Func(name, "", func(s string) error { *to = &s; return nil })
 	}
 	minutes := f.Int("minutes", -1, "")
@@ -104,6 +104,9 @@ func deliveries(c *client.Client, all []wire.Delivery) error {
 		fmt.Printf("Delivering %s: %s\n", names[d.Project], deliverState(d))
 		if d.On {
 			fmt.Printf("  %s in %s, checked with %q, goes to %s of %s\n", d.From, d.Folder, d.Check, d.Branch, d.Remote)
+			if d.Quick != "" {
+				fmt.Printf("  before work goes in, the quick part: %q\n", d.Quick)
+			}
 		}
 	}
 	return nil

@@ -19,6 +19,11 @@ type Work struct {
 	Title        string   // for the commit
 	Given        string   // the Clash.Tip that the agent already had to settle
 	Held         []string // files that somebody else is settling now
+
+	// Quick looks at the commit that would go in, on top of another one, if there is something that no later commit
+	// can repair. what is the same for commits that differ only in their time. no is why it must not go in, and sure
+	// says whether there was an answer at all.
+	Quick func(ctx context.Context, top, commit, what string) (no string, sure bool)
 }
 
 // Landed is what became of a try. One of its fields is set.
@@ -27,6 +32,7 @@ type Landed struct {
 	Clash  *Clash // it does not fit; the work's own branch now holds both sides
 	Wait   string // it fits, but cannot go in now, and why
 	Held   bool   // it changes a file that is held, so it was not tried
+	No     string // Work.Quick said no, and why. Nothing changed
 }
 
 // Clash is for the agent that made the work. Its branch now starts from the newest
@@ -116,9 +122,10 @@ func (r Repo) Land(ctx context.Context, w Work) (Landed, error) {
 			_, err := git(ctx, r.Root, nil, "update-ref", landed(work), top)
 			return Landed{Commit: top}, err // somebody else did the same
 		}
-		commit, err := r.record(ctx, tree, w.Title, append([]string{top}, brought...)...)
-		if err != nil {
-			return Landed{}, err
+		parents := append([]string{top}, brought...)
+		commit, no, err := r.judged(ctx, w, tree, parents)
+		if err != nil || no != "" {
+			return Landed{No: no}, err
 		}
 		if _, err := git(ctx, r.Root, nil, "update-ref", landed(work), commit); err != nil {
 			return Landed{}, err
@@ -137,6 +144,31 @@ func (r Repo) Land(ctx context.Context, w Work) (Landed, error) {
 	}
 	r.unnote(ctx, work)
 	return Landed{Wait: "the branch " + w.Into + " keeps changing"}, nil
+}
+
+// Plain is the message of work whose title must not be in a commit. Its agent cannot change the title.
+const Plain = "Finished work"
+
+// judged makes the commit that goes in, or says why it must not.
+func (r Repo) judged(ctx context.Context, w Work, tree string, parents []string) (commit, no string, err error) {
+	try := func(text string) (sure bool, err error) {
+		if commit, err = r.record(ctx, tree, text, parents...); err != nil || w.Quick == nil {
+			return true, err
+		}
+		said, sure := w.Quick(ctx, parents[0], commit, strings.Join(append(parents[:len(parents):len(parents)], tree, text), "\n"))
+		no = said
+		return sure, nil
+	}
+	if _, err = try(w.Title); err != nil || no == "" {
+		return commit, "", err
+	}
+	first := no
+	if sure, err := try(Plain); err != nil {
+		return "", "", err
+	} else if no == "" && !sure {
+		no = first
+	}
+	return commit, no, nil
 }
 
 // Forget removes the branch of work that has landed, and Swarm's note about it.

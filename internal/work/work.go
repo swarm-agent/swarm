@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"swarm/internal/core"
+	"swarm/internal/deliver"
 	"swarm/internal/mcp"
 	"swarm/internal/repo"
 	"swarm/internal/run"
@@ -46,6 +47,9 @@ type Workshop struct {
 	pause chan struct{} // closed when Swarm is about to end, so no command begins any more
 
 	looks chan struct{} // light commands whose copy was small; see look
+
+	passed map[string]deliver.Answer // to work that wants to go in; mu, see quick
+	slow   map[string]deliver.Slow   // the quick parts that took too long; mu
 }
 
 // New makes the workshop. dir is a folder that only Swarm uses.
@@ -67,7 +71,10 @@ func New(dir string) (*Workshop, error) {
 			return nil, err
 		}
 	}
-	return &Workshop{dir: dir, runner: r, turns: newTurns(), gone: make(chan struct{}), pause: make(chan struct{}), looks: make(chan struct{}, max(4, runtime.NumCPU()/2))}, nil
+	if err := repo.Delete(filepath.Join(dir, quickDir)); err != nil { // of a Swarm that was killed
+		return nil, err
+	}
+	return &Workshop{passed: map[string]deliver.Answer{}, slow: map[string]deliver.Slow{}, dir: dir, runner: r, turns: newTurns(), gone: make(chan struct{}), pause: make(chan struct{}), looks: make(chan struct{}, max(4, runtime.NumCPU()/2))}, nil
 }
 
 // Check finds the repository of a folder, the branch that work goes into and the

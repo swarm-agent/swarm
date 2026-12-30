@@ -5,6 +5,7 @@ package wire
 type DeliverySetting struct {
 	On      bool   `json:"on"`
 	Check   string `json:"check"`             // a line of shell that says whether a commit is good: only the code 0 is
+	Quick   string `json:"quick,omitempty"`   // a line of shell for what no later commit can repair, before work goes in; may be empty
 	Remote  string `json:"remote"`            // the address of the repository that good commits go to
 	Branch  string `json:"branch"`            // the branch there
 	Key     string `json:"key,omitempty"`     // the path of the SSH key to push with; empty for what ssh takes by itself
@@ -18,6 +19,7 @@ type DeliverySetting struct {
 type DeliveryChange struct {
 	On      *bool   `json:"on,omitempty"`
 	Check   *string `json:"check,omitempty"`
+	Quick   *string `json:"quick,omitempty"`
 	Remote  *string `json:"remote,omitempty"`
 	Branch  *string `json:"branch,omitempty"`
 	Key     *string `json:"key,omitempty"`

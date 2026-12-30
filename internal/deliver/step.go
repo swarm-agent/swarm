@@ -27,6 +27,8 @@ type job struct {
 	repo repo.Repo
 	to   repo.Remote
 	tip  string // the newest commit here
+	// there is the newest commit of the remote, once it was asked
+	there string
 }
 
 // step does the next thing, and says how long nothing has to be done after it.
@@ -118,6 +120,10 @@ func (j *job) next(ctx context.Context) (time.Duration, error) {
 			return j.push(ctx, good, there)
 		} // or the branch here, or the one there, went another way
 	}
+	j.there = there
+	if is, err := j.stays(ctx, false); is || err != nil {
+		return lookEvery, err
+	}
 	return j.check(ctx, there)
 }
 
@@ -155,7 +161,7 @@ func (j *job) done(ctx context.Context, commit string) error {
 			p.Good = ""
 		}
 		if j.tip == commit {
-			p.Settled = commit
+			p.Settled, p.Stays = commit, nil
 		}
 		p.Tries, p.Tried, p.Again, p.Told, p.Seen = 0, "", 0, "", ""
 		p.Failed = 0

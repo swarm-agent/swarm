@@ -75,6 +75,7 @@ const usage = `swarm runs AI agents in parallel.
                  you turn it on for one:
                  swarm deliver on --project shop --check "make test"
                  --remote git@github.com:me/shop.git --branch main --key ~/.ssh/shop
+                 --quick "sh keys.sh" is looked at before work goes in, see docs/delivering.md
                  Later "on" alone is enough, also after it stopped; off ends it
   swarm chrome   let threads ask to use your Chrome: it puts the plugin into your home folder and
                  says how to add it. off takes it away

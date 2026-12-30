@@ -12,6 +12,7 @@ app's settings under **Projects** or with
 | | |
 | --- | --- |
 | `--check` | a line of shell. It runs in a fresh folder with the commit; the code 0 is good, and nothing else |
+| `--quick` | a line of shell for what no later commit can repair, before work goes in: see [The quick part](#the-quick-part). Without it, or with `""`, there is none |
 | `--remote` | the full address, not a name such as `origin`. One with a login in it is refused |
 | `--branch` | the branch there. If there is none yet, it is made |
 | `--key` | the path of an SSH key without a passphrase. Swarm only looks whether the file is there; `ssh` reads it. Without one, `ssh` takes what it always does |
@@ -23,7 +24,7 @@ What you leave out stays as it was. Each Swarm has its own setting, so turn it o
 the same branch. While it is off everywhere, there is no process, no folder and no request to the network.
 
 `internal/deliver` does it: `step.go` decides what comes next, `check.go` finds out whether a commit is good, `mend.go` has a bad one repaired,
-`search.go` finds the one that broke it.
+`search.go` finds the one that broke it, `quick.go` runs the quick part.
 `internal/repo/remote.go` is all that talks to a remote.
 
 ## What happens
@@ -58,6 +59,52 @@ nothing, you get a notification, and Swarm waits for a newer commit or for you.
 **A check that takes too long** is ended. That is not called bad, because it can have other reasons, so nothing repairs it: you get a
 notification, and Swarm goes on with the next commit.
 
+## The quick part
+
+Every new commit is pushed, not only the newest. So a key in a new line stays public, also if the next commit removes it, and a check
+that refuses that can never be good again once the commit is in your branch. No repair helps then, and taking the work out does not either.
+
+`--quick` is for exactly that. It is a line of shell of its own, and `--check` should look for the same.
+
+    swarm deliver on --quick 'sh keys.sh'
+
+- **When:** after a task is finished, before its work goes into the branch, on exactly the commit and the message that would go in.
+- **What it gets:** `$SWARM_COMMIT` is that commit. It looks at this one alone, such as with `git show "$SWARM_COMMIT"`; if it is a merge of what the
+  remote has, only at what the merge itself changes. The files around it are **those of the branch before the work**, not those of the commit. So
+  work that changes the rule is judged by the old one.
+- **How it says no:** it writes why into the file that `$SWARM_REFUSED` names. **A code alone is not a no**, because `make`, `go run` and `npm`
+  give the same one if the rule is missing or does not build. With a tool that only has a code, such as gitleaks:
+
+      gitleaks git --exit-code 3 --log-opts="-1 $SWARM_COMMIT"; [ $? != 3 ] || echo "gitleaks found a key" > "$SWARM_REFUSED"
+
+- **What is shown** is only that file, never what the command prints. Swarm leaves out what `internal/keys` knows: keys, passwords, mail addresses and
+  home folders. It cannot know what else is private for you, so the rule should write the file and the line, and not what it found.
+
+**If it says no**, nothing goes in. The agent hears why at once, and goes on in its copy. Its work goes in as one new commit, so its earlier
+one never comes in below that. After three times in a row, together with work that did not fit, the task fails and its work stays on its own
+branch. If only the title of the task is refused, which the agent cannot change, the message is "Finished work".
+
+**No answer is not a no.** If it is not there, was killed, takes more than 30 seconds, or ends with another code than 0 without a reason, the
+work goes in, and the whole check decides. You get one notification about that, not one for each work.
+If it takes too long twice in a row, no work waits for it in the next 10 minutes.
+
+**If such a commit is in the branch all the same**, such as one of your own, Swarm finds it before it runs the whole check: it runs the quick part on
+each new commit that the remote does not have, with the files of the newest one. Then it begins no repair and no search, takes nothing out, and pushes
+nothing. One message says which commit it is and why: to the chat whose work it is, which asks you, or else to you as a notification. It does not come
+again for newer commits. `swarm deliver` and the settings go on showing it. The history of the branch has to be rewritten without it, and only you decide
+that. Once the commit is gone, Swarm goes on by itself. If a changed rule no longer refuses it, that counts too.
+
+If there is no branch on the remote yet, it looks only at the newest commit.
+
+### For this repository
+
+`go run ./cmd/check -quick` looks at the new lines and the message of one commit with the same list as the whole check. The person turns it on once,
+when a Swarm with this runs and the branch has this commit:
+
+    swarm deliver on --quick 'go run -trimpath ./cmd/check -quick "$SWARM_COMMIT"'
+
+With several projects that deliver, `--project` says which.
+
 ## A bad commit repairs itself
 
 Swarm starts a task on top of the newest commit, with the end of the output, the commits that are new and the check command. It belongs
@@ -86,7 +133,7 @@ commit stands right on a good one. That takes 2 checks for 4 commits and 5 for 3
 - **It finds one.** If two pieces of work broke the check, each for itself, it takes out one of them. If the check is still bad then, two repairs
   begin again, but Swarm does not search a second time before a commit was good.
 
-**Nothing is guessed.** Nothing is taken out if the search came to no answer, if no commit was found good before, or if the commit that was found is yours, or
+**Nothing is guessed.** Nothing is taken out if the quick part refuses the commit that would do it, as that can bring a removed line back. The same if the search came to no answer, if no commit was found good before, or if the commit that was found is yours, or
 its task has put in more work since. The same goes if it cannot be undone cleanly, because newer work changed the same lines, or if it is a merge of what the
 remote has. Then you get one notification, with the commit if one was found, nothing is pushed, and Swarm goes on with the next
 commit: if that is bad too, two repairs begin again. **Try again** in the app, or `swarm deliver on`, does the same at once.
@@ -146,7 +193,8 @@ from a command of an agent or from a check, with Auto and with Bypass, by any wa
 - With **Bypass**, nothing looks. An agent could have another program, such as `cron`, change the setting for it, end Swarm and
   change its database, read a key that you can read, or push with your own logins.
 - In both, **the check is part of what is checked**. It runs unseen as you, and an agent that weakens it, or the tests that it runs, gets anything
-  through as good. Swarm does nothing about that.
+  through as good. Swarm does nothing about that. The same goes for the quick part once a weaker rule is in the branch; only the work that brings it
+  is still judged by the old one.
 
 If that matters, protect the branch on the server, and use a key that can write to this one repository only.
 
@@ -154,6 +202,7 @@ If that matters, protect the branch on the server, and use a key that can write 
 
 - It delivers one branch to one branch for a project, and opens no pull requests.
 - It does not take back what was pushed.
+- It never rewrites the history of your branch.
 - It checks the newest commit, and others only to find the one that broke it. What is pushed was checked; commits below it may have been bad.
 - If somebody moves the branch of the remote back, the next good commit brings all of it there again.
 - On a Mac, Swarm cannot tell whose command wants to change the setting.

@@ -1,10 +1,13 @@
 // Command check answers one question about a commit of Swarm: does it work?
 //
-//	go run ./cmd/check [COMMIT]
+//	go run ./cmd/check [-quick] [COMMIT]
 //
 // It looks for keys and home folders in the new lines, builds the daemon and the app, opens the app on a screen that
 // nobody sees, and uses it like a person: see bench/app/works.go. If that works, the commit is GOOD and the code is 0.
 // It holds up nobody and measures no time. The folder of the last build is kept, so the next one takes seconds.
+//
+// With -quick it looks only at the new lines and the message of this one commit, which no later commit can repair, and
+// builds nothing: Swarm runs that before work goes in, see docs/delivering.md.
 package main
 
 import (
@@ -30,14 +33,24 @@ type check struct {
 }
 
 func main() {
-	if len(os.Args) > 2 || len(os.Args) == 2 && strings.HasPrefix(os.Args[1], "-") {
-		fmt.Fprintln(os.Stderr, "usage: go run ./cmd/check [COMMIT]")
+	args := os.Args[1:]
+	quick := len(args) > 0 && args[0] == "-quick"
+	if quick {
+		args = args[1:]
+	}
+	if len(args) > 1 || len(args) == 1 && strings.HasPrefix(args[0], "-") {
+		fmt.Fprintln(os.Stderr, "usage: go run ./cmd/check [-quick] [COMMIT]")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	began, c := time.Now(), &check{}
-	err := c.all(ctx)
+	err := c.find(ctx, args)
+	if err == nil && quick {
+		err = c.quick(ctx)
+	} else if err == nil {
+		err = c.all(ctx)
+	}
 	if ctx.Err() != nil {
 		err = errors.New("it was interrupted")
 	}
@@ -59,15 +72,11 @@ func main() {
 	os.Exit(code)
 }
 
-func (c *check) all(ctx context.Context) error {
-	for _, p := range []string{"go", "cargo", "Xvfb", "i3", "xdotool"} {
-		if _, err := exec.LookPath(p); err != nil {
-			return fmt.Errorf("the app cannot be opened on this computer, because %s is missing", p)
-		}
-	}
+// find looks for the commit that is asked for, or else the newest one of this folder.
+func (c *check) find(ctx context.Context, args []string) error {
 	rev := "HEAD"
-	if len(os.Args) == 2 {
-		rev = os.Args[1]
+	if len(args) == 1 {
+		rev = args[0]
 	}
 	var err error
 	if c.repo, err = git(ctx, ".", "rev-parse", "--show-toplevel"); err != nil {
@@ -75,6 +84,15 @@ func (c *check) all(ctx context.Context) error {
 	}
 	if c.commit, err = git(ctx, c.repo, "rev-parse", "--verify", "--quiet", "--end-of-options", rev+"^{commit}"); err != nil {
 		return fmt.Errorf("there is no commit %q here", rev)
+	}
+	return nil
+}
+
+func (c *check) all(ctx context.Context) error {
+	for _, p := range []string{"go", "cargo", "Xvfb", "i3", "xdotool"} {
+		if _, err := exec.LookPath(p); err != nil {
+			return fmt.Errorf("the app cannot be opened on this computer, because %s is missing", p)
+		}
 	}
 	if ok, err := c.lines(ctx); err != nil || !ok { // first: what a step writes could show a value
 		return err

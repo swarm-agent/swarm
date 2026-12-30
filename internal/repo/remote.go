@@ -223,6 +223,22 @@ func (r Repo) Arrivals(ctx context.Context, from, to string) (list []Arrival, er
 	return list, err
 }
 
+// Unpushed lists the commits up to one that a remote does not have, the oldest first, also those that a merge brought.
+// Those up to looked are left out, if that is given. Without a commit of the remote it is only the last one.
+func (r Repo) Unpushed(ctx context.Context, there, looked, to string) ([]string, error) {
+	args := []string{"rev-list", "--reverse", to}
+	if there == "" {
+		args = append(args, "-n", "1")
+	} else {
+		args = append(args, "^"+there)
+	}
+	if looked != "" && r.Has(ctx, looked) {
+		args = append(args, "^"+looked)
+	}
+	out, err := git(ctx, r.Root, nil, append(args, "--")...)
+	return strings.Fields(out), err
+}
+
 // Place puts a commit into a new folder for a check. It is a repository of its own, on the
 // branch from, and knows the branch of the remote as its upstream: @{upstream}..HEAD is what
 // is new. It has all that is here to read, and nothing done in it reaches the person's.

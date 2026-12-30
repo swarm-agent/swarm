@@ -12,6 +12,8 @@ import (
 // the same permissions, and it can be stopped. As nobody asked for it, it begins only when an
 // automation could too. Package deliver decides when; here is what has to be saved in one go.
 
+const plainTitle = "Finished work" // repo.Plain: the message of work whose title must not be in a commit
+
 const mostBack = 3 // times that an agent gets its work back after it was taken out
 
 // Repair is what a task for it gets.
@@ -99,7 +101,7 @@ func (c *Core) Made(ctx context.Context, commit, title string) (task string, err
 		if err != nil {
 			return "", err
 		}
-		if !strings.EqualFold(strings.Join(strings.Fields(s.Title), " "), strings.Join(strings.Fields(title), " ")) {
+		if title != plainTitle && !strings.EqualFold(strings.Join(strings.Fields(s.Title), " "), strings.Join(strings.Fields(title), " ")) {
 			continue
 		}
 		if task != "" {
