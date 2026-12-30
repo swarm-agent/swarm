@@ -416,6 +416,7 @@ impl App {
         self.at_character(page, cx);
         self.chrome_shown(page, cx);
         (self.delivering, self.keying, self.mcp, self.scroll) = (None, None, McpPage::default(), ScrollHandle::new());
+        self.reader.over = None;
         (self.page, self.picking, self.removing, self.doing, self.tab, self.copied, self.menu) = (page, None, None, None, None, false, Menu::Closed);
         for on in self.all.iter() {
             on.update(cx, |s, cx| {
@@ -447,8 +448,13 @@ impl App {
     }
 
     pub fn fold_side(&mut self, side: Side, cx: &mut Context<Self>) {
-        if self.reader.shown && (side == Side::Agents || self.reader.tight) {
+        if self.turn_over(side) {
+            cx.notify();
+        } else if self.reader.shown && (side == Side::Agents || self.reader.tight) {
             // The threads come back in place of the file.
+            if side == Side::Threads && self.look().no_left {
+                self.set_look(|l| l.no_left = false, cx);
+            }
             self.with_file(cx, |s, _| s.beside.iter_mut().for_each(|b| b.folded = true));
             cx.notify();
         } else if side == Side::Agents && self.page == Page::Thread && self.file_open(cx).is_some() {
@@ -594,6 +600,9 @@ impl Render for App {
                 } else if a.goals.form.is_some() && a.in_companion(cx) && !a.is_voiced(cx) {
                     a.close_goal(window, cx);
                 } else if a.hush(cx) || a.escape_voice(cx) {
+                } else if a.reader.over.is_some() && !a.reader.shown {
+                    a.reader.over = None;
+                    cx.notify();
                 } else if a.page == Page::Character {
                     a.show(Page::Settings, window, cx);
                 } else if a.page != Page::Thread {

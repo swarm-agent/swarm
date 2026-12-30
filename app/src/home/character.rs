@@ -155,7 +155,7 @@ impl App {
     pub fn character_page(&self, space: Size<Pixels>, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
         // The agents are not beside this page.
-        let wide = f32::from(space.width) + self.width(super::Side::Agents);
+        let wide = f32::from(space.width) + self.holds(super::Side::Agents);
         let side = (wide * 0.36).clamp(210., 330.);
         let large = side.min(f32::from(space.height) - 400.).max(150.);
         let can = self.can_change_character(cx);

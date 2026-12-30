@@ -86,7 +86,7 @@ impl App {
         let new = s.open.is_empty() && s.sending.is_none();
         let mut space = window.viewport_size();
         // What scrolls gets its width in numbers: with long text in it, GPUI takes "full" for less.
-        space.width = (space.width - px(self.width(Side::Threads) + self.width(Side::Agents))).max(px(0.));
+        space.width = (space.width - px(self.holds(Side::Threads) + self.holds(Side::Agents))).max(px(0.));
         // While voice mode comes or goes there is some of both.
         let (seen, going) = (self.spoken.read(cx).seen(), self.spoken.read(cx).is_going());
         if going {
@@ -214,7 +214,7 @@ impl App {
             )
             .children(self.made(cx))
             .child(
-                div().id("agents").flex_1().min_h_0().overflow_y_scroll().px(px(8.)).child(
+                div().id("agents").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.reader.agents).px(px(8.)).child(
                     col()
                         .when(agents.is_empty(), |d| d.child(small(&t, "Agents show up here when you ask for something.").px(px(10.))))
                         .children(agents.into_iter().take(most).map(|(on, a)| {
@@ -249,7 +249,7 @@ impl App {
                 (n, on) => format!("{on} of {} working", count(n, "agent")),
             };
             // The right side says it too, when it is there.
-            return head.child(name).children(self.led(0, &on_it, x, cx).map(|d| d.max_w(relative(0.4)))).children(computer).when(self.look().no_right || self.reader.shown, |d| d.child(small(&t, about).flex_none())).children(self.fill(x, wide, cx)).children(self.goal_links(cx)).children(self.take_out("head", &on_it, x, cx));
+            return head.child(name).children(self.led(0, &on_it, x, cx).map(|d| d.max_w(relative(0.4)))).children(computer).when(!self.is_open(Side::Agents) || self.reader.shown, |d| d.child(small(&t, about).flex_none())).children(self.fill(x, wide, cx)).children(self.goal_links(cx)).children(self.take_out("head", &on_it, x, cx));
         }
         let back = w.session(&x.chat).map(|c| (c.id.clone(), c.name()));
         head.when_some(back, |d, (id, title)| {

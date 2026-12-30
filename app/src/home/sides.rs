@@ -1,9 +1,10 @@
 //! The panels beside the middle: the threads and the agents. Each has its own button that
 //! folds it away to a narrow strip. Pulling its edge makes it wider, and pulling its head
-//! puts it on the other side of the window.
+//! puts it on the other side of the window. Where the window has no room for one beside the
+//! middle it is folded meanwhile, and its button opens it over the middle.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Bounds, Context, CursorStyle, Div, Empty, Pixels, Stateful, div, px, relative};
+use gpui::{Bounds, Context, CursorStyle, Div, Empty, Pixels, Stateful, div, px, relative};
 use serde::{Deserialize, Serialize};
 
 use super::Page;
@@ -36,6 +37,8 @@ const MOST_THREADS: f32 = 360.;
 const FILE: [f32; 3] = [320., 560., 420.];
 /// The middle keeps at least this.
 const MIDDLE: f32 = 420.;
+/// A panel that is there gives way by so much more before it folds, so that nothing jumps back and forth at one width.
+const GIVES: f32 = 16.;
 
 /// What is pulled with the mouse.
 struct Edge(Side);
@@ -79,9 +82,14 @@ impl App {
     fn panel_of(&self, side: Side) -> (Panel, bool) {
         let look = self.look();
         match side {
-            Side::Threads => (look.threads, !look.no_left && !self.reader.tight),
-            Side::Agents => (look.agents, self.reader.shown || !look.no_right && !self.reader.folded),
+            Side::Threads => (look.threads, self.is_over(side) || !look.no_left && !self.reader.tight && !self.reader.lacks[side as usize]),
+            Side::Agents => (look.agents, self.is_over(side) || self.reader.shown || !look.no_right && !self.reader.folded && !self.reader.lacks[side as usize]),
         }
+    }
+
+    /// It lies over the middle, because there is no room for it beside that.
+    fn is_over(&self, side: Side) -> bool {
+        self.reader.over == Some(side)
     }
 
     pub fn is_open(&self, side: Side) -> bool {
@@ -90,8 +98,34 @@ impl App {
 
     /// The threads and a file have no room beside the middle.
     pub(super) fn lacks_room(&self) -> bool {
-        let look = self.look();
-        !look.no_left && self.reader.window - self.unfolded(Side::Threads) - MIDDLE < FILE[2]
+        self.reader.window - self.unfolded(Side::Threads) - MIDDLE < FILE[2]
+    }
+
+    /// The window has no room for this panel beside the middle, whether the person wants it there or not. The agents
+    /// give way to the threads, and with a file the threads to that.
+    pub(super) fn lacks(&self, side: Side, file: bool) -> bool {
+        let threads = self.unfolded(Side::Threads);
+        let (needs, other) = match side {
+            Side::Threads => (threads, STRIP),
+            Side::Agents if file => (FILE[0], STRIP),
+            Side::Agents if self.look().no_left => (self.unfolded(side).min(side.usual()), STRIP),
+            Side::Agents if self.reader.lacks[Side::Threads as usize] => return true,
+            Side::Agents => (self.unfolded(side).min(side.usual()), threads),
+        };
+        let gives = if self.reader.lacks[side as usize] { 0. } else { GIVES };
+        self.reader.window - other - MIDDLE < needs - gives
+    }
+
+    /// A panel for which there is no room beside the middle comes over it, or goes again. That is no choice for a wider window.
+    pub fn turn_over(&mut self, side: Side) -> bool {
+        if self.is_over(side) {
+            self.reader.over = None;
+        } else if self.reader.lacks[side as usize] && (side == Side::Threads || self.page == Page::Thread) {
+            self.reader.over = Some(side);
+        } else {
+            return false;
+        }
+        true
     }
 
     fn most(&self, side: Side) -> f32 {
@@ -109,8 +143,19 @@ impl App {
 
     /// How wide a file can be, and how wide it is at least.
     fn file_room(&self) -> (f32, f32) {
-        let most = (self.reader.window - self.width(Side::Threads) - MIDDLE).max(LEAST);
+        let most = self.beside_middle(Side::Agents);
         (FILE[0].min(most), most)
+    }
+
+    /// How wide a panel can be beside the middle.
+    fn beside_middle(&self, side: Side) -> f32 {
+        let other = if side == Side::Threads { STRIP } else { self.holds(Side::Threads) };
+        (self.reader.window - other - MIDDLE).max(0.)
+    }
+
+    /// What a panel takes from the middle.
+    pub(super) fn holds(&self, side: Side) -> f32 {
+        if self.is_over(side) { STRIP } else { self.width(side) }
     }
 
     pub fn is_left(&self, side: Side) -> bool {
@@ -121,13 +166,18 @@ impl App {
         let open = self.is_open(side);
         match self.pull.wide {
             _ if !open => STRIP,
-            Some((s, w)) if s == side => w,
+            _ if self.is_over(side) => {
+                let wide = if side == Side::Agents && self.reader.shown { [self.look().file, FILE[1]] } else { [self.panel_of(side).0.wide, side.usual()] };
+                // Something of the middle stays in sight, to click on.
+                if wide[0] > 0. { wide[0] } else { wide[1] }.max(LEAST).min(self.reader.window - 2. * STRIP).max(STRIP)
+            }
+            Some((s, w)) if s == side => w.min(self.beside_middle(side)),
             _ if side == Side::Agents && self.reader.shown => {
                 let (least, most) = self.file_room();
                 let wide = self.look().file;
                 if wide > 0. { wide } else { FILE[1] }.clamp(least, most)
             }
-            _ => self.unfolded(side),
+            _ => self.unfolded(side).min(self.beside_middle(side)),
         }
     }
 
@@ -146,8 +196,20 @@ impl App {
             if !left {
                 list.reverse();
             }
-            list.into_iter().map(|s| self.side(s, cx)).collect::<Vec<_>>()
+            list.into_iter().map(|s| if self.is_over(s) { self.place_of(s).into_any_element() } else { self.side(s, cx).into_any_element() }).collect::<Vec<_>>()
         };
+        let over = self.reader.over.map(|side| {
+            // The threads are the outer ones.
+            let from = px(if side == Side::Agents && self.is_left(Side::Threads) == self.is_left(side) { self.holds(Side::Threads) } else { 0. });
+            let d = self.side(side, cx).absolute().top_0().occlude().shadow_lg().border_color(t.strong).on_mouse_down_out(cx.listener(|a, _, _, cx| {
+                // The menu of a line lies above it.
+                if a.doing.is_none() {
+                    a.reader.over = None;
+                    cx.notify();
+                }
+            }));
+            if self.is_left(side) { d.left(from) } else { d.right(from) }
+        });
         let goal = self.pull.place.filter(|_| cx.has_active_drag()).map(|(side, left)| {
             let d = div().absolute().top_0().h_full().w(px(self.width(side))).bg(t.accent.opacity(0.14));
             if left { d.left_0() } else { d.right_0() }
@@ -159,9 +221,13 @@ impl App {
             .children(panels(true))
             .child(middle)
             .children(panels(false))
+            .children(over)
             .children(goal)
             .on_drag_move(cx.listener(|a, e: &gpui::DragMoveEvent<Edge>, _, cx| {
                 let side = e.drag(cx).0;
+                if !a.is_open(side) || a.is_over(side) {
+                    return; // the window got too narrow for it meanwhile
+                }
                 a.pull.wide = Some((side, a.pulled(side, e.event.position.x, e.bounds)));
                 cx.notify();
             }))
@@ -191,13 +257,24 @@ impl App {
         let left = self.is_left(side);
         let (least, most) = if side == Side::Agents && self.reader.shown { self.file_room() } else { (LEAST, self.most(side)) };
         let other = if side == Side::Threads { Side::Agents } else { Side::Threads };
-        let there = if other == Side::Agents && self.page != Page::Thread { 0. } else { self.width(other) };
+        let there = match other {
+            Side::Agents if self.page != Page::Thread => STRIP,
+            // They give way, but not so far that they fold.
+            Side::Agents if self.is_open(other) && !self.reader.shown => self.width(other).min(other.usual()),
+            _ => self.holds(other),
+        };
         let outside = if side == Side::Agents && self.is_left(other) == left { there } else { 0. };
         let wide = f32::from(if left { x - window.left() } else { window.right() - x }) - outside;
-        wide.min(f32::from(window.size.width) - there - MIDDLE).clamp(least, most).round()
+        let room = f32::from(window.size.width) - there - MIDDLE;
+        wide.clamp(least, most).min(room).round()
     }
 
-    fn side(&self, side: Side, cx: &Context<Self>) -> AnyElement {
+    /// What a panel over the middle leaves at its side, so that nothing there moves.
+    fn place_of(&self, side: Side) -> Div {
+        div().flex_none().w(px(self.holds(side))).h_full().bg(self.theme.panel)
+    }
+
+    fn side(&self, side: Side, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let (left, open) = (self.is_left(side), self.panel_of(side).1);
         let inside = match (side, open) {
@@ -213,8 +290,7 @@ impl App {
         let d = div().flex_none().relative().w(px(self.width(side))).h_full().bg(t.panel).border_color(t.edge);
         if left { d.border_r_1() } else { d.border_l_1() }
             .child(inside)
-            .when(open, |d| d.child(edge.on_drag(Edge(side), |_, _, _, cx| cx.new(|_| Empty))))
-            .into_any_element()
+            .when(open && !self.is_over(side), |d| d.child(edge.on_drag(Edge(side), |_, _, _, cx| cx.new(|_| Empty))))
     }
 
     /// What is left of a folded panel.

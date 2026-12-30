@@ -19,6 +19,10 @@ head to put it on the other side. The settings have five themes to choose from. 
 begins a thread, Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd instead of
 Ctrl. How the window looks is the same for all computers.
 
+**In a narrow window** the middle keeps at least 420, on every page. A panel that you made wide first gives way, then the agents' side folds, and then the threads. With the usual widths that is below 960 and below 700, in a window that gets narrower up to 25 later.
+Such a fold is never kept: when there is room again, all is as you had it.
+Meanwhile the button of a folded panel, or its keys, open it over the middle, which stays as it is below. The same again, Escape, a click beside it, or opening something from it closes it. Below 512 even the strips leave less than 420.
+
 **The last step of the first start is the companion**, after the projects were added, "Go on without these" or "Skip for now". The eighteen ready characters and the field for the name are those of the settings, with one sentence on what it does. Pip is chosen already, and until you write a name the field has that of the character,
 so one click on **Go on with Pip** is enough. It ends in the conversation with the companion. **Skip for now** leads to a new thread, and keeps what was chosen. A click on a character goes to Swarm at once. The app keeps the name until Swarm has it, so nothing is lost if the app is closed or Swarm does not answer: the step is there again then, with what was chosen.
 Only who begins with an empty Swarm sees it, and once. It does not come with a server in the list, if the companion was written to, or if there is a thread besides "Setting up". A name and a character that were there before the first start keep it away too. `src/onboarding.rs` decides that, in `sees_new` and `set_up`.
@@ -140,7 +144,7 @@ It is over all computers. Without a click and without the mouse it shows, from t
 
 A part with nothing in it is not there. Text that is too long goes on in a second line, and ends in "…" if that is not enough. Under the mouse is all of it.
 
-**How wide**: from 200 to a third of the window, and never more than 360. If the window gets smaller the side does too, and gets back the width that you gave it when there is room again. The agents' side goes to 520.
+**How wide**: from 200 to a third of the window, and never more than 360. If the window gets smaller the side does too, and gets back the width that you gave it when there is room again. The agents' side goes to 520. What happens where there is no room for both is [above](#the-app), under a narrow window.
 
 **A click on Active today**, or on the companion while its conversation is open, also shows all other threads below that, and another one hides them. It stays as you left it, also after a restart.
 
@@ -459,6 +463,7 @@ A question can have files of another computer. They open here too, beside the co
 
 - **Back:** "‹ Agents" leads to the agents and files, and says how many work. **Close** and Escape close the file, and the button in the head folds it away.
 - **Width:** pull the edge, and fold the threads for more. The chat keeps at least 420. Where that leaves less than 420 for the file, the threads are folded away meanwhile; open them, and the file folds instead.
+  Where not even 320 are left, below a window of 786, the file folds meanwhile and opens over the chat, as [the panels do](#the-app).
 - **What it shows:** pictures (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, SVG), Markdown laid out, and all other text as it is, which can be selected and copied. Of a picture that moves it is the first one. In Markdown, pictures are only links.
 - **What it does not show** it says, with a button for the program that the page Files would take: other kinds, Markdown over 150 KB, other text over 300 KB, an SVG over 3 MB and pictures over 40 MB. An SVG that needs other files or does not say its size is not drawn either.
 - **A web page** is there [as it really looks](#a-web-page-in-the-window), and can be used. **Open in the browser** stays above it, also if this PC has no Chrome to draw it.
@@ -466,7 +471,7 @@ A question can have files of another computer. They open here too, beside the co
   - When the page or a file that it asked for changes, all of that is read first and then drawn anew, and it stays where it was scrolled to. What was typed into it is gone then. If the new state does not arrive, the old one stays, and a line says so.
   - With an older version, what it uses from beside it is as it is now, and the frame above says that.
   - Escape closes a list or a question of the page first, and then the file. The other keys of the app, such as Ctrl B, never reach the page.
-  - Its Chrome runs only while the page is in sight: it ends when the file is closed or folded away, and with another version, file, thread or page of the app.
+  - Its Chrome runs only while the page is in sight: it ends when the file is closed or folded away, and with another version, file, thread or page of the app. If it only folded because the window got too narrow, it goes on, so what was typed into it stays.
 - **A video** plays there, with sound. A click on it or Space starts and stops it, and the line below it winds. It never begins by itself.
   - **Kinds:** what the Chrome of this PC knows. MP4 and MOV with H.264 and AAC, WebM, and MKV with the same in it played. H.265 depends on Chrome and the graphics card; without it only the sound plays. AVI does not play, and of a video with AC-3 only the picture does. The place says each of these in words, and **Open with a program** stays above it.
   - **Size:** it is read from Swarm in pieces of 1 MB while it plays, so it can be as large as it wants, and nothing of it is kept on the disk.

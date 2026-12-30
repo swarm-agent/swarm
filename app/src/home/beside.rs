@@ -4,9 +4,10 @@
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, Entity, FocusHandle, Focusable, FontWeight, ObjectFit, RenderImage, SharedString, Stateful, Window, div, img, px};
+use gpui::{AnyElement, Context, Div, Entity, FocusHandle, Focusable, FontWeight, ObjectFit, RenderImage, ScrollHandle, SharedString, Stateful, Window, div, img, px};
 
 use super::Page;
+use super::computers::Menu;
 use super::files::much;
 use super::parts::{Tip, heading};
 use super::sides::Side;
@@ -31,6 +32,13 @@ pub struct Reader {
     pub shown: bool,
     /// There is one, but it is.
     pub folded: bool,
+    /// The window has no room beside the middle for the threads, or for the agents and a file, so they are folded away meanwhile.
+    pub lacks: [bool; 2],
+    /// The one of them that the person opened over the middle.
+    pub over: Option<Side>,
+    /// How far the agents and the list of files are scrolled, also while they are folded away.
+    pub agents: ScrollHandle,
+    made: ScrollHandle,
     /// There is no room for the threads beside it, so they are folded away meanwhile.
     pub tight: bool,
     /// How wide and how high the window is.
@@ -50,23 +58,31 @@ pub struct Reader {
 
 impl Reader {
     pub fn new(focus: FocusHandle) -> Reader {
-        Reader { shown: false, folded: false, tight: false, window: 0., high: 0., of: Default::default(), reading: Reading::of_file(), focus, picture: None, page: None, all: false, versions: false }
+        Reader { shown: false, folded: false, lacks: [false; 2], over: None, agents: ScrollHandle::new(), made: ScrollHandle::new(), tight: false, window: 0., high: 0., of: Default::default(), reading: Reading::of_file(), focus, picture: None, page: None, all: false, versions: false }
     }
 }
 
 impl App {
     /// For each frame, before anything is laid out.
     pub(super) fn look_beside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        (self.reader.window, self.reader.high) = (window.viewport_size().width.into(), window.viewport_size().height.into());
+        self.reader.lacks[Side::Threads as usize] = self.lacks(Side::Threads, false);
+        let has_file = self.page == Page::Thread && self.file_open(cx).is_some();
+        self.reader.lacks[Side::Agents as usize] = self.lacks(Side::Agents, has_file);
+        let (lacks, page) = (self.reader.lacks, self.page);
+        self.reader.over.take_if(|side| !lacks[*side as usize] || *side == Side::Agents && page != Page::Thread);
+        let (lacks, over) = (lacks[Side::Agents as usize], self.reader.over == Some(Side::Agents));
         let open = self.file_open(cx).filter(|_| self.page == Page::Thread);
         let b = open.map(|(_, b)| b);
-        let shown = b.is_some_and(|b| !b.folded);
-        let folded = b.is_some_and(|b| b.folded);
+        let shown = b.is_some_and(|b| if lacks { over } else { !b.folded });
+        let folded = b.is_some() && !shown;
         let of = open.map(|(on, b)| (key(on, &b.file.id), b.old.as_ref().map(|v| v.n)));
         let picture = b.and_then(|b| if let What::Picture(p) = &b.what { Some(p.image.clone()) } else { None });
-        let drawn = b.filter(|b| !b.folded).and_then(|b| b.what.drawn());
+        // A page that is folded only for lack of room keeps what was typed into it. A video would be heard.
+        let drawn = b.filter(|b| shown || !b.folded && matches!(b.what, What::Page(_))).and_then(|b| b.what.drawn());
         let r = &mut self.reader;
         let other = of.as_ref().is_some_and(|of| r.of != *of);
-        (r.shown, r.folded, r.window, r.high) = (shown, folded, window.viewport_size().width.into(), window.viewport_size().height.into());
+        (r.shown, r.folded) = (shown, folded);
         if let Some(of) = of.filter(|of| r.of != *of) {
             r.versions &= r.of.0 == of.0;
             (r.of, r.reading) = (of, Reading::of_file());
@@ -76,8 +92,14 @@ impl App {
         {
             cx.drop_image(old, Some(window));
         }
-        self.reader.tight = shown && self.lacks_room();
+        self.reader.tight = shown && !lacks && self.lacks_room();
         self.keep_page(drawn, other, window, cx);
+        let on_name = matches!(&self.menu, Menu::Add(name) if name.focus_handle(cx).is_focused(window));
+        let on_page = self.reader.page.as_ref().is_some_and(|(_, page)| page.focus_handle(cx).is_focused(window));
+        if self.page == Page::Thread && !self.is_open(Side::Agents) && (on_name || on_page || self.reader.focus.is_focused(window)) {
+            // It folded for lack of room, and no key of the app would work.
+            window.focus(&self.input.focus_handle(cx));
+        }
     }
 
     /// Each version of each file gets a view of its own, so what is seen always belongs to what stands above it.
@@ -133,6 +155,7 @@ impl App {
         self.with_file(cx, |s, cx| s.close_beside(cx));
         let of = self.beside_what(cx);
         on.update(cx, |s, cx| s.show_beside(f, of, cx));
+        self.reader.over = Some(Side::Agents); // only where there is no room beside
         cx.notify();
     }
 
@@ -145,6 +168,7 @@ impl App {
 
     pub fn close_file(&mut self, cx: &mut Context<Self>) {
         self.with_file(cx, |s, cx| s.close_beside(cx));
+        self.reader.over = None;
         cx.notify();
     }
 
@@ -214,7 +238,7 @@ impl App {
                 .pb(px(8.))
                 .gap(px(2.))
                 .child(row().px(px(10.)).justify_between().child(heading(&t, "Files")).children(more))
-                .child(div().id("made").max_h(px(260.)).overflow_y_scroll().children(rows))
+                .child(div().id("made").max_h(px(260.)).overflow_y_scroll().track_scroll(&self.reader.made).children(rows))
                 .children(said.map(|(text, bad)| {
                     let again = bad.then(|| row().child(chip(&t, "made-again", "Try again").on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.read_made(cx))))));
                     col().px(px(10.)).gap(px(4.)).child(small_words(&t, text).when(bad, |d| d.text_color(t.err))).children(again)
@@ -239,7 +263,11 @@ impl App {
             .gap(px(4.))
             .child(link(&t, "to-agents", back).tooltip(self.tip("Back to the agents and files")).on_click(cx.listener(|a, _, _, cx| {
                 a.close_file(cx);
-                a.set_look(|l| l.no_right = false, cx);
+                if a.lacks(Side::Agents, false) {
+                    a.reader.over = Some(Side::Agents);
+                } else {
+                    a.set_look(|l| l.no_right = false, cx);
+                }
             })))
             .child(cut(14.5, f.name().to_string()).font_weight(FontWeight::BOLD).when(gone, |d| d.text_color(t.muted).line_through()))
             .child(link(&t, "close-file", "Close").on_click(cx.listener(|a, _, _, cx| a.close_file(cx))));

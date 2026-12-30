@@ -45,7 +45,7 @@ impl App {
         let on = self.tab.as_ref().unwrap_or(&self.swarm);
         let s = on.read(cx);
         // In numbers: else a field in it whose text goes over more than one line gets no width. The agents are not beside this page.
-        let width = (space.width + px(self.width(Side::Agents) - 56.)).max(px(0.)).min(px(720.));
+        let width = (space.width + px(self.holds(Side::Agents) - 56.)).max(px(0.)).min(px(720.));
         let page = col().w(width).gap(px(26.)).child(self.part("Look", "", self.looks(cx))).child(self.part("Companion", "", self.character_line(cx))).children(self.learned_about(cx).map(|about| self.part("What the companion learned by itself", about, self.learned(cx)))).child(self.part("Keys from any program", "They work while this window is open, also hidden or behind others.", self.any_keys(cx))).child(self.part("Your Chrome", "With a plugin, a thread can ask to use the Chrome on this PC. You allow it in Chrome, for that thread alone, and can end it at any time.", self.chrome_part(cx))).when(!self.all.servers().is_empty(), |d| d.child(self.tabs(on, cx)));
         let page = match self.no_way(on, cx) {
             Some(why) => page.child(why),
