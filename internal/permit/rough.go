@@ -16,6 +16,8 @@ type term struct {
 const (
 	open = "\x01"
 	shut = "\x02"
+
+	mostNested = 20 // programs in programs
 )
 
 // piece is roughly one simple command.
@@ -32,7 +34,10 @@ var (
 
 // rough cuts any line of shell into words, also what split gives up on. It finds rather too many than too few, and nothing
 // may be called harmless because of it: it only tells where to look.
-func rough(line string) (pieces []piece) {
+func rough(line string, deep int) (pieces []piece) {
+	if deep > mostNested {
+		return nil // what stands around it is open
+	}
 	var p piece
 	var word strings.Builder
 	in, wild, double := false, false, false
@@ -74,7 +79,7 @@ func rough(line string) (pieces []piece) {
 			}
 		case c == '`':
 			inner, _, _ := strings.Cut(rest, "`")
-			pieces = append(pieces, rough(inner)...)
+			pieces = append(pieces, rough(inner, deep+1)...)
 			put(open + shut)
 			i += min(len(inner)+1, len(rest))
 		case c == '$' && strings.HasPrefix(rest, "("):
@@ -88,7 +93,7 @@ func rough(line string) (pieces []piece) {
 			case code == "git rev-parse --show-toplevel":
 				put(open + top + shut)
 			default:
-				pieces = append(pieces, rough(inner)...)
+				pieces = append(pieces, rough(inner, deep+1)...)
 				put(open + shut)
 			}
 		case c == '$' && strings.HasPrefix(rest, "{"):
@@ -98,7 +103,7 @@ func rough(line string) (pieces []piece) {
 				put(open + name + shut)
 			} else {
 				if at := strings.IndexAny(inner, "-=+"); at >= 0 { // what it is without a value
-					pieces = append(pieces, rough(inner[at+1:])...)
+					pieces = append(pieces, rough(inner[at+1:], deep+1)...)
 				}
 				put(open + shut)
 			}

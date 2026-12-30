@@ -108,7 +108,7 @@ func (w *stands) times(name string) int {
 	return strings.Count(string(text), "x\n")
 }
 
-func (w *stands) sql(do string) {
+func (w *world) sql(do string) {
 	db := Must(sql.Open("sqlite3", "file:"+filepath.Join(w.Dir, "swarm.db")+"?_pragma=busy_timeout(5000)"))
 	defer db.Close()
 	Must(db.Exec(do))

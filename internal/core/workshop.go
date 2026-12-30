@@ -67,17 +67,22 @@ type Bench interface {
 	// harm outside of the place. It comes before each Run.
 	Judged(ctx context.Context, call provider.Call) (permit.Command, bool)
 	// Setup gives what makes the place ready, if that can begin now beside the agent. It
-	// does so once. Whoever finds that it may run calls Begin, from any goroutine.
+	// does so once. Whoever finds that it may run calls Begin, from any goroutine, with led as for Run.
 	Setup() (permit.Command, bool)
-	Begin(ctx context.Context)
+	Begin(ctx context.Context, led string)
+	// Fill puts every file in its place, so that what is judged is what the command finds.
+	Fill(ctx context.Context) error
 	// Hold is called before the person is asked about a command. From then on nothing changes
 	// what the command could use, until it has ended or Unhold is called. If something still
 	// runs that could, it says so, for the agent, and the person is not asked.
 	Hold() (why string)
 	Unhold()
 	// Run does what the model asks. A failure is an answer too. A command can go on after
-	// its answer, until ctx ends or the place is saved, given back or closed.
-	Run(ctx context.Context, call provider.Call) provider.Result
+	// its answer, until ctx ends or the place is saved, given back or closed. led is what permit.Command.Led gave when
+	// the command was judged, or empty: if it is not the same any more right before the command begins, it does not.
+	Run(ctx context.Context, call provider.Call, led string) provider.Result
+	// Astray says whether the last Run did nothing because of that. Then the call has to be judged again.
+	Astray() bool
 	// Repeats says that a call only looks or waits, so one that was cut off can be made again.
 	Repeats(call provider.Call) bool
 	// Resume lets commands begin that went on by themselves and had not begun when Swarm ended. said
@@ -169,15 +174,22 @@ func (c *Core) answer(ctx context.Context, id string, step int, calls []provider
 		case bench == nil:
 			r.Text = "there are no tools here"
 		default:
-			var yes bool
-			if yes, r.Text, owes, err = c.permitted(ctx, id, call, bench, idle); err != nil {
-				return false, err
-			}
-			if yes {
-				c.prepare(ctx, id, bench)
-				began = !bench.Repeats(call)
-				r = bench.Run(whileIdle(ctx, idle), call)
-				c.take(&r)
+			for again := true; again; {
+				var yes bool
+				var led string
+				if yes, led, r.Text, owes, err = c.permitted(ctx, id, call, bench, idle); err != nil {
+					return false, err
+				}
+				if again = false; yes {
+					c.prepare(ctx, id, bench)
+					began = !bench.Repeats(call)
+					r = bench.Run(whileIdle(ctx, idle), call, led)
+					if bench.Astray() {
+						began, again = false, ctx.Err() == nil
+						continue
+					}
+					c.take(&r)
+				}
 			}
 		}
 		cause := context.Cause(ctx)
@@ -243,7 +255,7 @@ func (c *Core) cutShort(cause error, id string, step int, calls []provider.Call,
 			}
 			if !began {
 				if s.asking == nil {
-					s.asking = &asking{Ask: wire.Ask{Call: calls[0].ID}, Answer: checked}
+					s.asking = &asking{Of: calls[0].ID, Answer: checked}
 				}
 				return nil
 			}

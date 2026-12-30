@@ -41,6 +41,10 @@ type bench struct {
 	commands // what runs beside the agent
 
 	unfinished bool // the agent says so
+
+	saw    permit.Command // that was judged last
+	led    string         // where its words led then; empty if nobody has to look again
+	astray bool           // they lead elsewhere now, so it did not begin
 }
 
 func (b *bench) Branch() string         { return b.copy.Branch }
@@ -60,22 +64,26 @@ func (b *bench) Judged(ctx context.Context, call provider.Call) (permit.Command,
 	if b.brings(line) {
 		line = b.env.Setup + "\n" + line
 	}
-	return b.judged(line), true
+	b.saw = b.judged(line)
+	return b.saw, true
 }
 
 func (b *bench) judged(line string) permit.Command {
 	return permit.Command{Line: line, Title: b.title, Repo: b.copy.Repo.Root, Copy: b.copy.Dir, Tmp: b.copy.Tmp, Files: b.job.Files.Dir()}
 }
 
-func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
+func (b *bench) Run(ctx context.Context, call provider.Call, led string) provider.Result {
 	b.heard()
+	b.led, b.astray = led, false
 	r := tools.Run[tools.Place](ctx, b.tools, b, call)
 	b.Unhold()
-	if ctx.Err() == nil {
+	if ctx.Err() == nil && !b.astray {
 		r.Text = b.WithNews(r.Text)
 	}
 	return r
 }
+
+func (b *bench) Astray() bool { return b.astray }
 
 func (b *bench) Repeats(call provider.Call) bool { return tools.Looks(call) || mcp.Looks(call) }
 
@@ -252,7 +260,8 @@ func (b *bench) Search(ctx context.Context, pattern, p, files string) ([]string,
 }
 
 // shell runs lines in a copy that is open, and shows in p how far they are.
-func (b *bench) shell(ctx context.Context, line string, limit time.Duration, p *progress) (string, error) {
+// It does not if led is not empty and the words of the line lead elsewhere by now.
+func (b *bench) shell(ctx context.Context, line, led string, limit time.Duration, p *progress) (string, error) {
 	if b.job.Files.Named(line) {
 		defer b.job.Files.Uses()()
 	}
@@ -278,6 +287,10 @@ func (b *bench) shell(ctx context.Context, line string, limit time.Duration, p *
 	// for a bare repository only if the command names it with --git-dir or GIT_DIR.
 	env = append(env, "GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=safe.bareRepository", "GIT_CONFIG_VALUE_0=explicit", "GIT_CONFIG_KEY_1=core.fsmonitor", "GIT_CONFIG_VALUE_1=false")
 	var left []string
+	if led != "" && b.judged(line).Led() != led { // as late as can be
+		out.done()
+		return "", errAstray
+	}
 	code, err := b.w.runner.Run(in, run.Job{Args: run.Shell(line), Dir: b.copy.Dir, Env: env, Out: out, Heavy: true, Left: &left})
 	text := out.done()
 	switch {

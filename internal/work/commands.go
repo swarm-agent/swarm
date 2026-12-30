@@ -76,8 +76,10 @@ type open struct {
 	N     int
 	Line  string
 	Begun bool
-	Asked int64 // since when it waits for its turn, in milliseconds; 0 if it does not yet
-	Held  bool  // the person allowed it for the files as they are
+	Asked int64  // since when it waits for its turn, in milliseconds; 0 if it does not yet
+	Held  bool   // the person allowed it for the files as they are
+	Led   string // as in command
+	Set   string
 }
 
 // news is what the agent has to hear.
@@ -90,6 +92,8 @@ type news struct {
 type command struct {
 	n      int // 0 as long as the agent waits for it
 	line   string
+	led    string // where its words led when it was judged; empty if nobody has to look again
+	set    string // the same of the setup, if that begins with it
 	ctx    context.Context
 	stop   context.CancelCauseFunc
 	ended  chan struct{}
@@ -123,6 +127,7 @@ type progress struct {
 var (
 	errHalted = errors.New("your turn has ended")
 	errEnded  = errors.New("(stopped, as you wanted)")
+	errAstray = errors.New("(it did not begin: since it was checked, a link was changed, and its words lead elsewhere now. Run it again if you still need it: then it is checked again)")
 )
 
 // Command runs a line of shell in the whole copy.
@@ -133,13 +138,22 @@ func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (
 		defer b.cmu.Unlock()
 		return "", b.stays()
 	}
-	c := &command{line: line}
+	c := &command{line: line, led: b.led}
+	if b.led != "" && b.saw.Line != line { // the setup was judged with it, and begins first
+		c.led, c.set = b.judged(line).Led(), b.judged(b.env.Setup).Led()
+		if b.saw.Led() != b.led {
+			b.astray = true
+			b.cmu.Unlock()
+			return "", errAstray
+		}
+	}
 	b.launch(ctx, c, light, limit)
 	b.cmu.Unlock()
 	ended, instead := b.await(true, nil, c)
 	if ended == nil {
 		return instead, nil
 	}
+	b.astray = errors.Is(c.err, errAstray)
 	text := c.text
 	if light && ctx.Err() == nil {
 		text = strings.TrimPrefix(text+b.remark(), "\n")
@@ -154,7 +168,7 @@ func (b *bench) launch(ctx context.Context, c *command, light bool, limit time.D
 	var before *command
 	if !light {
 		before, b.last = b.last, c
-		b.begin(ctx)
+		b.begin(ctx, c.set)
 	}
 	if b.hold && b.held == nil {
 		b.held = c
@@ -169,7 +183,7 @@ func (b *bench) launch(ctx context.Context, c *command, light bool, limit time.D
 			if done, c.err = b.w.look(c.ctx, b); c.err == nil {
 				c.text, c.err = b.inside(c.ctx, func() (string, error) {
 					time.AfterFunc(lookTime, done)
-					return b.shell(c.ctx, c.line, limit, &c.progress)
+					return b.shell(c.ctx, c.line, c.led, limit, &c.progress)
 				})
 				done()
 			}
@@ -208,7 +222,7 @@ func (b *bench) Resume(ctx context.Context, said func(text string) ([]provider.C
 			continue
 		}
 		stay = append(stay, o)
-		c := &command{n: o.N, line: o.Line}
+		c := &command{n: o.N, line: o.Line, led: o.Led, set: o.Set}
 		if o.Asked > 0 {
 			c.asked = time.UnixMilli(o.Asked)
 		}
@@ -260,7 +274,7 @@ func (b *bench) inTurn(c, before *command, s *setup, limit time.Duration) (strin
 	if err := b.move(c, nil); err != nil {
 		return "", fmt.Errorf("it did not begin: %w", err)
 	}
-	return b.inside(c.ctx, func() (string, error) { return b.shell(c.ctx, c.line, limit, &c.progress) })
+	return b.inside(c.ctx, func() (string, error) { return b.shell(c.ctx, c.line, c.led, limit, &c.progress) })
 }
 
 // inside does something in the copy while every file is there.
@@ -280,6 +294,12 @@ func (b *bench) inside(ctx context.Context, do func() (string, error)) (string, 
 		return "", err
 	}
 	return do()
+}
+
+// Fill leaves every file there until others need the room.
+func (b *bench) Fill(ctx context.Context) error {
+	_, err := b.inside(ctx, func() (string, error) { return "", nil })
+	return err
 }
 
 func (b *bench) fill(ctx context.Context) error {
@@ -364,7 +384,7 @@ func (b *bench) letGo(c *command, what string) string {
 		how = "has not begun: it waits for " + what + ". It begins by itself, and only then its time counts"
 	}
 	b.keep.Last++
-	b.keep.Open = append(b.keep.Open, open{N: b.keep.Last, Line: c.line, Begun: c.begun, Held: b.held == c})
+	b.keep.Open = append(b.keep.Open, open{N: b.keep.Last, Line: c.line, Begun: c.begun, Held: b.held == c, Led: c.led, Set: c.set})
 	if b.write() != nil { // then the agent stays with it, and this is tried again
 		b.keep.Last--
 		b.keep.Open = b.keep.Open[:len(b.keep.Open)-1]
@@ -566,13 +586,13 @@ func (b *bench) Setup() (permit.Command, bool) {
 	return b.judged(b.env.Setup), true
 }
 
-func (b *bench) Begin(ctx context.Context) {
+func (b *bench) Begin(ctx context.Context, led string) {
 	b.cmu.Lock()
 	defer b.cmu.Unlock()
 	if b.hold {
 		b.tried = false // it is looked at again afterwards
 	} else if !b.asked && !b.halted && ctx.Err() == nil {
-		b.begin(ctx)
+		b.begin(ctx, led)
 	}
 }
 
@@ -619,7 +639,7 @@ func (b *bench) mayChange() error {
 
 // begin lets the setup of the environment run, once in a new copy. If that fails, the agent
 // hears why, together with what its own command did: it may be able to help.
-func (b *bench) begin(ctx context.Context) { // cmu is held
+func (b *bench) begin(ctx context.Context, led string) { // cmu is held
 	if b.setup != nil || b.isSetUp() {
 		return
 	}
@@ -629,7 +649,7 @@ func (b *bench) begin(ctx context.Context) { // cmu is held
 	b.run.Add(1)
 	go func() {
 		defer b.run.Done()
-		s.err = b.setUp(ctx, s)
+		s.err = b.setUp(ctx, s, led)
 		b.cmu.Lock()
 		defer b.cmu.Unlock()
 		b.setup = nil
@@ -637,7 +657,7 @@ func (b *bench) begin(ctx context.Context) { // cmu is held
 	}()
 }
 
-func (b *bench) setUp(ctx context.Context, s *setup) error {
+func (b *bench) setUp(ctx context.Context, s *setup, led string) error {
 	done, err := b.w.turn(ctx, time.Now())
 	if err != nil {
 		return err
@@ -657,7 +677,13 @@ func (b *bench) setUp(ctx context.Context, s *setup) error {
 		if err != nil {
 			return "", err
 		}
-		text, failed := b.shell(ctx, b.env.Setup, setupTime, &s.progress)
+		text, failed := b.shell(ctx, b.env.Setup, led, setupTime, &s.progress)
+		if errors.Is(failed, errAstray) { // it begins with the next command, which is judged with it
+			b.cmu.Lock()
+			defer b.cmu.Unlock()
+			b.keep.Setup, b.keep.Runs = "", false
+			return "", errors.Join(failed, b.write())
+		}
 		if ctx.Err() != nil {
 			return "", context.Cause(ctx) // cut says so
 		}

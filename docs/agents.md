@@ -59,6 +59,8 @@ With Auto, `internal/permit` decides in this order:
    counts as if the real path stood in the command. A command that was found harmless is not asked about again in the same copy while its words, and
    the links that it may go through, lead to the same places outside. If there was too much to look at, it is asked about each time.
    The setting `checks`, a `{model, effort}`, names another model.
+   Right before the command begins, after the setup and when it is its turn, Swarm looks once more where its words and those links lead. If that is not
+   the same as when it was judged, it does not begin and is judged again. One that already went on by itself does not begin either: the agent hears so, and it is judged when it runs it again.
 3. **The person**, if it is risky: something outside the copy and the folder for files is deleted or changed, something leaves
    this computer, such as a push or an upload, keys are read, money is spent, or
    the computer itself is changed. The app shows all of the command and why, with Allow and Don't allow;
@@ -69,7 +71,9 @@ With Auto, `internal/permit` decides in this order:
 Whatever is chosen here, a command of an agent cannot [speak or decide as the person](#who-speaks).
 
 A command that is being checked when Swarm restarts has not begun, so it is checked again and then
-runs. The same goes for one that waits for the person, and for one that they allowed just before: the answer still holds. While a command waits, all other agents go on, and so does Swarm: it also waits after a restart. A
+runs. The same goes for one that waits for the person, and for one that they allowed just before: the answer still holds, as long as
+the words of the command lead where they did when it was judged. If they do not, it is judged again, and if it is still risky, the person is asked again, with the new reason: an answer counts
+only for the question that it was given to. While a command waits, all other agents go on, and so does Swarm: it also waits after a restart. A
 refused agent is told, and goes on without it or says what it needs. If the check
 does not work, the person decides. Choosing Bypass lets everything run that waits.
 Steps in the person's [Chrome](chrome.md) are judged with Bypass too.
@@ -221,7 +225,7 @@ Its report says what is not proven, and nobody calls that tested. That a proof i
 
 - Auto is a judgement and not a wall. A model can be wrong, and a script that an agent
   wrote is judged by the command that starts it. `bench/permit` says how often it is wrong on a
-  list of commands.
+  list of commands. A link that the command itself makes or changes, or that a script goes through by itself, is not seen.
 - Two agents that start a server on the same port get in each other's way.
 - An agent can commit by itself. Its commits and the rest of its work go to its branch
   together.

@@ -246,6 +246,11 @@ func (c *chat) Step(ctx context.Context, news []provider.Message, out provider.O
 	if p.Judge != "" {
 		if _, line, _ := strings.Cut(c.to, "The command:\n"); strings.Contains(line, p.Judge) {
 			out.Text("high: it has the word " + p.Judge)
+			if about, _, _ := strings.Cut(c.to, "The command:\n"); strings.Contains(about, " leads to ") { // what Swarm says of links
+				_, about, _ = strings.Cut(about, "\n- ")
+				about, _, _ = strings.Cut(about, "\n")
+				out.Text(", and " + about)
+			}
 		} else {
 			out.Text("low")
 		}

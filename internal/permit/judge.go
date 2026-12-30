@@ -50,10 +50,21 @@ type Asked struct {
 	Model   string // that was asked; empty if none was
 	Started time.Time
 	Reply   provider.Reply
+	Led     string // where the words of the command led then: see Command.Led. Empty for a Call
 }
 
 // Look judges a command. An error means that the model could not be asked.
-func (j *Judge) Look(ctx context.Context, c Command) (Risk, Asked, error) {
+func (j *Judge) Look(ctx context.Context, c Command) (r Risk, a Asked, err error) {
+	if c.Call != nil {
+		return j.look(ctx, c, "", "", false)
+	}
+	about, all, sure := c.leads()
+	r, a, err = j.look(ctx, c, about, all, sure)
+	a.Led = mark(all, sure)
+	return r, a, err
+}
+
+func (j *Judge) look(ctx context.Context, c Command, about, all string, sure bool) (Risk, Asked, error) {
 	size := len(c.Line)
 	if c.Call != nil {
 		size = max(size, len(c.Call.Input))
@@ -67,7 +78,6 @@ func (j *Judge) Look(ctx context.Context, c Command) (Risk, Asked, error) {
 	if c.Call != nil {
 		return j.judge(ctx, c.Call.question(c.Title))
 	}
-	about, all, sure := c.leads()
 	key := c.Copy + "\x00" + c.Line + "\x00" + all
 	j.mu.Lock()
 	known := sure && j.known[key]

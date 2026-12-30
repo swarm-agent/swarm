@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,6 +24,8 @@ const hangUpAfter = 5 * time.Minute // an agent that waits longer gives up its c
 type asking struct {
 	wire.Ask
 	Answer string `json:"answer,omitempty"` // one of these; empty while it waits
+	Of     string `json:"of,omitempty"`     // the call it is for: each question about it has an ID of its own
+	Led    string `json:"led,omitempty"`    // where its words led when it was judged: see permit.Command
 	// The person allowed it, and it has not begun. An older Swarm let it begin without a note, so
 	// without this it may have.
 	Unbegun bool `json:"unbegun,omitempty"`
@@ -30,6 +33,12 @@ type asking struct {
 
 // unbegun says whether it is known that the command has not begun.
 func (a *asking) unbegun() bool { return a != nil && (a.Answer != allowed || a.Unbegun) }
+
+// about says whether this is the question about a call, and still holds for the command that it is now. One without a mark is from
+// an older Swarm: only a no holds then.
+func (a *asking) about(call string, cmd permit.Command) bool {
+	return a != nil && cmp.Or(a.Of, a.Call) == call && a.Answer != checked && a.Command == cmd.Line && (a.Led != "" || cmd.Call != nil || a.Answer == refused)
+}
 
 // copied is for the memory: what changes later is not in it.
 func (a *asking) copied() *asking {
@@ -110,43 +119,50 @@ func (c *Core) bypass(ctx context.Context) (bool, error) {
 	return i >= 0 && bypasses(list[i].Value), nil
 }
 
-// permitted says whether a call can run. If it cannot, no says why, for the agent. idle is
-// called when the answer takes long. When ctx ends it says no with no reason.
-func (c *Core) permitted(ctx context.Context, id string, call provider.Call, bench Bench, idle func()) (yes bool, no string, owes bill, err error) {
+// permitted says whether a call can run. If it cannot, no says why, for the agent. If it was judged and can, led is where its words
+// have to lead when it begins. idle is called when the answer takes long. When ctx ends it says no with no reason.
+func (c *Core) permitted(ctx context.Context, id string, call provider.Call, bench Bench, idle func()) (yes bool, led, no string, owes bill, err error) {
 	cmd, ok := bench.Judged(ctx, call)
 	if ctx.Err() != nil {
-		return false, "", nil, nil
+		return false, "", "", nil, nil
 	}
 	s, err := c.session(ctx, id)
 	if err != nil {
-		return false, "", nil, err
+		return false, "", "", nil, err
 	}
 	if !ok {
 		if s.asking != nil { // it had not begun when Swarm ended
 			_, err = c.begins(id, checked)
 		}
-		return err == nil, "", nil, err
+		return err == nil, "", "", nil, err
 	}
-	if s.asking == nil || s.asking.Call != call.ID || s.asking.Answer == checked || s.asking.Command != cmd.Line { // else it waited already when Swarm ended, and the person sees just this one
+	holds := s.asking.about(call.ID, cmd)
+	if holds {
+		led = s.asking.Led
+	}
+	if !holds { // else it waited already when Swarm ended, and the person sees just this one
 		if free, err := c.bypass(ctx); err != nil || free || permit.Harmless(cmd) {
 			if err == nil && s.asking != nil { // it had not begun when Swarm ended
 				_, err = c.begins(id, s.asking.Answer)
 			}
-			return err == nil && ctx.Err() == nil, "", nil, err
+			return err == nil && ctx.Err() == nil, "", "", nil, err
 		}
 		// If Swarm ends now, it is known that the command did not begin.
 		if err := c.insist(nil, id, func(t *Tx) error {
 			_, err := t.change(id, func(s *sessionRow) error {
-				s.asking = &asking{Ask: wire.Ask{Call: call.ID}, Answer: checked}
+				s.asking = &asking{Of: call.ID, Answer: checked}
 				return nil
 			})
 			return err
 		}); err != nil {
-			return false, "", nil, err
+			return false, "", "", nil, err
 		}
-		risk, owes, err := c.look(ctx, &s, cmd, idle)
+		if cmd.Call == nil {
+			bench.Fill(ctx) // if that fails, so does the command
+		}
+		risk, saw, owes, err := c.look(ctx, &s, cmd, idle)
 		if err != nil || ctx.Err() != nil {
-			return false, "", owes, err
+			return false, "", "", owes, err
 		}
 		if !risk.High {
 			err = c.insist(nil, id, func(t *Tx) error {
@@ -156,17 +172,18 @@ func (c *Core) permitted(ctx context.Context, id string, call provider.Call, ben
 				_, err := t.change(id, func(s *sessionRow) error { s.asking = nil; return nil })
 				return err
 			})
-			return err == nil, "", nil, err
+			return err == nil, saw, "", nil, err
 		}
 		if why := bench.Hold(); why != "" {
-			return false, why, owes, nil
+			return false, "", why, owes, nil
 		}
-		if waits, err := c.ask(id, wire.Ask{Call: call.ID, Command: cmd.Line, Why: risk.Why}, owes); err != nil || !waits {
+		if waits, err := c.ask(id, asking{Ask: wire.Ask{Call: newID("k"), Command: cmd.Line, Why: risk.Why}, Of: call.ID, Led: saw}, owes); err != nil || !waits {
 			bench.Unhold()
-			return err == nil, "", nil, err
+			return err == nil, "", "", nil, err
 		}
+		led = saw
 	} else if why := bench.Hold(); why != "" { // nothing runs yet after a start
-		return false, why, nil, nil
+		return false, "", why, nil, nil
 	}
 	answer, err := c.answered(ctx, id, idle)
 	for begins := false; err == nil && answer == allowed && !begins; {
@@ -187,7 +204,7 @@ func (c *Core) permitted(ctx context.Context, id string, call provider.Call, ben
 	if answer == refused {
 		no = notAllowed
 	}
-	return answer == allowed, no, nil, err
+	return answer == allowed, led, no, nil, err
 }
 
 // begins notes that a command is about to begin, before it does: if Swarm ends after that, nobody
@@ -215,9 +232,11 @@ func (c *Core) prepare(ctx context.Context, id string, bench Bench) {
 		return
 	}
 	go func() {
+		led := ""
 		if free, err := c.bypass(ctx); err != nil {
 			return
 		} else if !free && !permit.Harmless(cmd) {
+			bench.Fill(ctx)
 			risk, asked, failed := c.judge.Look(ctx, cmd)
 			if asked.Reply.Usage != (provider.Usage{}) {
 				if err := c.insist(nil, id, func(t *Tx) error { return t.countBeside(id, c.place, "check", asked) }); err != nil {
@@ -227,49 +246,51 @@ func (c *Core) prepare(ctx context.Context, id string, bench Bench) {
 			if failed != nil || risk.High {
 				return
 			}
+			led = asked.Led
 		}
-		bench.Begin(ctx)
+		bench.Begin(ctx, led)
 	}()
 }
 
 // look judges a command. If the model has no room now, it waits like the agent itself.
-func (c *Core) look(ctx context.Context, s *sessionRow, cmd permit.Command, idle func()) (risk permit.Risk, owes bill, err error) {
+// led is where its words led then, or empty if nobody looked.
+func (c *Core) look(ctx context.Context, s *sessionRow, cmd permit.Command, idle func()) (risk permit.Risk, led string, owes bill, err error) {
 	judge := c.judge
 	if cmd.Call != nil {
 		judge = c.calls
 	}
 	for rests := 0; ; rests++ {
 		if free, err := c.bypass(ctx); err != nil || free {
-			return permit.Risk{}, owes, err
+			return permit.Risk{}, "", owes, err
 		}
 		risk, asked, failed := judge.Look(ctx, cmd)
 		if asked.Reply.Usage != (provider.Usage{}) {
 			owes = append(owes, func(t *Tx) error { return t.countBeside(s.ID, c.place, "check", asked) })
 		}
 		if failed == nil || ctx.Err() != nil {
-			return risk, owes, nil
+			return risk, asked.Led, owes, nil
 		}
 		var e *provider.Error
 		if until, tries := patience(failed, rests); !until.IsZero() && errors.As(failed, &e) && (e.Kind == provider.Limit || rests < 2) {
 			idle()
 			if err := c.restUntil(nil, s, until, tries, failed); err != nil {
-				return risk, owes, err
+				return risk, asked.Led, owes, err
 			}
 			if err := c.rest(ctx, s); err != nil && ctx.Err() == nil {
-				return risk, owes, err
+				return risk, asked.Led, owes, err
 			}
 			if ctx.Err() != nil {
-				return risk, owes, nil
+				return risk, asked.Led, owes, nil
 			}
 			continue
 		}
-		return permit.Risk{High: true, Why: "it could not be checked (" + failed.Error() + ")"}, owes, nil
+		return permit.Risk{High: true, Why: "it could not be checked (" + failed.Error() + ")"}, asked.Led, owes, nil
 	}
 }
 
 // ask saves that a command waits, and tells the person. It does not wait if nothing is
 // checked any more.
-func (c *Core) ask(id string, a wire.Ask, owes bill) (waits bool, err error) {
+func (c *Core) ask(id string, a asking, owes bill) (waits bool, err error) {
 	err = c.insist(nil, id, func(t *Tx) error {
 		if err := owes.save(t); err != nil {
 			return err
@@ -283,7 +304,7 @@ func (c *Core) ask(id string, a wire.Ask, owes bill) (waits bool, err error) {
 		waits, a.At = !free, t.now
 		s, err := t.change(id, func(s *sessionRow) error {
 			if s.asking = nil; waits {
-				s.asking = &asking{Ask: a}
+				s.asking = &a
 			}
 			return nil
 		})

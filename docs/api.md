@@ -38,7 +38,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/browser`, `POST /v1/browser/work`, `POST /v1/browser/said` | the person's Chromes that are connected, and how one connects; see [The person's Chrome](#the-persons-chrome) |
 | `POST /v1/sessions/{id}/give_back` | gives a thread that the person took over back to the companion, and returns the session; see "Whose a thread is" in [The companion](#the-companion). Refused for commands of agents |
 | `POST /v1/stop` `{chat}` | stops a chat with all of its tasks, or without `chat` everything that works, and says how many it `stopped`. Without `chat` the automations are paused too, if there are any, until the setting `automations` is `{"paused": false}`. Finished work that only waits to go in still does |
-| `POST /v1/sessions/{id}/answer` `{call, allow}` | the person's answer to the risky command, or the [tool of an MCP server](agents.md#tools-of-mcp-servers), that the session waits with; `call` is from its `asks`. Refused for commands of agents, and so is a change of the setting `permissions` |
+| `POST /v1/sessions/{id}/answer` `{call, allow}` | the person's answer to the risky command, or the [tool of an MCP server](agents.md#tools-of-mcp-servers), that the session waits with; `call` is from its `asks`, and each question has its own. Refused for commands of agents, and so is a change of the setting `permissions` |
 | `GET /v1/folders` | the Git repositories in the person's home folder, used last first: `path`, `name` (`~/…`) and when it was `used`. It only looks, and takes about a second |
 | `GET /v1/projects`, `POST /v1/projects` `{name, nicknames, about, folders, notes}` | the project cards; `folders` are Git repositories on this computer |
 | `GET`, `PATCH`, `DELETE /v1/projects/{ref}` | one card, by its ID, name or nickname. `PATCH` changes only what it has: `name`, `about`, and `add_` or `remove_` with `nicknames`, `folders` or `notes`. Removing a card touches no file |
@@ -350,7 +350,7 @@ Each `data` line is one update. Apply `text` first, then `events`.
   - `session`: the session as it is now. Live text of steps up to `steps` is over.
     `branch` is there once the agent has saved work. When its status is no longer
     `running`, all of its work is saved, unless `error` says otherwise. For a task see below.
-    With `asks`, a running agent waits until the person answers: `call`, `command`, `why` it
+    With `asks`, a running agent waits until the person answers: `call`, the ID of this question, `command`, `why` it
     is risky and `at`, since when. `command` is as it runs, or for a call of a tool as it is sent: show all of it, and write out what nobody could see in it.
     With `rests`, a running agent waits until that time, because the plan is used up or the
     service is too busy; `error` says which. Then it goes on by itself. With `tries` too, nobody said

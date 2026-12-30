@@ -125,7 +125,7 @@ func (b *bench) Judged(ctx context.Context, call provider.Call) (permit.Command,
 	return cmd, ok
 }
 
-func (b *bench) Run(ctx context.Context, call provider.Call) provider.Result {
+func (b *bench) Run(ctx context.Context, call provider.Call, _ string) provider.Result {
 	b.afield = false
 	if err := b.astray(ctx, call); err != nil {
 		return provider.Result{ID: call.ID, Name: call.Name, Text: err.Error(), Failed: true, Afar: true}
@@ -212,7 +212,9 @@ func (b *bench) Save(context.Context) (bool, error) { return false, nil }
 func (b *bench) Unfinished() bool                   { return false }
 func (b *bench) Repeats(provider.Call) bool         { return false }
 func (b *bench) Setup() (permit.Command, bool)      { return permit.Command{}, false }
-func (b *bench) Begin(context.Context)              {}
+func (b *bench) Begin(context.Context, string)      {}
+func (b *bench) Fill(context.Context) error         { return nil }
+func (b *bench) Astray() bool                       { return false }
 func (b *bench) Hold() string                       { return "" }
 func (b *bench) Unhold()                            {}
 func (b *bench) Open() string                       { return "" }

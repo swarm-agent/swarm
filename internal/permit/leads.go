@@ -1,6 +1,7 @@
 package permit
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -42,6 +43,17 @@ type sight struct {
 func (c Command) Leads() (about string, sure bool) {
 	about, _, sure = c.leads()
 	return about, sure
+}
+
+// Led is a mark of where the words of a line lead now. If it is the same later, all that Leads finds is too, also if that is not
+// sure. It is never empty.
+func (c Command) Led() string {
+	_, all, sure := c.leads()
+	return mark(all, sure)
+}
+
+func mark(all string, sure bool) string {
+	return fmt.Sprintf("%x %t", sha256.Sum256([]byte(all)), sure)
 }
 
 // leads also gives all that it found: the model is told only the first part of a long list.
@@ -86,7 +98,7 @@ func (s *sight) line(text string, deep int) {
 		s.partly = true
 		return
 	}
-	pieces := rough(text)
+	pieces := rough(text, 0)
 	for _, p := range pieces {
 		if name := p.words[0].text; name == "for" && len(p.words) > 2 {
 			list := p.words[2:]

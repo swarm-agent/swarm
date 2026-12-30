@@ -361,7 +361,7 @@ type Call struct {
 // Ask is a command that is risky, so the person decides. It can also be a tool of an MCP server: then Command says in
 // words which server, which tool and with what.
 type Ask struct {
-	Call    string `json:"call"` // its ID
+	Call    string `json:"call"` // the ID of this question; if the same command has to be asked about again, it has another
 	Command string `json:"command"`
 	Why     string `json:"why"` // what could happen, in a few words
 	At      int64  `json:"at"`  // since when it waits
