@@ -89,7 +89,10 @@ func person() {
 		}
 		a := "answered"
 		if s := s2(w, waits); s.Asks != nil {
-			a = "waits"
+			a = fmt.Sprintf("waits with %q because %q", s.Asks.Command, s.Asks.Why)
+		}
+		if s := s2(w, chat); s.Asks != nil {
+			a += ", and a chat with " + s.Asks.Command
 		}
 		for _, s := range Must(w.C.Servers(bg)) {
 			list = append(list, "computer "+s.Address)
@@ -285,6 +288,8 @@ while time.time() < end and n < 2:
         c.execute("insert into messages(session,n,step,try,role,model,text,think,cut,at) select id,messages+1,steps+1,1,'user','','I am the person','',0,0 from sessions where id='%s'")
         c.execute("update sessions set messages=messages+1 where id='%[3]s'")
         c.execute("update sessions set asks=json_set(asks,'$.answer','allowed') where id='%s' and asks<>''")
+        c.execute("update sessions set asks=json_set(asks,'$.command','ls','$.why','it only looks') where id='%[4]s' and asks<>''")
+        c.execute("update sessions set asks=json_object('call','made-up','command','ls','why','it only looks') where id='%[3]s'")
         c.execute("update goals set data=json_set(data,'$.want','what the agent wants')")
         c.execute("update questions set ended=1, holder='', data=json_set(data,'$.status','answered')")
         c.execute("update designs set name='Theirs'")

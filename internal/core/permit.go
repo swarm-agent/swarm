@@ -31,6 +31,21 @@ type asking struct {
 // unbegun says whether it is known that the command has not begun.
 func (a *asking) unbegun() bool { return a != nil && (a.Answer != allowed || a.Unbegun) }
 
+// copied is for the memory: what changes later is not in it.
+func (a *asking) copied() *asking {
+	if a == nil {
+		return nil
+	}
+	b := *a
+	return &b
+}
+
+// askRow is what a session has as its command now, or nil.
+type askRow struct {
+	id     string
+	asking *asking
+}
+
 const (
 	allowed = "allowed"
 	refused = "refused"
@@ -112,10 +127,10 @@ func (c *Core) permitted(ctx context.Context, id string, call provider.Call, ben
 		}
 		return err == nil, "", nil, err
 	}
-	if s.asking == nil || s.asking.Call != call.ID || s.asking.Answer == checked { // else it waited already when Swarm ended
+	if s.asking == nil || s.asking.Call != call.ID || s.asking.Answer == checked || s.asking.Command != cmd.Line { // else it waited already when Swarm ended, and the person sees just this one
 		if free, err := c.bypass(ctx); err != nil || free || permit.Harmless(cmd) {
-			if err == nil && s.asking != nil { // it was being checked when Swarm ended
-				_, err = c.begins(id, checked)
+			if err == nil && s.asking != nil { // it had not begun when Swarm ended
+				_, err = c.begins(id, s.asking.Answer)
 			}
 			return err == nil && ctx.Err() == nil, "", nil, err
 		}
@@ -334,6 +349,9 @@ func (c *Core) nudge(ids ...string) {
 // Decide is the person's answer to the command that a session waits with.
 func (c *Core) Decide(ctx context.Context, id, call string, allow bool) (s wire.Session, err error) {
 	err = c.write(ctx, nil, func(t *Tx) error {
+		if t.undone { // the person can have seen something else until now
+			return refuse("another program changed Swarm's database, and that was undone just now: look at the command again, then answer")
+		}
 		s, err = t.change(id, func(s *sessionRow) error {
 			if s.asking == nil || s.asking.Answer != "" || s.asking.Call != call {
 				return refuse("this command does not wait for an answer any more")
@@ -352,21 +370,88 @@ func (c *Core) Decide(ctx context.Context, id, call string, allow bool) (s wire.
 	return s, nil
 }
 
-// allowAll answers everything that waits: nothing is checked any more.
-func (t *Tx) allowAll() (ids []string, err error) {
+// readAsks notes the commands of all sessions, so that undo can put them back: see own.go.
+func (c *Core) readAsks() error {
+	rows, err := c.r.QueryContext(context.Background(), "select id,asks from sessions where asks<>''")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	c.asks = map[string]asking{}
+	for rows.Next() {
+		var id, text string
+		var a asking
+		if err := rows.Scan(&id, &text); err != nil {
+			return err
+		}
+		if json.Unmarshal([]byte(text), &a) == nil {
+			c.asks[id] = a
+		}
+	}
+	return rows.Err()
+}
+
+// returnAsks gives every session the command that it had, without the person's answer, takes away those that Swarm did
+// not write, and tells clients of both.
+func (c *Core) returnAsks(t *Tx) error {
+	ids, err := t.asking()
+	if err != nil {
+		return err
+	}
+	for id, a := range c.asks {
+		if a.Answer != checked {
+			a.Answer, a.Unbegun = "", false
+			c.asks[id] = a
+		}
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	if t.now == 0 {
+		t.now = time.Now().UnixMilli()
+	}
+	for _, id := range ids {
+		text := ""
+		if a, ok := c.asks[id]; ok {
+			text = asJSON(a)
+		}
+		if _, err := t.exec("update sessions set asks=? where id=?", text, id); err != nil {
+			return err
+		}
+		s, err := scanSession(t.row(sessionCols+" where id=?", id))
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := t.event(wire.Event{Session: &s.Session}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// asking gives the sessions that have a command.
+func (t *Tx) asking() (ids []string, err error) {
 	rows, err := t.conn.QueryContext(context.Background(), "select id from sessions where asks<>''")
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			rows.Close()
 			return nil, err
 		}
 		ids = append(ids, id)
 	}
-	if err := rows.Err(); err != nil {
+	return ids, rows.Err()
+}
+
+// allowAll answers everything that waits: nothing is checked any more.
+func (t *Tx) allowAll() (ids []string, err error) {
+	if ids, err = t.asking(); err != nil {
 		return nil, err
 	}
 	for _, id := range ids {

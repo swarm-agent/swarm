@@ -173,7 +173,8 @@ command `swarm`, and for what a command leaves running. There is no key or passw
 - **What the person runs for an agent** with [`swarm run`](api.md#commands-for-the-person) gets the same mark before it begins, as an AI wrote it. The mark stays on all that it starts, such as a `tmux`.
 - **Other computers.** A command cannot even look at them through this Swarm: all of `/v1/computers` is refused. Nor can it pass for the companion of another computer: all below `/v1/afar` is refused too. See [companion.md](companion.md).
 - **The database.** While Swarm runs, another program that wants to write hears `database is locked`. One that tries until it gets in between two
-  changes is noticed at once: its messages, answers, settings, goals, questions, the character and name of the companion, what it learned and for whom it works are undone, and the person gets a notification. See `internal/core/own.go`.
+  changes is noticed at once: its messages, answers, settings, goals, questions, changes to a command that waits for the person, the character and name of the companion, what it learned and for whom it works are undone, and the person gets a notification. The app shows the command that
+  waits as Swarm has it, and it waits for an answer again. See `internal/core/own.go`.
 
 A Swarm that an agent starts in a folder of its own, such as for a test, takes that agent's commands for its person.
 

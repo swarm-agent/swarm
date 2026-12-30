@@ -30,11 +30,13 @@ type Tx struct {
 	set       []wire.Setting // that count once this is saved
 	goals     []goalRow      // the same
 	questions []questionRow  // the same
+	asks      []askRow       // the same
 	designs   []wire.Design  // the same: all of them, or nil if they did not change
 	bonds     *bonds         // the same, see joined.go
 	learned   string         // the same: all that learn.go keeps, or empty if it did not change
 	last      int64          // the newest message
 	chrome    []forChrome    // what Chromes hear once this is saved; see browser.go
+	undone    bool           // right before this, what another program wrote was undone; see own.go
 	now       int64
 }
 
@@ -153,6 +155,9 @@ const stepsWait = 8 * time.Millisecond
 // too much for each of hundreds that begin.
 const countWait = 50 * time.Millisecond
 
+// holdAgain is how long the writer waits before it tries again to hold the database.
+const holdAgain = 100 * time.Millisecond
+
 // writer is the only code that changes the database. It saves everything that
 // is waiting in one go, with one disk sync.
 func (c *Core) writer() {
@@ -167,7 +172,14 @@ func (c *Core) writer() {
 	var count <-chan time.Time // when to count who works
 	for {
 		var batch []*op
+		var again <-chan time.Time
+		if !held { // another program can write now, and what it wrote is not to stay until the next change
+			again = time.After(holdAgain)
+		}
 		select {
+		case <-again:
+			held = c.hold(st)
+			continue
 		case o := <-c.ops:
 			batch = append(batch, o)
 		case <-count:
@@ -225,7 +237,7 @@ func (c *Core) writer() {
 		if err == nil {
 			c.counts = counts
 			c.last = tx.last
-			c.keep(tx.set, tx.goals, tx.questions, tx.designs, tx.bonds, tx.learned)
+			c.keep(tx.set, tx.goals, tx.questions, tx.asks, tx.designs, tx.bonds, tx.learned)
 		}
 		held = c.hold(st)
 		if err == nil {
@@ -292,9 +304,9 @@ func (t *Tx) commit(batch []*op, was wire.Counts) (counts wire.Counts, err error
 		if _, err = t.exec("savepoint one"); err != nil {
 			return
 		}
-		mark, wakes, tellings, set, goals, questions, designs, bonds, learned, chrome := len(t.evs), len(t.wake), len(t.tellings), len(t.set), len(t.goals), len(t.questions), t.designs, t.bonds, t.learned, len(t.chrome)
+		mark, wakes, tellings, set, goals, questions, asks, designs, bonds, learned, chrome := len(t.evs), len(t.wake), len(t.tellings), len(t.set), len(t.goals), len(t.questions), len(t.asks), t.designs, t.bonds, t.learned, len(t.chrome)
 		if o.err = o.do(t); o.err != nil {
-			t.evs, t.wake, t.tellings, t.set, t.goals, t.questions, t.designs, t.bonds, t.learned, t.chrome = t.evs[:mark], t.wake[:wakes], t.tellings[:tellings], t.set[:set], t.goals[:goals], t.questions[:questions], designs, bonds, learned, t.chrome[:chrome]
+			t.evs, t.wake, t.tellings, t.set, t.goals, t.questions, t.asks, t.designs, t.bonds, t.learned, t.chrome = t.evs[:mark], t.wake[:wakes], t.tellings[:tellings], t.set[:set], t.goals[:goals], t.questions[:questions], t.asks[:asks], designs, bonds, learned, t.chrome[:chrome]
 			if _, err = t.exec("rollback to one"); err != nil {
 				return
 			}

@@ -71,6 +71,7 @@ type Core struct {
 	kept      map[string]goalRow // the goals, which only the writer uses; see own.go
 
 	open map[string]questionRow // the open questions, the same
+	asks map[string]asking      // the commands that wait, are being checked or were just answered, by their session, the same
 
 	opened    time.Time
 	terminals map[string]int // how many terminals say that they run a command, by its question; under mu, see handed.go
@@ -151,7 +152,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 		r.Close()
 		return nil, err
 	}
-	if err = errors.Join(c.readSettings(), c.readGoals(), c.readQuestions(), c.readDesigns(), c.readBonds(), c.readLearned()); err != nil {
+	if err = errors.Join(c.readSettings(), c.readGoals(), c.readQuestions(), c.readAsks(), c.readDesigns(), c.readBonds(), c.readLearned()); err != nil {
 		wdb.Close()
 		r.Close()
 		return nil, err
@@ -261,7 +262,7 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 	}
 	was, waits, merged, held, model := s.Status, s.Waits, s.Merged, s.holds(), s.Model
 	chat, asked, browses := s.Chat, s.asking.waits() != nil, s.browse.waits()
-	stopped := false
+	stopped, had := false, s.asking != nil
 	s.spend(t.now)
 	if err := f(&s); err != nil {
 		return wire.Session{}, err
@@ -322,6 +323,9 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 			return wire.Session{}, err
 		}
 		asks = string(b)
+	}
+	if had || s.asking != nil {
+		t.asks = append(t.asks, askRow{id, s.asking.copied()})
 	}
 	if len(s.settles) > 0 {
 		b, err := json.Marshal(s.settles)

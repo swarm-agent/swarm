@@ -32,6 +32,11 @@ func (c *Core) begin(t *Tx) error {
 			if err = c.undo(t); err == nil {
 				_, err = t.exec("commit")
 			}
+			if err == nil {
+				t.undone = true
+				c.hub.publish(t.evs, nil)
+			}
+			t.evs = nil
 		} else if err == nil {
 			err = t.row(newest).Scan(&c.last)
 		}
@@ -54,15 +59,14 @@ func (c *Core) hold(st map[string]*sql.Stmt) bool {
 }
 
 // undo puts the settings, the goals, the open questions, the designs, what was learned and the joinings back, removes messages that Swarm did not write, and lets every command
-// that waited or was just answered wait for the person.
+// that waited or was just answered wait for the person, as Swarm showed it.
 func (c *Core) undo(t *Tx) error {
-	log.Print("another program wrote to the database of Swarm: messages, answers, settings, goals, questions, designs and joinings from it are undone")
+	log.Print("another program wrote to the database of Swarm: messages, commands that wait, answers, settings, goals, questions, designs and joinings from it are undone")
 	if _, err := t.exec("delete from messages where id>?", c.last); err != nil {
 		return err
 	}
 	for _, q := range []string{
 		"update sessions set messages=(select count(*) from messages where session=sessions.id) where messages<>(select count(*) from messages where session=sessions.id)",
-		"update sessions set asks=json_remove(asks,'$.answer') where asks<>'' and asks->>'answer' in ('allowed','refused')",
 		"delete from settings",
 	} {
 		if _, err := t.exec(q); err != nil {
@@ -86,6 +90,9 @@ func (c *Core) undo(t *Tx) error {
 	if _, err := t.exec("update sessions set title=? where kind='companion'", name); err != nil {
 		return err
 	}
+	if err := c.returnAsks(t); err != nil {
+		return err
+	}
 	if err := c.returnGoals(t); err != nil {
 		return err
 	}
@@ -101,7 +108,7 @@ func (c *Core) undo(t *Tx) error {
 	if _, err := t.exec("insert or replace into learned values(1,?)", learned); err != nil {
 		return err
 	}
-	go c.tell("Something changed Swarm's database", "It was not Swarm, and could be a command of an agent. Messages, answers, settings, goals, questions, the companion's character, what it learned and whom it works for are undone.")
+	go c.tell("Something changed Swarm's database", "It was not Swarm, and could be a command of an agent. Messages, commands that wait for you, answers, settings, goals, questions, the companion's character, what it learned and whom it works for are undone.")
 	return nil
 }
 
@@ -122,14 +129,19 @@ func (c *Core) readSettings() error {
 	return rows.Err()
 }
 
-// keep notes settings, goals, open questions, designs, joinings and what was learned, once that is saved.
-func (c *Core) keep(set []wire.Setting, goals []goalRow, questions []questionRow, designs []wire.Design, b *bonds, learned string) {
+// keep notes settings, goals, open questions, commands that wait, designs, joinings and what was learned, once that is saved.
+func (c *Core) keep(set []wire.Setting, goals []goalRow, questions []questionRow, asks []askRow, designs []wire.Design, b *bonds, learned string) {
 	for _, g := range goals {
 		c.kept[g.ID] = g
 	}
 	for _, q := range questions {
 		if delete(c.open, q.ID); q.Ended == 0 {
 			c.open[q.ID] = q
+		}
+	}
+	for _, a := range asks {
+		if delete(c.asks, a.id); a.asking != nil {
+			c.asks[a.id] = *a.asking
 		}
 	}
 	c.mu.Lock()
