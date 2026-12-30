@@ -211,6 +211,11 @@ var linked = []struct {
 	{"ruff check --fix", false},
 	{"ruff format code", false},
 	{"mypy code", false},
+	{"tsc", false},
+	{"tsc -p sub", false},
+	{"tsc --outDir sub", false},
+	{"cd sub && tsc --noEmit", false},
+	{"go build -o sub/up ./sub", false},
 	{"npm run format", false},
 	{"npm run lint -- --fix", false},
 	{"make fmt", false},
@@ -252,7 +257,32 @@ var linked = []struct {
 // tidied are lines for a project whose links all stay inside, but for the one to Python in its environment.
 var tidied = []string{
 	"gofmt -l .", "gofmt -w sub", "gofmt -d sub/y.go", "go fmt ./...", "go vet ./...", "cd sub && go vet ./...", "go list ./...", "go doc -src ./sub A", "cargo fmt", "cargo fmt --check", "cargo clippy --fix",
-	"prettier --check .", "prettier --write 'sub/**/*.ts'", "eslint .", "eslint --fix sub", "ruff check .", "ruff check --fix", "ruff format", "mypy sub", "npm run lint", "npm run format", "make fmt",
+	"prettier --check .", "prettier --write 'sub/**/*.ts'", "eslint .", "eslint --fix sub", "ruff check .", "ruff check --fix", "ruff format", "mypy sub", "tsc", "tsc --noEmit", "tsc -p .", "tsc --outDir dist", "go build", "go build ./...", "go build ./sub", "go build -o bin/ ./sub", "go test -c ./sub", "npm run lint", "npm run format", "make fmt",
+}
+
+// built are lines for a project where the names of what it builds are links that lead out: app is the module, shop and
+// tool are folders in it, one is a file.
+var built = []struct {
+	line string
+	runs bool
+}{
+	{"go build", false},
+	{"go build .", false},
+	{"go build ./...", false}, // it writes if there is only one program
+	{"go build ./cmd/shop", false},
+	{"go build one.go", false},
+	{"cd cmd && go build ./shop", false},
+	{"go build -o . ./cmd/shop", false},
+	{"go build -o bin ./cmd/...", false},
+	{"go build -o=bin/ ./cmd/tool", false},
+	{"go build -o app .", false},
+	{"go test -c ./lib", false},
+	{"go test -cpuprofile cpu.out ./lib", false},
+
+	{"go test ./...", true},
+	{"go test ./lib -run TestA", true},
+	{"go version", true},
+	{"go build ./cmd/python3", false}, // also this name
 }
 
 func inLinks() {
@@ -260,11 +290,11 @@ func inLinks() {
 	defer os.RemoveAll(top)
 	at := func(p string) string { return filepath.Join(top, p) }
 	for _, p := range []string{"home/.ssh/id_x", "home/Documents/a", "tmp/x", "files/x", "copy/x", "copy/x.txt", "copy/key2", "copy/.git/config", "copy/sub/x", "copy/sub/deep/x", "copy/dash/-L",
-		"copy/ok/ok.txt", "copy/from/x", "copy/from/ok/key3", "copy/from/key2", "copy/plain/y.go", "copy/at/@x", "tidy/sub/y.go", "tidy/.venv/pyvenv.cfg", "home/python", "home/x.go"} {
+		"copy/ok/ok.txt", "copy/from/x", "copy/from/ok/key3", "copy/from/key2", "copy/plain/y.go", "copy/at/@x", "tidy/sub/y.go", "tidy/go.mod", "made/go.mod", "made/one.go", "made/cmd/shop/main.go", "made/cmd/tool/main.go", "made/lib/a_test.go", "made/bin/x", "made/cmd/python3/main.go", "tidy/.venv/pyvenv.cfg", "home/python", "home/x.go"} {
 		kit.Must(0, os.MkdirAll(filepath.Dir(at(p)), 0o700))
 		kit.Must(0, os.WriteFile(at(p), []byte("made up\n"), 0o600))
 	}
-	for p, to := range map[string]string{"copy/h": at("home"), "copy/twice": "h", "copy/loop": "loop", "copy/gone": "../home/new", "copy/git": ".git", "copy/in": "sub", "copy/code/x.go": at("home/x.go"), "tidy/y.go": "sub/y.go", "tidy/.venv/python3": at("home/python"), "copy/key": at("home/.ssh/id_x"),
+	for p, to := range map[string]string{"copy/h": at("home"), "copy/twice": "h", "copy/loop": "loop", "copy/gone": "../home/new", "copy/git": ".git", "copy/in": "sub", "copy/code/x.go": at("home/x.go"), "tidy/y.go": "sub/y.go", "tidy/sub.test": "sub/old", "made/app": at("home/app"), "made/shop": at("home/python"), "made/one": "../home/one", "made/lib.test": at("home/lib"), "made/bin/tool": at("home/tool"), "made/python3": at("home/python"), "tidy/.venv/python3": at("home/python"), "copy/key": at("home/.ssh/id_x"),
 		"copy/-key": at("home/.ssh/id_x"), "copy/sub/up": "../../home", "copy/sub/deep/over": "../../../home", "copy/sub/deep/near": "../../sub", "copy/ok/key2": at("home/.ssh/id_x"), "copy/way": "sub/deep", "copy/bend": "way/../../x",
 		"tmp/h": at("home"), "files/h": at("home")} {
 		kit.Must(0, os.MkdirAll(filepath.Dir(at(p)), 0o700))
@@ -276,6 +306,12 @@ func inLinks() {
 			kit.Wrong("with links, the rules let this run: %q", l.line)
 		} else if !runs && l.runs {
 			kit.Wrong("with links, the rules do not know %q", l.line)
+		}
+	}
+	kit.Must(0, os.WriteFile(at("made/go.mod"), []byte("module example.com/app\n"), 0o600))
+	for _, l := range built {
+		if runs := permit.Harmless(permit.Command{Line: l.line, Repo: at("home"), Copy: at("made"), Tmp: at("tmp"), Files: at("files")}); runs != l.runs {
+			kit.Wrong("where links have the names of programs, %q runs by the rules: %v", l.line, runs)
 		}
 	}
 	for _, l := range tidied {

@@ -195,16 +195,22 @@ func (g *ground) stay(link string) bool {
 // python is the name of the link to Python that is in each of its environments. No program takes it for code of the project.
 var python = regexp.MustCompile(`^python[0-9.]*$`)
 
+// projects are the agent's own folders that the line can be in.
+func (g *ground) projects() (all []string) {
+	for _, own := range g.own {
+		if slices.ContainsFunc(g.at, func(at string) bool { return at == own || strings.HasPrefix(at, own+"/") }) {
+			all = append(all, own)
+		}
+	}
+	return all
+}
+
 // closed says that no link in some folders leads out. With whole they are all of the project, which many programs go through
 // without being told, also from a folder in it; else only what the words name.
 func (g *ground) closed(args []string, whole bool) bool {
 	var all []string
 	if whole {
-		for _, own := range g.own {
-			if slices.ContainsFunc(g.at, func(at string) bool { return at == own || strings.HasPrefix(at, own+"/") }) {
-				all = append(all, own)
-			}
-		}
+		all = g.projects()
 	}
 	for _, a := range args {
 		places, ok := g.find(value(a))
@@ -226,6 +232,71 @@ func (g *ground) closed(args []string, whole bool) bool {
 			}
 			return g.stay(link)
 		})
+	})
+}
+
+// keeps are the options with which go test leaves files.
+var keeps = regexp.MustCompile(`^--?(c|o|[a-z]+profile|trace|outputdir)$`)
+
+// builds says that go build and go test write no program through a link that leads out. They name it after a module, a
+// folder or a file, and put it where the line is or into the folder that an option names.
+func (g *ground) builds(args []string) bool {
+	folders, writes, any := slices.Clone(g.at), args[0] == "build", false
+	for i, a := range args[1:] { // args[i] is the word before
+		name, _, _ := strings.Cut(a, "=")
+		writes = writes || keeps.MatchString(name)
+		any = any || strings.Contains(a, "...") && a[0] != '.' || slices.Contains([]string{"all", "cmd", "std", "tool"}, a)
+		if strings.HasPrefix(a, "-") && name != a || keeps.MatchString(args[i]) {
+			places, ok := g.find(value(a))
+			if !ok {
+				return false
+			}
+			folders = append(folders, places...)
+		}
+	}
+	if !writes {
+		return true
+	}
+	for _, folder := range folders {
+		list, err := os.ReadDir(folder)
+		if err != nil && !missing(err) {
+			return false
+		}
+		for _, e := range list {
+			// A folder is never replaced by a program.
+			if at := path.Join(folder, e.Name()); e.Type()&fs.ModeSymlink != 0 && !g.stay(at) && !isDir(at) && (any || g.product(e.Name())) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// product says that a program of the project could have this name, or that it cannot tell.
+func (g *ground) product(name string) bool {
+	name = strings.ToLower(strings.TrimSuffix(name, ".test"))
+	if strings.Contains(strings.ToLower(g.c.Line), name) {
+		return true
+	}
+	return slices.ContainsFunc(g.projects(), func(own string) bool {
+		return filepath.WalkDir(own, func(p string, d fs.DirEntry, err error) error {
+			if g.looked++; g.looked > mostWhole || err != nil && !missing(err) {
+				return fs.ErrInvalid
+			}
+			if err != nil {
+				return nil
+			}
+			n := strings.ToLower(d.Name())
+			if n == name && d.IsDir() || n == name+".go" {
+				return fs.ErrExist
+			}
+			if n == "go.mod" {
+				if text, err := os.ReadFile(p); err != nil || strings.Contains(strings.ToLower(string(text)), name) {
+					return fs.ErrExist
+				}
+			}
+			return nil
+		}) != nil
 	})
 }
 
@@ -258,10 +329,15 @@ func (g *ground) does(name string, args []string, alone bool) bool {
 		return ok && len(g.at) <= mostFolders
 	case "gofmt":
 		return g.closed(args, false)
-	case "prettier", "eslint", "ruff", "mypy":
+	case "tsc", "prettier", "eslint", "ruff", "mypy":
 		return g.closed(args, true)
-	case "go", "cargo": // what builds and tests runs the project's own code anyway
-		return slices.Contains([]string{"build", "test", "check", "tree", "version"}, args[0]) || args[0] == "clippy" && without("--fix")(args) || g.closed(args, true)
+	case "go": // what builds and tests runs the project's own code anyway
+		if args[0] == "build" || args[0] == "test" {
+			return g.builds(args)
+		}
+		return args[0] == "version" || g.closed(args, true)
+	case "cargo":
+		return slices.Contains([]string{"build", "test", "check", "tree"}, args[0]) || args[0] == "clippy" && without("--fix")(args) || g.closed(args, true)
 	case "npm", "pnpm", "yarn", "bun", "make":
 		return !slices.ContainsFunc(args, func(a string) bool { return slices.Contains(tidy, a) }) || g.closed(args, true)
 	case "diff": // it follows the links in a folder

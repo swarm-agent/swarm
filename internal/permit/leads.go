@@ -126,7 +126,7 @@ func (s *sight) line(text string, deep int) {
 var shells = []string{"sh", "bash", "dash", "zsh", "ksh", "eval"}
 
 // through are programs that go through a whole project without being told.
-var through = []string{"prettier", "eslint", "ruff", "mypy", "black", "isort", "xargs"}
+var through = []string{"tsc", "prettier", "eslint", "ruff", "mypy", "black", "isort", "xargs"}
 
 // plain are programs whose words are no paths, or do not matter as such.
 var plain = []string{"echo", "printf", "kill", "wait", "sleep", "exit", "return", "test", "[", "[[", "for", "read", "export", "local", "seq"}
@@ -151,10 +151,11 @@ func (s *sight) piece(p piece, deep int) {
 	knows := know != nil && know(args)
 	switch name { // as in does
 	case "go", "cargo":
-		all = len(args) > 0 && slices.Contains([]string{"fmt", "vet", "fix", "list", "doc", "clippy"}, args[0]) && !(args[0] == "clippy" && without("--fix")(args))
+		all = len(args) > 0 && slices.Contains([]string{"fmt", "vet", "fix", "list", "doc", "clippy"}, args[0]) && !(args[0] == "clippy" && without("--fix")(args)) ||
+			name == "go" && len(args) > 0 && slices.Contains([]string{"build", "test"}, args[0]) && !s.builds(args)
 	case "npm", "pnpm", "yarn", "bun", "make":
 		all = all || slices.ContainsFunc(args, func(a string) bool { return slices.Contains(tidy, a) })
-	case "gofmt", "prettier", "eslint", "ruff", "mypy", "cp", "mv", "diff":
+	case "gofmt", "tsc", "prettier", "eslint", "ruff", "mypy", "cp", "mv", "diff":
 		knows = false
 	case "grep", "egrep", "fgrep", "rg", "find", "ls", "du":
 		all = !knows && !slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "-exec") })
