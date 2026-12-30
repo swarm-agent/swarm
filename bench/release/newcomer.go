@@ -10,8 +10,8 @@ import (
 // pictures is what the folder with those of the tests below is called, behind the name of the archive. Each provider has one in it.
 const pictures = ".pictures"
 
-// newcomer goes through the whole first start with a real model of the provider, as in bench/app/newcomer.go, and has an agent
-// make a small change. The pictures of its steps stay, unlike all else.
+// newcomer goes through the whole first start with a real model of the provider, as in bench/app/newcomer.go, has an agent
+// make a small change, and sends a picture and a PDF. The pictures of its steps stay, unlike all else.
 func (t *try) newcomer(ctx context.Context) error {
 	return t.pictured(ctx, "swarm-newcomer*", "newcomer", t.provider, "real")
 }

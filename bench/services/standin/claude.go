@@ -89,7 +89,7 @@ type claude struct {
 	tools         []string
 	said          []claudeSaid
 	asked         int
-	waiting       []string // what the person wrote meanwhile
+	waiting       []Message // what the person wrote meanwhile
 }
 
 type claudeSaid struct {
@@ -102,7 +102,13 @@ type claudeLine struct {
 	ID      string `json:"request_id"`
 	Request struct{ Subtype string }
 	Message struct {
-		Content []struct{ Type, Text string }
+		Content []struct {
+			Type, Text string
+			Source     struct {
+				Kind string `json:"media_type"`
+				Data []byte
+			}
+		}
 	}
 	Response struct {
 		ID       string `json:"request_id"`
@@ -184,11 +190,22 @@ func (c *claude) read() (l claudeLine, err error) {
 	case l.Type == "control_request" && l.Request.Subtype == "get_context_usage":
 		c.say(fields{"type": "control_response", "response": fields{"subtype": "success", "request_id": l.ID, "response": fields{"maxTokens": 200_000}}})
 	case l.Type == "user":
-		text := ""
+		m := Message{Role: "user"}
 		for _, p := range l.Message.Content {
-			text += p.Text
+			switch is := p.Type + " " + p.Source.Kind; is {
+			case "text ":
+				m.Text += p.Text
+			case "image image/png":
+				sum := Sum(p.Source.Data)
+				shown.Store(sum, p.Source.Data)
+				m.Pictures = append(m.Pictures, sum)
+			case "document application/pdf":
+				m.PDFs = append(m.PDFs, string(p.Source.Data))
+			default:
+				return l, fmt.Errorf("it does not know the content %q", is)
+			}
 		}
-		c.waiting = append(c.waiting, text)
+		c.waiting = append(c.waiting, m)
 	case l.Type != "control_response":
 		err = fmt.Errorf("it does not know the line %.200s", b)
 	}
@@ -210,8 +227,8 @@ func (c *claude) asks(method string, params fields) (l claudeLine, err error) {
 }
 
 func (c *claude) hears() {
-	for _, text := range c.waiting {
-		c.said = append(c.said, claudeSaid{Message: Message{Role: "user", Text: text}})
+	for _, m := range c.waiting {
+		c.said = append(c.said, claudeSaid{Message: m})
 	}
 	c.waiting = nil
 }

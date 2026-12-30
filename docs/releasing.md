@@ -103,7 +103,7 @@ If one of them fails, it says why, and there is nothing to publish.
 ### The keys for the providers
 
 For each provider that takes a key and has models, one test goes through the first start like somebody new, with a real model of that provider, until an agent's
-change is in the project. ElevenLabs has only voice, and [a test of its own](#the-key-for-elevenlabs). All of them, or only some, also run without the rest of the tests:
+change is in the project. Then that model gets [a small picture and a small PDF](#a-picture-and-a-pdf). ElevenLabs has only voice, and [a test of its own](#the-key-for-elevenlabs). All of them, or only some, also run without the rest of the tests:
 
     go run ./bench/release release/swarm-linux-x86_64.tar.gz providers
     go run ./bench/release release/swarm-linux-x86_64.tar.gz openrouter
@@ -112,23 +112,33 @@ Such a run ends with 0 if the chosen tests passed. It never says that a release 
 
 | Word | Secret | Model | A run, about | Rights and limit of the key |
 | --- | --- | --- | --- | --- |
-| `google` | `SWARM_RELEASE_GOOGLE_KEY` | Gemini 3.5 Flash Lite | 3 to 8 cents | From Google AI Studio, in a project that has nothing else. Allow it only the Gemini API (`generativelanguage.googleapis.com`), and give the project a small limit for spending |
-| `openai` | `SWARM_RELEASE_OPENAI_KEY` | GPT-6 Luna | 1 to 3 cents | In a project that has nothing else, with a hard limit for spending: an alert alone stops nothing. Restricted, with only List models: Read, and Model capabilities: Request, which `/v1/responses` needs |
+| `google` | `SWARM_RELEASE_GOOGLE_KEY` | Gemini 3.5 Flash Lite | 3 to 10 cents | From Google AI Studio, in a project that has nothing else. Allow it only the Gemini API (`generativelanguage.googleapis.com`), and give the project a small limit for spending |
+| `openai` | `SWARM_RELEASE_OPENAI_KEY` | GPT-6 Luna | 1 to 4 cents | In a project that has nothing else, with a hard limit for spending: an alert alone stops nothing. Restricted, with only List models: Read, and Model capabilities: Request, which `/v1/responses` needs |
 | `openrouter` | `SWARM_RELEASE_OPENROUTER_KEY` | DeepSeek V4.1 Flash 1214 | up to 1 cent | An ordinary key, no management key, with a credit limit of its own that begins again each month |
-| `fireworks` | `SWARM_RELEASE_FIREWORKS_KEY` | DeepSeek V4.1 Flash 1214 | 1 to 4 cents | The limit is for the whole account and not for a key: take an account that has nothing else, with a monthly spend limit |
+| `fireworks` | `SWARM_RELEASE_FIREWORKS_KEY` | DeepSeek V4.1 Flash 1214 | 1 to 5 cents | The limit is for the whole account and not for a key: take an account that has nothing else, with a monthly spend limit |
 
 - 5 dollars a month for each is enough. Delete the keys when no more releases are made.
 - A test without its key is NOT RUN, and the others go on. The same if the provider cannot be reached, does not take the key, or its limit is used up. NOT RUN is never
   passed, so the release is not safe then.
-- **What the cost rests on**: the prices in `internal/prices/list.json`, and the way with a stand-in, which takes 9 requests with 70,000 tokens in them together, at 4 bytes for one.
-  The first number is for that and 2,000 tokens of answers. A real model takes more steps, so the second is for 180,000 and 10,000, which is a guess. Nothing is taken off for what is cached.
+- **What the cost rests on**: the prices in `internal/prices/list.json`, and the way with a stand-in, which takes 11 requests with 90,000 tokens in them together, at 4 bytes for one.
+  The first number is for that and 2,500 tokens of answers. A real model takes more steps, so the second is for 230,000 and 12,000, which is a guess. Nothing is taken off for what is cached.
   At OpenRouter it can be some cents if somebody dearer than in the list answers. Each run prints its real tokens and what they cost by the list.
+- **The picture and the PDF** are in that: one request of about 10,000 tokens with both files, nearly all of it what every thread begins with, and one of the same size in which the companion hears what the thread before did.
+  That adds about 0.7 cents at Google, 0.3 at OpenAI and Fireworks, and 0.2 at OpenRouter: there a service reads the one page of the PDF for this model, at $2 for 1,000 pages.
 - A key file has only the key, and only you can read it (`chmod 600`). Do not write a key into the command: it would stay in the history of the shell.
 - The program takes the keys out of its environment at once and gives each only to the test of its provider. Swarm keeps it in the test's own folder, which is removed
   afterwards, also after a failure. It is hidden on the screen, and taken out of what the tests print.
 - Pictures of every step stay in `swarm-linux-x86_64.tar.gz.pictures` beside the archive, in a folder for each provider. If a test failed, the last ones show where. They are not part of the draft,
   and the next run removes them.
 - Without a key, `go run ./bench/app newcomer` goes the same way with a stand-in for each provider, and `go run ./bench/app newcomer openai` for one. That proves nothing about the real ones.
+
+#### A picture and a PDF
+
+At the end somebody pastes both into the box of a new thread, as after a copy in a file manager, and asks which number is in each. The number is new in every run and stands only in the file: not in its name, its path or the message.
+
+- It passes only if the answer has the numbers, and if the model used no tool before it. After a tool it could have them from the file on the disk, so then the test fails and names the tool, also if the numbers are right.
+- A kind that the chosen model does not take by the price list is not sent. The test says NOT SENT and not seen, and does not fail for it. Now that is only the PDF at Fireworks, and the one for ChatGPT, where nobody knows whether the plan takes it.
+- At OpenRouter the model does not get the PDF itself but its text, which a service reads. The test says that too.
 
 ### The key for ElevenLabs
 

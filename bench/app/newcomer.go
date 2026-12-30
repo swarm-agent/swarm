@@ -22,8 +22,9 @@ import (
 	"swarm/wire"
 )
 
-// newcomers is somebody who never had Swarm: the whole first start with nothing but a key for one provider, or a sign-in there, and
-// one small change by an agent. No script plays a model. It looks at what is there afterwards, and at no words of a model.
+// newcomers is somebody who never had Swarm: the whole first start with nothing but a key for one provider, or a sign-in there, one small
+// change by an agent, and a picture and a PDF for the model. No script plays a model. It looks at what is there afterwards, and at no
+// words of a model but the numbers that only those two files have.
 var newcomers = []doing{
 	{"the first page", (*person).firstPage},
 	{"connect the provider", func(p *person) { p.seller.connect(p) }},
@@ -31,6 +32,7 @@ var newcomers = []doing{
 	{"add the project", (*person).addsProject},
 	{"make the companion", (*person).makesCompanion},
 	{"get a small change", (*person).getsChange},
+	{"send a picture and a PDF", (*person).sendsFiles}, // see sees.go
 	{"close the window", func(p *person) { p.closes(); p.leaksNothing(p.seller.name, p.seller.key, p.seller.real) }},
 }
 
@@ -42,9 +44,13 @@ const (
 	openingLine = "Open every day from 9 to 5"
 )
 
-// firstBar is the box to write in on the first start, which has no panels beside it. It is higher where a line below it says whose plan is used.
+// firstBar is the box to write in on the first start, which has no panels beside it.
 func (p *person) firstBar() image.Rectangle {
-	bar := image.Rect((width-720)/2, height-20-92, (width+720)/2, height-20)
+	return p.abovePlan(image.Rect((width-720)/2, height-20-92, (width+720)/2, height-20))
+}
+
+// abovePlan is where a box to write in really is: higher where a line below it says whose plan is used.
+func (p *person) abovePlan(bar image.Rectangle) image.Rectangle {
 	if need(p.C.Providers(bg))[p.seller.id].Use != nil {
 		bar = bar.Sub(image.Pt(0, 31))
 	}
@@ -387,11 +393,16 @@ func (p *person) getsChange() {
 		fail("more than the asked-for file is different: README.md has %q, and git status says %q", got, p.git("status", "--porcelain"))
 	}
 	p.shows("the answer of the companion", middle, p.before)
+	p.spent()
+}
+
+// spent says what all of it took so far, and that nobody else was asked.
+func (p *person) spent() {
 	for _, u := range need(p.C.Usage(bg, "provider,model")) {
 		if u.Group["provider"] != p.seller.id {
 			fail("another provider than %s was used: %+v", p.seller.name, u)
 		}
-		fmt.Printf("  %s: %s: %d steps, %+v, %.4f dollars by the list price, %d steps without a price\n", p.seller.name, u.Group["model"], u.Steps, u.Tokens, float64(u.Cost)/1e9, u.Unpriced)
+		fmt.Printf("  %s: %s: %d steps so far, %+v, %.4f dollars by the list price, %d steps without a price\n", p.seller.name, u.Group["model"], u.Steps, u.Tokens, float64(u.Cost)/1e9, u.Unpriced)
 	}
 }
 
@@ -420,6 +431,9 @@ func (p *person) leaksNothing(name, key string, real bool) {
 
 // newcomersModel is what the stand-in for a provider says: each does the one thing that it is there for, and then ends.
 func newcomersModel(r standin.Request) standin.Turn {
+	if t, asked := seesFiles(r); asked {
+		return t
+	}
 	called := slices.ContainsFunc(r.Messages, func(m standin.Message) bool { return len(m.Calls) > 0 })
 	does := func(name string, input in) standin.Turn {
 		return standin.Turn{Text: "I do that now.", Calls: []standin.Call{{Name: name, Input: input}}}

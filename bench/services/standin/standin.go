@@ -243,6 +243,16 @@ func (s *Server) Read(mute bool) int {
 	return s.paid
 }
 
+// shown are all pictures that came to a stand-in in this program, by what Sum gives for each.
+var shown sync.Map
+
+// Picture is one that came in a request, by what Message.Pictures has for it.
+func Picture(sum string) []byte {
+	b, _ := shown.Load(sum)
+	picture, _ := b.([]byte)
+	return picture
+}
+
 // Watch is called with each request before it is answered.
 func (s *Server) Watch(f func(r Request)) {
 	s.mu.Lock()
@@ -321,7 +331,9 @@ func (s *Server) picture(ask *Request, to *Message, kind, data string) {
 	case "openai", "chatgpt":
 		tokens = (how.Width + 31) / 32 * ((how.Height + 31) / 32) * 12 / 10
 	}
-	to.Pictures = append(to.Pictures, Sum(b))
+	sum := Sum(b)
+	to.Pictures = append(to.Pictures, sum)
+	shown.Store(sum, b)
 	ask.Size += int64(tokens - len(data)/4)
 	ask.Bytes += len(data)
 }
