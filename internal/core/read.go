@@ -39,7 +39,7 @@ func (a *asking) waits() *wire.Ask {
 
 const (
 	sessionCols = "select id,kind,chat,project,environment,title,model,effort,repo,branch,status,error,messages,steps,try,base,pending,created,updated,target,merged,landing,waits,unfinished,clashes,given,settles,rests,tries,automation,asks,cost,unpriced,since,thinking,commands,waiting,minutes,late,counted,queued,follows,lead,news,halted,context,browser from sessions"
-	messageCols = "select session,n,step,try,role,model,text,think,calls,cut,spoken,goes_on,cut_at,quiet,failed,answers,at from messages"
+	messageCols = "select session,n,step,try,role,model,text,think,calls,cut,spoken,goes_on,cut_at,quiet,failed,answers,at,files from messages"
 )
 
 // reads are what clients ask for all the time. To compile one takes SQLite longer than to run it,
@@ -85,10 +85,13 @@ func scanSession(r scanner) (s sessionRow, err error) {
 }
 
 func scanMessage(r scanner) (m wire.Message, err error) {
-	var calls string
-	err = r.Scan(&m.Session, &m.N, &m.Step, &m.Try, &m.Role, &m.Model, &m.Text, &m.Think, &calls, &m.Cut, &m.Spoken, &m.GoesOn, &m.CutAt, &m.Quiet, &m.Failed, &m.Answers, &m.At)
+	var calls, files string
+	err = r.Scan(&m.Session, &m.N, &m.Step, &m.Try, &m.Role, &m.Model, &m.Text, &m.Think, &calls, &m.Cut, &m.Spoken, &m.GoesOn, &m.CutAt, &m.Quiet, &m.Failed, &m.Answers, &m.At, &files)
 	if err == nil && calls != "" {
 		err = json.Unmarshal([]byte(calls), &m.Calls)
+	}
+	if err == nil {
+		m.Files, err = sentIn(files)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound

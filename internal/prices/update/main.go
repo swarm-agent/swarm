@@ -45,7 +45,10 @@ type model struct {
 	}
 	Status     string `json:"availability_status"`
 	Modalities struct{ Input, Output []string }
-	Pricing    struct {
+	Can        struct {
+		Pictures *bool `json:"supports_image_input"` // null: not known
+	} `json:"capabilities"`
+	Pricing struct {
 		Input   *float64 `json:"input_price_per_million_tokens"`
 		Output  *float64 `json:"output_price_per_million_tokens"`
 		Cached  *float64 `json:"cached_input_price_per_million_tokens"`
@@ -174,7 +177,11 @@ func read(path string, voice bool) (s wire.Seller, err error) {
 		if _, twice := s.Models[id]; twice {
 			return s, fmt.Errorf("%s is there twice", id)
 		}
-		s.Models[id] = wire.Priced{Name: m.Name, Context: or(m.Context, m.Limits.Context), Output: m.Limits.Output, Pictures: slices.Contains(m.Modalities.Input, "image"), Rates: rates}
+		it := wire.Priced{Name: m.Name, Context: or(m.Context, m.Limits.Context), Output: m.Limits.Output, Pictures: slices.Contains(m.Modalities.Input, "image"), Rates: rates}
+		if !it.Pictures && m.Can.Pictures == nil {
+			it.Unknown = []string{wire.KindPicture}
+		}
+		s.Models[id] = it
 	}
 	if len(s.Models) == 0 && s.Hear == nil && s.Speak == nil {
 		return s, fmt.Errorf("no model has a price")

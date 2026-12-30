@@ -387,7 +387,9 @@ func (t *Tx) hearAs(m wire.Message, key string, wake bool) (wire.Message, error)
 		}
 		m.N, m.Step = s.Messages, step
 		if s.Kind == wire.Chat && s.Title == "" && (role == "user" || role == wire.Companion) {
-			s.Title = heading(text)
+			if s.Title = heading(text); s.Title == "" && len(m.Files) > 0 {
+				s.Title = heading(m.Files[0].Name)
+			}
 		}
 		if role == "user" {
 			s.clashes = 0
@@ -455,8 +457,8 @@ func (t *Tx) addMessage(m *wire.Message, key string, state []byte) error {
 		}
 		calls = string(b)
 	}
-	if _, err := t.exec("insert into messages(session,n,step,try,role,model,text,think,calls,cut,spoken,goes_on,cut_at,quiet,failed,answers,at,key,state) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-		m.Session, m.N, m.Step, m.Try, m.Role, m.Model, m.Text, m.Think, calls, m.Cut, m.Spoken, m.GoesOn, m.CutAt, m.Quiet, m.Failed, m.Answers, m.At, nullable(key), state); err != nil {
+	if _, err := t.exec("insert into messages(session,n,step,try,role,model,text,think,calls,cut,spoken,goes_on,cut_at,quiet,failed,answers,at,key,state,files) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		m.Session, m.N, m.Step, m.Try, m.Role, m.Model, m.Text, m.Think, calls, m.Cut, m.Spoken, m.GoesOn, m.CutAt, m.Quiet, m.Failed, m.Answers, m.At, nullable(key), state, sentJSON(m.Files)); err != nil {
 		return err
 	}
 	e := *m
@@ -550,6 +552,21 @@ func (c *Core) Send(ctx context.Context, session string, in wire.NewMessage) (m 
 		at := strings.Join(strings.Fields(*in.CutAt), " ")
 		in.CutAt = &at
 	}
+	var files []wire.Sent
+	if len(in.Files) > 0 {
+		if in.Key != "" { // the files of what is sent once more can be gone
+			old, err := scanMessage(c.r.QueryRowContext(ctx, messageCols+" where session=? and key=?", session, in.Key))
+			if err != ErrNotFound {
+				return old, err
+			}
+		}
+		if _, err := c.session(ctx, session); err != nil {
+			return m, err
+		}
+		if files, err = c.sends(in.Files); err != nil {
+			return m, err
+		}
+	}
 	seen := ""
 	if session == c.companion {
 		seen = c.desk.Seen() // before it is saved: what comes in between they did not know
@@ -579,7 +596,7 @@ func (c *Core) Send(ctx context.Context, session string, in wire.NewMessage) (m 
 				return refuse("only a chat can be spoken to")
 			}
 		}
-		m, err = t.hearAs(wire.Message{Session: session, Role: string(provider.User), Text: in.Text, Spoken: in.Spoken, GoesOn: in.GoesOn, CutAt: in.CutAt}, in.Key, true)
+		m, err = t.hearAs(wire.Message{Session: session, Role: string(provider.User), Text: in.Text, Files: files, Spoken: in.Spoken, GoesOn: in.GoesOn, CutAt: in.CutAt}, in.Key, true)
 		if err == nil && seen != "" {
 			_, err = t.exec("update messages set afar=? where session=? and n=?", seen, session, m.N)
 		}

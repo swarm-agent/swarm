@@ -278,7 +278,7 @@ func (f *Folder) settle(draft, hash string, n int64) error {
 func (f *Folder) room(more int64) error {
 	free, err := run.Room(f.store)
 	if more = max(more, 0); err == nil && free-more < spareRoom {
-		err = fmt.Errorf("the disk has only %.1f GB free, this needs %.1f GB, and Swarm leaves %d GB, so new versions are not kept", float64(free)/(1<<30), float64(more)/(1<<30), spareRoom>>30)
+		err = fmt.Errorf("the disk has only %.1f GB free, this needs %.1f GB, and Swarm leaves %d GB, so nothing new is kept there", float64(free)/(1<<30), float64(more)/(1<<30), spareRoom>>30)
 	}
 	return err
 }

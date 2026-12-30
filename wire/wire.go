@@ -202,6 +202,24 @@ type Model struct {
 	Price   string   `json:"price,omitempty"`   // its seller and name in the price list, such as "anthropic/claude-opus-5-6"
 	// Pictures says how it counts the pictures that tools answer with. Without it, it gets none.
 	Pictures *Pictures `json:"pictures,omitempty"`
+	// Takes says what of a file in a message of the person it gets itself.
+	Takes *Takes `json:"takes,omitempty"`
+}
+
+// Takes has each kind of file that a model could get itself.
+type Takes struct {
+	Picture Take `json:"picture"`
+	PDF     Take `json:"pdf"`
+	Audio   Take `json:"audio"`
+	Video   Take `json:"video"`
+}
+
+// Take is what really arrives: the model takes the kind, and Swarm can pass it on with this provider.
+type Take struct {
+	Can   *bool     `json:"can,omitempty"` // nil: nobody knows it, which counts as no
+	Types []string  `json:"types,omitempty"`
+	Most  int64     `json:"most,omitempty"` // bytes of one file
+	Count *Pictures `json:"-"`              // how it counts a picture
 }
 
 // Pictures is how a model counts one: By tokens for each square of Side pixels that is needed to cover it,
@@ -224,7 +242,7 @@ func (p Pictures) Tokens(width, height int) int64 {
 	return min(int64(math.Ceil(n)), p.Most)
 }
 
-// Picture is one that a tool answered with, always a PNG: see GET /v1/pictures/{id}.
+// Picture is one that a tool answered with or that the person sent, always a PNG: see GET /v1/pictures/{id}.
 type Picture struct {
 	ID     string `json:"id"`
 	Width  int    `json:"width"`
@@ -249,8 +267,10 @@ type Priced struct {
 	Context int64  `json:"context,omitempty"` // tokens it can hold, if the page says so
 	Output  int64  `json:"output,omitempty"`  // the most it writes in one answer
 	// Pictures says that it can look at them.
-	Pictures bool   `json:"pictures,omitempty"`
-	Rates    []Rate `json:"rates"` // the normal one first
+	Pictures bool `json:"pictures,omitempty"`
+	// Unknown has the kinds of files, such as KindPicture, of which nobody knows whether it takes them.
+	Unknown []string `json:"unknown,omitempty"`
+	Rates   []Rate   `json:"rates"` // the normal one first
 }
 
 // Rate is in dollars for a million tokens. A price that is left out is the same as
@@ -297,14 +317,17 @@ type Message struct {
 	// GoesOn and CutAt are as they were sent, see NewMessage.
 	GoesOn bool    `json:"goes_on,omitempty"`
 	CutAt  *string `json:"cut_at,omitempty"`
-	At     int64   `json:"at"`
+	// Files are those that the person sent with it. A task has those of the message that it was started for.
+	Files []Sent `json:"files,omitempty"`
+	At    int64  `json:"at"`
 }
 
-// NewMessage is what the person says to a session. All but the first two are for a chat.
+// NewMessage is what the person says to a session. Spoken and what follows is for a chat.
 type NewMessage struct {
-	Key    string `json:"key,omitempty"`
-	Text   string `json:"text"`
-	Spoken bool   `json:"spoken,omitempty"`
+	Key    string    `json:"key,omitempty"`
+	Text   string    `json:"text"`            // can be empty if there are files
+	Files  []NewFile `json:"files,omitempty"` // at most 20
+	Spoken bool      `json:"spoken,omitempty"`
 	// GoesOn says that the person had not finished with their message before: both are one.
 	GoesOn bool `json:"goes_on,omitempty"`
 	// CutAt has the last few words that the person heard of an answer that was cut off while it was read

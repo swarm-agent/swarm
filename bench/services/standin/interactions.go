@@ -258,21 +258,14 @@ func (s *Server) steps(ask *Request, input []map[string]any) (list []Message) {
 			answer = append(answer, step)
 		case "user_input":
 			end()
-			list = append(list, Message{Role: "user", Text: said(step["content"])})
+			to := Message{Role: "user", Text: said(step["content"])}
+			s.parts(ask, &to, step["content"])
+			list = append(list, to)
 		case "function_result":
 			end()
 			id, _ := step["call_id"].(string)
 			to := Message{Role: "tool", Text: said(step["result"]), Answers: id}
-			parts, _ := step["result"].([]any)
-			for _, p := range parts {
-				p, _ := p.(map[string]any)
-				if kind, _ := p["mime_type"].(string); p["type"] == "image" {
-					data, _ := p["data"].(string)
-					s.picture(ask, &to, kind, data)
-				} else if p["type"] != "text" {
-					s.Wrong("%s: a part of a result is a %q", service, p["type"])
-				}
-			}
+			s.parts(ask, &to, step["result"])
 			list = append(list, to)
 		default:
 			s.Wrong("%s: there is a step %q", service, step["type"])
@@ -280,6 +273,20 @@ func (s *Server) steps(ask *Request, input []map[string]any) (list []Message) {
 	}
 	end()
 	return list
+}
+
+// parts notes the pictures of a content.
+func (s *Server) parts(ask *Request, to *Message, content any) {
+	parts, _ := content.([]any)
+	for _, p := range parts {
+		p, _ := p.(map[string]any)
+		if kind, _ := p["mime_type"].(string); p["type"] == "image" {
+			data, _ := p["data"].(string)
+			s.picture(ask, to, kind, data)
+		} else if p["type"] != "text" {
+			s.Wrong("%s: a part of a %s is a %q", ask.Service, to.Role, p["type"])
+		}
+	}
 }
 
 func said(content any) (text string) {

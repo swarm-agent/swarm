@@ -41,11 +41,20 @@ type object = map[string]any
 
 func text(s string) []object { return []object{{"type": "text", "text": s}} }
 
+// shown is a text with the pictures that belong to it.
+func shown(s string, pictures []provider.Picture) []object {
+	parts := text(s)
+	for _, p := range pictures {
+		parts = append(parts, object{"type": "image", "mime_type": "image/png", "data": p.Base64()})
+	}
+	return parts
+}
+
 func (c *chat) hear(news []provider.Message) {
 	for _, m := range news {
 		switch m.Role {
 		case provider.User:
-			c.said = append(c.said, object{"type": "user_input", "content": text(m.Text)})
+			c.said = append(c.said, object{"type": "user_input", "content": shown(m.Text, m.Pictures)})
 		case provider.Assistant:
 			if !c.again(m) { // another provider made it, so there is no thinking
 				if m.Text != "" {
@@ -58,11 +67,7 @@ func (c *chat) hear(news []provider.Message) {
 			}
 		case provider.Tools:
 			for _, r := range m.Results {
-				result := text(r.Text)
-				for _, p := range r.Pictures {
-					result = append(result, object{"type": "image", "mime_type": "image/png", "data": p.Base64()})
-				}
-				step := object{"type": "function_result", "call_id": c.ids[r.ID], "name": r.Name, "result": result}
+				step := object{"type": "function_result", "call_id": c.ids[r.ID], "name": r.Name, "result": shown(r.Text, r.Pictures)}
 				if r.Failed {
 					step["is_error"] = true
 				}

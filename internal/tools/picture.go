@@ -17,7 +17,7 @@ import (
 const (
 	mostPixels = 25_000_000 // of a picture that is opened; that can take 15 bytes for each
 	mostSide   = 2000       // pixels of the one that the model gets, and
-	mostPNG    = 1_500_000  // bytes of it
+	MostPNG    = 1_500_000  // bytes of it
 )
 
 // opening is held by whoever has a picture open: one at a time, because that takes memory.
@@ -29,7 +29,10 @@ func isPicture(file string) bool {
 
 // Picture makes what a model gets of a PNG or JPEG. What it says also goes to models that cannot look at it, so it
 // gives no advice on what else to do with the file.
-func Picture(file string) (a Answer, err error) {
+func Picture(file string) (Answer, error) { return PictureIn(file, MostPNG) }
+
+// PictureIn is Picture with room for only so many bytes.
+func PictureIn(file string, most int) (a Answer, err error) {
 	how, kind, err := image.DecodeConfig(strings.NewReader(file))
 	if err != nil {
 		return a, fmt.Errorf("this picture is broken, or of a kind that cannot be read (%w)", err)
@@ -50,7 +53,7 @@ func Picture(file string) (a Answer, err error) {
 		return Answer{}, fmt.Errorf("this picture is broken (%w)", err)
 	}
 	by := min(1, mostSide/float64(max(how.Width, how.Height)))
-	if kind == "png" && by == 1 && len(file) <= mostPNG {
+	if kind == "png" && by == 1 && len(file) <= most {
 		a.Pictures = [][]byte{[]byte(file)}
 		return a, nil
 	}
@@ -60,14 +63,14 @@ func Picture(file string) (a Answer, err error) {
 		if err := png.Encode(&b, smaller(p, width, height)); err != nil {
 			return Answer{}, err
 		}
-		if b.Len() <= mostPNG {
+		if b.Len() <= most {
 			if by < 1 {
 				a.Text += fmt.Sprintf(", made smaller: %d x %d", width, height)
 			}
 			a.Pictures = [][]byte{b.Bytes()}
 			return a, nil
 		}
-		by *= min(0.9, math.Sqrt(mostPNG/float64(b.Len())))
+		by *= min(0.9, math.Sqrt(float64(most)/float64(b.Len())))
 	}
 }
 

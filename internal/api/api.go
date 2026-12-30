@@ -134,7 +134,7 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		if err := body(r, &in); err != nil {
 			return nil, err
 		}
-		if strings.TrimSpace(in.Text) == "" {
+		if strings.TrimSpace(in.Text) == "" && len(in.Files) == 0 {
 			return nil, bad{errors.New("the message has no text")}
 		}
 		return c.Send(r.Context(), r.PathValue("id"), in)
@@ -326,6 +326,8 @@ func whose(r *http.Request) string {
 		return "only the person chooses the character of the companion"
 	case "drawings":
 		return ownDrawings
+	case "attached":
+		return "only the person sends files"
 	case "computers":
 		return "only the person reaches other computers"
 	case "settings":

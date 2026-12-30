@@ -302,6 +302,9 @@ func (c *Core) WriteThread(ctx context.Context, id string, in wire.NewMessage) (
 	if in.Spoken || in.GoesOn || in.CutAt != nil {
 		return m, refuse("only the person speaks")
 	}
+	if len(in.Files) > 0 {
+		return m, refuse("only the person sends files. Write where they are")
+	}
 	if err := noSecret(in.Text); err != nil {
 		return m, err
 	}

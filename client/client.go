@@ -59,6 +59,10 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 	if err != nil {
 		return err
 	}
+	return c.do(req, out)
+}
+
+func (c *Client) do(req *http.Request, out any) error {
 	res, err := c.http.Do(req)
 	if err != nil {
 		return err
@@ -71,7 +75,7 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 	if res.StatusCode != 200 {
 		var e struct{ Error string }
 		if json.Unmarshal(b, &e) != nil || res.StatusCode >= 500 {
-			return fmt.Errorf("%s %s: %s %s", method, path, res.Status, e.Error)
+			return fmt.Errorf("%s %s: %s %s", req.Method, strings.TrimPrefix(req.URL.RequestURI(), "/v1"), res.Status, e.Error)
 		}
 		return &Refused{res.StatusCode, e.Error}
 	}
@@ -85,7 +89,18 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 	return json.Unmarshal(b, out)
 }
 
-// Picture gives the PNG of one that a tool answered with.
+// Attach gives Swarm a file that it cannot reach by itself, to send it with a message. from is where the original is, and empty
+// for something pasted.
+func (c *Client) Attach(ctx context.Context, name, from string, file io.Reader) (f wire.Sent, err error) {
+	q := url.Values{"name": {name}, "from": {from}}
+	req, err := http.NewRequestWithContext(ctx, "POST", "http://swarm/v1/attached?"+q.Encode(), file)
+	if err != nil {
+		return f, err
+	}
+	return f, c.do(req, &f)
+}
+
+// Picture gives the PNG of one that a tool answered with, or that was sent.
 func (c *Client) Picture(ctx context.Context, id string) (png []byte, err error) {
 	err = c.call(ctx, "GET", "/pictures/"+url.PathEscape(id), nil, &png)
 	return

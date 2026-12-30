@@ -101,7 +101,7 @@ func models(ctx context.Context, s *plain.Service) (list []provider.Model, err e
 		model := provider.Model{ID: m.Slug, Name: m.Name, Efforts: efforts(m.Slug)}
 		if known, ok := prices.List()[seller].Models[m.Slug]; ok {
 			model.Context, model.Price = known.Context, seller+"/"+m.Slug
-			model.Pictures = plain.Pictures(seller, m.Slug)
+			model.Pictures, model.Takes = plain.Pictures(seller, m.Slug), plain.Takes(seller, m.Slug)
 		}
 		list = append(list, model)
 	}

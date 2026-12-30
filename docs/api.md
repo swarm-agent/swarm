@@ -21,7 +21,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/threads/search?text=` | chats by their title and by what was said there, archived and old ones too: see [Finding and archiving threads](#finding-and-archiving-threads) |
 | `GET /v1/computer` | the computer Swarm runs on: `name`, `system`, `cores`, how busy it is (`cpu`, from 0 to 1) and its `memory` and `memory_used` in bytes. What the system does not tell is `null` |
 | `/v1/computers` | the other computers that Swarm is connected to, and everything on them; see [Other computers](#other-computers) |
-| `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and the `fix` (a `label`, and a `command` to run or a `link` to open), how to [connect](#connecting-a-provider) it, what a person reads (`name`, `about`), the `recommended` model and effort for `orchestrator` and `tasks`, and its `models` with the `efforts` they know, their `price`, the seller and name in the price list, `context`, the tokens they hold, which is missing if Swarm does not have to care, and `pictures`, how they count a picture of a tool, which is missing if they get none |
+| `GET /v1/providers` | for each provider: whether it is `ready`, or its `problem` and the `fix` (a `label`, and a `command` to run or a `link` to open), how to [connect](#connecting-a-provider) it, what a person reads (`name`, `about`), the `recommended` model and effort for `orchestrator` and `tasks`, and its `models` with the `efforts` they know, their `price`, the seller and name in the price list, `context`, the tokens they hold, which is missing if Swarm does not have to care, and `pictures`, how they count a picture of a tool, which is missing if they get none. `takes` says [which files of the person](#files-in-messages) they get themselves |
 | `GET`, `POST /v1/mcp`, `PATCH`, `DELETE /v1/mcp/{id}`, `POST /v1/mcp/{id}/try`, `POST`, `PUT /v1/mcp/{id}/signin` | the MCP servers that the person connected, and how each is; see [MCP servers](#mcp-servers) |
 | `PUT`, `DELETE /v1/providers/{name}/key` `{key}` | keeps a key that the service takes, or removes it; see [Connecting a provider](#connecting-a-provider) |
 | `POST`, `PUT`, `DELETE /v1/providers/{name}/signin` | begins a sign-in on a page `{port}`, takes its answer `{address}`, or signs out |
@@ -30,8 +30,9 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/sessions/{id}` | one session |
 | `PUT /v1/sessions/{id}/model` `{model, effort}` | chooses the model for a chat or task, idle or running, and returns the session. The step that runs now ends with the old model, and the next one uses the new one, also after tool calls or a restart. A session that waits for a limit goes on at once. The conversation stays whole, and clients get a `session` event. Only the person can do it, not a command of an agent |
 | `GET /v1/sessions/{id}/messages?after=0&limit=200` | messages with a number above `after`. Those of the companion are refused for commands of agents, and the live stream leaves them out for these |
-| `GET /v1/pictures/{id}` | a picture that a tool answered with, as `image/png` and not as JSON; see [Tools](#tools). It never changes, so a client can keep it. 404 if it is not there any more |
-| `POST /v1/sessions/{id}/messages` `{key, text, spoken, goes_on, cut_at}` | sends a message and starts the agent. A busy agent sees it at its next step. If it had ended, it gets its copy back with all its work. The last three are for a chat; see [Messages that are spoken](#messages-that-are-spoken) |
+| `GET /v1/pictures/{id}` | a picture that a tool answered with, or how one was that [the person sent](#files-in-messages), as `image/png` and not as JSON; see [Tools](#tools). It never changes, so a client can keep it. 404 if it is not there any more |
+| `POST /v1/sessions/{id}/messages` `{key, text, files, spoken, goes_on, cut_at}` | sends a message and starts the agent. `files` go with it: see [Files in messages](#files-in-messages). A busy agent sees it at its next step. If it had ended, it gets its copy back with all its work. The last three are for a chat; see [Messages that are spoken](#messages-that-are-spoken) |
+| `POST /v1/attached?name=&from=` | saves a file that this Swarm cannot reach by itself, to send it with a message; see [Files in messages](#files-in-messages). Refused for commands of agents |
 | `POST /v1/sessions/{id}/stop` | stops the agent and what it runs, and keeps its text and work so far |
 | `POST /v1/sessions/{id}/browser/end` | the person ends the use of their Chrome, or takes the request for it away, and gets the session; see [The person's Chrome](#the-persons-chrome) |
 | `GET /v1/browser`, `POST /v1/browser/work`, `POST /v1/browser/said` | the person's Chromes that are connected, and how one connects; see [The person's Chrome](#the-persons-chrome) |
@@ -281,6 +282,44 @@ cut off or all of it was heard. A message that is typed can have it too, and one
 
 Both are told with the new message only, so nothing that was written before changes and what a provider has cached stays valid. They are not in the `text`: a
 message has `goes_on` and `cut_at` when it is read, and a client does not have to show them.
+
+## Files in messages
+
+The person can send files of any kind with a message, to every session:
+
+    POST /v1/sessions/{id}/messages   {"key": "…", "text": "…", "files": [{"path": "/home/me/photo.png"}]}
+
+- **`path`** is a full one on the computer of this Swarm. If the client is on the same computer, it is the original itself: nothing is copied. A message has at most 20 files, and then `text` can be empty.
+- A path that is missing, is a folder or cannot be read is refused with the name of the file, and nothing is sent. The same `key` gives back the same message, also if a file has gone since.
+- Only the person sends files: not a command of an agent, and not the companion to a thread.
+
+**What Swarm cannot reach**, because it was pasted or the client is on another computer, is given to it first, with `/v1/computers/{id}/attached` for another one:
+
+    POST /v1/attached?name=photo.png&from=/home/me/Pictures/photo.png     the body is the file as it is
+
+- `from` is where the original is on the computer of the person. Leave it out for something pasted.
+- It goes to `sent/` in [the folder for files](files.md), under a name that does not exist there yet. It is written bit by bit and has no limit but the disk, where 2 GB stay free. As it gets a version like every file there, it takes its size twice. If there is no room, or it does not come whole, it is refused and no part of it stays.
+- The answer is a file as below. Send its `path`, `from` and `pasted` as an entry of `files`. An older Swarm answers 404.
+
+**A message has** `files` when it is read, also in its event:
+
+    "files": [{"name": "photo.png", "path": "/home/me/photo.png", "kind": "picture", "type": "image/png", "size": 48211, "copy": false, "from": "", "pasted": false,
+      "picture": {"id": "p…", "width": 800, "height": 600, "bytes": 48211}}]
+
+- `kind` is `picture`, `pdf`, `audio`, `video` or `other`, by what is in the file, or by its name where that says more. `copy` is `false` if `path` is the original itself.
+- `picture` is how it was when it was sent: a PNG at `GET /v1/pictures/{id}`. It is what the model gets and what a client shows, also if the file changes or goes later. It is kept as long as [those of tools](#tools).
+- If a picture has no `picture`, `why` says in English what was in the way, such as that it is broken. Then it went along as a file.
+- A task that a thread starts in answer to the person has the files of that message too.
+
+**What a model gets itself** is in `takes` of each model in `GET /v1/providers`. Ask there, and keep no list of models, kinds or limits:
+
+    "takes": {"picture": {"can": true, "types": ["image/png", "image/jpeg"], "most": 20000000}, "pdf": {"can": false}, "audio": {"can": false}, "video": {"can": false}}
+
+- `can` says that the model takes it by the [price list](providers.md#pictures), and that Swarm can pass it on with this provider. Without `can` nobody knows it, and it counts as no. For now only pictures are passed on.
+- `types` and `most`, the bytes of one file, are what Swarm takes for it. What does not fit goes along as a file, and is not refused.
+- An older Swarm has no `takes`.
+
+What the agent is told, and how long it sees a picture: [Pictures of the person](providers.md#pictures-of-the-person).
 
 ## The live stream
 

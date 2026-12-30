@@ -391,6 +391,9 @@ func message(m wire.Message, there bool) string {
 	if len(text) > mostMessage {
 		text = strings.ToValidUTF8(text[:mostMessage*2/3], "") + "\n(some is left out here)\n" + strings.ToValidUTF8(text[len(text)-mostMessage/3:], "")
 	}
+	for _, f := range m.Files {
+		text += fmt.Sprintf("\n(with the file %q, at %q)", f.Name, f.Path)
+	}
 	for _, k := range m.Calls {
 		if m.Role == "assistant" {
 			input := string(k.Input)

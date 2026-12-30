@@ -114,6 +114,9 @@ type Message struct {
 	Calls   []Call          // tools the assistant asked for
 	Results []Result        // what they answered
 	State   json.RawMessage // Reply.State of this step, if this provider made it
+	// Pictures are those that the person sent with the text, which says which they are. They come right after it, and
+	// stay with it wherever it goes. A provider only gets some for a model whose Takes.Picture says so.
+	Pictures []Picture
 }
 
 type Tool struct {
@@ -136,12 +139,13 @@ type Result struct {
 	Pictures []Picture
 }
 
-// Picture is one that a tool answered with. A tool only gives the PNG; the core does the rest.
+// Picture is one that a tool answered with or that the person sent. A tool only gives the PNG; the core does the rest.
 type Picture struct {
 	wire.Picture
 	PNG     []byte
-	Message int   // that it is in
-	Tokens  int64 // that the model counts for it
+	Name    string // of the file, if the person sent it
+	Message int    // that it is in
+	Tokens  int64  // that the model counts for it
 }
 
 // Base64 is how all services want it.
@@ -187,6 +191,19 @@ type Usage struct{ Input, CacheRead, CacheWrite, CacheWriteLong, Output int64 }
 type Request struct {
 	Model string // that answered
 	Usage Usage
+}
+
+// MostPicture is how many bytes a picture can have that the person sends, and PictureTypes are the kinds that Swarm can read.
+// The model gets a PNG that is made of it.
+const MostPicture = 20_000_000
+
+var PictureTypes = []string{"image/png", "image/jpeg"}
+
+// Takes is what a model takes of which only the pictures are to be said: Swarm passes on nothing else yet. A kind that is new
+// needs a provider that sends it.
+func Takes(pictures wire.Take) *wire.Takes {
+	no := false
+	return &wire.Takes{Picture: pictures, PDF: wire.Take{Can: &no}, Audio: wire.Take{Can: &no}, Video: wire.Take{Can: &no}}
 }
 
 // Status and Model are what clients see too. A provider names its models without
@@ -318,6 +335,9 @@ func (s Set) status(ctx context.Context, name string) Status {
 		m.Also = slices.Clone(m.Also)
 		for j := range m.Also {
 			m.Also[j] = name + "/" + m.Also[j]
+		}
+		if m.Takes == nil { // a client would take it for that of an older Swarm
+			m.Takes = Takes(wire.Take{})
 		}
 		models[i] = m
 	}

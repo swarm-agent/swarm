@@ -8,12 +8,25 @@ import (
 )
 
 // Pictures says how a model counts a picture, or nil if it cannot get one from a tool. Which ones can look at
-// pictures is in the price list. The counts are from the documentation of their makers, read on 2026-12-28. After a
-// step the service says itself how much it was; this is for the time before that.
+// pictures is in the price list.
 func Pictures(seller, model string) *wire.Pictures {
 	if !prices.List()[seller].Models[model].Pictures {
 		return nil
 	}
+	if seller == "google" && strings.HasPrefix(model, "gemini-2") {
+		return nil // only from Gemini 3 on: https://aistudio.google.com/docs/function-calling#multimodal
+	}
+	return count(seller, model)
+}
+
+// Takes is what a model gets itself of the files that the person sends.
+func Takes(seller, model string) *wire.Takes {
+	return prices.Takes(seller, model, count(seller, model))
+}
+
+// count is how a model counts a picture. It is from the documentation of their makers, read on 2026-12-28. After a
+// step the service says itself how much it was; this is for the time before that.
+func count(seller, model string) *wire.Pictures {
 	maker, name := seller, model
 	if m, rest, ok := strings.Cut(strings.TrimPrefix(model, "~"), "/"); ok && seller == "openrouter" {
 		maker, name = m, rest
@@ -28,9 +41,6 @@ func Pictures(seller, model string) *wire.Pictures {
 	}
 	switch maker {
 	case "google": // https://aistudio.google.com/docs/media-resolution#token-counts
-		if seller == "google" && strings.HasPrefix(name, "gemini-2") {
-			return nil // only from Gemini 3 on: https://aistudio.google.com/docs/function-calling#multimodal
-		}
 		return &wire.Pictures{Most: 1120}
 	case "openai": // https://developers.openai.com/api/docs/guides/images-vision#calculating-costs
 		switch {

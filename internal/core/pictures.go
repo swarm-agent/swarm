@@ -19,7 +19,7 @@ import (
 	"swarm/wire"
 )
 
-// Tools can answer with pictures. Each is a file of its own, so that the database stays small: a message only has
+// Tools can answer with pictures, and the person can send some: see sent.go. Each is a file of its own, so that the database stays small: a message only has
 // the ID, the size and the bytes. docs/providers.md says which ones a model gets, and for how long.
 
 const (
@@ -187,7 +187,9 @@ type eyes struct {
 type sight struct {
 	model string
 	known bool
-	how   *wire.Pictures // nil: it takes none
+	how   *wire.Pictures // nil: it takes none from a tool
+	sent  *wire.Pictures // the same for those of the person, and
+	why   string         // why it takes none of these
 }
 
 func (c *Core) eyes(ctx context.Context, id string) (e eyes, err error) {
@@ -203,6 +205,11 @@ func (c *Core) see(ctx context.Context, s *sight) {
 		var m provider.Model
 		m, s.known = c.providers.Model(ctx, s.model)
 		s.how = m.Pictures
+		if m.Takes != nil && m.Takes.Picture.Can != nil {
+			if s.sent = m.Takes.Picture.Count; !*m.Takes.Picture.Can {
+				s.why = "this model does not take pictures"
+			}
+		}
 	}
 }
 
@@ -227,6 +234,7 @@ func (h digest) shown(r provider.Result, all bool) provider.Result {
 // pictures are all of them in some messages.
 func pictures(list []provider.Message) (all []provider.Picture) {
 	for _, m := range list {
+		all = append(all, m.Pictures...)
 		for _, r := range m.Results {
 			all = append(all, r.Pictures...)
 		}
@@ -240,6 +248,7 @@ func (c *Core) fill(list []provider.Message) {
 		if len(pictures(list[i:i+1])) == 0 {
 			continue
 		}
+		c.fillSent(&list[i])
 		list[i].Results = slices.Clone(m.Results)
 		for j := range list[i].Results {
 			r := &list[i].Results[j]
@@ -330,22 +339,28 @@ func picturesOf(calls []wire.Call, message int) (list []provider.Picture) {
 
 // checkPictures finds messages that name a picture whose file is not whole.
 func checkPictures(dir string, r *sql.DB) (bad []string, err error) {
-	rows, err := r.Query(`select session,n,calls from messages where role='tools' and calls like '%"pictures":%'`)
+	rows, err := r.Query(`select session,n,calls,files from messages where role='tools' and calls like '%"pictures":%' or files<>''`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, text string
+		var id, text, files string
 		var n int
 		var calls []wire.Call
-		if err := rows.Scan(&id, &n, &text); err != nil {
+		if err := rows.Scan(&id, &n, &text, &files); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal([]byte(text), &calls); err != nil {
+		if text != "" {
+			if err := json.Unmarshal([]byte(text), &calls); err != nil {
+				return nil, err
+			}
+		}
+		sent, err := sentIn(files)
+		if err != nil {
 			return nil, err
 		}
-		for _, p := range picturesOf(calls, n) {
+		for _, p := range append(picturesOf(calls, n), portraits(sent, n)...) {
 			// The oldest are removed, so only one that is there can be wrong.
 			if s, err := os.Stat(filepath.Join(dir, p.ID+".png")); err == nil && s.Size() != int64(p.Bytes) {
 				bad = append(bad, fmt.Sprintf("the picture %s of session %s has %d bytes and not %d", p.ID, id, s.Size(), p.Bytes))

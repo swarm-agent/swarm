@@ -388,6 +388,35 @@ func main() {
 			before, after, ok := strings.Cut(last, dot())
 			say(ok && strings.LastIndex(before, "<tool-result-") > strings.LastIndex(before, "</tool-result-") && strings.Contains(after, "</tool-result-") && strings.Contains(before, `"type":"image"`), "retold", "a picture from before is inside the marks of its tool")
 		},
+		func() { // the person sends a picture: to a program that runs, that goes on later, and that is told all anew
+			sent := func(t string) provider.Message {
+				return provider.Message{Role: provider.User, Text: t, Pictures: []provider.Picture{{PNG: small()}}}
+			}
+			c := open("sent", "")
+			first := sent("PERSON SAYS look")
+			r, t := step("sent", c, first)
+			second := sent("PERSON SAYS and this")
+			r2, t2 := step("sent", c, second)
+			time.Sleep(time.Second) // it writes its copy a moment later
+			c.Close()
+			all := []provider.Message{first, {Role: provider.Assistant, Text: t, State: r.State}, second, {Role: provider.Assistant, Text: t2, State: r2.State}}
+			c = open("sent", "", all...)
+			step("sent", c, sent("PERSON SAYS once more"))
+			c.Close()
+			b := s.bodies("sent")
+			say(len(b) == 3 && strings.Count(b[0], dot()) == 1 && strings.Count(b[1], dot()) == 2 && strings.Count(b[2], dot()) == 3, "sent", "pictures of the person arrive, also later")
+			all[1].State, all[3].State = nil, nil
+			c = open("sentbefore", "", all...)
+			defer c.Close()
+			step("sentbefore", c, sent("PERSON SAYS once more"))
+			b = s.bodies("sentbefore")
+			parts := strings.Split(b[len(b)-1], dot())
+			in := func(n int) bool { // the marks of the person are open there
+				text := strings.Join(parts[:n], "")
+				return strings.LastIndex(text, "<person-") > strings.LastIndex(text, "</person-")
+			}
+			say(len(parts) == 4 && in(1) && in(2) && !in(3), "sent", "told anew, they stand with the words of the person")
+		},
 		func() { // what another provider did is too much for it
 			c := open("toomuch", "")
 			defer c.Close()

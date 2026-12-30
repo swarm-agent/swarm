@@ -71,7 +71,7 @@ type Message struct {
 	Calls      []string // their IDs
 	Answers    string   // the call that this is the answer to
 	Thinking   string   // that came back
-	Pictures   []string // of a tool: what Sum gives for each
+	Pictures   []string // of a tool or the person: what Sum gives for each
 }
 
 // Request is one that was made.
@@ -271,7 +271,7 @@ func Sum(b []byte) string {
 	return fmt.Sprintf("%dx%d-%x", how.Width, how.Height, sha256.Sum256(b))
 }
 
-// picture notes one that came in the answer of a tool. In a request it counts by its pixels and not by its bytes.
+// picture notes one that came in the answer of a tool or in a message of the person. In a request it counts by its pixels and not by its bytes.
 func (s *Server) picture(ask *Request, to *Message, kind, data string) {
 	b, err := base64.StdEncoding.DecodeString(data)
 	how, bad := png.DecodeConfig(bytes.NewReader(b))
@@ -279,8 +279,8 @@ func (s *Server) picture(ask *Request, to *Message, kind, data string) {
 		s.Wrong("%s: a picture of the kind %q cannot be read", ask.Service, kind)
 		return
 	}
-	if to.Role != "tool" {
-		s.Wrong("%s: a picture is not in the answer of a tool", ask.Service)
+	if to.Role != "tool" && to.Role != "user" {
+		s.Wrong("%s: a picture is in a message of the role %s", ask.Service, to.Role)
 	}
 	if !prices.List()[map[string]string{"chatgpt": "openai"}[ask.Service]+strings.TrimPrefix(ask.Service, "chatgpt")].Models[ask.Model].Pictures {
 		s.Wrong("%s: %s got a picture and takes none", ask.Service, ask.Model)

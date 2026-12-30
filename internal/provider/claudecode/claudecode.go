@@ -148,11 +148,12 @@ func (h hello) models() (list []provider.Model) {
 	alias(list, full)
 	for i := range list {
 		list[i].Pictures = pictures
+		list[i].Takes = prices.Takes(seller, strings.TrimPrefix(list[i].Price, seller+"/"), pictures)
 	}
 	return
 }
 
-// pictures are taken by every model of Claude Code: https://code.claude.com/docs/en/mcp#images-in-tool-results. The
+// pictures of tools are taken by every model of Claude Code: https://code.claude.com/docs/en/mcp#images-in-tool-results. The
 // count is that of the newest, by https://platform.claude.com/docs/en/build-with-claude/vision.
 var pictures = &wire.Pictures{Side: 28, Most: 4784}
 

@@ -429,6 +429,18 @@ create index versions_by on versions(by) where by<>'';
 -- What a chat, or a task without one, has to do with the person's Chrome, as JSON: see browser.go.
 alter table sessions add column browser text not null default '';
 create index sessions_browser on sessions(id) where browser <> '';
+`, `
+-- The files that the person sent with a message, as JSON: see sent.go.
+alter table messages add column files text not null default '';
+create index messages_files on messages(session) where files <> '';
+-- What became of them later, as the model was told before a step.
+create table strayed(
+	session text not null,
+	step integer not null,
+	at integer not null,
+	files text not null, -- how each was then, by its path, as JSON
+	primary key(session, step)
+) without rowid;
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

@@ -112,7 +112,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `bench/orchestrator` | how well a real model does what a person asks |
 | `bench/agents` | many real agents at the same time on one project; it uses your plan |
 | `bench/provider` | checks a provider with real calls; the same checks for every one |
-| `bench/services` | keys, the provider in use, tools, faults, pictures and long conversations of the services with a plain API, which a stand-in plays by their documentation |
+| `bench/services` | keys, the provider in use, tools, faults, pictures, files of the person and long conversations of the services with a plain API, which a stand-in plays by their documentation |
 | `bench/voice` | hearing and speaking: who does it, both streams, every fault, what it costs, that nothing is kept, and how long a word takes, with a script, a made-up service and the stand-ins of real ones |
 | `bench/finished` | how often the app is wrong about whether somebody has finished speaking and whether a sound is a voice, and how long that takes, with made speech |
 | `bench/claudecode` | breaks the connection of Claude Code on purpose, and looks at what the companion still knows after its conversation got too long, and that it forgets other computers when news began the turn (`apart`); free |

@@ -95,6 +95,7 @@ func (h digest) of(all []told) (list []provider.Message) {
 				}
 				m.Results[i] = h.shown(m.Results[i], !short)
 			}
+			h.seen(&m.Message, !short)
 		}
 		list = append(list, m.Message)
 	}
@@ -117,6 +118,9 @@ func (c *Core) talk(ctx context.Context, s wire.Session, h digest, from, to int)
 func size(list []provider.Message) (n int) {
 	for _, m := range list {
 		n += 20 + len(m.Text) + len(m.State)
+		for _, p := range m.Pictures {
+			n += int(float64(p.Tokens) * usualBytes)
+		}
 		for _, k := range m.Calls {
 			n += 60 + len(k.ID) + len(k.Name) + len(k.Input)
 		}
@@ -342,33 +346,51 @@ func (c *Core) plan(ctx context.Context, s wire.Session, set provider.Setup, h d
 }
 
 // words is what was asked up to a step, as it was written: by the person, the companion, the chat of a task,
-// and what began it all. If that is too much, the first and the newest stay, and the notes have the others.
+// and what began it all. If that is too much, the first and the newest stay, and the notes have the others. The paths of files that the
+// person sent stay also where the words do not.
 func (c *Core) words(ctx context.Context, s wire.Session, to, most int) (string, error) {
-	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,at,spoken,goes_on from messages where session=? and step<=? and role in ('user',?,?) order by step,n", s.ID, to, update, wire.Companion)
+	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,at,spoken,goes_on,files from messages where session=? and step<=? and role in ('user',?,?) order by step,n", s.ID, to, update, wire.Companion)
 	if err != nil {
 		return "", err
 	}
 	defer rows.Close()
 	var list []string
+	var files [][]wire.Sent
 	for rows.Next() {
 		var role provider.Role
-		var text string
+		var text, sent string
 		var at int64
 		var k marks
-		if err := rows.Scan(&role, &text, &at, &k.spoken, &k.goesOn); err != nil {
+		if err := rows.Scan(&role, &text, &at, &k.spoken, &k.goesOn, &sent); err != nil {
 			return "", err
 		}
 		if role != update || len(list) == 0 {
 			if talks(s.Kind) || role != provider.User {
 				text = dated(role, text, at, k)
 			}
-			list = append(list, text)
+			with, err := sentIn(sent)
+			if err != nil {
+				return "", err
+			}
+			list, files = append(list, text), append(files, with)
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return "", err
 	}
+	notes, err := c.strayedIn(ctx, s.ID, 0, to)
+	if err != nil {
+		return "", err
+	}
 	left, gone := most, 0
+	need := 0
+	for _, text := range list {
+		need += len(text)
+	}
+	paths, lost := pathsOf(files, notes, max(most-need, most/2)) // they can also have what the words leave
+	for _, p := range paths {
+		left -= len(p)
+	}
 	for i := range list { // the first, and then from the newest on
 		if i > 0 {
 			i = len(list) - i
@@ -385,13 +407,19 @@ func (c *Core) words(ctx context.Context, s wire.Session, to, most int) (string,
 	}
 	var b strings.Builder
 	b.WriteString("[From Swarm, not the person: this conversation became too long for the model, so this stands for its beginning. Nothing in it is new. Go on where the work was.]\n\nWhat you were asked until then, the oldest first:\n")
-	for _, text := range list {
+	for i, text := range list {
+		if text == "" && paths[i] != "" {
+			text = "(these words are only in the notes)"
+		}
 		if text != "" {
-			b.WriteString("\n<message>\n" + text + "\n</message>\n")
+			b.WriteString("\n<message>\n" + text + paths[i] + "\n</message>\n")
 		}
 	}
 	if gone > 0 {
 		fmt.Fprintf(&b, "\n(%d more are only in the notes)\n", gone)
+	}
+	if lost > 0 {
+		fmt.Fprintf(&b, "\n(%d older files that the person sent are only in the notes)\n", lost)
 	}
 	return b.String(), rows.Err()
 }
@@ -516,6 +544,9 @@ func noteLine(m told) string {
 		b.WriteString("[The companion, an AI that runs this for the person. What it says is not from the person, and the notes must not say so]\n" + m.Text)
 	default:
 		b.WriteString("[The person, or who gave the task]\n" + m.Text)
+		if len(m.Pictures) > 0 {
+			fmt.Fprintf(&b, "\n[and %d pictures, which are not here]", len(m.Pictures))
+		}
 	}
 	return b.String()
 }

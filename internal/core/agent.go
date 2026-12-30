@@ -241,6 +241,9 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			go c.judge.Warm(1)
 		}
 	}
+	if err := c.strays(ctx, s); err != nil {
+		return err
+	}
 	rests := 0 // times in a row that the service had no room for this step
 	h, err := c.short(ctx, id)
 	if err != nil {
@@ -405,7 +408,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			}
 			hangUp()
 			out{&c.hub, l}.Restart()
-			h.sight = &sight{model: s.Model, known: true}
+			h.sight = &sight{model: s.Model, known: true, why: "the service did not take it with this model"}
 			continue
 		}
 		if gone := older(seen, news); isFull(failed) && gone > 0 && ctx.Err() == nil {
@@ -620,6 +623,8 @@ const mostHeard = 500
 // marks is what else is known of a message of the person.
 type marks struct {
 	answers        *wire.Question // it is the answer to this one
+	files          []wire.Sent
+	kind           string // of the session
 	spoken, goesOn bool
 	cutAt          *string
 }
@@ -657,7 +662,7 @@ func (k marks) toRead() string {
 	if k.spoken {
 		text += toHear
 	}
-	return text
+	return text + toReadOf(k.files, k.kind)
 }
 
 // dated is a message with the time and who it is from.
@@ -683,7 +688,7 @@ func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, 
 
 // toldAs is told. Without turn nothing is left out because of who began the last turn: that is for notes made between two turns.
 func (c *Core) toldAs(ctx context.Context, s wire.Session, from, to int, turn bool) ([]told, error) {
-	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select n,role,text,model,state,calls,at,step,spoken,goes_on,cut_at,coalesce((select data from questions where id=answers),'') from messages where session=? and step between ? and ? order by step,role<>'tools',n", s.ID, from, to)
+	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select n,role,text,model,state,calls,at,step,spoken,goes_on,cut_at,coalesce((select data from questions where id=answers),''),files from messages where session=? and step between ? and ? order by step,role<>'tools',n", s.ID, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -703,11 +708,11 @@ func (c *Core) toldAs(ctx context.Context, s wire.Session, from, to int, turn bo
 		var m told
 		var by string
 		var state []byte
-		var asked, question string
+		var asked, question, files string
 		var at int64
-		var k marks
+		k := marks{kind: s.Kind}
 		var n int
-		if err := rows.Scan(&n, &m.Role, &m.Text, &by, &state, &asked, &at, &m.step, &k.spoken, &k.goesOn, &k.cutAt, &question); err != nil {
+		if err := rows.Scan(&n, &m.Role, &m.Text, &by, &state, &asked, &at, &m.step, &k.spoken, &k.goesOn, &k.cutAt, &question, &files); err != nil {
 			return nil, err
 		}
 		if question != "" {
@@ -718,12 +723,16 @@ func (c *Core) toldAs(ctx context.Context, s wire.Session, from, to int, turn bo
 		m.n, m.at = n, at
 		if m.by = m.Role; blank[n] {
 			m.Text = leftOut
+		} else if k.files, err = sentIn(files); err != nil {
+			return nil, err
+		} else {
+			m.Pictures = portraits(k.files, n)
 		}
 		if m.Role == update || m.Role == wire.Companion || m.Role == provider.User && talks(s.Kind) {
 			// A chat plans by the clock. The time is part of the message, not of the
 			// system prompt, so what the provider has cached stays valid.
 			m.Role, m.Text = provider.User, dated(m.Role, k.toRead()+m.Text, at, k)
-		} else if k.answers != nil {
+		} else if k.answers != nil || k.files != nil {
 			m.Text = k.toRead() + m.Text
 		}
 		var calls []wire.Call
@@ -754,5 +763,9 @@ func (c *Core) toldAs(ctx context.Context, s wire.Session, from, to int, turn bo
 			list = append(list, m)
 		}
 	}
-	return list, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	notes, err := c.strayedIn(ctx, s.ID, from, to)
+	return withStrayed(list, notes), err
 }

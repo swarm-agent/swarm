@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"math"
 	"regexp"
+	"slices"
 	"time"
 
 	"swarm/internal/provider"
@@ -39,6 +40,20 @@ func find(seller, model string) (wire.Priced, bool) {
 		m, ok = models[Undated(model)]
 	}
 	return m, ok
+}
+
+// Takes says what a model gets itself of the files that the person sends. Only the list decides it. count is how the model counts
+// a picture.
+func Takes(seller, model string, count *wire.Pictures) *wire.Takes {
+	m, ok := find(seller, model)
+	if !ok || slices.Contains(m.Unknown, wire.KindPicture) {
+		return provider.Takes(wire.Take{})
+	}
+	t := wire.Take{Can: &m.Pictures}
+	if m.Pictures {
+		t.Types, t.Most, t.Count = provider.PictureTypes, provider.MostPicture, count
+	}
+	return provider.Takes(t)
 }
 
 // Cost is the list price of one request in billionths of a dollar. It is not

@@ -70,7 +70,11 @@ func (c *chat) hear(news []provider.Message) {
 				sum := sha256.Sum256([]byte(c.set.Model + "\x00" + c.set.System + "\x00" + m.Text))
 				c.talk = hex.EncodeToString(sum[:16])
 			}
-			c.said = append(c.said, item{"role": "user", "content": m.Text})
+			var content any = m.Text
+			if len(m.Pictures) > 0 {
+				content = shown(m.Text, m.Pictures)
+			}
+			c.said = append(c.said, item{"role": "user", "content": content})
 		case provider.Assistant:
 			for _, k := range m.Calls {
 				c.ids[k.ID] = true
@@ -98,16 +102,21 @@ func (c *chat) hear(news []provider.Message) {
 				}
 				var output any = text
 				if len(r.Pictures) > 0 {
-					parts := []item{{"type": "input_text", "text": text}}
-					for _, p := range r.Pictures {
-						parts = append(parts, item{"type": "input_image", "image_url": p.URL(), "detail": "auto"})
-					}
-					output = parts
+					output = shown(text, r.Pictures)
 				}
 				c.said = append(c.said, item{"type": "function_call_output", "call_id": r.ID, "output": output})
 			}
 		}
 	}
+}
+
+// shown is a text with the pictures that belong to it.
+func shown(text string, pictures []provider.Picture) []item {
+	parts := []item{{"type": "input_text", "text": text}}
+	for _, p := range pictures {
+		parts = append(parts, item{"type": "input_image", "image_url": p.URL(), "detail": "auto"})
+	}
+	return parts
 }
 
 func (c *chat) tools() []item {

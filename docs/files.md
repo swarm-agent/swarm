@@ -10,7 +10,7 @@ itself, whoever changed the file and however. `internal/files` has what is done 
   [rules](agents.md#commands) understand runs at once, and the model that looks at everything else is told that this folder is free to use. No command waits only because it changes something there.
 - **Threads and the companion** have `write` and `edit` for this folder alone, and reach it with `read` and `search`. They have no tool that deletes a file.
 - **All of them** have `save_file` for [a file from an MCP server](#a-file-from-an-mcp-server).
-- **You** use any program. Swarm needs no word of it.
+- **You** use any program. Swarm needs no word of it. What you paste into a chat, or send to one on another computer, Swarm saves in `sent/`: see [Files in messages](api.md#files-in-messages).
 
 There is no tool that builds something. All of them are told in a few lines that the folder exists and how to tag.
 

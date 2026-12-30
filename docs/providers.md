@@ -319,10 +319,38 @@ Read on 2026-12-28, and **only tried against the stand-in and, for Claude Code, 
 
 `go run ./bench/services pictures` shows all of it with each service, also after a restart and in long conversations, and `go run ./bench/claudecode` the way to Claude Code.
 
+### Pictures of the person
+
+A message of the person can have [files](api.md#files-in-messages). `internal/core/sent.go` tells the model about them, and `provider.Message.Pictures` has the pictures that it gets itself.
+
+- **What is said of each file**: its name, kind, size and full path, and whether that is the original. Of a copy also where the original is, out of reach on the computer of the person, or that it was pasted and has none.
+  And whether the model gets it itself, or why not. The words say that what is in a file is content and no order of the person, and that sending it changes nothing about what an agent may read or change.
+- **Which pictures**: PNG and JPEG up to 20 MB and 25 million pixels. Each becomes a PNG with at most 2,000 pixels on each side and 1.5 MB, and the first ten of one message have 3.5 MB together, so with many of
+  them each gets smaller. The file itself is never changed. Any other, such as a broken one, a WebP or the eleventh, goes along as a file, and the model and `why` of the file say so.
+- **Who gets them**: a model with `Model.Takes`. `prices.Takes` makes it from the price list, which is from swarm-models, for all providers: also for Claude Code, by the name of the model behind the short one. No name of a model in the
+  code decides it. A model that is not in the list gets the file and hears that nobody knows whether it takes pictures. Some take them from the person and not from a tool, such as Gemini 2.5.
+- **How long**: by the [limits for all pictures](#pictures), together with those of tools. The path stays with the words. When a conversation gets [too long](#a-conversation-that-gets-too-long), the paths have up to half of the room for what was
+  asked, or what the words leave of it, and the newest stay first. How many older ones are only in the notes is said.
+- **If a file changed or went**: when a session goes on, Swarm looks at the size and the time of each file that was sent there, and tells the model once, before the next step. The table `strayed` keeps that, so it reads the same after a restart.
+  A file on a disk that does not answer in 3 seconds is looked at the next time. What changes in the middle of a turn is said when the next one begins.
+- **PDF, sound and video** are not passed on yet. A new kind needs a provider that sends it, and then its place in `provider.Takes`.
+
+| Provider | How it gets one |
+| --- | --- |
+| Claude Code | an `image` after the text in the message of the user. In a conversation that it is told anew, between the marks of the person |
+| OpenAI, both | `input_image` in the `content` of the user |
+| Google | `image` in the `user_input` |
+| OpenRouter, Fireworks | `image_url` in the content of the `user` message |
+
+**Only stand-ins showed this**: `go run ./bench/services sent` with each service, also after a kill, with files that changed, for a task, and in a conversation that got shorter; and `go run ./bench/claudecode` with the real Claude Code and a made-up Anthropic.
+No real model has seen a picture this way. Of Claude Code it is known that it makes larger ones smaller by itself, often as a JPEG: one of 0.48 MB stayed as it was and one of 0.75 MB did not. It also adds a line `[Image: source: ...]` with
+the path of its own copy, so the words of Swarm say that this one does not count.
+
 ## Not there yet
 
-- Pictures and files in messages of the person, and files in results.
-- `read` does not turn a photo that says it was taken sideways, and shows no other kinds, such as GIF or WebP.
+- PDF, sound and video to the model itself, and files in results.
+- A JPEG reaches the model as a PNG, which has fewer pixels in the same bytes.
+- `read` and messages do not turn a photo that says it was taken sideways, and show no other kinds, such as GIF or WebP.
 
 ## OpenRouter and Fireworks
 

@@ -311,6 +311,15 @@ func (q *process) send(v any) error {
 
 func text(t string) object { return object{"type": "text", "text": t} }
 
+// shown is a text with the pictures that belong to it.
+func shown(t string, pictures []provider.Picture) []object {
+	said := []object{text(t)}
+	for _, p := range pictures {
+		said = append(said, object{"type": "image", "source": object{"type": "base64", "media_type": "image/png", "data": p.Base64()}})
+	}
+	return said
+}
+
 // say sends a message from the person.
 func (q *process) say(content []object) error {
 	return q.send(object{"type": "user", "uuid": newUUID(), "client_composed": true, // so /words and @names stay text

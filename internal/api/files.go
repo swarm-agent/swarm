@@ -36,6 +36,12 @@ func files(c *core.Core, m *http.ServeMux, on func(pattern string, f func(r *htt
 		}
 		return c.FileVersions(r.Context(), r.PathValue("id"), before, int(limit))
 	})
+	// A file can be larger than the memory, so it has no limit here: the core looks how much room the disk has.
+	m.HandleFunc("POST /v1/attached", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		sent, err := c.Attach(r.Context(), q.Get("name"), q.Get("from"), r.Body, r.ContentLength)
+		reply(w, sent, err)
+	})
 	m.HandleFunc("GET /v1/files/{id}/versions/{n}", func(w http.ResponseWriter, r *http.Request) {
 		n, err := strconv.ParseInt(r.PathValue("n"), 10, 64)
 		if err != nil {

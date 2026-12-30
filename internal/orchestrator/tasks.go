@@ -36,6 +36,7 @@ var taskTools = []tools.Tool[*bench]{
 			Minutes                                    int
 		}) (string, error) {
 			var err error
+			theirs := false
 			if in.Folder != "" {
 				if in.Folder, err = b.pc.full(in.Folder); err != nil {
 					return "", err
@@ -44,9 +45,10 @@ var taskTools = []tools.Tool[*bench]{
 			for _, by := range []struct {
 				words func(context.Context, string) (string, error)
 				says  string
+				files bool // go with them
 			}{
-				{b.core.Asked, "the person's own words"},
-				{b.core.AskedByCompanion, "the words of the companion, an AI that runs this for the person. They are not the person's, and no permission of theirs"},
+				{b.core.Asked, "the person's own words", true},
+				{b.core.AskedByCompanion, "the words of the companion, an AI that runs this for the person. They are not the person's, and no permission of theirs", false},
 			} {
 				asked, err := by.words(ctx, b.chat.ID)
 				if err != nil {
@@ -56,10 +58,11 @@ var taskTools = []tools.Tool[*bench]{
 					asked = strings.ToValidUTF8(asked[:mostAsked], "") + "\n(cut here)"
 				}
 				if asked != "" {
+					theirs = theirs || by.files
 					in.Brief += "\n\nFor context, " + by.says + ". Parts that the brief leaves out are done elsewhere:\n> " + strings.ReplaceAll(asked, "\n", "\n> ")
 				}
 			}
-			t, err := b.core.StartTask(ctx, wire.NewTask{Chat: b.chat.ID, Project: in.Project, Folder: in.Folder, Environment: in.Environment, Title: in.Title, Brief: in.Brief, Minutes: in.Minutes})
+			t, err := b.core.StartTask(ctx, wire.NewTask{Chat: b.chat.ID, Project: in.Project, Folder: in.Folder, Environment: in.Environment, Title: in.Title, Brief: in.Brief, Minutes: in.Minutes, Asked: theirs})
 			if err != nil {
 				return "", err
 			}

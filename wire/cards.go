@@ -84,6 +84,8 @@ type NewTask struct {
 	Model       string `json:"model,omitempty"` // empty: the setting "tasks", or else the model of the chat
 	Effort      string `json:"effort,omitempty"`
 	Minutes     int    `json:"minutes,omitempty"` // the chat is told when it works for longer; 0: 30
+	// Asked says that the brief has what the person said in this turn of Chat, so the task gets their files too. Only Swarm sets it.
+	Asked bool `json:"-"`
 }
 
 // Agent is the value of the settings "orchestrator" and "tasks".

@@ -151,7 +151,10 @@ func responses(s *Server, service string, w http.ResponseWriter, r *http.Request
 		said = mine
 		last := len(ask.Messages) - 1
 		var text string
-		var parts []struct{ Text string }
+		var parts []struct {
+			Type, Text string
+			URL        string `json:"image_url"`
+		}
 		if json.Unmarshal(i.Content, &text) != nil && json.Unmarshal(i.Content, &parts) == nil {
 			for _, p := range parts {
 				text += p.Text
@@ -200,7 +203,15 @@ func responses(s *Server, service string, w http.ResponseWriter, r *http.Request
 			}
 			ask.Messages[last].Text += text
 		case i.Role == "user" || i.Role == "developer":
-			ask.Messages = append(ask.Messages, Message{Role: i.Role, Text: text})
+			to := Message{Role: i.Role, Text: text}
+			for _, p := range parts {
+				if p.Type == "input_image" {
+					s.url(&ask, &to, p.URL)
+				} else if p.Type != "input_text" {
+					s.Wrong("%s: a part of a message is a %q", service, p.Type)
+				}
+			}
+			ask.Messages = append(ask.Messages, to)
 		default:
 			s.Wrong("%s: an item has the type %q and the role %q", service, i.Type, i.Role)
 		}
