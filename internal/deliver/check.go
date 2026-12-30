@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"swarm/internal/core"
+	"swarm/internal/keys"
 	"swarm/internal/repo"
 	"swarm/internal/run"
 	"swarm/wire"
@@ -256,7 +257,7 @@ func (e *end) String() string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	s := strings.ReplaceAll(strings.ReplaceAll(string(e.b), "\r\n", "\n"), "\r", "\n")
-	s = strings.TrimSpace(colors.ReplaceAllString(s, ""))
+	s = keys.Hide(strings.TrimSpace(colors.ReplaceAllString(s, ""))) // before it is cut: a part of a key looks like nothing
 	if len(s) > mostSaid {
 		s = s[len(s)-mostSaid:]
 		s = s[strings.Index(s, "\n")+1:]

@@ -24,8 +24,14 @@ func find(text string, chat bool, gone string) (found []string, rest string) {
 		end := 0
 		for _, m := range k.is.FindAllStringSubmatchIndex(text, -1) {
 			from, to := value(m)
+			if from < end { // it is in what is left out already
+				continue
+			}
 			if k.passes != nil && k.passes(text[from:to], chat) {
 				continue
+			}
+			if chat && k.what == privateKey { // the others look at one line, or for a place
+				to = wholeKey(text, from, to)
 			}
 			b.WriteString(text[end:from] + gone)
 			end = to

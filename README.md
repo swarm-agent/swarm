@@ -181,7 +181,7 @@ It ends with **GOOD**, **BAD** and why, or **NOT CHECKED** and why. Only GOOD ex
   an address, a private mail address, the name of a tailnet, or the home folder of a user in one is BAD, also in a message,
   and also if a later commit removes it. It names file, line and commit, never the value. Names in examples, such as
   `/home/me`, `user:password@host` and hosts like `example.com`, are fine. The list is in
-  `internal/keys/kinds.go`, and what is left out of chats comes from it too.
+  `internal/keys/kinds.go`, and what is left out of chats comes from it too: there a private key is left out as a whole, here its first line is enough to find it.
 - With `-quick` it looks for the same in one commit and builds nothing. Swarm can run that [before work goes in](docs/delivering.md#for-this-repository),
   as no later commit can repair it. If `$SWARM_REFUSED` names a file, it writes there why.
 - It needs what `bench/app` needs. If `$SWARM_NOT_CHECKED` names a file, NOT CHECKED also writes there why.

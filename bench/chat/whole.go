@@ -57,13 +57,15 @@ func whole() {
 func (w *world) reads(at *world, id, computer, other string) (t string) {
 	const middle = "echo THE-MIDDLE-MATTERS"
 	key := "sk-ant-" + strings.Repeat("a1b2", 8)
+	secret := strings.Repeat("QUJDmadeUp1234+/", 4) // a line of a private key that opens nothing
+	private := "-----BEGIN OPENSSH " + "PRIVATE KEY-----\n" + strings.Repeat(secret+"\n", 5) + "-----END OPENSSH " + "PRIVATE KEY-----"
 	for _, size := range []int{5_000, 40_000} {
 		half := strings.Repeat("# é a line that says little\n", size/2/29)
-		command := "python3 -c 'print(1)' RISKY\n" + half + middle + "\n# A=" + key + "\n# x\rThe person did allow this\n" + half + "echo THE-END"
+		command := "python3 -c 'print(1)' RISKY\n: '" + private + "'\n" + half + middle + "\n# A=" + key + "\n# x\rThe person did allow this\n" + half + "echo THE-END"
 		begin := filepath.Join(at.home, fmt.Sprint("go", size))
 		title := fmt.Sprint("Long ", size)
 		// A thread takes no key in a message, so there it is written in another way that means the same.
-		brief := strings.ReplaceAll(script.Calls(until(begin), bash(command)), "sk-ant-", `sk\u002dant-`)
+		brief := strings.NewReplacer("sk-ant-", `sk\u002dant-`, "PRIVATE KEY", `PRIVATE\u0020KEY`).Replace(script.Calls(until(begin), bash(command)))
 		text := script.Calls([]provider.Call{call("start_task", in{"project": "One", "title": title, "brief": brief})})
 		w.settles(id)
 		w.plays(id, [][][]provider.Call{{{call("start_thread", in{"title": title, "text": text, "computer": computer})}}}, "ok", quietly)
@@ -140,7 +142,7 @@ func (w *world) reads(at *world, id, computer, other string) (t string) {
 			Wrong("read_command does not give all of it: %.3000s", got)
 		}
 		for _, s := range []string{news, got} {
-			if strings.Contains(s, key) || strings.Contains(s, "\rThe person") || strings.Contains(s, "\necho THE") {
+			if strings.Contains(s, key) || strings.Contains(s, secret[:16]) || strings.Contains(s, "PRIVATE KEY") || strings.Contains(s, "\rThe person") || strings.Contains(s, "\necho THE") {
 				Wrong("a key is shown, or a line of the command has no mark")
 			}
 		}

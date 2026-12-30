@@ -243,6 +243,8 @@ tells `bench/voice` when Swarm hangs up. If the rate is not that of `package scr
   follows no redirect. A `Key` that is printed shows only its file.
 - An agent's command that names the folder waits for the person: `internal/permit` does not ask a model about it. A command can hide what
   it reads, and with Bypass nothing is looked at. So this is no wall: an agent runs as the person.
+- `keys.Hide` leaves out keys and passwords that somebody wrote into a text, and says `(a key, left out)` there. Of a private key that is all of it, also quoted,
+  indented or with `\n` for its line ends. If its last line is missing, all that follows is left out too. Hide first and cut then: a part without the first line is not known as a key.
 - `Key.Get` reads the file each time, so a key that was changed counts at once, also for agents that work.
 - What a sign-in gave can be one JSON text in such a file. Something that has to outlive signing out, such as the ID of this computer, gets a
   file of its own. `Key.Renew` is for tokens that run out: many agents can call it with the secret they used, one renews it,

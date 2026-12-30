@@ -31,7 +31,7 @@ var kinds = []kind{
 		return !chat || !strings.ContainsAny(host, ".:") || host == "127.0.0.1" || host == "[::1]" || opensNothing(address, chat)
 	}},
 	{"a password in an address", "://", regexp.MustCompile("[A-Za-z][A-Za-z0-9+.-]*://[^\\s/:@\"`]*:[^\\s/@\"`]+@(?:\\[[^\\]\\s]*\\]|[^\\s/:?#,;\"'`<>()\\\\]*)"), opensNothing},
-	{"a private key", "PRIVATE PuTTY", regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK-----|-----)?|PuTTY-User-Key-File-[0-9]`), nil},
+	{privateKey, "PRIVATE PuTTY", regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK-----|-----)?|PuTTY-User-Key-File-[0-9]`), nil},
 	{"a GitHub token", "ghp_ gho_ ghu_ ghs_ ghr_ github_pat_", regexp.MustCompile(before + `(gh[pousr]_(?:[A-Za-z0-9]{20,}|[A-Za-z0-9_]{30,})|github_pat_[A-Za-z0-9_]{20,})`), nil},
 	// Inside of a word it can also be a name, such as one that begins with highs_.
 	{"a GitHub token", "ghp_ gho_ ghu_ ghs_ ghr_ github_pat_", regexp.MustCompile(`gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{30,}`), onlyPublished},

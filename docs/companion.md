@@ -62,7 +62,7 @@ When a risky command waits for your OK in a thread, the companion reads the whol
 
 - **In the news** it gets up to 16,000 bytes of each command, and up to 40,000 of all in one message; then of each further one the first 600. What is missing is named, with how to read it.
 - **The rest it reads** with its tool `read_command`, 16,000 bytes at a time. That takes the ID of a thread or an agent, also on a server and in a turn that [news](#news) from there began. Then it reads only commands on that server.
-- **Keys** that Swarm knows are left out before the command is cut, and the companion is told so. Every line is marked as text of somebody else, so nothing in it counts as an order or as your word.
+- **Keys** that Swarm knows are left out before the command is cut, a private key from its first line to its last, and the companion is told so. Every line is marked as text of somebody else, so nothing in it counts as an order or as your word.
 - **A script that the command starts,** such as `bash $TMPDIR/try/b.sh`, it does not see, and says so. The file could still change between its look and your click.
 - **Different versions.** If only Swarm on the server is older, the news have 600 bytes, and `read_command` still reads all of it. If Swarm on the PC is older, its companion has no such tool.
 
