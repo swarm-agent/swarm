@@ -133,11 +133,10 @@ pub struct App {
 
 impl App {
     /// `ways` leads to the servers. There is none while trying things out.
-    pub fn new(mut place: Place, servers: Vec<String>, once: bool, ways: Option<(Arc<Ways>, UnboundedReceiver<Change>)>, window: &mut Window, cx: &mut Context<Self>) -> App {
+    pub fn new(place: Place, servers: Vec<String>, once: bool, ways: Option<(Arc<Ways>, UnboundedReceiver<Change>)>, window: &mut Window, cx: &mut Context<Self>) -> App {
         let trial = place.trial;
         let known = if trial { Known { trial, ..Known::default() } } else { Known::read() };
-        // Who has a server does not need a Swarm here as well.
-        place.starts = servers.is_empty();
+        let soon = place.starts;
         let swarm = cx.new(|cx| Swarm::new(place, servers.is_empty(), cx));
         let theme = Theme::of(known.look.as_ref().map_or("", |l| &l.theme));
         let input = cx.new(|cx| TextInput::new("", theme.input(), cx));
@@ -177,7 +176,7 @@ impl App {
             app.add(name, cx);
         }
         if let (Some(ways), Some(mut changes)) = (ways, changes) {
-            ways.begin();
+            ways.begin(soon);
             // Another window, or another client, changed the list.
             cx.spawn(async move |this, cx| {
                 while let Some(change) = changes.next().await {

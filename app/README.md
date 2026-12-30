@@ -1,8 +1,8 @@
 # The app
 
 Swarm in a window: Rust and [GPUI](https://gpui.rs). It is one client of the
-[API](../docs/api.md) and keeps nothing itself but how it looks and where you were. If you
-have no server and Swarm is not running on this PC, the app starts it.
+[API](../docs/api.md) and keeps nothing itself but how it looks and where you were. If Swarm is
+not running on this PC, the app [starts it](#swarm-on-this-pc), with few exceptions.
 
     cargo build --release
     go build -C .. -o app/target/release/swarm ./cmd/swarm
@@ -161,6 +161,21 @@ When you write in it or to one of its agents, it is unarchived. The Swarm of the
 
 **Folded away** the strip has the companion, a new thread, how much waits for you, how many work, a **!** if a computer does not answer or automations are paused, files and settings. Under the mouse is what it is about.
 
+## Swarm on this PC
+
+When the app opens and Swarm is not running in its folder, it starts it, also if you have servers. If [`swarm autostart`](../docs/orchestrator.md) made a service for that folder and it is on, the app starts that one, so
+that there are not two ways. If not, or if the service is for another folder, it starts `swarm daemon`, which goes on when the app closes. If it does not start, the app says why, with **Try again**.
+
+It does **not** start it by itself
+
+- **if you have a server, and Swarm never ran on this PC** (there is no `swarm.db` in the folder). Each server then has [a companion of its own](../docs/companion.md), and that of a Swarm here would take its place. **Start** beside **This PC** does it.
+- **with `--server`**: these servers are reached without it.
+- **if it ends while the app is open**, as you may have ended it. The app says that Swarm is not running on this PC, at the left, at the computers, and above the box while a server is not reached, each with **Start**. What is wrong with a server itself stands
+  below that. A newer build of the app that takes over from an open one does not start it either.
+- **while it is being updated**, by a release or by dev mode. The app says so and waits. Only if nobody has brought it back 15 seconds after it was gone for good, an app that was just opened starts it, and it puts right what the update left.
+
+There are never two in one folder. Swarm has a lock on it as long as it lives, by which the app also sees that one is just starting or ending, and of several windows only one starts it at a time: `src/here.rs`. On a Mac a service is not started, as nothing keeps it running there: it is always `swarm daemon`.
+
 ## This PC and servers
 
 All computers are shown together: one list of threads, one of agents, one of automations, and costs
@@ -174,9 +189,8 @@ bottom right are the computers, with what keeps one from being reached.
 - A new thread goes to a server that answers, and if there is none to this PC. The box to write in says
   where, and lets you choose; the app keeps to that while the computer can be reached. Once
   something is written, only you change where it goes.
-- With a server the app does not start a Swarm on this PC by itself. **Start** beside **This PC** does.
 - **Swarm on this PC holds the connections and the list of servers**, and the app reaches them through it: see [companion.md](../docs/companion.md). So they stay when the app closes, and another client
-  sees the same list. If no Swarm runs here, or an older one, the app starts the program `swarm` beside it only for that, and it ends with the app, also when that is killed. When Swarm here starts, ends or is
+  sees the same list. If no Swarm [runs here](#swarm-on-this-pc), or an older one, the app starts the program `swarm` beside it only for that, and it ends with the app, also when that is killed. When Swarm here starts, ends or is
   updated, servers are away for a second or two, or for about 6 if it does not come back. Voice mode with a server is interrupted then.
 - The servers that an older app kept go into that list once. They stay in `swarm-app.json` too, for the case that you go back to the older app.
 - Each server has its own `ssh`, so one that is slow or lost holds up no other.
@@ -924,7 +938,8 @@ environment for agents that work on Swarm has
 
 | File | What it does |
 | --- | --- |
-| `src/swarm.rs` | the connection: requests, the live stream, starting Swarm |
+| `src/swarm.rs` | the connection: requests, the live stream, the program `swarm` |
+| `src/here.rs` | Swarm on this PC: whether it runs, is on its way or is gone, and starting it once |
 | `src/remote.rs` | the way to servers: through Swarm on this PC, or through the program `swarm` that the app starts for it |
 | `src/place.rs` | where a Swarm is, and the small file with what the app keeps |
 | `src/state.rs` | what the app knows of one Swarm and can do there; no screen has knowledge of its own |

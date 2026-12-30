@@ -45,7 +45,7 @@ impl App {
         let s = on.read(cx);
         let (why, server) = (s.trouble(), s.place.server.is_some());
         let sign = row().flex_none().size(px(14.)).justify_center().child(match why {
-            Some(_) if s.line == Line::Off => div().size(px(8.)).rounded_full().border_1().border_color(t.faint).into_any_element(),
+            Some(_) if !s.is_missed() => div().size(px(8.)).rounded_full().border_1().border_color(t.faint).into_any_element(),
             Some(_) => div().text_size(px(12.)).font_weight(FontWeight::BOLD).text_color(t.err).child("!").into_any_element(),
             None if s.is_up() => div().size(px(8.)).rounded_full().bg(t.ok).into_any_element(),
             None => busy(&t, ("way", i)),
@@ -56,6 +56,7 @@ impl App {
         let memory = machine.and_then(|m| m.memory_used.zip(m.memory)).map(|(used, all)| format!("{:.0}/{:.0} GB", gb(used), gb(all)));
         let state = match why {
             Some(_) => String::new(),
+            None if s.updates => "being updated".into(),
             None if !s.is_up() => "connecting".into(),
             None if cpu.is_none() && memory.is_none() => "online".into(),
             None => cpu.into_iter().chain(memory).collect::<Vec<_>>().join("  "),
@@ -94,32 +95,44 @@ impl App {
             .when(s.is_up() && s.loaded && s.world().questions.is_none(), |d| d.child(small(&t, "Needs a newer Swarm before its questions can be shown").pl(px(22.))))
     }
 
-    fn try_again(&self, id: (&'static str, usize), on: &Entity<Swarm>, cx: &Context<Self>) -> Stateful<Div> {
+    pub fn try_again(&self, id: (&'static str, usize), on: &Entity<Swarm>, cx: &Context<Self>) -> Stateful<Div> {
         let (t, to) = (self.theme, on.clone());
         let label = if on.read(cx).line == Line::Off { "Start" } else { "Try again" };
-        link(&t, id, label).py(px(0.)).text_color(t.accent).on_click(cx.listener(move |_, _, _, cx| to.update(cx, |s, cx| s.again(cx))))
+        link(&t, id, label).py(px(0.)).text_color(t.accent).on_click(cx.listener(move |_, _, _, cx| {
+            cx.stop_propagation(); // it can be on a line that leads elsewhere
+            to.update(cx, |s, cx| s.again(cx))
+        }))
     }
 
     /// Above the box to write in, while what is written there could not go anywhere.
     pub fn no_way(&self, on: &Entity<Swarm>, cx: &Context<Self>) -> Option<Div> {
         let t = self.theme;
         let s = on.read(cx);
-        match s.trouble() {
-            Some(why) => Some(row().gap(px(10.)).child(div().flex_none().text_color(t.err).font_weight(FontWeight::BOLD).child("!")).child(small(&t, why).text_color(t.muted).flex_1().min_w_0()).child(self.try_again(("again-here", 0), on, cx))),
-            None if !s.is_up() => Some(working(&t, "way-here", format!("Connecting to {}", s.place.name()))),
-            None => None,
-        }
+        let line = |i, on: &Entity<Swarm>, why| row().gap(px(10.)).child(div().flex_none().text_color(t.err).font_weight(FontWeight::BOLD).child("!")).child(small(&t, why).text_color(t.muted).flex_1().min_w_0()).child(self.try_again(("again-here", i), on, cx));
+        // The way to a server goes through Swarm here, so that comes first.
+        let here = self.all.here();
+        let way = match s.trouble() {
+            Some(why) => line(0, on, why),
+            None if !s.is_up() => working(&t, "way-here", if here.read(cx).updates { here.read(cx).awaits() } else { s.awaits() }),
+            None => return None,
+        };
+        let gone = here.read(cx).trouble().filter(|_| on != here && here.read(cx).is_missed());
+        Some(col().gap(px(6.)).children(gone.map(|why| line(1, here, why))).child(way))
     }
 
     /// The whole window until the first one has answered.
     pub fn waiting(&self, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
-        let what = match self.all.servers() {
-            [] => match self.swarm.read(cx).trouble() {
-                Some(why) => col().items_center().gap(px(16.)).child(body(&t, why).text_center()).child(button(&t, "again", "Try again", true, true).on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.again(cx))))),
-                None => working(&t, "way", "Starting Swarm"),
-            },
-            servers => working(&t, "way", format!("Connecting to {}", servers.iter().map(|on| self.all.name(on, cx)).collect::<Vec<_>>().join(", "))),
+        let (here, servers) = (self.all.here().read(cx), self.all.servers());
+        let far = || working(&t, "way", format!("Connecting to {}", servers.iter().map(|on| self.all.name(on, cx)).collect::<Vec<_>>().join(", ")));
+        let what = match here.trouble() {
+            Some(why) if servers.is_empty() || here.is_missed() => {
+                let label = if here.line == Line::Off { "Start" } else { "Try again" };
+                let again = button(&t, "again", label, true, true).on_click(cx.listener(|a, _, _, cx| a.all.here().clone().update(cx, |s, cx| s.again(cx))));
+                col().items_center().gap(px(16.)).child(body(&t, why).text_center()).child(again).when(!servers.is_empty(), |d| d.child(far()))
+            }
+            Some(_) => far(),
+            None => working(&t, "way", here.awaits()),
         };
         col().size_full().items_center().justify_center().gap(px(20.)).px(px(28.)).child(mark(&t, 42.)).child(div().max_w(px(560.)).child(what)).into_any_element()
     }

@@ -146,6 +146,8 @@ func main() {
 		}
 	case "autostart":
 		err = autostart(*dir, f.Arg(0))
+	case "start-service": // only the app starts this
+		err = startService(*dir)
 	case "deliver":
 		err = deliverWork(*dir, os.Args[2:])
 	case "hold":
@@ -205,6 +207,15 @@ func lock(dir string) (*os.File, error) {
 // 32 MB of garbage or more, instead of many times a second while little is in use.
 var spare = make([]byte, 32<<20)
 
+// findOwn makes the person's own programs known, such as Claude Code or one that their ssh goes through: a desktop knows
+// that folder only after the next sign-in if it is new.
+func findOwn() {
+	person, _ := os.UserHomeDir()
+	if own := filepath.Join(person, ".local", "bin"); person != "" && !slices.Contains(filepath.SplitList(os.Getenv("PATH")), own) {
+		os.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+own)
+	}
+}
+
 func daemon(dir, home, releases string, scripted, notify bool, standIn string, playedVoices bool) error {
 	if u, err := url.Parse(standIn); err != nil || standIn != "" && u.Hostname() != "127.0.0.1" {
 		return errors.New("--stand-in is only for benchmarks on this computer") // keys go there
@@ -213,11 +224,7 @@ func daemon(dir, home, releases string, scripted, notify bool, standIn string, p
 		return err
 	}
 	syscall.Umask(0o077) // everything Swarm makes is for this user only
-	// Claude Code is there, but a desktop knows the folder only after the next sign-in if it is new.
-	person, _ := os.UserHomeDir()
-	if own := filepath.Join(person, ".local", "bin"); person != "" && !slices.Contains(filepath.SplitList(os.Getenv("PATH")), own) {
-		os.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+own)
-	}
+	findOwn()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	try := dev.Arrive(dir) // dev mode is just trying whether this Swarm works
@@ -385,6 +392,27 @@ func autostart(dir, want string) error {
 		fmt.Println("on")
 	} else {
 		fmt.Println("off")
+	}
+	return nil
+}
+
+// startService starts the service of swarm autostart if that is for this folder, and waits until Swarm answers. The app
+// asks this before it starts Swarm itself, so that there are not two ways.
+func startService(dir string) error {
+	c := client.New(dir)
+	is, err := desktop.Start(dir, func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, err := c.Status(ctx)
+		return err == nil
+	})
+	if err != nil {
+		return err
+	}
+	if is {
+		fmt.Println("started")
+	} else {
+		fmt.Println("none")
 	}
 	return nil
 }

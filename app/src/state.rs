@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::home::sides::{Panel, Side};
+use crate::here::{Found, Look as Seek};
 use crate::learned::Learning;
 use crate::mcp::Connected;
 use crate::place::Place;
@@ -193,6 +194,8 @@ pub struct Swarm {
     home: Home,
     /// Looks for Swarm on this PC, or starts it.
     seek: Task<()>,
+    /// Swarm on this PC is silent because it is being updated.
+    pub updates: bool,
     /// What that found, until it is the way.
     found: Arc<Mutex<Option<Daemon>>>,
     /// What goes on by itself as soon as Swarm has answered once.
@@ -345,6 +348,7 @@ impl Swarm {
             place,
             way: None,
             seek: Task::ready(()),
+            updates: false,
             found: Default::default(),
             watched: false,
             line: Line::Connecting,
@@ -421,7 +425,7 @@ impl Swarm {
     fn start(&mut self, cx: &mut Context<Self>) {
         match self.place.server.clone() {
             Some(host) => self.connect(host, cx),
-            None => self.start_here(cx),
+            None => self.start_here(self.place.starts, cx),
         }
     }
 
@@ -453,7 +457,7 @@ impl Swarm {
 
     /// Swarm answers.
     fn up(&mut self, home: Home, cx: &mut Context<Self>) {
-        (self.home, self.line) = (home.clone(), Line::Up(home));
+        (self.home, self.line, self.updates) = (home.clone(), Line::Up(home), false);
         if !self.loaded {
             self.load(cx);
         }
@@ -466,7 +470,7 @@ impl Swarm {
 
     fn turn(&mut self, line: Line) {
         // That it is lost is said once, and not for each thing that was asked then.
-        if matches!(line, Line::Lost(_) | Line::Off) && [SILENT, CUT].contains(&self.problem.as_str()) {
+        if (matches!(line, Line::Lost(_) | Line::Off) || self.place.server.is_none()) && [SILENT, CUT].contains(&self.problem.as_str()) {
             self.problem.clear();
         }
         self.line = line;
@@ -481,10 +485,25 @@ impl Swarm {
     pub fn trouble(&self) -> Option<String> {
         match &self.line {
             Line::Lost(why) => Some(why.clone()),
-            Line::Off => Some("Swarm is not running here.".into()),
+            Line::Off => Some("Swarm is not running on this PC.".into()),
             _ if !self.loaded && !self.problem.is_empty() => Some(self.problem.clone()),
             _ => None,
         }
+    }
+
+    /// What it waits for, while it neither answers nor is lost.
+    pub fn awaits(&self) -> String {
+        match () {
+            _ if self.place.server.is_some() => format!("Connecting to {}", self.place.name()),
+            _ if self.updates => "Swarm on this PC is being updated".into(),
+            _ if self.loaded && !self.place.starts => "Waiting for Swarm on this PC".into(),
+            _ => "Starting Swarm".into(),
+        }
+    }
+
+    /// It should answer and does not. That no Swarm runs on this PC can be meant so, if there never was one.
+    pub fn is_missed(&self) -> bool {
+        self.trouble().is_some() && (self.line != Line::Off || self.loaded || self.place.own)
     }
 
     /// Tries again to reach Swarm, at once. On this PC it is started if it does not run.
@@ -501,50 +520,63 @@ impl Swarm {
         cx.notify();
     }
 
-    fn start_here(&mut self, cx: &mut Context<Self>) {
+    /// Finds Swarm on this PC. If it is gone it is started once, if `may` says so. From then on it is only looked for, as
+    /// somebody else can start it.
+    fn start_here(&mut self, mut may: bool, cx: &mut Context<Self>) {
         let mut place = self.place.clone();
         if place.trial {
             place.dir = place.dir.join(format!("{}-{}", std::process::id(), now()));
         }
+        let mut seek = Seek::new(&place.dir);
         self.seek = cx.spawn(async move |this, cx| {
-            let started = loop {
+            loop {
                 let at = place.clone();
                 let Ok(to) = this.read_with(cx, |s, _| s.found.clone()) else { return };
-                let started = cx.background_executor().spawn(async move {
-                    let found = match Daemon::running(&at.dir) {
-                        None if at.starts => Some(Daemon::start(&at.dir, at.home.as_deref(), at.trial)),
-                        found => found.map(Ok),
-                    };
-                    let started = found.map(|f| f.map(|d| *to.lock().unwrap_or_else(|e| e.into_inner()) = Some(d)));
-                    // The app ended meanwhile, and may have looked there too early.
-                    if Held::is_over() {
-                        drop(take(&to));
+                let got;
+                (seek, got) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let got = seek.find(&at, may).map(|found| match found {
+                            Found::Up(d) => {
+                                *to.lock().unwrap_or_else(|e| e.into_inner()) = Some(d);
+                                None
+                            }
+                            Found::Comes(updates) => Some((Line::Connecting, updates)),
+                            Found::Gone => Some((Line::Off, false)),
+                        });
+                        // The app ended meanwhile, and may have looked there too early.
+                        if Held::is_over() {
+                            drop(take(&to));
+                        }
+                        (seek, got)
+                    })
+                    .await;
+                let (line, updates) = match got {
+                    Ok(None) => break,
+                    Ok(Some(now)) => now,
+                    Err(why) => {
+                        may = false;
+                        (Line::Lost(why), false)
                     }
-                    started
-                });
-                if let Some(started) = started.await {
-                    break started;
-                }
-                // Somebody else can start it.
-                let off = this.update(cx, |s, cx| {
-                    if s.line != Line::Off {
-                        s.turn(Line::Off);
+                };
+                let soon = line == Line::Connecting;
+                let on = this.update(cx, |s, cx| {
+                    // Why it did not start stays in sight.
+                    let known = line == Line::Off && matches!(s.line, Line::Lost(_));
+                    if !known && (s.line != line || s.updates != updates) {
+                        s.updates = updates;
+                        s.turn(line);
                         cx.notify();
                     }
                 });
-                if off.is_err() {
+                if on.is_err() || place.trial {
                     return;
                 }
-                cx.background_executor().timer(Duration::from_secs(3)).await;
-            };
+                cx.background_executor().timer(Duration::from_millis(if soon { 300 } else { 1000 })).await;
+            }
             let _ = this.update(cx, |s, cx| {
-                match started {
-                    Ok(()) => {
-                        s.way = take(&s.found).map(Way::Here);
-                        s.up(s.home.clone(), cx);
-                    }
-                    Err(e) => s.line = Line::Lost(e),
-                }
+                s.way = take(&s.found).map(Way::Here);
+                s.up(s.home.clone(), cx);
                 cx.notify();
             });
         });
@@ -584,7 +616,7 @@ impl Swarm {
         match got {
             Ok(v) => Some(v),
             Err(e) => {
-                if !matches!(self.line, Line::Lost(_) | Line::Off) {
+                if !matches!(self.line, Line::Lost(_) | Line::Off) && (self.is_up() || self.place.server.is_some()) {
                     self.problem = e;
                 }
                 None
@@ -782,7 +814,11 @@ impl Swarm {
                     match n {
                         News::Frame(f) => s.apply(f, cx),
                         News::Lost if !s.is_up() || s.place.trial => {}
-                        News::Lost if s.place.server.is_none() => s.turn(Line::Off),
+                        // The person may have ended it, so nobody but they start it.
+                        News::Lost if s.place.server.is_none() => {
+                            s.place.starts = false;
+                            s.start_here(false, cx)
+                        }
                         News::Lost => s.turn(Line::Lost(format!("Swarm on {} does not answer.", s.place.name()))),
                         News::Reload(got) => {
                             if !s.is_up() {

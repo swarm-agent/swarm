@@ -345,13 +345,13 @@ impl App {
             let s = on.read(cx);
             let line = match () {
                 _ if s.loaded => "Needs a newer Swarm".into(),
-                _ if s.trouble().is_some() => format!("No answer from {}", self.all.there(on, cx)),
+                _ if s.trouble().is_some() => self.all.silence(on, cx),
                 _ => "Connecting".into(),
             };
             return (line, false);
         };
         if !on.read(cx).is_up() {
-            return (format!("No answer from {}", self.all.there(&on, cx)), false);
+            return (self.all.silence(&on, cx), false);
         }
         let now = self.all.counts(cx);
         let w = on.read(cx).world();

@@ -1279,10 +1279,14 @@ impl Daemon {
             ends_with_app(&mut c);
         }
         let mut child = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(log).spawn().map_err(|e| format!("Swarm could not be started: {e}"))?;
-        for _ in 0..200 {
+        // It may have to update a large database first.
+        let from = Instant::now();
+        while from.elapsed() < Duration::from_secs(60) {
             if api.up() {
-                if let Some(own) = &mut own {
-                    own.child = Some(child);
+                match &mut own {
+                    Some(own) => own.child = Some(child),
+                    // Somebody has to notice when it ends.
+                    None => _ = std::thread::spawn(move || child.wait()),
                 }
                 return Ok(Daemon { api, _trial: own });
             }
@@ -1294,7 +1298,7 @@ impl Daemon {
         let _ = child.kill();
         let _ = child.wait();
         let why = std::fs::read_to_string(dir.join("app-start.log")).unwrap_or_default();
-        Err(format!("Swarm did not start. {}", why.lines().last().unwrap_or("")))
+        Err(format!("Swarm did not start. {}", why.lines().last().unwrap_or("").trim_start_matches("swarm: ")))
     }
 }
 

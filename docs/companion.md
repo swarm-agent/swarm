@@ -6,7 +6,7 @@ The companion lives in the Swarm on your PC and works from there on every server
 ## The connection
 
 - **One holder, one list.** Swarm on the PC starts `ssh` and has the list of computers, in `~/.swarm/computers.json`. The app reaches servers through it, and gave its own list away once.
-- **No Swarm on the PC:** the app starts the same `swarm` program only as holder (`swarm hold`), without agents or companion. It uses the same list, listens to that app alone, and ends with it. When Swarm starts, the app goes over to that, and back 5 seconds after it is gone.
+- **No Swarm on the PC:** the app [starts it](../app/README.md#swarm-on-this-pc) if there was one before. If not, or if it ends, the app starts the same `swarm` program only as holder (`swarm hold`), without agents or companion. It uses the same list, listens to that app alone, and ends with it. When Swarm starts, the app goes over to that, and back 5 seconds after it is gone.
 - **No open door.** `ssh` starts a small part of the `swarm` that is on the server already (`swarm link`, found by the link `~/.swarm/program`), and only the holder can speak to it.
 - **Older versions.** To an older server the holder makes a socket file, which any program of yours could use, only while an app is open; it signs in twice for that, so a key that has to be touched is touched twice. An older app keeps its own `ssh`. A newer app beside an older Swarm holds the connections itself, and says so if its own `swarm` program is too old for that. Your companion sees nothing of an older server and says that it needs a newer Swarm.
 - **Your key.** If it is locked until you sign in or open the app, Swarm cannot reach the server before that. The app tells it where your keys are (`SSH_AUTH_SOCK`).

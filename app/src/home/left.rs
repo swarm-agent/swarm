@@ -14,6 +14,7 @@ use crate::app::App;
 use crate::computers::{Need, There, key};
 use crate::icons::icon;
 use crate::kit::*;
+use crate::remote::Line;
 use crate::soft::{soft_ends, two_lines};
 use crate::state::Swarm;
 use crate::swarm::{Automation, Session};
@@ -196,10 +197,13 @@ impl App {
     fn away_lines(&self, cx: &Context<Self>) -> Vec<(SharedString, Stateful<Div>)> {
         let t = self.theme;
         self.all.lost(cx).into_iter().map(|on| {
-            let what: SharedString = format!("No answer from {}", self.all.there(on, cx)).into();
+            let what: SharedString = self.all.silence(on, cx).into();
             let why = on.read(cx).trouble().map(|w| SharedString::from(w.to_string()));
             let tip: Vec<_> = [what.clone()].into_iter().chain(why).collect();
-            let line = self.left_line(ElementId::Name(format!("lost-{}", key(on, "")).into()), sign(&t, State::Failed)).child(self.words(13., &what, 0., cx).text_color(t.muted));
+            let start = (on == self.all.here()).then(|| self.try_again(("start", 0), on, cx));
+            let label = if on.read(cx).line == Line::Off { "Start" } else { "Try again" };
+            let beside = if start.is_some() { self.takes(label, cx) + 16. } else { 0. };
+            let line = self.left_line(ElementId::Name(format!("lost-{}", key(on, "")).into()), sign(&t, State::Failed)).child(self.words(13., &what, beside, cx).text_color(t.muted)).children(start);
             (what, line.tooltip(self.tip_beside(tip)).on_click(cx.listener(|a, _, window, cx| a.show(Page::Now, window, cx))))
         }).collect()
     }

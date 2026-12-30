@@ -189,10 +189,11 @@ impl Ways {
         (Arc::new(Ways { dir, only, old, all: Default::default(), tell }), changes)
     }
 
-    /// To be called once, when the servers that the app knows have asked for their way.
-    pub fn begin(self: &Arc<Ways>) {
+    /// To be called once, when the servers that the app knows have asked for their way. `soon` is that Swarm on this PC is
+    /// just being started.
+    pub fn begin(self: &Arc<Ways>, soon: bool) {
         let own = self.clone();
-        std::thread::spawn(move || own.run());
+        std::thread::spawn(move || own.run(soon));
     }
 
     pub fn is_once(&self) -> bool {
@@ -230,9 +231,9 @@ impl Ways {
         got.is_ok()
     }
 
-    fn run(&self) {
+    fn run(&self, soon: bool) {
         let here = Api::new(&self.dir);
-        let (mut own, mut seen): (Option<Own>, _) = (None, None::<Instant>);
+        let (mut own, mut seen): (Option<Own>, _) = (None, soon.then(Instant::now));
         loop {
             if self.only.is_empty() && knows(&here) {
                 own = None;

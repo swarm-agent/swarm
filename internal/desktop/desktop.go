@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // Tell shows a notification. A computer that cannot show any only gets a line in the log.
@@ -123,6 +124,81 @@ func SetStarts(on bool, program string, args ...string) error {
 		return err
 	}
 	return systemctl("enable", service)
+}
+
+// startTime is for a Swarm that updates a large database first.
+const startTime = time.Minute
+
+// Start starts the service of SetStarts, and waits until Swarm is up. It is false if there is none, if the person turned it
+// off, or if it is for another folder. On a Mac nothing keeps Swarm running, so there it is always false.
+func Start(dir string, up func() bool) (bool, error) {
+	if runtime.GOOS == "darwin" || !Starts() {
+		return false, nil
+	}
+	path, err := file()
+	if err != nil {
+		return false, err
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	if !isFor(string(b), dir) {
+		return false, nil
+	}
+	from := time.Now()
+	if err := systemctl("start", service); err != nil {
+		return true, err
+	}
+	for time.Since(from) < startTime {
+		if up() {
+			return true, nil
+		}
+		// It runs from the first moment on, so any other state is the end of it. systemd may try again later.
+		out, err := exec.Command("systemctl", "--user", "show", service, "-p", "SubState").Output()
+		if state := strings.TrimSpace(strings.TrimPrefix(string(out), "SubState=")); err == nil && (state == "failed" || state == "dead" || state == "auto-restart") {
+			return true, fmt.Errorf("the service %s ended at once%s", service, said(from))
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return true, fmt.Errorf("the service %s runs, but Swarm does not answer%s", service, said(from))
+}
+
+// isFor says whether SetStarts wrote this for a Swarm in that folder.
+func isFor(unit, dir string) bool {
+	real := func(path string) string {
+		if full, err := filepath.Abs(path); err == nil {
+			path = full
+		}
+		if full, err := filepath.EvalSymlinks(path); err == nil {
+			path = full
+		}
+		return path
+	}
+	for line := range strings.Lines(unit) {
+		if !strings.HasPrefix(line, "ExecStart=") {
+			continue
+		}
+		_, after, is := strings.Cut(line, `"--dir" "`)
+		of, _, end := strings.Cut(after, `"`)
+		return is && end && filepath.IsAbs(of) && real(of) == real(dir)
+	}
+	return false
+}
+
+// said is why Swarm did not start, in its own words after a colon, or nothing.
+func said(from time.Time) string {
+	out, err := exec.Command("journalctl", "--user", "--unit", service, "--since", fmt.Sprint("@", from.Unix()), "--output", "cat", "--no-pager").Output()
+	if err != nil {
+		return ""
+	}
+	why := ""
+	for line := range strings.Lines(string(out)) {
+		if after, is := strings.CutPrefix(line, "swarm: "); is {
+			why = ": " + strings.TrimSpace(after)
+		}
+	}
+	return why
 }
 
 func systemctl(args ...string) error {

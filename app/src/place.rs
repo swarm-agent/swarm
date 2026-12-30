@@ -22,13 +22,15 @@ pub struct Place {
     pub trial: bool,
     /// On this PC: Swarm is started if it does not run.
     pub starts: bool,
+    /// On this PC: the person has a Swarm there, so it is missed when it does not run.
+    pub own: bool,
     /// Who leads to a server.
     pub ways: Option<Arc<Ways>>,
 }
 
 impl Place {
     pub fn server(name: String, ways: Option<Arc<Ways>>) -> Place {
-        Place { dir: PathBuf::new(), home: None, server: Some(name), trial: false, starts: false, ways }
+        Place { dir: PathBuf::new(), home: None, server: Some(name), trial: false, starts: false, own: false, ways }
     }
 
     pub fn name(&self) -> &str {

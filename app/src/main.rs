@@ -29,6 +29,7 @@ mod finished;
 mod given;
 mod growing;
 mod heard;
+mod here;
 mod home;
 mod hotkey;
 mod icons;
@@ -82,7 +83,8 @@ use std::path::PathBuf;
 
 use gpui::{AppContext, Application, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 
-const USAGE: &str = "swarm-app opens Swarm in a window, and starts it if it is not running.
+const USAGE: &str = "swarm-app opens Swarm in a window. If the Swarm of this PC is not running, it is started, but not
+with --server, and not if you have servers and never had a Swarm on this PC.
 
   --dir FOLDER    where Swarm keeps everything on this PC; ~/.swarm if not given. The servers
                   are those in that folder's list then
@@ -101,7 +103,7 @@ const USAGE: &str = "swarm-app opens Swarm in a window, and starts it if it is n
 
 fn main() {
     let home = std::env::home_dir().unwrap_or_default();
-    let mut place = place::Place { dir: home.join(".swarm"), home: None, server: None, trial: false, starts: true, ways: None };
+    let mut place = place::Place { dir: home.join(".swarm"), home: None, server: None, trial: false, starts: true, own: false, ways: None };
     let (mut servers, mut once) = (vec![], false);
     let mut arrival = None;
     let mut args = std::env::args().skip(1);
@@ -170,6 +172,13 @@ fn main() {
             }
         }
         servers = all;
+    }
+    if !place.trial {
+        // With --server nothing here is needed. Where Swarm never ran, the servers have a companion of their own each, and
+        // the one of a Swarm here would take their place: only the person starts that. And an app that goes on for an older
+        // build finds out whether Swarm ended while that was open, which can be meant so.
+        place.own = only.is_empty() && place.dir.join("swarm.db").exists();
+        place.starts = arrival.is_none() && only.is_empty() && (servers.is_empty() || place.own);
     }
     let ways = (!place.trial).then(|| remote::Ways::new(place.dir.clone(), only, old));
     Application::new().with_assets(icons::Icons).run(move |cx| {

@@ -263,10 +263,20 @@ impl Computers {
         all
     }
 
-    /// Those that should answer and do not. That no Swarm runs on this PC can be meant so.
+    /// Those that should answer and do not.
     pub fn lost<'a>(&'a self, cx: &'a App) -> Vec<&'a Entity<Swarm>> {
-        let is_lost = |s: &Swarm| s.trouble().is_some() && (s.line != Line::Off || s.loaded);
-        self.all.iter().filter(|on| is_lost(on.read(cx))).collect()
+        self.all.iter().filter(|on| on.read(cx).is_missed()).collect()
+    }
+
+    /// That there is no answer from there, in a few words.
+    pub fn silence(&self, on: &Entity<Swarm>, cx: &App) -> String {
+        let s = on.read(cx);
+        match s.line {
+            Line::Off => "Swarm is not running on this PC".into(),
+            Line::Lost(_) if on == self.here() => "Swarm does not work on this PC".into(),
+            _ if on == self.here() => s.awaits(),
+            _ => format!("No answer from {}", self.there(on, cx)),
+        }
     }
 }
 

@@ -33,6 +33,7 @@ func hold(args []string) error {
 		o.File = servers(*dir)
 	}
 	syscall.Umask(0o077)
+	findOwn() // or a server is out of reach that Swarm itself reaches
 	return holder.Alone(*socket, o)
 }
 
