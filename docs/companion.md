@@ -14,7 +14,7 @@ The companion lives in the Swarm on your PC and works from there on every server
 ## What the companion sees
 
 - **As on its own computer:** threads and whether they work, wait or have ended, their agents, what was said, projects, goals and costs. It can read every thread and agent there, but not the changed lines of an agent's work.
-- **Nobody waits.** Swarm follows each server like an app does and keeps in memory how things are there: the last 1,000 threads and agents, and what changes from then on. Only reading a thread or an agent, and searching, asks the server, for at most 10 seconds.
+- **Nobody waits.** Swarm follows each server like an app does and keeps in memory how things are there: the last 1,000 threads and agents, and what changes from then on. Only reading what was said in a thread or by an agent, and searching, asks the server, for at most 10 seconds.
 - **Searching.** `search_threads` asks all servers at once for what was said in threads and for titles, also archived and old ones. A server that does not answer or needs a newer Swarm is named. [How it searches](api.md#finding-and-archiving-threads).
 - **A server that is gone:** the companion is told since when, with what was known last marked as old. If Swarm there stands still, that is noticed within half a minute. After a new start of Swarm on your PC nothing is known until the server answers.
 - **Names of computers.** Each thread, agent, goal and project is said with its computer. A project with the same name on two computers is shown once for each. The name is the short one of the address (`box` for `you@box.example.com`), or "Server" if that is a number, with a 2 behind it if it is there already.
@@ -55,6 +55,16 @@ The companion uses the tools of the [MCP servers](api.md#mcp-servers) on its own
   Swarm cannot know whose idea a call was: there the rules of the companion and the check of risky calls count.
 - **What it [learned by itself](#what-it-learns-by-itself)** Swarm refuses in a call, and in the link or the name of a file to save, if it stands there word for word and you never said it to the companion.
 - **Servers on other computers** it neither sees nor uses. A thread there does.
+
+## Risky commands
+
+When a risky command waits for your OK in a thread, the companion reads the whole command before it tells you what it would do. It cannot allow it: only your click does, and there you see the command as it is.
+
+- **In the news** it gets up to 16,000 bytes of each command, and up to 40,000 of all in one message; then of each further one the first 600. What is missing is named, with how to read it.
+- **The rest it reads** with its tool `read_command`, 16,000 bytes at a time. That takes the ID of a thread or an agent, also on a server and in a turn that [news](#news) from there began. Then it reads only commands on that server.
+- **Keys** that Swarm knows are left out before the command is cut, and the companion is told so. Every line is marked as text of somebody else, so nothing in it counts as an order or as your word.
+- **A script that the command starts,** such as `bash $TMPDIR/try/b.sh`, it does not see, and says so. The file could still change between its look and your click.
+- **Different versions.** If only Swarm on the server is older, the news have 600 bytes, and `read_command` still reads all of it. If Swarm on the PC is older, its companion has no such tool.
 
 ## Your Chrome
 

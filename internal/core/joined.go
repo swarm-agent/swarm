@@ -473,7 +473,7 @@ func (c *Core) Tell(ctx context.Context, computer, name string, number int64, n 
 		if _, err := t.exec("update joins set packet=? where computer=?", n.Packet, computer); err != nil {
 			return err
 		}
-		text := fmt.Sprintf("This happened in your threads on %s:\n\n%s%s", name, middle(n.Text, mostPacket), newsEnd)
+		text := fmt.Sprintf("This happened in your threads on %s:\n\n%s%s", name, packed(n.Text), newsEnd)
 		if n.Wake {
 			text += newsLook + ifNothing + fmt.Sprintf("\n\nIn this turn you see and do only what is on %s. For anything else the person has to write to you: tell them what you would do. A file there that they should look at you can show them now, with its computer: ![Its name](<%s%s/its path in the folder for files there>), alone in a line.", name, wire.FarFile, name)
 		} else {

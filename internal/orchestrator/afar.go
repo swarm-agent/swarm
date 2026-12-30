@@ -335,7 +335,7 @@ func (b *bench) astray(ctx context.Context, call provider.Call) error {
 		there = true
 	case "read_computer", "list_threads", "search_threads", "start_thread", "add_goal":
 		there = strings.EqualFold(strings.TrimSpace(in.Computer), name)
-	case "read_thread", "write_thread", "stop_thread", "lead_thread", "read_task", "change_goal", "finish_goal":
+	case "read_thread", "write_thread", "stop_thread", "lead_thread", "read_task", "read_command", "change_goal", "finish_goal":
 		c, _, yes := b.there(cmp.Or(in.Thread, in.Task, in.Goal))
 		there = yes && c.ID == news.From
 	}
