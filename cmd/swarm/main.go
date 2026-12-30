@@ -55,9 +55,11 @@ const usage = `swarm runs AI agents in parallel.
                  swarm do "fix the failing test"
                  It works in its own copy; the result is a new branch. With
                  --session ID it is a message to an agent that worked before
-  swarm allow    let an agent run the risky command that it waits with: swarm allow ID, or
-                 swarm allow all. Without an ID it shows what waits. swarm refuse says no,
-                 also to a command that you should run yourself
+  swarm allow    show the risky commands that wait for you. Below each stands what lets it run:
+                 swarm allow ID CODE. The code is only for the command that you see. If the
+                 agent waits with another one by now, nothing runs and you see that one.
+                 swarm refuse ID says no, also to a command that you should run yourself,
+                 and swarm refuse all to all that wait
   swarm run      run the command that an agent gave you, because it needs you, such as for sudo:
                  swarm run ID, in a terminal. Without an ID it shows what waits. The agent hears
                  how it ended and what it showed. --stay waits for Enter at the end
@@ -131,7 +133,7 @@ func main() {
 	case "do":
 		err = do(*dir, *model, *effort, *session, strings.Join(f.Args(), " "))
 	case "allow", "refuse":
-		err = answer(*dir, f.Arg(0), os.Args[1] == "allow")
+		err = answer(*dir, f.Arg(0), f.Arg(1), os.Args[1] == "allow")
 	case "run":
 		var code int
 		if code, err = runGiven(*dir, f.Arg(0), *stay); err == nil {

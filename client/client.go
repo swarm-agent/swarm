@@ -218,6 +218,18 @@ func (c *Client) Answer(ctx context.Context, session, call string, allow bool) (
 	return
 }
 
+// Shown says that the person is about to see this command, and gives the code by which they can allow it.
+func (c *Client) Shown(ctx context.Context, session string, a wire.Ask) (code string, err error) {
+	var out struct{ Code string }
+	err = c.call(ctx, "POST", "/sessions/"+url.PathEscape(session)+"/shown", wire.Shown{Call: a.Call, Command: a.Command}, &out)
+	return out.Code, err
+}
+
+// AllowShown allows the command that was shown with this code, and no other one.
+func (c *Client) AllowShown(ctx context.Context, session, code string) error {
+	return c.call(ctx, "POST", "/sessions/"+url.PathEscape(session)+"/answer", wire.Answer{Allow: true, Code: code}, nil)
+}
+
 func (c *Client) Messages(ctx context.Context, session string, after, limit int) ([]wire.Message, error) {
 	var out struct{ Messages []wire.Message }
 	err := c.call(ctx, "GET", fmt.Sprintf("/sessions/%s/messages?after=%d&limit=%d", url.PathEscape(session), after, limit), nil, &out)

@@ -371,6 +371,14 @@ type Ask struct {
 type Answer struct {
 	Call  string `json:"call"`
 	Allow bool   `json:"allow"`
+	// Code is what Swarm gave for a command that was shown, in place of Call: the answer counts for just that one.
+	Code string `json:"code,omitempty"`
+}
+
+// Shown is the command of an Ask that the person is about to see.
+type Shown struct {
+	Call    string `json:"call"`
+	Command string `json:"command"`
 }
 
 // The setting that says what happens before a command of an agent runs.

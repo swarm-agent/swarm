@@ -51,7 +51,7 @@ func do(dir, model, effort, session, text string) error {
 	if _, err := c.Send(ctx, session, "", text); err != nil {
 		return err
 	}
-	return show(ctx, c, session, before.Messages, seq)
+	return show(ctx, c, dir, session, before.Messages, seq)
 }
 
 func known(ctx context.Context, c *client.Client) string {
@@ -70,10 +70,10 @@ func known(ctx context.Context, c *client.Client) string {
 
 // show prints what an agent writes and does until it is done. Closing it changes
 // nothing for the agent.
-func show(ctx context.Context, c *client.Client, id string, n int, seq int64) error {
+func show(ctx context.Context, c *client.Client, dir, id string, n int, seq int64) error {
 	done := errors.New("done")
 	var last wire.Session
-	asked := ""
+	var asked wire.Ask
 	for {
 		err := c.Follow(ctx, seq, "none", func(f wire.Frame, at int64) error {
 			ended := false
@@ -81,9 +81,15 @@ func show(ctx context.Context, c *client.Client, id string, n int, seq int64) er
 				switch {
 				case e.Session != nil && e.Session.ID == id:
 					last, ended = *e.Session, e.Session.Status != wire.Running
-					if a := last.Asks; a != nil && a.Call != asked {
-						asked = a.Call
-						fmt.Printf("\n%s\n\n%s", indented("It waits for you, because this command is risky: "+short(a.Why, 300), "  "), waits(a, id))
+					if last.Asks != nil && *last.Asks != asked {
+						a, text, err := present(ctx, c, dir, last)
+						if err != nil {
+							return err
+						}
+						if a != nil && *a != asked {
+							asked = *a
+							fmt.Printf("\n%s\n\n%s", indented("It waits for you, because this command is risky: "+short(a.Why, 300), "  "), text)
+						}
 					}
 				case e.Message != nil && e.Message.Session == id && e.Message.N > n:
 					list, err := c.Messages(ctx, id, e.Message.N-1, 1)
@@ -124,14 +130,27 @@ func show(ctx context.Context, c *client.Client, id string, n int, seq int64) er
 	return nil
 }
 
-// answer says yes or no to the command that an agent waits with. With "all" it says it
-// to every agent that waits. Without an ID it only shows what waits.
-func answer(dir, id string, allow bool) error {
+// answer says yes or no to the command that an agent waits with. A yes needs the code that stands below the command where it was
+// shown, and counts only for that one. Otherwise it allows nothing and shows what waits now. A no counts for what waits, with
+// "all" of every agent. Without an ID it only shows what waits.
+func answer(dir, id, code string, allow bool) error {
 	ctx := context.Background()
 	c := client.New(dir)
 	if strings.HasPrefix(id, "q") && !allow { // what swarm run would run
 		_, err := c.AnswerQuestion(ctx, id, wire.NewAnswer{Choice: 2})
 		return err
+	}
+	var not error // why nothing was allowed
+	if allow && id != "" {
+		not = errors.New("nothing was allowed. To allow a command, type the line below it, with its code")
+		if code != "" {
+			err := c.AllowShown(ctx, id, code)
+			var refused *client.Refused
+			if err == nil || !errors.As(err, &refused) {
+				return err
+			}
+			not = fmt.Errorf("nothing was allowed: %w", err)
+		}
 	}
 	list, _, err := c.Sessions(ctx, 1000)
 	if err != nil {
@@ -145,19 +164,27 @@ func answer(dir, id string, allow bool) error {
 		if s.Asks == nil || id != "" && id != "all" && s.ID != id {
 			continue
 		}
-		n++
-		if id != "" {
-			if _, err := c.Answer(ctx, s.ID, s.Asks.Call, allow); err != nil {
+		if id != "" && !allow {
+			if _, err := c.Answer(ctx, s.ID, s.Asks.Call, false); err != nil {
 				return err
 			}
+			n++
 			continue
 		}
-		fmt.Printf("%s\n%s\n\n%s\n", indented(s.ID+"  "+short(s.Title, 200), ""), indented("It is risky: "+short(s.Asks.Why, 300), "  "), waits(s.Asks, s.ID))
+		a, text, err := present(ctx, c, dir, s)
+		if err != nil {
+			return err
+		}
+		if a == nil {
+			continue
+		}
+		n++
+		fmt.Printf("%s\n%s\n\n%s\n", indented(s.ID+"  "+short(s.Title, 200), ""), indented("It is risky: "+short(a.Why, 300), "  "), text)
 	}
 	if n == 0 {
 		return errors.New("no such command waits")
 	}
-	return nil
+	return not
 }
 
 func print1(m wire.Message) {

@@ -64,9 +64,22 @@ With Auto, `internal/permit` decides in this order:
 3. **The person**, if it is risky: something outside the copy and the folder for files is deleted or changed, something leaves
    this computer, such as a push or an upload, keys are read, money is spent, or
    the computer itself is changed. The app shows all of the command and why, with Allow and Don't allow;
-   `swarm allow` and `swarm refuse` do the same. What nobody could see in a command, such as U+202E, is written out in both.
+   `swarm allow` and `swarm refuse` do the same [in a terminal](#allowing-in-a-terminal). What nobody could see in a command, such as U+202E, is written out in both.
    Below a command `swarm allow` says how many lines it has. Letters that are read from the right stand in the app word by word in the order of the command, and in the terminal by their numbers.
    `swarm run` shows a command in the same way. Hidden signs in titles, reasons and errors are written out there too, and in `swarm status`.
+
+### Allowing in a terminal
+
+`swarm allow` and `swarm do` show the whole command, and below it the lines to copy:
+
+    swarm allow ID CODE
+    swarm refuse ID
+
+- **The code** is for just this command: its text, and the question about it. Swarm makes it up when a terminal shows the command, keeps it only in memory, and gives
+  it to no command of an agent. While the same question waits, the code stays the same each time it is shown. If the person is asked again about the same command, it has a new one.
+- **If the agent waits with another command by now,** or the code is missing or wrong, nothing is allowed. The command that waits now is shown with its own line, and the
+  exit code is 1. The same happens after a restart of Swarm, which knows no codes from before.
+- **There is no yes to all.** `swarm allow all` shows what waits and allows nothing. `swarm refuse ID` needs no code, and `swarm refuse all` says no to all that wait.
 
 Whatever is chosen here, a command of an agent cannot [speak or decide as the person](#who-speaks).
 

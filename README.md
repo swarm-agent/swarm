@@ -45,7 +45,7 @@ If you have the old Swarm with a window (up to v0.1.59), the installer stops and
     swarm daemon        # starts it, if the app has not; everything is kept in ~/.swarm
     swarm chat          # talk to the Orchestrator
     swarm do "fix the failing test"   # or one agent, in this folder
-    swarm allow         # risky commands that wait for you; swarm allow ID lets one run
+    swarm allow         # risky commands that wait for you, and below each the line that lets just that one run
     swarm run ID        # run a command that an agent cannot, such as with sudo; it hears how it ended
     swarm usage         # tokens and cost by day; --session ID shows one agent turn by turn
     swarm chrome        # let threads ask to use your own Chrome; see docs/chrome-plugin.md

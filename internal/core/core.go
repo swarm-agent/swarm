@@ -84,6 +84,7 @@ type Core struct {
 	lanes   map[string]chan struct{} // for each repository: who lands work there now
 	free    chan struct{}            // see freed
 	asked   map[string]chan struct{} // agents that wait for the person's answer, or rest
+	coded   map[string]shown         // the command that a terminal showed last, by its session; see permit.go
 	waiting map[string]chan struct{} // agents in the tool wait; see unread.go
 	closing bool
 	held    chan struct{}     // while no agent may begin; see hold.go
@@ -136,7 +137,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	}
 	place, _ := os.Hostname()
 	c := &Core{w: w, wdb: wdb, r: r, album: album, pdfs: pdfs, media: media, pdfTexts: texts, providers: providers, workshop: workshop, desk: desk, tell: tell, place: place, ops: make(chan *op, 1024),
-		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), bell: make(chan struct{}, 1), happened: make(chan struct{}, 1), runs: map[string]*run{}, lanes: map[string]chan struct{}{}, free: make(chan struct{}), asked: map[string]chan struct{}{}, waiting: map[string]chan struct{}{},
+		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), bell: make(chan struct{}, 1), happened: make(chan struct{}, 1), runs: map[string]*run{}, lanes: map[string]chan struct{}{}, free: make(chan struct{}), asked: map[string]chan struct{}{}, coded: map[string]shown{}, waiting: map[string]chan struct{}{},
 		opened: time.Now(), terminals: map[string]int{}, later: map[string]*Live{}, quiet: map[string]bool{}, Deliver: make(chan struct{}, 1), Free: make(chan struct{}, 1)}
 	if held {
 		c.held = make(chan struct{})

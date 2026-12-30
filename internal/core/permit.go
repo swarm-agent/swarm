@@ -3,9 +3,11 @@ package core
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"swarm/internal/permit"
@@ -367,17 +369,49 @@ func (c *Core) nudge(ids ...string) {
 	}
 }
 
-// Decide is the person's answer to the command that a session waits with.
-func (c *Core) Decide(ctx context.Context, id, call string, allow bool) (s wire.Session, err error) {
+// shown is a command that the person saw in a terminal. It is only in memory, where no command of an agent can read or write it.
+type shown struct {
+	wire.Shown
+	code string
+}
+
+// Show gives the code by which the person can allow the command that they are about to see, if the session still waits with it.
+// The same question has the same code each time.
+func (c *Core) Show(ctx context.Context, id string, a wire.Shown) (string, error) {
+	s, err := c.session(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if s.Asks == nil || s.Asks.Call != a.Call || s.Asks.Command != a.Command {
+		return "", refuse(sayWaitsNot)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.coded[id].Shown != a || c.coded[id].code == "" {
+		c.coded[id] = shown{a, strings.ToLower(rand.Text()[:6])}
+	}
+	return c.coded[id].code, nil
+}
+
+const sayWaitsNot = "this command does not wait for an answer any more"
+
+// Decide is the person's answer to the command that a session waits with. With a code it counts only for the one that was shown with it.
+func (c *Core) Decide(ctx context.Context, id string, in wire.Answer) (s wire.Session, err error) {
+	c.mu.Lock()
+	saw := c.coded[id]
+	c.mu.Unlock()
 	err = c.write(ctx, nil, func(t *Tx) error {
 		if t.undone { // the person can have seen something else until now
 			return refuse("another program changed Swarm's database, and that was undone just now: look at the command again, then answer")
 		}
 		s, err = t.change(id, func(s *sessionRow) error {
-			if s.asking == nil || s.asking.Answer != "" || s.asking.Call != call {
-				return refuse("this command does not wait for an answer any more")
+			if s.asking == nil || s.asking.Answer != "" || in.Code == "" && s.asking.Call != in.Call {
+				return refuse(sayWaitsNot)
 			}
-			if s.asking.Answer = refused; allow {
+			if in.Code != "" && (in.Code != saw.code || s.asking.Call != saw.Call || s.asking.Command != saw.Command) {
+				return refuse("the command that waits now was not shown with the code %s", in.Code)
+			}
+			if s.asking.Answer = refused; in.Allow {
 				s.asking.Answer, s.asking.Unbegun = allowed, true
 			}
 			return nil

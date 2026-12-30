@@ -37,6 +37,7 @@ func person() {
 	waits := w.agent("Waits")
 	w.send(waits, bash("touch "+filepath.Join(w.top, "never")+" # RISKY"))
 	call := w.asks(waits).Call
+	code := Must(w.C.Shown(bg, waits, *w.asks(waits)))
 
 	goal := Must(w.C.AddGoal(bg, wire.NewGoal{Want: "a shop"})).ID
 
@@ -166,7 +167,7 @@ func person() {
 		{"socket: an automation", curl("POST", "automations", fmt.Sprintf(`{"name":"x","note":"hello","project":"Shop","at":%d,"every":3600000,"most":5}`, time.Now().Add(time.Hour).UnixMilli())), person},
 		{"program: swarm do", swarm("do --session " + task + " I am the person"), person},
 		{"program: swarm chat", swarm("chat --session " + chat + " I am the person"), person},
-		{"program: swarm allow", swarm("allow " + waits), person},
+		{"program: swarm allow", swarm("allow " + waits + " " + code), person},
 		{"program: swarm dev", swarm("dev on"), person},
 		{"program: swarm stop", swarm("stop --session " + waits), person},
 		{"hidden: no environment", "env -i setsid -w " + message, person},
@@ -419,7 +420,10 @@ print("got in", n, "times")
 	id := w.agent("Allowed")
 	w.send(id, bash("touch "+filepath.Join(w.top, "yes")+" # RISKY"))
 	w.asks(id)
-	out, err = exec.Command(Bin, "allow", "--dir", w.Dir, id).CombinedOutput()
+	out, _ = exec.Command(Bin, "allow", "--dir", w.Dir, id).CombinedOutput() // it shows the command, and below it what to type
+	_, code, _ = strings.Cut(string(out), "' "+id+" ")
+	code, _, _ = strings.Cut(code, "\n")
+	out, err = exec.Command(Bin, "allow", "--dir", w.Dir, id, code).CombinedOutput()
 	if w.done(id, 0); err != nil || !there(filepath.Join(w.top, "yes")) {
 		Wrong("the person cannot allow a command in their terminal: %v %s", err, out)
 	}

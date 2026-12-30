@@ -48,7 +48,7 @@ func chat(dir, model, effort, session, text string) error {
 		if _, err := c.Send(ctx, session, "", text); err != nil {
 			return err
 		}
-		return show(ctx, c, session, now.Messages, seq)
+		return show(ctx, c, dir, session, now.Messages, seq)
 	}
 	fmt.Printf("chat %s. Ctrl+D ends this window; the work goes on.\n\n> ", session)
 	go watch(ctx, c, session, now.Messages, seq)

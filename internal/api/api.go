@@ -159,7 +159,15 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 		if err := body(r, &in); err != nil {
 			return nil, err
 		}
-		return c.Decide(r.Context(), r.PathValue("id"), in.Call, in.Allow)
+		return c.Decide(r.Context(), r.PathValue("id"), in)
+	})
+	on("POST /v1/sessions/{id}/shown", func(r *http.Request) (any, error) {
+		var in wire.Shown
+		if err := body(r, &in); err != nil {
+			return nil, err
+		}
+		code, err := c.Show(r.Context(), r.PathValue("id"), in)
+		return map[string]string{"code": code}, err
 	})
 	on("GET /v1/settings", func(r *http.Request) (any, error) {
 		list, err := c.Settings(r.Context())
@@ -297,7 +305,7 @@ func whose(r *http.Request) string {
 	switch what {
 	case "sessions", "chats", "tasks":
 		switch {
-		case strings.HasSuffix(rest, "/answer"):
+		case strings.HasSuffix(rest, "/answer"), strings.HasSuffix(rest, "/shown"):
 			return "only the person allows a risky command"
 		case strings.HasSuffix(rest, "/give_back"):
 			return "only the person gives a thread back to the companion"

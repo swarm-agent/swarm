@@ -2,10 +2,14 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"unicode"
 
+	"swarm/client"
 	"swarm/internal/terminal"
 	"swarm/wire"
 )
@@ -127,14 +131,38 @@ func numbered(command string) (all, how string, n int) {
 	return b.String(), how + ".", n
 }
 
+// present is what waits says of the command that a session waits with now, and that command. It is nil if there is none any more.
+func present(ctx context.Context, c *client.Client, dir string, s wire.Session) (*wire.Ask, string, error) {
+	for s.Asks != nil {
+		code, err := c.Shown(ctx, s.ID, *s.Asks)
+		if err == nil {
+			return s.Asks, waits(s.Asks, s.ID, code, option(dir)), nil
+		}
+		now, failed := c.Session(ctx, s.ID)
+		if failed != nil || now.Asks != nil && *now.Asks == *s.Asks {
+			return nil, "", err
+		}
+		s = now // it waits with another one by now
+	}
+	return nil, "", nil
+}
+
+// option is what a command needs after its name to reach the Swarm in this folder.
+func option(dir string) string {
+	if home, _ := os.UserHomeDir(); dir == filepath.Join(home, ".swarm") {
+		return ""
+	}
+	return " --dir '" + strings.ReplaceAll(dir, "'", `'\''`) + "'"
+}
+
 // waits says all of a command that waits, and below it how much that is and what to type.
-func waits(a *wire.Ask, id string) string {
+func waits(a *wire.Ask, id, code, option string) string {
 	all, how, n := numbered(a.Command)
 	if n > 1 {
 		how += " Read all of it from line 1 on before you allow it."
 	}
 	if n > 20 {
-		how += " If its beginning is out of reach: swarm allow | less"
+		how += " If its beginning is out of reach: swarm allow" + option + " | less"
 	}
-	return fmt.Sprintf("%s\n%s\n\n  swarm allow %s\n  swarm refuse %[3]s\n", all, indented(how, "  "), id)
+	return fmt.Sprintf("%s\n%s\n\n  swarm allow%s %s %s\n  swarm refuse%[3]s %[4]s\n", all, indented(how, "  "), option, id, code)
 }
