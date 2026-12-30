@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
@@ -33,7 +32,7 @@ func runGiven(dir, id string, stay bool) (code int, err error) {
 	if stay {
 		defer func() {
 			if err != nil {
-				fmt.Fprintln(os.Stderr, "swarm:", err)
+				fmt.Fprintln(os.Stderr, "swarm:", clean(err.Error()))
 				code, err = 1, nil
 			}
 			fmt.Print("\nPress Enter to close this. ")
@@ -69,7 +68,12 @@ func runGiven(dir, id string, stay bool) (code int, err error) {
 	if who == "" {
 		who = q.Title
 	}
-	fmt.Printf("%q wants you to run this on %s: %s\n\n  %s\n\nIt also gets what is shown here, but nothing that you type at a hidden prompt.\n\n", who, q.Place, q.Text, strings.ReplaceAll(q.Run.Command, "\n", "\n  "))
+	all, how, n := numbered(q.Run.Command)
+	if n > 20 {
+		how += " Its beginning is further up."
+	}
+	fmt.Printf("%s\n\n%s\n%s\n\n%s\n\n", indented(fmt.Sprintf("\"%s\" wants you to run this on %s: %s", short(who, 200), short(q.Place, 200), short(q.Text, 300)), ""), all, indented(how, "  "),
+		indented("The AI also gets what is shown here, but nothing that you type at a hidden prompt.", ""))
 
 	cmd := exec.Command("/proc/self/exe", "run-marked", "--dir", dir, "--", q.Run.Command)
 	cmd.Env = run.Environ()
@@ -95,7 +99,7 @@ func runGiven(dir, id string, stay bool) (code int, err error) {
 			break
 		}
 	}
-	how := "It was ended."
+	how = "It was ended."
 	if out.State == wire.RunEnded {
 		how = fmt.Sprintf("It ended with exit code %d.", r.Code)
 	}
@@ -122,7 +126,14 @@ func given(ctx context.Context, c *client.Client) error {
 	for _, q := range list {
 		if q.Status == wire.QuestionOpen && q.Run != nil && q.Run.State == wire.RunWaits {
 			n++
-			fmt.Printf("%s  %s\n  %s\n    %s\n", q.ID, q.Title, q.Text, strings.ReplaceAll(q.Run.Command, "\n", "\n    "))
+			all, how, rows := numbered(q.Run.Command)
+			if rows > 1 {
+				how += " Read all of it from line 1 on before you run it."
+			}
+			if rows > 20 {
+				how += " If its beginning is out of reach: swarm run | less"
+			}
+			fmt.Printf("%s\n%s\n\n%s\n%s\n\n  swarm run %s\n  swarm refuse %[5]s\n\n", entry(q.ID+"  "+short(q.Title, 200), ""), indented(short(q.Text, 300), "  "), all, indented(how, "  "), q.ID)
 		}
 	}
 	if n == 0 {

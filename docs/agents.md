@@ -64,6 +64,7 @@ With Auto, `internal/permit` decides in this order:
    the computer itself is changed. The app shows all of the command and why, with Allow and Don't allow;
    `swarm allow` and `swarm refuse` do the same. What nobody could see in a command, such as U+202E, is written out in both.
    Below a command `swarm allow` says how many lines it has. Letters that are read from the right stand in the app word by word in the order of the command, and in the terminal by their numbers.
+   `swarm run` shows a command in the same way. Hidden signs in titles, reasons and errors are written out there too, and in `swarm status`.
 
 Whatever is chosen here, a command of an agent cannot [speak or decide as the person](#who-speaks).
 

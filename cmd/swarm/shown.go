@@ -93,13 +93,22 @@ func indented(text, room string) string {
 	}
 }
 
-// waits says all of a command that waits, and below it how much that is and what to type. Each row of the command is behind a
-// line, and what Swarm says never is.
-func waits(a *wire.Ask, id string) string {
-	lines := strings.Split(strings.Trim(a.Command, "\n"), "\n")
+// entry is one of a list: all but its first row stands further in, so that none of them looks like the next one.
+func entry(text, room string) string {
+	in := room + "    "
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	for i, line := range lines {
+		lines[i] = indented(line, in)
+	}
+	return room + strings.TrimPrefix(strings.Join(lines, "\n"), in)
+}
+
+// numbered is all of a command, how much that is, and how many rows it has here. Each row of the command is behind a line, and
+// what Swarm says never is.
+func numbered(command string) (all, how string, n int) {
+	lines := strings.Split(strings.Trim(command, "\n"), "\n")
 	digits := len(fmt.Sprint(len(lines)))
 	var b strings.Builder
-	n := 0
 	for i, line := range lines {
 		number := fmt.Sprint(i + 1)
 		for _, row := range rows(exact(line), columns()-digits-5) {
@@ -108,18 +117,24 @@ func waits(a *wire.Ask, id string) string {
 			n++
 		}
 	}
-	how := "This is all of the command: 1 line"
+	how = "This is all of the command: 1 line"
 	if len(lines) > 1 {
 		how = fmt.Sprintf("The command has %d lines", len(lines))
 	}
 	if n > len(lines) {
 		how += fmt.Sprintf(", in %d rows here", n)
 	}
-	if how += "."; n > 1 {
+	return b.String(), how + ".", n
+}
+
+// waits says all of a command that waits, and below it how much that is and what to type.
+func waits(a *wire.Ask, id string) string {
+	all, how, n := numbered(a.Command)
+	if n > 1 {
 		how += " Read all of it from line 1 on before you allow it."
 	}
 	if n > 20 {
 		how += " If its beginning is out of reach: swarm allow | less"
 	}
-	return fmt.Sprintf("%s\n%s\n\n  swarm allow %s\n  swarm refuse %[3]s\n", b.String(), indented(how, "  "), id)
+	return fmt.Sprintf("%s\n%s\n\n  swarm allow %s\n  swarm refuse %[3]s\n", all, indented(how, "  "), id)
 }

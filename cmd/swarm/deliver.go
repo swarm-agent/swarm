@@ -101,11 +101,11 @@ func deliveries(c *client.Client, all []wire.Delivery) error {
 		names[p.ID] = p.Name
 	}
 	for _, d := range all {
-		fmt.Printf("Delivering %s: %s\n", names[d.Project], deliverState(d))
+		fmt.Println(entry(fmt.Sprintf("Delivering %s: %s", names[d.Project], deliverState(d)), ""))
 		if d.On {
-			fmt.Printf("  %s in %s, checked with %q, goes to %s of %s\n", d.From, d.Folder, d.Check, d.Branch, d.Remote)
+			fmt.Println(entry(fmt.Sprintf("%s in %s, checked with %q, goes to %s of %s", d.From, d.Folder, d.Check, d.Branch, d.Remote), "  "))
 			if d.Quick != "" {
-				fmt.Printf("  before work goes in, the quick part: %q\n", d.Quick)
+				fmt.Println(entry(fmt.Sprintf("before work goes in, the quick part: %q", d.Quick), "  "))
 			}
 		}
 	}

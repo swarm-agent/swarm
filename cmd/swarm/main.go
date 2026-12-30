@@ -426,10 +426,10 @@ func status(dir string) error {
 	fmt.Printf("Swarm %s is running: %d working, %d clients connected\n", s.Version, s.Running, s.Clients)
 	fmt.Println(commit(s))
 	if s.Dev.On {
-		fmt.Println(devState(s))
+		fmt.Println(entry(devState(s), ""))
 	}
 	if s.Release != nil {
-		fmt.Println(releaseState(*s.Release))
+		fmt.Println(entry(releaseState(*s.Release), ""))
 	}
 	if err := deliveries(client.New(dir), s.Deliveries); err != nil {
 		return err
@@ -458,7 +458,7 @@ func status(dir string) error {
 		if a.Kind == wire.Task {
 			took = a.Spent.String()
 		}
-		fmt.Printf("  %s  %-50s %6s  $%.2f  %s\n", a.ID, a.Title, took, float64(a.Cost)/1e9, what)
+		fmt.Println(entry(fmt.Sprintf("%s  %-50s %6s  $%.2f  %s", a.ID, clean(short(a.Title, 200)), took, float64(a.Cost)/1e9, what), "  "))
 	}
 	if o, err := client.New(dir).Companion(context.Background()); err == nil { // an older Swarm has none
 		if o.Session.Status == wire.Running {

@@ -688,7 +688,8 @@ it comes in the same list and event, counts in `waits`, and is taken back in the
 - **Show** all of `run.command` with its line breaks, `text` as the reason, and the computer whose list it is from: it runs there. Say that the AI gets what the terminal shows.
 - **To run it**, open a terminal with the program that a Swarm leaves in its folder, after a real click of the person and never by itself: `~/.swarm/program run --stay ID` here (with `--dir` before the ID for another folder than `~/.swarm`), and
   `ssh -t NAME '~/.swarm/program run --stay ID'` for another computer. That terminal must not be started by Swarm itself or a command of an agent, and not with `systemd-run` as a service: it would be [refused](agents.md#who-speaks). `--stay` waits for Enter at the end,
-  so that the window does not close before it was read. `swarm run` without an ID lists what waits.
+  so that the window does not close before it was read. `swarm run` without an ID lists what waits. Both show the command with its lines
+  numbered, and what nobody could see in it written out, as `swarm allow` [does](agents.md). It runs exactly as it was given.
 - **Not to run it** is the answer `{"choice": 2}`, or own words, for example that they did it elsewhere. `{"choice": 1}` is refused with 400 and runs nothing: only a terminal does. `swarm refuse ID` declines too.
 - **It runs once.** Any second terminal is refused, also after the end. For another try the AI has to give it again.
 
