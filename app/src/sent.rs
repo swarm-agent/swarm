@@ -34,6 +34,8 @@ struct Take {
     types: Vec<String>,
     /// Bytes of one file, or 0.
     most: u64,
+    /// What a paid service takes that reads the file for the model, or empty if none does.
+    paid: String,
 }
 
 /// What a file is for a model.
@@ -90,6 +92,13 @@ impl Not {
             Not::ThisType => format!("{model} does not take this kind of {one}"),
             Not::Larger(most) => format!("{model} takes a {one} only up to {}", much(most)),
         }
+    }
+}
+
+impl Takes {
+    /// What it costs that a paid service reads a PDF for the model. None if none does, or if an older Swarm does not say it.
+    pub fn paid_pdf(&self) -> Option<&str> {
+        Some(self.pdf.paid.as_str()).filter(|p| !p.is_empty())
     }
 }
 

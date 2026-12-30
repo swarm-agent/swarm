@@ -320,6 +320,7 @@ The person can send files of any kind with a message, to every session:
 - `can` says that the model takes it by the [price list](providers.md#pictures), and that Swarm can pass it on with this provider. Without `can` nobody knows it, and it counts as no.
   Sound goes to models of Google, OpenAI with a key and OpenRouter, and video to those of Google and OpenRouter. A ChatGPT plan, Claude Code and Fireworks get neither.
   A model of OpenRouter that cannot read a PDF itself takes it too: then a service [reads it first, for money](providers.md#pdfs-of-the-person).
+- `paid` is there if it is so, and says what that service takes, in English: `"pdf": {"can": true, …, "paid": "$2 per 1,000 pages"}`. Show it before the person sends a PDF that the model gets. An older Swarm does not say it.
 - `types` and `most`, the bytes of one file, are what Swarm takes for it. What does not fit goes along as a file, and is not refused. For sound and video, `types` has those that the provider documents,
   each with the other names that the same kind goes by: `audio/mp4` is also there as `audio/m4a`, and `video/quicktime` as `video/mov`. `type` of a file in a message is always the first of them.
   Bare samples such as PCM are left out, because nothing in the file says how fast they are.

@@ -42,6 +42,12 @@ func find(seller, model string) (wire.Priced, bool) {
 	return m, ok
 }
 
+// PDFReader is the service that OpenRouter has read a PDF for a model that cannot, and readerPrice is what it takes for that.
+const (
+	PDFReader   = "mistral-ocr"
+	readerPrice = "$2 per 1,000 pages"
+)
+
 // Takes says what a model gets itself of the files that the person sends. Only the list decides it. count is how the model counts
 // a picture, and media is what its provider passes on.
 func Takes(seller, model string, count *wire.Pictures, media provider.Media) *wire.Takes {
@@ -56,6 +62,9 @@ func Takes(seller, model string, count *wire.Pictures, media provider.Media) *wi
 		can := m.PDF || m.PDFText
 		if pdf.Can = &can; can {
 			pdf.Types, pdf.Most, pdf.Text = provider.PDFTypes, provider.MostFiles, m.PDFText
+			if m.PDFText {
+				pdf.Paid = readerPrice
+			}
 			// A page is its text and, if the model looks at it, a picture. This rather expects too many.
 			if pdf.Page = 1000; m.PDF && picture.Count != nil {
 				pdf.Page += picture.Count.Tokens(1000, 1400)

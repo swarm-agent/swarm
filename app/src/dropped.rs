@@ -505,19 +505,28 @@ impl App {
         }
         let (model, takes) = (s.model_name(&id), s.model(&id).and_then(|m| m.takes.as_ref()));
         let mut all: Vec<(Kind, Not, Vec<&str>)> = vec![];
+        let mut read = vec![]; // PDFs that the model gets
         for f in &self.dropped.files {
-            let Some(not) = misses(takes, &f.name, f.state.0) else { continue };
             let kind = Kind::of(&f.name);
+            let Some(not) = misses(takes, &f.name, f.state.0) else {
+                if kind == Kind::Pdf {
+                    read.push(f.name.as_str());
+                }
+                continue;
+            };
             match all.iter_mut().find(|x| (x.0, x.1) == (kind, not)) {
                 Some(x) => x.2.push(&f.name),
                 None => all.push((kind, not, vec![&f.name])),
             }
         }
+        let paid = takes.and_then(|t| t.paid_pdf()).filter(|_| !read.is_empty());
+        let paid = paid.map(|price| format!("{model} cannot read PDFs itself, so a paid service will read {}. That costs {price}.", names(read.into_iter())));
         all.into_iter()
             .map(|(kind, not, files)| {
                 let goes = if files.len() == 1 { "goes along as a file" } else { "go along as files" };
                 format!("{}, so {} {goes}.", not.why(kind, &model), names(files.into_iter()))
             })
+            .chain(paid)
             .collect()
     }
 

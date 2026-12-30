@@ -375,6 +375,7 @@ A PDF goes the same way as a picture of the person, in `provider.Message.Picture
 
 - A model that reads PDFs itself gets them with the engine `native`, named in each request, so nothing is read for money.
 - For all others Swarm names `mistral-ocr`, for $2 per 1,000 pages. The model gets the text, and up to 8 pictures if it takes some.
+  `Takes.PDF.Paid` has the price, and the app says it at the box before a PDF is sent. In the code it stands only in `internal/prices/prices.go`: whoever changes it there changes it here too.
 - **It is paid once.** What was read comes back as an annotation of the answer. Swarm keeps it in `~/.swarm/pdfs/read` and [sends it back](https://openrouter.ai/docs/guides/overview/multimodal/pdfs#skip-parsing-costs) with the first answer after the PDF,
   in every later request, also after a restart and for the same PDF in another conversation. It also takes it from an error. If there is no answer yet, Swarm puts a short one there: "I have the PDF."
 - If an answer comes without it, the PDF leaves the conversation after that step, because each further one would cost it again. The model hears that and has the path.

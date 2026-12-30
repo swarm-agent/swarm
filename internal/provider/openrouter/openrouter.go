@@ -69,7 +69,7 @@ func (p Provider) Open(_ context.Context, set provider.Setup) (provider.Chat, er
 	// Without a name it could turn a PDF into text for money also for a model that reads it itself.
 	engine := "native"
 	if prices.PDFText(seller, set.Model) {
-		engine = "mistral-ocr"
+		engine = prices.PDFReader
 	}
 	return completions.Open(&p.Service, completions.Dialect{Seller: seller, Thinking: "reasoning_details", PDF: engine,
 		Ask: func(r map[string]any, _ http.Header, effort, talk string) {

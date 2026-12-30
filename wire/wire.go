@@ -219,6 +219,7 @@ type Take struct {
 	Can   *bool     `json:"can,omitempty"` // nil: nobody knows it, which counts as no
 	Types []string  `json:"types,omitempty"`
 	Most  int64     `json:"most,omitempty"` // bytes of one file
+	Paid  string    `json:"paid,omitempty"` // what a paid service takes that reads the file for the model, such as "$2 per 1,000 pages"; empty: none does
 	Count *Pictures `json:"-"`              // how it counts a picture
 	Page  int64     `json:"-"`              // tokens of one page of a PDF
 	Long  int       `json:"-"`              // seconds of sound that one file, and all of a request together, can have; 0: no such limit
