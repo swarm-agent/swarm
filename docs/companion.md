@@ -56,6 +56,13 @@ The companion uses the tools of the [MCP servers](api.md#mcp-servers) on its own
 - **What it [learned by itself](#what-it-learns-by-itself)** Swarm refuses in a call, and in the link or the name of a file to save, if it stands there word for word and you never said it to the companion.
 - **Servers on other computers** it neither sees nor uses. A thread there does.
 
+## Your Chrome
+
+The companion has no browser of its own. Its rules say that a thread can [ask for your Chrome](chrome.md), that only your click there allows it, and that you add it in the settings of the app under **Your Chrome**.
+
+- **Whether one is connected** Swarm tells it with how things are, in one line, at your message and at its next step if that changes. So its rules stay the same, and what the provider has cached stays valid. A change costs as much as [one of an MCP server](#tools-of-mcp-servers).
+- **Only for threads on its own computer.** Of another computer it does not know it, and a turn that news from there began has no such line. The thread there finds out when it asks.
+
 ## Goals
 
 - **A goal stays on the computer of its threads.** A thread cannot be on a goal of another computer. If you want something that needs two computers, that is a goal on each.

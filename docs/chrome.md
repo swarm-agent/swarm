@@ -8,7 +8,7 @@ This page is about Swarm's side: `internal/core/browser.go` has the permission, 
 ## Who decides
 
 - **You, in Chrome.** A plugin there asks you and keeps the permission. It does nothing for a thread without it, whatever a Swarm says. So neither a server nor a changed database can give it to a thread.
-- **It is for one thread and its agents.** An agent that works for no thread has its own. The companion gets none.
+- **It is for one thread and its agents.** An agent that works for no thread has its own. The companion gets none: it has a thread ask, and [knows whether a Chrome is connected](companion.md#your-chrome).
 - **It ends** when you end it in Chrome or in the app, when the thread says that it is done, when Chrome closes, or when it was not used for a long time.
 
 ## Asking
