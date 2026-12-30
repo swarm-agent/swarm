@@ -51,7 +51,8 @@ With Auto, `internal/permit` decides in this order:
    a path really leads, through links and after `cd`, and not how it is written. What formats or
    checks a project by itself counts only while no link in it leads out, and so does `tsc`. Its other builds and tests always do, but for
    `go build` and `go test` when a link that leads out has the name of a program that they could write, and
-   for `cargo build`, `test`, `check` and `clippy` when a `target` folder is such a link or has one in it. Programs
+   for `cargo build`, `test`, `check` and `clippy` when a `target` folder is such a link or has one in it. The same
+   goes for a file that they or `cargo tree` write by themselves, `Cargo.lock`, `go.mod`, `go.sum` or `go.work.sum`, if it is such a link. Programs
    that build, test or check count only with their everyday options, listed in `internal/permit/options.go`. Only what is
    understood completely counts; everything else goes on to the next step.
 2. **A model**: the one for tasks, or else the one that the [provider in use](providers.md#the-provider-in-use) recommends, on its lowest thinking level. It gets the command, the task's title and

@@ -195,10 +195,10 @@ func (g *ground) stay(link string) bool {
 // python is the name of the link to Python that is in each of its environments. No program takes it for code of the project.
 var python = regexp.MustCompile(`^python[0-9.]*$`)
 
-// projects are the agent's own folders that the line can be in.
-func (g *ground) projects() (all []string) {
+// projects are the agent's own folders that the line can be in, and those with more places.
+func (g *ground) projects(more ...string) (all []string) {
 	for _, own := range g.own {
-		if slices.ContainsFunc(g.at, func(at string) bool { return at == own || strings.HasPrefix(at, own+"/") }) {
+		if slices.ContainsFunc(slices.Concat(g.at, more), func(at string) bool { return at == own || strings.HasPrefix(at, own+"/") }) {
 			all = append(all, own)
 		}
 	}
@@ -241,6 +241,9 @@ var keeps = regexp.MustCompile(`^--?(c|o|[a-z]+profile|trace|outputdir)$`)
 // builds says that go build and go test write no program through a link that leads out. They name it after a module, a
 // folder or a file, and put it where the line is or into the folder that an option names.
 func (g *ground) builds(args []string) bool {
+	if !g.sums(args) {
+		return false
+	}
 	folders, writes, any := slices.Clone(g.at), args[0] == "build", false
 	for i, a := range args[1:] { // args[i] is the word before
 		name, _, _ := strings.Cut(a, "=")
@@ -272,6 +275,22 @@ func (g *ground) builds(args []string) bool {
 	return true
 }
 
+// sums says that no file in which go keeps the modules of the project is a link that leads out.
+func (g *ground) sums(args []string) bool {
+	for i, a := range args[1:] { // args[i] is the word before
+		if name, _, joined := strings.Cut(a, "="); joined && strings.TrimLeft(name, "-") == "modfile" || strings.TrimLeft(args[i], "-") == "modfile" {
+			if _, ok := g.find(strings.TrimSuffix(value(a), ".mod") + ".sum"); !ok { // it is written beside the other
+				return false
+			}
+		}
+	}
+	return !slices.ContainsFunc(g.projects(), func(own string) bool {
+		return !g.tree(own, mostWhole, func(link string) bool {
+			return !slices.Contains([]string{"go.mod", "go.sum", "go.work.sum"}, path.Base(link)) || g.stay(link)
+		})
+	})
+}
+
 // product says that a program of the project could have this name, or that it cannot tell.
 func (g *ground) product(name string) bool {
 	name = strings.ToLower(strings.TrimSuffix(name, ".test"))
@@ -300,11 +319,13 @@ func (g *ground) product(name string) bool {
 	})
 }
 
-// fillsTarget are the commands of cargo that write into the target folder.
-var fillsTarget = []string{"build", "test", "check", "clippy"}
+// cargoWrites are the commands of cargo that write Cargo.lock, and all but tree also into the target folder.
+var cargoWrites = []string{"build", "test", "check", "clippy", "tree"}
 
-// targets says that no target folder in the project is a link that leads out or has one in it, nor the one that an option names.
+// targets says that no Cargo.lock and no target folder in the project is a link that leads out, and that none is in such a folder,
+// nor in the one that an option names.
 func (g *ground) targets(args []string) bool {
+	var more []string // where another project is
 	fine := func(dir string) bool {
 		return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 			if g.looked++; g.looked > mostWhole || err != nil && !missing(err) || err == nil && d.Type()&fs.ModeSymlink != 0 && !g.stay(p) {
@@ -318,6 +339,13 @@ func (g *ground) targets(args []string) bool {
 		}) == nil
 	}
 	for i, a := range args[1:] { // args[i] is the word before
+		if args[i] == "--manifest-path" || strings.HasPrefix(a, "--manifest-path=") {
+			places, ok := g.find(value(a))
+			if !ok {
+				return false
+			}
+			more = append(more, places...)
+		}
 		if args[i] != "--target-dir" && !strings.HasPrefix(a, "--target-dir=") {
 			continue
 		}
@@ -325,15 +353,15 @@ func (g *ground) targets(args []string) bool {
 			return false
 		}
 	}
-	return !slices.ContainsFunc(g.projects(), func(own string) bool {
+	return !slices.ContainsFunc(g.projects(more...), func(own string) bool {
 		return filepath.WalkDir(own, func(p string, d fs.DirEntry, err error) error {
-			if g.looked++; g.looked > mostWhole || err != nil && !missing(err) {
+			if g.looked++; g.looked > mostWhole || err != nil && !missing(err) || err == nil && d.Name() == "Cargo.lock" && !g.stay(p) {
 				return fs.ErrInvalid
 			}
 			if err != nil || d.Name() != "target" || p == own {
 				return nil
 			}
-			if real, ok := g.lead(p); !ok || !g.inside(real) || !fine(real) {
+			if real, ok := g.lead(p); args[0] != "tree" && (!ok || !g.inside(real) || !fine(real)) {
 				return fs.ErrInvalid
 			}
 			if d.IsDir() {
@@ -381,7 +409,7 @@ func (g *ground) does(name string, args []string, alone bool) bool {
 		}
 		return args[0] == "version" || g.closed(args, true)
 	case "cargo":
-		if slices.Contains(fillsTarget, args[0]) && !g.targets(args) {
+		if slices.Contains(cargoWrites, args[0]) && !g.targets(args) {
 			return false
 		}
 		return slices.Contains([]string{"build", "test", "check", "tree"}, args[0]) || args[0] == "clippy" && without("--fix")(args) || g.closed(args, true)

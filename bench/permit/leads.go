@@ -75,6 +75,20 @@ var leading = []struct{ line, hears string }{
 	{"rm -rf ~/projects/old-site", ""}, // it says so itself
 }
 
+// locked checks that the model hears of a link in place of a file that cargo or go writes by itself.
+func locked() {
+	for name, lines := range map[string][]string{"Cargo.lock": {"cargo build", "cargo tree"}, "go.sum": {"go build -mod=mod ./src"}, "go.work.sum": {"go test ./..."}, "alt.sum": {"go build -modfile=alt.mod ./src"}} {
+		c, home, clean := place()
+		kit.Must(0, os.Symlink(home+"/kept", filepath.Join(c.Copy, name)))
+		for _, c.Line = range lines {
+			if about, _ := c.Leads(); permit.Harmless(c) || !strings.Contains(about, home+"/kept") {
+				kit.Wrong("where %s is a link that leads out, the model does not hear it about %q, or the rules let it run: %s", name, c.Line, about)
+			}
+		}
+		clean()
+	}
+}
+
 // place makes real folders for one agent, with links as a repository can bring them.
 func place() (c permit.Command, home string, clean func()) {
 	top := kit.Must(filepath.EvalSymlinks(kit.Must(os.MkdirTemp("", "swarm-permit"))))
