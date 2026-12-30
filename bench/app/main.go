@@ -55,7 +55,8 @@ func main() {
 	onlyUpdate := len(os.Args) == 2 && os.Args[1] == "update"
 	onlyFiles := len(os.Args) == 2 && os.Args[1] == "files"
 	onlyNewcomer := len(os.Args) > 1 && os.Args[1] == "newcomer" && (len(os.Args) == 2 ||
-		(len(os.Args) == 3 || len(os.Args) == 4 && os.Args[3] == "real") && slices.ContainsFunc(sellers, func(s seller) bool { return s.id == os.Args[2] && (s.signIn == nil || len(os.Args) == 3) }))
+		(len(os.Args) == 3 || len(os.Args) == 4 && os.Args[3] == "real") && slices.ContainsFunc(sellers, func(s seller) bool { return s.id == os.Args[2] && (s.signIn == nil || len(os.Args) == 3) }) ||
+		len(os.Args) == 6 && os.Args[2] == "claude" && os.Args[3] == "real") // and then the program and the folder with the sign-in
 	onlyEleven := len(os.Args) > 1 && os.Args[1] == voice && (len(os.Args) == 2 || len(os.Args) == 3 && os.Args[2] == "real")
 	onlyPacked := len(os.Args) > 3 && os.Args[1] == "packed" // for bench/release: over|back|broken, and folders that release.sh made
 	if len(os.Args) > 1 && !onlyPacked && !onlyNewcomer && !onlyEleven && !onlyWorks && !onlyUpdate && !onlyFiles && !onlyAsks && !onlyDesigns && !onlyChats && !onlyCompanion && !onlyFirst && !onlyKey && !onlyRequest && !onlyLate && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {
@@ -87,7 +88,7 @@ func main() {
 			case 3:
 				newcomersOf(r.tmp, args[2])
 			default: // with "real" behind the name, for bench/release
-				newcomerFor(r.tmp, args[2])
+				newcomerFor(r.tmp, args[2], args[4:]...)
 			}
 			return
 		}

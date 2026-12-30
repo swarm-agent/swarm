@@ -168,7 +168,35 @@ Their tests need no key, cost nothing, and have the words `chatgpt` and `claude`
   what Swarm expects, so it cannot find a difference there. `go run ./bench/claudecode` tries a real Claude Code, without a sign-in.
 - No Claude Code of this computer can be reached: its program is not in the `PATH` of these tests, and their home folder is a new one.
 
-So before a release, somebody goes through the first start once with each real sign-in, on a PC that never had Swarm.
+So before a release, somebody goes through the first start once with each real sign-in, on a PC that never had Swarm. For Claude, most of that can be [a test](#the-real-claude-code).
+
+### The real Claude Code
+
+The same way also runs with the installed Claude Code and the sign-in of a person: from the first page to an agent's change, then the picture and the PDF. The test has REAL in its name and runs
+only if its word is there. The usual run and the word `providers` leave it out and never say that it passed:
+
+    go run ./bench/release release/swarm-linux-x86_64.tar.gz real-claude
+
+It is for a computer of that person, before publishing, on exactly the files of the release: copy the archive and its `.sha256` there, and compare the SHA-256 that the test prints with the first line of
+`.tested`. Do that in a folder without `.tested`, because a run of only some tests removes it. The sign-in is never copied to another computer.
+
+**Signing in**, once, by the person, also on a server without a screen. The command shows an address for the browser of any computer, and then takes the code from that page:
+
+    mkdir -p -m 700 ~/.config/swarm-release-claude && cd ~/.config/swarm-release-claude && env -i HOME="$PWD" CLAUDE_CONFIG_DIR="$PWD" PATH=/usr/bin:/bin TERM="$TERM" DISABLE_AUTOUPDATER=1 "$(command -v claude)" auth login
+
+- **Its own place**: the sign-in is only in `~/.config/swarm-release-claude`, where Claude Code itself keeps it. The one in `~/.claude` is not used, changed or signed out. If the folder
+  leads to that one, or another program uses it, the test stops. It uses the sign-in where it is, as a copy could end the original when it is renewed.
+- **Afterwards** only the files of the sign-in are left there. Conversations are removed. Claude Code is not updated by the test.
+- **NOT RUN** without the sign-in, and if Claude Code gives no answer without Swarm either: the limit of the plan is used up, or Claude cannot be reached.
+- **The account** is not in what the test prints. Claude Code tells the model its address, so no pictures are kept if the address is in any file of the run, or if the test ended as NOT RUN.
+- **What it uses**: limits of the person's plan, with Claude Haiku 5.5 for threads and agents. By the way with a stand-in and the guess for a real model [above](#the-keys-for-the-providers) that is 90,000 to 230,000
+  tokens read and 2,500 to 12,000 written, about 1 to 5 cents by the price list. Anthropic does not say how much of a plan that is. Each run prints its real tokens, and says so if some of it was
+  beyond the plan: with extra usage turned on in the account, that costs money.
+- **Not covered**: the click on "Sign in to Claude", the browser, and coming back from it, because the sign-in is there before the test begins. Also not that Claude Code is missing or gets installed.
+- **The terms**: Anthropic [says](https://code.claude.com/docs/en/legal-and-compliance) that the sign-in of a plan is for ordinary use of Claude Code, and that who builds a product should use an API key. It also
+  says that a person may sign in to the unchanged Claude Code with their own plan. Whether a release test is ordinary use is not said there, so the person whose plan it is decides that.
+
+To end it, run the same command with `auth logout` in place of `auth login`, and remove the folder.
 
 ### Publish, for the person
 

@@ -1,28 +1,34 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"image"
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	. "swarm/bench/kit"
 	"swarm/bench/services/standin"
 )
 
 // Somebody new who signs in, with ChatGPT or with Claude Code. No key can stand for a person, so both services are played on this
-// computer, and nothing here says anything about the real ones.
+// computer, and nothing here says anything about the real ones. Only realClaude is about the real Claude Code, once a person has signed in.
 
 // playsClaude is the word with which this program plays Claude Code: see standin.Claude.
 const playsClaude = "plays-claude"
 
-// onlyPlayedClaude takes every Claude Code of this computer out of reach, not only out of the first place. The home folder is a
-// new one anyway, so there is no login in it either.
-func (p *person) onlyPlayedClaude() {
-	if p.seller.id == "claude" {
+// onlyOwnClaude takes every Claude Code of this computer out of reach, not only out of the first place. The home folder is a
+// new one anyway, so there is no login in it either. Only the test that is about the real one gets it: see realClaude.
+func (p *person) onlyOwnClaude() {
+	if p.seller.program != "" {
+		p.realClaude()
+	} else if p.seller.id == "claude" {
 		program(p.path("bin", "claude"), `exec "`+Must(os.Executable())+`" `+playsClaude+` "$@"`)
 	}
 	at, dirs := 0, []string{p.path("bin")}
@@ -113,8 +119,36 @@ func (p *person) signsInToChatGPT() {
 	p.isConnected(p.seller.id)
 }
 
+// realClaude has Swarm find the real Claude Code, with a sign-in that is there already. Its folder is named only to that program, so no
+// agent and no command of the test hears of it. The program is not updated.
+func (p *person) realClaude() {
+	program(p.path("bin", "claude"), `CLAUDE_CONFIG_DIR="`+p.seller.folder+`" DISABLE_AUTOUPDATER=1 exec "`+p.seller.program+`" "$@"`)
+	p.seller.asks = func() error {
+		limit, stop := context.WithTimeout(bg, time.Minute)
+		defer stop()
+		c := exec.CommandContext(limit, p.path("bin", "claude"), "-p", "Say yes.", "--model="+p.seller.cheap, "--output-format=json", "--setting-sources=", "--tools=")
+		c.Env, c.Dir = p.env, p.path("tmp")
+		out, err := c.Output()
+		var is struct {
+			Error  *bool `json:"is_error"`
+			Result string
+		}
+		if json.Unmarshal(out, &is) != nil || is.Error == nil {
+			return fmt.Errorf("Claude Code gives no answer by itself either: %v", err)
+		}
+		if *is.Error {
+			return fmt.Errorf("Claude Code gives no answer by itself either: %.300s", is.Result)
+		}
+		return nil
+	}
+}
+
 // signsInToClaude has the app start "claude auth login", which waits for the browser by itself.
 func (p *person) signsInToClaude() {
+	if p.seller.program != "" { // a person did that before, and the first start goes on by itself
+		p.isConnected(p.seller.id)
+		return
+	}
 	p.asksToSignIn()
 	if code := visit(p.opened(1).String()); code != http.StatusOK {
 		fail("the page of the stand-in for Claude Code gave %d", code)

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"strings"
+	"sync"
 )
 
 // given are the keys that this program was given, by the names of their variables. Each test gets only the one of its provider.
@@ -32,10 +33,28 @@ func (t *try) needsKey() error {
 	return nil
 }
 
-// hidden is a text without the keys, whoever wrote them there.
+var (
+	namesMu sync.Mutex
+	names   []string // whose the sign-in is: see claude.go
+)
+
+func hide(name string) {
+	namesMu.Lock()
+	defer namesMu.Unlock()
+	if name != "" {
+		names = append(names, name)
+	}
+}
+
+// hidden is a text without the keys and names, whoever wrote them there.
 func hidden(text string) string {
 	for _, key := range given {
 		text = strings.ReplaceAll(text, key, "[the key]")
+	}
+	namesMu.Lock()
+	defer namesMu.Unlock()
+	for _, name := range names {
+		text = strings.ReplaceAll(text, name, "[the account]")
 	}
 	return text
 }

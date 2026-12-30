@@ -1,12 +1,13 @@
 // Command release says whether a release is safe to publish. From the top folder, on Ubuntu 24.04:
 //
-//	go run ./bench/release swarm-linux-x86_64.tar.gz [providers|chatgpt|claude|google|openai|openrouter|fireworks|elevenlabs]...
+//	go run ./bench/release swarm-linux-x86_64.tar.gz [providers|chatgpt|claude|google|openai|openrouter|fireworks|elevenlabs|real-claude]...
 //
 // It takes the file that people will download, with its .sha256 beside it, builds neither of the programs in it, and runs
 // every test in the list once, all at the same time. The code is 0 only if each of them ran and passed. Only then there
 // is also a file beside the archive, with .tested behind its name: the first line is that of sha256sum for the archive,
 // and then comes the name of each test. A new test is one more line in the list.
 // With words behind it only the tests with these providers run, and "providers" is all of them. That never says that a release is safe.
+// The word real-claude is a test of its own that neither of these runs: the real Claude Code of this computer, once a person has signed in for it: see claude.go.
 // Each of these needs a key for its provider, such as SWARM_RELEASE_GOOGLE_KEY: see keys.go. Only those with a sign-in need none,
 // as a stand-in plays it.
 // On a fresh computer, "bash bench/release/ready.sh" puts all there that it needs.
@@ -51,12 +52,18 @@ var tests = []test{
 	{"removing leaves the person's data", (*try).removes, ""},
 }
 
+// byName needs the sign-in of a person, which is only on their own computer. So it runs only if its word is there, and no other run speaks of it as passed.
+var byName = test{"somebody new gets a change made with the REAL Claude Code, signed in before", (*try).realClaude, "real-claude"}
+
 // chosen are the tests with these providers, or all tests without a word. It is nil if a word is not known.
 func chosen(words []string) (list []test) {
 	if len(words) == 0 {
 		return tests
 	}
 	for _, w := range words {
+		if w == byName.provider {
+			continue
+		}
 		if !slices.ContainsFunc(tests, func(t test) bool { return t.provider != "" && (w == "providers" || w == t.provider) }) {
 			return nil
 		}
@@ -65,6 +72,9 @@ func chosen(words []string) (list []test) {
 		if t.provider != "" && (slices.Contains(words, "providers") || slices.Contains(words, t.provider)) {
 			list = append(list, t)
 		}
+	}
+	if slices.Contains(words, byName.provider) {
+		list = append(list, byName)
 	}
 	return
 }
@@ -81,7 +91,7 @@ func main() {
 		tests = chosen(os.Args[2:])
 	}
 	if tests == nil {
-		fmt.Fprintln(os.Stderr, "usage: go run ./bench/release swarm-linux-x86_64.tar.gz [providers|chatgpt|claude|google|openai|openrouter|fireworks|elevenlabs]...")
+		fmt.Fprintln(os.Stderr, "usage: go run ./bench/release swarm-linux-x86_64.tar.gz [providers|chatgpt|claude|google|openai|openrouter|fireworks|elevenlabs|real-claude]...")
 		os.Exit(2)
 	}
 	some := len(os.Args) > 2
@@ -144,6 +154,9 @@ func main() {
 		clean(r.dir)
 	}
 	fmt.Println("\n" + strings.Join(said, "\n"))
+	if !some {
+		fmt.Printf("\nNOT PART OF THIS RUN: %s. Its word is %s\n", byName.name, byName.provider)
+	}
 	names := []string{}
 	for i, t := range tests {
 		if passed[i] {

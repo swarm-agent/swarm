@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -77,6 +78,11 @@ type seller struct {
 
 	key  string
 	real bool
+
+	// Only for the real Claude Code: see realClaude.
+	program, folder string       // where it is, and where its sign-in is
+	account         string       // the address that it is for, which nothing may show
+	asks            func() error // why it does not answer without Swarm either
 }
 
 // sellers are all providers that have models. All that is special to one is in its line.
@@ -113,23 +119,56 @@ func newcomersOf(tmp, id string) {
 
 // newcomerFor goes through it with the real provider. The key comes in over the standard input, where no other process sees
 // it. A provider that does not answer, or not for this key, ends the program without a result.
-func newcomerFor(tmp, id string) {
+//
+// For Claude there is no key. It gets the program and the folder with the sign-in, and over the standard input the address of the account.
+func newcomerFor(tmp, id string, claude ...string) {
 	s := sellers[slices.IndexFunc(sellers, func(s seller) bool { return s.id == id })]
 	s.key, s.real = strings.TrimSpace(string(Must(io.ReadAll(io.LimitReader(os.Stdin, 4096))))), true
+	if len(claude) > 0 {
+		s.program, s.folder, s.account, s.key = claude[0], claude[1], s.key, ""
+	}
 	newRun(tmp).newcomer(s)
 }
 
 func (r *run) newcomer(s seller) {
 	r.seller = &s
-	all := Must(os.MkdirTemp(r.tmp, "swarm-newcomer-"+s.id+"-"))
-	fmt.Printf("  %s: pictures of every step are in %s\n", s.name, all)
 	defer r.end()
+	var all string
+	if s.program == "" {
+		all = Must(os.MkdirTemp(r.tmp, "swarm-newcomer-"+s.id+"-"))
+		fmt.Printf("  %s: pictures of every step are in %s\n", s.name, all)
+	} else {
+		all = filepath.Join(r.dir, "pictures")
+		Must(0, os.Mkdir(all, 0o700))
+		defer r.keepsNameless(all)
+	}
 	r.goesWith(s.name+": ", newcomers, all, func(p *person) {
-		p.onlyPlayedClaude()
+		p.onlyOwnClaude()
 		if s.signIn == nil {
 			Must(0, p.seller.lists())
 		}
 	})
+}
+
+// keepsNameless takes the pictures out of the folder of the run, which is removed. Claude Code tells the model the address of the account, so
+// it could be in an answer, and then in a picture. So there are none if any file of the run has it, or if the test ended without a result.
+func (r *run) keepsNameless(pictures string) {
+	found := r.seller.account == ""
+	err := filepath.WalkDir(r.dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return nil
+		}
+		b, _ := os.ReadFile(path)
+		found = found || bytes.Contains(b, []byte(r.seller.account))
+		return nil
+	})
+	if found || err != nil {
+		fmt.Printf("  %s: no pictures are kept, because the address of the account could be in them\n", r.seller.name)
+		return
+	}
+	all := Must(os.MkdirTemp(r.tmp, "swarm-newcomer-"+r.seller.id+"-"))
+	Must(0, os.CopyFS(all, os.DirFS(pictures)))
+	fmt.Printf("  %s: pictures of every step are in %s\n", r.seller.name, all)
 }
 
 func (s *seller) connect(p *person) {
@@ -187,6 +226,9 @@ func (s *seller) thinks() error {
 	if !s.real {
 		return nil // the stand-in always does
 	}
+	if s.asks != nil {
+		return s.asks()
+	}
 	question := maps.Clone(s.question)
 	question["model"] = s.cheap
 	code, err := s.ask("POST", s.think, Must(json.Marshal(question)))
@@ -237,7 +279,7 @@ func (p *person) firstPage() {
 	p.open()
 	p.until("the app started no Swarm", func() bool { _, err := p.C.Status(bg); return err == nil })
 	for name, is := range need(p.C.Providers(bg)) {
-		if is.Ready || is.Connected {
+		if (is.Ready || is.Connected) && (name != p.seller.id || p.seller.program == "") {
 			fail("%s is connected before anybody connected it", name)
 		}
 	}
@@ -403,8 +445,14 @@ func (p *person) spent() {
 			fail("another provider than %s was used: %+v", p.seller.name, u)
 		}
 		fmt.Printf("  %s: %s: %d steps so far, %+v, %.4f dollars by the list price, %d steps without a price\n", p.seller.name, u.Group["model"], u.Steps, u.Tokens, float64(u.Cost)/1e9, u.Unpriced)
+		if p.seller.program != "" && u.Plan < u.Cost {
+			fmt.Printf("  %s: only %.4f dollars of that are in the plan, so the rest can cost money\n", p.seller.name, float64(u.Plan)/1e9)
+		}
 	}
 }
+
+// claudeToken is a part of the sign-in of a real Claude Code. The test looks for its kind, and never reads the sign-in itself.
+var claudeToken = regexp.MustCompile(`sk-ant-o[a-z]+[0-9]+-[A-Za-z0-9_-]{20}`)
 
 // leaksNothing looks into every file of this Swarm, its home and the agent's work.
 func (p *person) leaksNothing(name, key string, real bool) {
@@ -422,7 +470,7 @@ func (p *person) leaksNothing(name, key string, real bool) {
 			return nil
 		}
 		b, _ := os.ReadFile(path)
-		if slices.ContainsFunc(secrets, func(s string) bool { return bytes.Contains(b, []byte(s)) }) {
+		if slices.ContainsFunc(secrets, func(s string) bool { return bytes.Contains(b, []byte(s)) }) || claudeToken.Match(b) {
 			fail("the key, or a part of the sign-in, is in the file %s", strings.TrimPrefix(path, p.dir))
 		}
 		return nil

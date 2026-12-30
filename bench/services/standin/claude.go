@@ -2,6 +2,7 @@ package standin
 
 import (
 	"bufio"
+	"cmp"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -39,10 +40,10 @@ func ClaudeHello(list []ClaudeModel) string {
 
 // Claude plays the program claude, as far as Swarm uses it: signing in on a page, and work in the protocol of Anthropic's Agent
 // SDK, where Swarm's tools are a server on the same pipe. It is written after what internal/provider/claudecode says of the real one,
-// so it is no proof for that. The home folder has the sign-in and the conversations. A command that it does not know ends it.
+// so it is no proof for that. The home folder, or the one in CLAUDE_CONFIG_DIR, has the sign-in and the conversations. A command that it does not know ends it.
 func Claude(args []string, answers func(Request) Turn) {
-	home := filepath.Join(os.Getenv("HOME"), ".claude")
-	signedIn := filepath.Join(home, "made-up-sign-in")
+	home := cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(os.Getenv("HOME"), ".claude"))
+	signedIn := filepath.Join(home, ".made-up-sign-in")
 	stop := func(err error) {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "the stand-in for Claude Code:", err)
@@ -53,7 +54,13 @@ func Claude(args []string, answers func(Request) Turn) {
 	_, err := os.Stat(signedIn)
 	switch {
 	case slices.Equal(args, []string{"auth", "status"}):
-		fmt.Printf("{\"loggedIn\": %t}\n", err == nil)
+		if err != nil {
+			fmt.Println(`{"loggedIn": false}`)
+		} else {
+			fmt.Println(`{"loggedIn": true, "email": "ada@example.com"}`)
+		}
+	case len(args) > 1 && args[0] == "-p" && slices.Contains(args, "--output-format=json"): // one question, without Swarm
+		fmt.Printf("{\"is_error\": %t, \"result\": \"Yes.\"}\n", err != nil)
 	case slices.Equal(args, []string{"auth", "login"}):
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		stop(err)
