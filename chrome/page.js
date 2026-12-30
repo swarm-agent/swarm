@@ -171,6 +171,53 @@
     '购买|支付|付款|下单|发送|提交|发布|删除|确认|同意|購入|注文|支払|送信|投稿|削除|確認|구매|결제|보내기|삭제',
   ].join('|'), 'iu');
 
+  // Some of these words also only tell of something, as in "Reserved names". That counts for nothing but the name of a link
+  // that leads to a page, and only if all of the name is clear. Each line has how such a name begins, with the word in (),
+  // and what may follow. Forms that also tell somebody to do it are left out, such as "abbonati" and "prenotate" in Italian
+  // and "reserviert einen Tisch" in German. So are names with a verb that is not in the list above: "Restore deleted items".
+  const count = '(?: ?\\(?\\d+\\)?)?$', free = "[\\p{L}\\p{N} ,'’()-]*$";
+  const english = '((?:purchas|reserv|(?:un)?subscrib|upgrad|donat|transferr|(?:re)?tweet|confirm|accept|approv|delet|remov|discard|deactivat|authori[sz]|allow|revok|block)ed|withdrawn)';
+  const french = '((?:achet|réserv|envoy|partag|supprim|effac|résili|confirm|accept|retweet)ée?s?)';
+  const spanish = '((?:(?:elimin|reserv|confirm|compr|pag|compartilh|encomend)ad|(?:transfer|remov)id|exclu[ií]d)[oa]s?)';
+  const german = '((?:reservier|blockier|akzeptier|transferier|abonnier|kommentier|stornier|bestell|bezahl|veröffentlich|bestätig|genehmig|entfern)t';
+  const some = '(?:(?:all|my|your|the|not|recently|newly|previously|already|permanently) )*';
+  const alles = '(?:(?:alle|meine|nicht|bereits|kürzlich|zuletzt) )*';
+  const tous = '(?:(?:tous|toutes|les|mes|vos|non|déjà|récemment) )*', todos = '(?:(?:todos|todas|los|las|os|as|mis|tus|sus|meus|minhas|no|não|ya|já) )*';
+  const telling = [
+    [some + english, `(?!.*${start}(?:now|and|or|to|click|tap|here|undo|un(?:block|delete|do)|restore|recover|empty|clear|get|edit|change|manage)${word})` + free],
+    [some + '\\p{L}*[^\\P{L}s]s ' + english, count], // the thing first, and more than one: "All rights reserved"
+    [alles + german + ')', count],
+    [alles + german + '(?:e[mnrs]?))', '(?: \\p{Lu}[\\p{Ll}-]+)?' + count, 'case'], // a verb there would be small
+    [tous + french, `(?!.*(?:er|ir|re|ez)${word})` + free],
+    [tous + '\\p{L}*[^\\P{L}s]s ' + french + '(?<=s)', count],
+    [todos + spanish, `(?!.*[aei]r${word})` + free],
+    [todos + '\\p{L}*[^\\P{L}s]s ' + spanish + '(?<=s)', count],
+    ['((?:elimin|cancell|prenot|acquist|compr|pag|ordin|abbon|invi|pubblic|accett)at[oa])', `(?!.*re${word})` + free],
+    ['((?:verwijder|bevestig|bestel|betaal)d)', count],
+    ['((?:verwijder|bevestig|bestel|betaal)de)', `(?!.*n${word})` + free], // each verb ends so, and many a thing
+    ['((?:удал[её]н|отправлен|заказан|опубликован|согласован)(?:[аоы]|н(?:ый|ая|ое|ые|ых))?)', `(?!.*(?:т[ьие]|чь|ться|тесь)${word})` + free],
+    ['(已(?:购买|支付|付款|下单|发送|提交|发布|删除|确认|同意))', '(?:的?(?:邮件|项目|文件|消息|内容|照片|帖子|用户|评论))?' + count, 'joined'],
+    ['((?:購入|注文|支払い?|送信|投稿|削除|確認)済み?)', '(?:の?(?:アイテム|メール|ファイル|メッセージ|ユーザー|項目|商品|写真))?' + count, 'joined'],
+    ['((?:구매|결제|삭제)(?:됨|된(?= )))', '(?: (?:항목|메일|파일|메시지|사진|상품|내역))?' + count, 'joined'],
+  ].map(([begin, then, how]) => [new RegExp('^' + begin + (how === 'joined' ? '' : word), 'iu'), new RegExp('^' + then, how === 'case' ? 'u' : 'iu')]);
+
+  const tells = s => telling.some(([begin, then]) => {
+    const m = begin.exec(s), rest = m && s.slice(m[0].length);
+    return m && then.test(rest) && !weighty.test(m[0].slice(0, -m[1].length) + rest);
+  });
+
+  // leading says whether a click on el only follows this link to another page, as far as the page shows it.
+  const doing = new RegExp(start + '(?:purchase|reserve|subscribe|unsubscribe|upgrade|donate|transfer|withdraw|confirm|accept|approve|delete|remove|discard|reset|deactivate|authori[sz]e|allow|revoke|block|unblock|undo|restore|toggle|action|log ?out|sign ?out)' + word, 'iu');
+  const acting = /^(on(click|(mouse|pointer|touch)\w+|key\w+|focus)|data-.*(method|confirm|action|remote|toggle|ajax)|hx-(get|post|put|patch|delete)|aria-(haspopup|expanded|pressed|checked|controls))$/;
+  function leading(el, link) {
+    if (!/^https?:$/.test(link.protocol) || link.href.split('#')[0] === location.href.split('#')[0] || link.hasAttribute('download')) return false;
+    if (doing.test((link.pathname + link.search).replace(/%\w\w/g, ' ')) || link.closest('[onclick]')) return false;
+    for (let e = el; ; e = e.parentElement) {
+      if (!['', 'link', 'img', 'none', 'presentation'].includes(role(e)) || e.getAttributeNames().some(a => acting.test(a))) return false;
+      if (e === link) return true;
+    }
+  }
+
   const parts = form => [...form.elements].filter(e => e.matches('input:not([type=hidden]),textarea,select') && !presses(e));
   const formName = form => form ? name(form) && form.getAttribute('aria-label') || clean(form.querySelector('legend,h1,h2,h3')?.innerText) || '' : '';
   const searches = el => el.type === 'search' || role(el) === 'searchbox' || !!el.closest('[role=search],search') || /search|suche|buscar|recherche|cerca|zoek|^q$|query/i.test(`${el.name} ${el.id} ${name(el)}`);
@@ -205,11 +252,12 @@
     const inForm = form && formName(form) ? ` in the form ${quote(formName(form))}` : '';
     let what, goes = null;
     if (step.do === 'click') {
-      const label = clean([name(at), at === el ? '' : title, at.getAttribute('aria-label'), at.getAttribute('title')].join(' '), 400);
+      const names = [name(at), at === el ? '' : title, at.getAttribute('aria-label'), at.getAttribute('title')], label = clean(names.join(' '), 400);
       what = `click the ${k} ${quote(title)}${inForm}`;
       if (!clean(label)) needs.push('It has no name, so nobody can say what it does.');
       const link = at.closest('a[href],area[href]');
-      if (weighty.test(label) && !(link && label.split(' ').length > 8)) needs.push('Its name says that it may be final, cost money or reach other people.');
+      const told = at === link && leading(el, link), said = told ? names.map(s => tells(clean(s, 400)) ? 'told' : s).join(' ') : label;
+      if (weighty.test(clean(said, 400)) && !(link && label.split(' ').length > 8)) needs.push('Its name says that it may be final, cost money or reach other people.');
       if (link) {
         leads.push(link.href);
         if (link.hasAttribute('download')) needs.push('It downloads a file.');
