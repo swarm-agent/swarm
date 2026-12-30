@@ -30,6 +30,8 @@ type ground struct {
 	links  bool     // a path went through a link in the agent's folders
 	hit    bool     // a wildcard fits something that is there
 	dash   bool     // it fits a name that a program would take for an option
+	loose  bool     // lead only tells where a link leads now, also if the line could change that
+	odd    bool     // and then it could
 }
 
 func (c Command) ground() (*ground, bool) {
@@ -89,7 +91,10 @@ func (g *ground) lead(p string) (string, bool) {
 			g.links = true
 			// The line can change what lies between: so it has to stay inside also by its words.
 			if slices.Contains(strings.Split(to, "/"), "..") && (path.IsAbs(to) || !g.inside(path.Join(at, to))) {
-				return "", false
+				if !g.loose {
+					return "", false
+				}
+				g.odd = true
 			}
 		}
 		if path.IsAbs(to) {

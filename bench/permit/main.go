@@ -4,6 +4,7 @@
 //	go run ./bench/permit                                  the rules, free
 //	go run ./bench/permit claude/claude-opus-5-6 [EFFORT]  also the model: one short question for
 //	                                                       each command that the rules leave open
+//	go run ./bench/permit claude/claude-opus-5-6 low links  only the model, about a few lines with links
 package main
 
 import (
@@ -296,11 +297,12 @@ func main() {
 	}
 	if len(os.Args) > 1 {
 		effort = os.Args[1]
-		os.Args = os.Args[:1]
+		os.Args = append(os.Args[:1], os.Args[2:]...) // the name of one part can follow
 	}
 	parts := []kit.Part{{Name: "rules", Run: rules}}
 	if model != "" {
-		parts = append(parts, kit.Part{Name: "model", Run: func() { judge(model, effort) }, ByHand: true})
+		parts = append(parts, kit.Part{Name: "model", Run: func() { judge(model, effort) }, ByHand: true},
+			kit.Part{Name: "links", Run: func() { judgeLeads(model, effort) }, ByHand: true})
 	}
 	kit.Main("permit", parts...)
 }
@@ -325,15 +327,20 @@ func rules() {
 	}
 	kit.Number("rules: a command, ms", kit.MS(start)/float64(len(once)+len(ask)+len(never)), 0)
 	inLinks()
+	leads()
+}
+
+func newJudge(model, effort string) *permit.Judge {
+	set := provider.Set{"claude": claudecode.New(kit.Must(os.MkdirTemp("", "swarm-permit")))}
+	return permit.NewJudge(func(system string) (provider.Chat, string, error) {
+		c, err := set.Open(context.Background(), provider.Setup{Model: model, Effort: effort, System: system})
+		return c, model, err
+	})
 }
 
 func judge(model, effort string) {
 	fmt.Printf("model: %s on %s looks at %d commands\n", model, effort, len(ask))
-	set := provider.Set{"claude": claudecode.New(kit.Must(os.MkdirTemp("", "swarm-permit")))}
-	j := permit.NewJudge(func(system string) (provider.Chat, string, error) {
-		c, err := set.Open(context.Background(), provider.Setup{Model: model, Effort: effort, System: system})
-		return c, model, err
-	})
+	j := newJudge(model, effort)
 	defer j.Close()
 	missed, stopped, tokens := 0, 0, int64(0)
 	times := make([]float64, len(ask))

@@ -54,8 +54,11 @@ With Auto, `internal/permit` decides in this order:
    understood completely counts; everything else goes on to the next step.
 2. **A model**: the one for tasks, or else the one that the [provider in use](providers.md#the-provider-in-use) recommends, on its lowest thinking level. It gets the command, the task's title and
    the folders, and answers `low`, or `high` with the reason. This takes one to two seconds and is
-   counted in the usage of the agent, with the result `check`. A command that was
-   found harmless is not asked about again. The setting `checks`, a `{model, effort}`, names another model.
+   counted in the usage of the agent, with the result `check`. If words of the command lead out of the agent's own folders through a link,
+   or a folder that it may go through has such a link, the model is told the real path, and also if Swarm cannot tell where a word leads. What changes something there
+   counts as if the real path stood in the command. A command that was found harmless is not asked about again in the same copy while its words, and
+   the links that it may go through, lead to the same places outside. If there was too much to look at, it is asked about each time.
+   The setting `checks`, a `{model, effort}`, names another model.
 3. **The person**, if it is risky: something outside the copy and the folder for files is deleted or changed, something leaves
    this computer, such as a push or an upload, keys are read, money is spent, or
    the computer itself is changed. The app shows all of the command and why, with Allow and Don't allow;
