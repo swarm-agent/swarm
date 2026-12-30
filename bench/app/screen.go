@@ -74,8 +74,8 @@ func (r *run) sit() *person {
 	p.good = "made-up-" + strings.ToLower(rand.Text())
 	p.shop = standin.Start(map[string]string{service: p.good, voice: p.good})
 	with := `--script-model --stand-in "` + p.shop.URL + `"`
-	if r.google != nil {
-		with = r.google.begins(p.shop)
+	if r.seller != nil {
+		with = r.seller.begins(p.shop)
 	}
 	program(p.path("bin", "swarm"), `[ "$1" = daemon ] && exec "`+Bin+`" "$@" `+with+`
 exec "`+Bin+`" "$@"`)

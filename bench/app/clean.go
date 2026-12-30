@@ -34,7 +34,7 @@ type run struct {
 	keeper *exec.Cmd
 	alive  io.Closer // the keeper cleans up when this is closed, also because we were killed
 	once   sync.Once
-	google *google // that somebody new thinks with, in place of a script: see newcomer.go
+	seller *seller // that somebody new thinks with, in place of a script: see newcomer.go
 }
 
 // begin makes the folder and starts the keeper. From here on nothing is left behind,

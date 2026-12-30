@@ -17,6 +17,7 @@ import (
 // try is one test while it runs, beside the others: the release, which nobody changes, and what is only its own.
 type try struct {
 	*release
+	test
 	own string // its folder, and the temporary one of all that it starts
 	out said
 	in  string // what bench/app reads, for what no list of processes may have
@@ -41,12 +42,12 @@ func (s *said) String() string {
 }
 
 // try runs one test in a folder of its own, and leaves nothing of it behind.
-func (r *release) try(ctx context.Context, run func(*try, context.Context) error) (out string, err error) {
+func (r *release) try(ctx context.Context, one test) (out string, err error) {
 	own, err := os.MkdirTemp(r.tmp, "r") // short, because the sockets of Swarm are deep in it, and have at most 107 letters
 	if err != nil {
 		return "", unknown("%w", err)
 	}
-	t := &try{release: r, own: own}
+	t := &try{release: r, test: one, own: own}
 	defer func() {
 		if e := recover(); e != nil {
 			err = unknown("the test itself broke: %v", e)
@@ -54,7 +55,7 @@ func (r *release) try(ctx context.Context, run func(*try, context.Context) error
 		clean(t.own)
 		out = t.out.String()
 	}()
-	return "", run(t, ctx)
+	return "", one.run(t, ctx)
 }
 
 // env is that of this program, with another temporary folder and without what is meant for a Swarm.

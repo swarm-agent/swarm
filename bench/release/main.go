@@ -1,12 +1,13 @@
 // Command release says whether a release is safe to publish. From the top folder, on Ubuntu 24.04:
 //
-//	go run ./bench/release swarm-linux-x86_64.tar.gz
+//	go run ./bench/release swarm-linux-x86_64.tar.gz [providers|google|openai|openrouter|fireworks]...
 //
 // It takes the file that people will download, with its .sha256 beside it, builds neither of the programs in it, and runs
 // every test in the list once, all at the same time. The code is 0 only if each of them ran and passed. Only then there
 // is also a file beside the archive, with .tested behind its name: the first line is that of sha256sum for the archive,
 // and then comes the name of each test. A new test is one more line in the list.
-// One test needs a key for Google in SWARM_RELEASE_GOOGLE_KEY: see newcomer.go.
+// With words behind it only the tests with these providers run, and "providers" is all of them. That never says that a release is safe.
+// Each of these needs a key for its provider, such as SWARM_RELEASE_GOOGLE_KEY: see keys.go.
 // On a fresh computer, "bash bench/release/ready.sh" puts all there that it needs.
 package main
 
@@ -18,25 +19,50 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 )
 
-var tests = []struct {
-	name string
-	run  func(*try, context.Context) error
-}{
-	{"no keys and nothing private in the files", (*try).private},
-	{"the app works", (*try).works},
-	{"somebody new gets a change made with a real Google model", (*try).newcomer},
-	{"install.sh installs it on a fresh Ubuntu 24.04", (*try).installs},
-	{"an update from the release before keeps everything", (*try).over},
-	{"after a newer one that does not start it comes back", (*try).back},
-	{"install.sh refuses broken downloads", (*try).declines},
-	{"an update refuses broken downloads", (*try).broken},
-	{"removing leaves the person's data", (*try).removes},
+type test struct {
+	name     string
+	run      func(*try, context.Context) error
+	provider string // whose key it needs, if it needs one
+}
+
+var tests = []test{
+	{"no keys and nothing private in the files", (*try).private, ""},
+	{"the app works", (*try).works, ""},
+	{"somebody new gets a change made with a real Google model", (*try).newcomer, "google"},
+	{"somebody new gets a change made with a real OpenAI model", (*try).newcomer, "openai"},
+	{"somebody new gets a change made with a real OpenRouter model", (*try).newcomer, "openrouter"},
+	{"somebody new gets a change made with a real Fireworks model", (*try).newcomer, "fireworks"},
+	{"install.sh installs it on a fresh Ubuntu 24.04", (*try).installs, ""},
+	{"an update from the release before keeps everything", (*try).over, ""},
+	{"after a newer one that does not start it comes back", (*try).back, ""},
+	{"install.sh refuses broken downloads", (*try).declines, ""},
+	{"an update refuses broken downloads", (*try).broken, ""},
+	{"removing leaves the person's data", (*try).removes, ""},
+}
+
+// chosen are the tests with these providers, or all tests without a word. It is nil if a word is not known.
+func chosen(words []string) (list []test) {
+	if len(words) == 0 {
+		return tests
+	}
+	for _, w := range words {
+		if !slices.ContainsFunc(tests, func(t test) bool { return t.provider != "" && (w == "providers" || w == t.provider) }) {
+			return nil
+		}
+	}
+	for _, t := range tests {
+		if t.provider != "" && (slices.Contains(words, "providers") || slices.Contains(words, t.provider)) {
+			list = append(list, t)
+		}
+	}
+	return
 }
 
 // notRun is why a test could say nothing about the release. Any other error is something wrong with it.
@@ -45,12 +71,16 @@ type notRun struct{ error }
 func unknown(f string, a ...any) error { return notRun{fmt.Errorf(f, a...)} }
 
 func main() {
-	if len(os.Args) != 2 || strings.HasPrefix(os.Args[1], "-") {
-		fmt.Fprintln(os.Stderr, "usage: go run ./bench/release swarm-linux-x86_64.tar.gz")
+	takeKeys()
+	var tests []test
+	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+		tests = chosen(os.Args[2:])
+	}
+	if tests == nil {
+		fmt.Fprintln(os.Stderr, "usage: go run ./bench/release swarm-linux-x86_64.tar.gz [providers|google|openai|openrouter|fireworks]...")
 		os.Exit(2)
 	}
-	googleKey = strings.TrimSpace(os.Getenv(keyName))
-	os.Unsetenv(keyName) // so nothing that is started here gets it with its environment
+	some := len(os.Args) > 2
 	file := os.Args[1]
 	tested := file + ".tested"
 	if err := os.RemoveAll(file + pictures); err != nil {
@@ -71,7 +101,7 @@ func main() {
 	said := make([]string, len(tests))
 	passed := make([]bool, len(tests))
 	if err == nil {
-		fmt.Printf("\nAll %d tests run at the same time. What one of them says comes when it has ended. Folders that it names are gone by then.\n", len(tests))
+		fmt.Printf("\nTests: %d, all at the same time. What one of them says comes when it has ended. Folders that it names are gone by then.\n", len(tests))
 	}
 	var all sync.WaitGroup
 	var mu sync.Mutex // what one test says stays together
@@ -79,7 +109,7 @@ func main() {
 		all.Go(func() {
 			began, why, out := time.Now(), err, ""
 			if why == nil {
-				out, why = r.try(ctx, t.run)
+				out, why = r.try(ctx, t)
 				out = hidden(out)
 			}
 			if ctx.Err() != nil {
@@ -115,6 +145,13 @@ func main() {
 		if passed[i] {
 			names = append(names, t.name)
 		}
+	}
+	if some {
+		fmt.Printf("\n%d of the %d chosen tests passed. This run left other tests out, so it does not say whether the release is safe\n", len(names), len(tests))
+		if len(names) < len(tests) {
+			os.Exit(1)
+		}
+		return
 	}
 	if len(names) < len(tests) {
 		fmt.Printf("\nDO NOT PUBLISH: only %d of %d tests passed\n", len(names), len(tests))

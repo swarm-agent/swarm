@@ -3,15 +3,18 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"image"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	. "swarm/bench/kit"
@@ -19,11 +22,11 @@ import (
 	"swarm/wire"
 )
 
-// newcomers is somebody who never had Swarm: the whole first start with nothing but a key for Google, and one small
+// newcomers is somebody who never had Swarm: the whole first start with nothing but a key for one provider, and one small
 // change by an agent. No script plays a model. It looks at what is there afterwards, and at no words of a model.
 var newcomers = []doing{
 	{"the first page", (*person).firstPage},
-	{"connect Google", (*person).connectsGoogle},
+	{"connect the provider", (*person).connectsByKey},
 	{"choose a cheap model", (*person).choosesCheap},
 	{"add the project", (*person).addsProject},
 	{"make the companion", (*person).makesCompanion},
@@ -32,10 +35,6 @@ var newcomers = []doing{
 }
 
 const (
-	// The cheapest one whose price is not about to change, for the threads and the agents.
-	cheapWords = "3.5 flash lite"
-	cheapModel = "google/gemini-3.5-flash-lite"
-
 	oneAnswer = 2 * time.Minute // for one answer with all that it looks at before
 	allThree  = 4 * time.Minute // for a companion, a thread and an agent one after the other
 
@@ -52,74 +51,122 @@ var (
 	getKey   = image.Pt(95, 0)                         // from the button to connect
 )
 
-// google is the real one, or the stand-in for it.
-type google struct {
+// seller is a provider that takes a key: the real one, or the stand-in for it.
+type seller struct {
+	id, name string
+	base     string // the address of its API
+	free     string // what it says about a key without money
+	think    string // where its models answer, and
+	question in     // the smallest question, without the model
+	words    string // to find a cheap model in the list, for the threads and the agents
+	cheap    string // that model
+
 	key  string
-	base string // the address of its API
 	real bool
 }
 
-// newcomer goes through it with the stand-in, or with the real Google: then the key comes in over the standard input, where no
-// other process sees it. A Google that does not answer, or not for this key, ends the program without a result.
-func (r *run) newcomer(real bool) {
-	r.google = &google{key: "made-up-" + strings.ToLower(filepath.Base(r.dir)), real: real, base: "https://generativelanguage.googleapis.com/v1"}
-	if real {
-		r.google.key = strings.TrimSpace(string(Must(io.ReadAll(io.LimitReader(os.Stdin, 4096)))))
-	}
-	all := Must(os.MkdirTemp(r.tmp, "swarm-newcomer"))
-	fmt.Println("  pictures of every step are in", all)
-	defer r.end()
-	r.goesWith("", newcomers, all, func(p *person) { Must(0, p.google.lists()) })
+// sellers are all providers that take a key and have models. All that is special to one is in its line.
+var sellers = []seller{
+	// The cheapest one whose price is not about to change.
+	{id: "google", name: "Google", base: "https://generativelanguage.googleapis.com/v1", free: "/models?pageSize=1000",
+		think: "/interactions", question: in{"input": "Say yes.", "store": false}, words: "3.5 flash lite", cheap: "gemini-3.5-flash-lite"},
+	{id: "openai", name: "OpenAI", base: "https://api.openai.com/v1", free: "/models",
+		think: "/responses", question: in{"input": "Say yes.", "store": false}, words: "gpt-6 luna", cheap: "gpt-6-luna"},
+	// At these two it is the one that Swarm recommends for agents. OpenRouter lists its models for anybody, so it is asked about the key.
+	{id: "openrouter", name: "OpenRouter", base: "https://openrouter.ai/api/v1", free: "/key",
+		think: "/chat/completions", question: chatQuestion, words: flashWords, cheap: "deepseek/deepseek-v4.1-flash-1214"},
+	{id: "fireworks", name: "Fireworks", base: "https://api.fireworks.ai/inference/v1", free: "/models",
+		think: "/chat/completions", question: chatQuestion, words: "flash 1214", cheap: "accounts/fireworks/models/deepseek-v4p1-flash-1214"},
 }
 
+var chatQuestion = in{"messages": []in{{"role": "user", "content": "Say yes."}}}
+
+// newcomersOf goes through it with the stand-in for the provider with this name, or for each of them at the same time if there is none.
+func newcomersOf(tmp, id string) {
+	var all sync.WaitGroup
+	for _, s := range sellers {
+		if id == "" || id == s.id {
+			s.key = "made-up-" + strings.ToLower(rand.Text())
+			all.Go(func() { newRun(tmp).newcomer(s) })
+		}
+	}
+	all.Wait()
+}
+
+// newcomerFor goes through it with the real provider. The key comes in over the standard input, where no other process sees
+// it. A provider that does not answer, or not for this key, ends the program without a result.
+func newcomerFor(tmp, id string) {
+	s := sellers[slices.IndexFunc(sellers, func(s seller) bool { return s.id == id })]
+	s.key, s.real = strings.TrimSpace(string(Must(io.ReadAll(io.LimitReader(os.Stdin, 4096))))), true
+	newRun(tmp).newcomer(s)
+}
+
+func (r *run) newcomer(s seller) {
+	r.seller = &s
+	all := Must(os.MkdirTemp(r.tmp, "swarm-newcomer-"+s.id+"-"))
+	fmt.Printf("  %s: pictures of every step are in %s\n", s.name, all)
+	defer r.end()
+	r.goesWith(s.name+": ", newcomers, all, func(p *person) { Must(0, p.seller.lists()) })
+}
+
+func (s *seller) model() string { return s.id + "/" + s.cheap }
+
 // begins gives what Swarm is started with.
-func (g *google) begins(shop *standin.Server) string {
-	if g.real {
+func (s *seller) begins(shop *standin.Server) string {
+	if s.real {
 		return ""
 	}
-	g.base = shop.URL + "/google"
-	shop.Take("google", g.key)
+	s.base = shop.URL + "/" + s.id
+	shop.Take(s.id, s.key)
 	shop.Answers(newcomersModel)
 	return `--stand-in "` + shop.URL + `"`
 }
 
-// ask gives what Google itself says, not what Swarm makes of it. No error has the key or an answer of Google in it.
-func (g *google) ask(method, path string, body []byte) (int, error) {
-	q, err := http.NewRequestWithContext(bg, method, g.base+path, bytes.NewReader(body))
+// ask gives what the provider itself says, not what Swarm makes of it. No error has the key or an answer in it.
+func (s *seller) ask(method, path string, body []byte) (int, error) {
+	q, err := http.NewRequestWithContext(bg, method, s.base+path, bytes.NewReader(body))
 	if err != nil {
 		return 0, err
 	}
-	q.Header.Set("X-Goog-Api-Key", g.key)
+	if s.id == "google" {
+		q.Header.Set("X-Goog-Api-Key", s.key)
+	} else {
+		q.Header.Set("Authorization", "Bearer "+s.key)
+	}
 	q.Header.Set("Content-Type", "application/json")
 	a, err := (&http.Client{Timeout: time.Minute}).Do(q)
 	if err != nil {
-		return 0, fmt.Errorf("Google cannot be reached: %w", err)
+		return 0, fmt.Errorf("%s cannot be reached: %w", s.name, err)
 	}
 	a.Body.Close()
 	return a.StatusCode, nil
 }
 
-// lists asks for the models, which costs nothing.
-func (g *google) lists() error {
-	code, err := g.ask("GET", "/models?pageSize=1000", nil)
+// lists asks for something that costs nothing and needs the key.
+func (s *seller) lists() error {
+	code, err := s.ask("GET", s.free, nil)
 	if err == nil && code != 200 {
-		err = fmt.Errorf("Google does not take this key now: it answers with %d", code)
+		err = fmt.Errorf("%s does not take this key now: it answers with %d", s.name, code)
 	}
 	return err
 }
 
-// thinks says why a model at Google does not answer at all: no money, a limit, or trouble there.
-func (g *google) thinks() error {
-	b := Must(json.Marshal(in{"model": strings.TrimPrefix(cheapModel, "google/"), "input": "Say yes.", "store": false}))
-	code, err := g.ask("POST", "/interactions", b)
-	if err == nil && (code == 401 || code == 402 || code == 403 || code == 429 || code >= 500) {
-		err = fmt.Errorf("Google gives no answers for this key now: it answers with %d", code)
+// thinks says why a model there does not answer at all: no money, a limit, or trouble there.
+func (s *seller) thinks() error {
+	if !s.real {
+		return nil // the stand-in always does
+	}
+	question := maps.Clone(s.question)
+	question["model"] = s.cheap
+	code, err := s.ask("POST", s.think, Must(json.Marshal(question)))
+	if err == nil && (slices.Contains([]int{401, 402, 403, 412, 429}, code) || code >= 500) {
+		err = fmt.Errorf("%s gives no answers for this key now: it answers with %d", s.name, code)
 	}
 	return err
 }
 
-// untilGoogle waits for something that a model has to do. If it does not come because of Google, nothing is said about Swarm.
-func (p *person) untilGoogle(most time.Duration, what string, is func() bool) {
+// untilSeller waits for something that a model has to do. If it does not come because of the provider, nothing is said about Swarm.
+func (p *person) untilSeller(most time.Duration, what string, is func() bool) {
 	wrong := ""
 	end := time.Now().Add(most)
 	p.untilFor(most+time.Minute, what, func() bool {
@@ -143,10 +190,10 @@ func (p *person) untilGoogle(most time.Duration, what string, is func() bool) {
 			said := p.messages(s.ID, "assistant")
 			fmt.Printf("  %s %q with %s is %s %s, and said last: %.300q\n", s.Kind, s.Title, s.Model, s.Status, s.Error, strings.Join(said[max(0, len(said)-1):], ""))
 			if s.Rests > 0 {
-				Must(0, fmt.Errorf("%s, because Google has no room for this key now: %s", what, s.Error))
+				Must(0, fmt.Errorf("%s, because %s has no room for this key now: %s", what, p.seller.name, s.Error))
 			}
 		}
-		if err := p.google.thinks(); err != nil {
+		if err := p.seller.thinks(); err != nil {
 			Must(0, fmt.Errorf("%s: %w", what, err))
 		}
 		fail("%s: %s", what, cmp.Or(wrong, fmt.Sprint("not even after ", most)))
@@ -169,13 +216,11 @@ func (p *person) firstPage() {
 	p.still()
 }
 
-// connectsGoogle finds the button by its place among the providers. Before the key is written, the page for a key that this form
-// opens has to be Google's: no other service may ever get it, and nothing but the hidden field.
-func (p *person) connectsGoogle() {
-	all := need(p.C.Providers(bg))
+// asksToConnect clicks the button of the provider, which it finds by its place among them, and gives what was there before.
+func (p *person) asksToConnect(id string) *picture {
 	var below int // so many providers come after it, each with a button
-	for name, is := range all {
-		if name > "google" && !is.VoiceOnly {
+	for name, is := range need(p.C.Providers(bg)) {
+		if name > id && !is.VoiceOnly {
 			below++
 		}
 	}
@@ -191,10 +236,25 @@ func (p *person) connectsGoogle() {
 	}
 	at, there := p.look().quiet(view)
 	if !there {
-		fail("the first start has no button for Google")
+		fail("the first start has no button for %s", id)
 	}
 	was := p.look()
 	p.click(at)
+	return was
+}
+
+// isConnected waits until the first start goes on with the provider.
+func (p *person) isConnected(id string) {
+	p.untilSeller(patience, id+" is not ready", func() bool { return need(p.C.Providers(bg))[id].Ready })
+	p.until(id+" is ready, and not in use", func() bool { var used string; p.setting(wire.InUse, &used); return used == id })
+	p.until("nothing goes on once "+id+" is connected", func() bool { _, there := p.look().button(talkLeft); return there })
+	p.still()
+}
+
+// connectsByKey pastes the key. Before it is written, the page for a key that the form opens has to be that of the provider:
+// no other service may ever get it, and nothing but the hidden field.
+func (p *person) connectsByKey() {
+	was := p.asksToConnect(p.seller.id)
 	p.shows("the field for a key", talk, was)
 	p.write("x")
 	p.until("what is written does not go into the field for the key", func() bool { _, there := p.look().button(talk); return there })
@@ -212,37 +272,34 @@ func (p *person) connectsGoogle() {
 	p.write("x")
 	p.until("after Get a key, what is written does not go into the field for the key", connect)
 	p.until("Get a key opens no page", func() bool { return p.log("opened") != "" })
-	if page := p.log("opened"); page != all["google"].KeyPage || page == "" {
-		fail("the button for Google opens the form of another provider, with the page %s", page)
+	if page := p.log("opened"); page == "" || page != need(p.C.Providers(bg))[p.seller.id].KeyPage {
+		fail("the button for %s opens the form of another provider, with the page %s", p.seller.name, page)
 	}
 	empty()
-	p.writeSecret(p.google.key)
+	p.writeSecret(p.seller.key)
 	p.press("to connect", talk)
-	p.untilGoogle(patience, "Google is not ready with its key", func() bool { return need(p.C.Providers(bg))["google"].Ready })
-	p.until("Google is ready, and not in use", func() bool { var used string; p.setting(wire.InUse, &used); return used == "google" })
-	p.until("nothing goes on once Google is connected", func() bool { _, there := p.look().button(talkLeft); return there })
-	p.still()
+	p.isConnected(p.seller.id)
 }
 
 // choosesCheap takes the same model for the threads and for the agents, in the list above the box to write in.
 func (p *person) choosesCheap() {
 	at := image.Pt(firstBar.Min.X+36, firstBar.Max.Y-27)
 	p.openModels(firstBar, at)
-	p.takeModel(firstBar, cheapWords)
-	p.until("the model for threads was not chosen", func() bool { return p.modelSetting("orchestrator").Model == cheapModel })
+	p.takeModel(firstBar, p.seller.words)
+	p.until("the model for threads was not chosen", func() bool { return p.modelSetting("orchestrator").Model == p.seller.model() })
 	p.still()
 	p.openModels(firstBar, at)
 	p.showsWhose(firstBar, false)
 	p.otherModels(firstBar)
-	p.takeModel(firstBar, cheapWords)
-	p.until("the model for agents was not chosen", func() bool { return p.modelSetting("tasks").Model == cheapModel })
+	p.takeModel(firstBar, p.seller.words)
+	p.until("the model for agents was not chosen", func() bool { return p.modelSetting("tasks").Model == p.seller.model() })
 	p.still()
 }
 
 // addsProject has the Orchestrator look, and takes what it suggests.
 func (p *person) addsProject() {
 	p.press("to look for repositories", talkLeft)
-	p.untilGoogle(oneAnswer, "the Orchestrator did not end its look at the repositories", func() bool {
+	p.untilSeller(oneAnswer, "the Orchestrator did not end its look at the repositories", func() bool {
 		list := p.sessions()
 		return len(list) == 1 && list[0].Status == wire.Idle && list[0].Messages > 1
 	})
@@ -281,7 +338,7 @@ func (p *person) getsChange() {
 	p.write("In the project with my shop, add a file " + openingFile + " with exactly this one line in it: " + openingLine)
 	p.key("Return")
 	var did wire.Session
-	p.untilGoogle(allThree, "no agent brought in the change", func() bool {
+	p.untilSeller(allThree, "no agent brought in the change", func() bool {
 		for _, s := range p.sessions() {
 			if s.Kind == wire.Task && s.Status == wire.Idle && s.Merged != "" {
 				did = s
@@ -289,7 +346,7 @@ func (p *person) getsChange() {
 		}
 		return did.ID != ""
 	})
-	p.untilGoogle(oneAnswer, "the threads did not end after the change", func() bool { return need(p.C.Status(bg)).Running == 0 })
+	p.untilSeller(oneAnswer, "the threads did not end after the change", func() bool { return need(p.C.Status(bg)).Running == 0 })
 	if did = need(p.C.Session(bg, did.ID)); did.Unfinished || did.Error != "" || did.Waits != "" || did.Status != wire.Idle {
 		fail("the task did not end well: %+v", did)
 	}
@@ -301,32 +358,32 @@ func (p *person) getsChange() {
 	}
 	p.shows("the answer of the companion", middle, p.before)
 	for _, u := range need(p.C.Usage(bg, "provider,model")) {
-		if u.Group["provider"] != "google" {
-			fail("another provider than Google was used: %+v", u)
+		if u.Group["provider"] != p.seller.id {
+			fail("another provider than %s was used: %+v", p.seller.name, u)
 		}
-		fmt.Printf("  %s: %d steps, %+v, %.4f dollars by the list price, %d steps without a price\n", u.Group["model"], u.Steps, u.Tokens, float64(u.Cost)/1e9, u.Unpriced)
+		fmt.Printf("  %s: %s: %d steps, %+v, %.4f dollars by the list price, %d steps without a price\n", p.seller.name, u.Group["model"], u.Steps, u.Tokens, float64(u.Cost)/1e9, u.Unpriced)
 	}
 }
 
 // leaksNothing looks into every file of this Swarm, its home and the agent's work.
 func (p *person) leaksNothing() {
-	if !p.google.real {
+	if !p.seller.real {
 		if _, wrong := p.shop.Seen(); len(wrong) > 0 {
-			fail("Google was not asked as it wants to be: %s", strings.Join(wrong, "; "))
+			fail("%s was not asked as it wants to be: %s", p.seller.name, strings.Join(wrong, "; "))
 		}
 	}
 	need(0, filepath.WalkDir(p.dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() || filepath.Dir(path) == filepath.Join(p.swarm, "keys") {
 			return nil
 		}
-		if b, _ := os.ReadFile(path); bytes.Contains(b, []byte(p.google.key)) {
+		if b, _ := os.ReadFile(path); bytes.Contains(b, []byte(p.seller.key)) {
 			fail("the key is in the file %s", strings.TrimPrefix(path, p.dir))
 		}
 		return nil
 	}))
 }
 
-// newcomersModel is what the stand-in for Google says: each does the one thing that it is there for, and then ends.
+// newcomersModel is what the stand-in for a provider says: each does the one thing that it is there for, and then ends.
 func newcomersModel(r standin.Request) standin.Turn {
 	called := slices.ContainsFunc(r.Messages, func(m standin.Message) bool { return len(m.Calls) > 0 })
 	does := func(name string, input in) standin.Turn {

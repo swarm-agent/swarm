@@ -204,8 +204,8 @@ ran and passed. Each other one is **FAILED** or **NOT RUN**, with the reason, an
   `app/Cargo.lock`, and for the standard library of Rust with the page that comes with the compiler.
   Rust writes the folder of the build into the app, so build it with `RUSTFLAGS="--remap-path-prefix=$HOME=/build"`.
 - **The app works**: what `go run ./bench/app works` does, with the two packed programs.
-- **Somebody new gets through**: the whole first start with a real Google model, up to a small change by an agent. It needs a key: see
-  [The key for Google](docs/releasing.md#the-key-for-google). `go run ./bench/app newcomer` does the same with a stand-in, which is no proof for the real one.
+- **Somebody new gets through**: the whole first start with a real model, up to a small change by an agent: one test for each of Google, OpenAI, OpenRouter and Fireworks. Each needs a key: see
+  [The keys for the providers](docs/releasing.md#the-keys-for-the-providers), also for how to run only these. `go run ./bench/app newcomer` does the same with a stand-in for each, which is no proof for the real ones.
 - **It installs**: the real `install.sh` on a fresh Ubuntu 24.04, without a desktop and with one. `swarm` and the app start and say the version in `internal/api/version.txt`.
 - **An update keeps everything**: the release before this one goes over with one click, while an agent works. The project, the chat and a changed setting
   are still there, and the agent's work comes in. As long as there is no release above 0.1.59, that one is an earlier commit: see `bench/release/before.sh`.
