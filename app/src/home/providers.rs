@@ -20,6 +20,8 @@ pub struct KeyForm {
     /// The computer and the provider.
     of: String,
     field: Entity<TextInput>,
+    /// Why the last key was not taken. It goes with the form.
+    refused: Option<String>,
 }
 
 impl App {
@@ -72,7 +74,7 @@ impl App {
         // Where a button connects it, nobody has to read what to run. On a server there is none for a command.
         let by_button = matches!(way, Way::Key | Way::Page) || matches!(way, Way::Command(_)) && s.place.server.is_none();
         let problem = (!p.ready && !p.problem.is_empty() && (p.connected || !by_button)).then(|| small(&t, sentence(&p.problem)).text_color(t.muted));
-        let said = c.said.as_ref().filter(|(n, _)| *n == name).map(|(_, why)| small(&t, sentence(why)).text_color(t.err));
+        let said = form.and_then(|f| f.refused.as_ref()).or(c.said.as_ref().filter(|(n, _)| *n == name).map(|(_, why)| why)).map(|why| small(&t, sentence(why)).text_color(t.err));
 
         // Only somebody on the server can run a program there.
         let there = s.place.server.as_ref().and_then(|host| match &way {
@@ -275,27 +277,30 @@ impl App {
         let colors = self.theme.input();
         let field = cx.new(|cx| TextInput::new("Paste the key here", colors, cx).one_line().secret());
         window.focus(&field.focus_handle(cx));
-        (self.keying, self.removing) = (Some(KeyForm { of: key(on, &format!("provider/{name}")), field }), None);
+        (self.keying, self.removing) = (Some(KeyForm { of: key(on, &format!("provider/{name}")), field, refused: None }), None);
         on.update(cx, |s, _| s.connecting.said = None);
         cx.notify();
     }
 
     /// The field is empty from here on. The form stays open if the key is not taken.
     fn give_key(&mut self, on: &Entity<Swarm>, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(form) = &self.keying else { return };
+        let Some(form) = &mut self.keying else { return };
         if on.read(cx).connecting.asking.is_some() || !on.read(cx).is_up() || form.field.read(cx).text().trim().is_empty() {
             return;
         }
-        let (of, given) = (form.of.clone(), form.field.update(cx, |f, cx| f.take_text(cx)));
-        let (on, name) = (on.clone(), name.to_string());
-        let asked = on.update(cx, |s, cx| s.set_key(&name, given.trim().to_string(), cx));
+        form.refused = None;
+        let (of, field, given) = (form.of.clone(), form.field.clone(), form.field.update(cx, |f, cx| f.take_text(cx)));
+        let asked = on.update(cx, |s, cx| s.set_key(name, given.trim().to_string(), cx));
         cx.spawn_in(window, async move |this, cx| {
-            asked.await;
-            let _ = this.update_in(cx, |a, window, cx| {
-                let good = on.read(cx).connecting.said.as_ref().is_none_or(|(n, _)| *n != name);
-                if good && a.keying.as_ref().is_some_and(|f| f.of == of) {
-                    a.close_key(window, cx);
+            let refused = asked.await.unwrap_or_default();
+            let _ = this.update_in(cx, |a, window, cx| match &mut a.keying {
+                // One that was opened since then is not about this key.
+                Some(f) if refused.is_some() && f.field == field => {
+                    f.refused = refused;
+                    cx.notify();
                 }
+                Some(f) if refused.is_none() && f.of == of => a.close_key(window, cx),
+                _ => {}
             });
         })
         .detach();

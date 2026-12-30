@@ -170,7 +170,8 @@ impl Swarm {
         self.look_at_providers(cx).detach();
     }
 
-    fn took(&mut self, name: &str, got: Result<Provider, String>, cx: &mut Context<Self>) {
+    /// Gives why it did not work, and nothing if it did.
+    fn took(&mut self, name: &str, got: Result<Provider, String>, cx: &mut Context<Self>) -> Option<String> {
         self.look_at_voices(cx);
         self.connecting.asking = None;
         self.connecting.asked.1 = self.connecting.asked.0;
@@ -180,22 +181,26 @@ impl Swarm {
                 let new = p.ready && self.providers.get(name).is_none_or(|old| !old.ready);
                 self.connecting.fresh = new.then(|| name.to_string());
                 self.providers.insert(name.to_string(), p);
+                None
             }
-            Err(why) => self.connecting.said = Some((name.to_string(), why)),
+            Err(why) => Some(why),
         }
     }
 
-    /// It is done when Swarm has asked the service.
-    pub fn set_key(&mut self, name: &str, key: String, cx: &mut Context<Self>) -> Task<()> {
+    /// Once Swarm has asked the service it gives why the key was not taken. Only the form for it says that.
+    pub fn set_key(&mut self, name: &str, key: String, cx: &mut Context<Self>) -> oneshot::Receiver<Option<String>> {
+        let (tell, told) = oneshot::channel();
         if !self.is_up() || self.connecting.asking.is_some() {
-            return Task::ready(());
+            return told;
         }
         (self.connecting.asking, self.connecting.said) = (Some(name.to_string()), None);
         cx.notify();
         let (to, name) = (name.to_string(), name.to_string());
         self.asked(cx, move |api| api.set_key(&to, &key), move |s, got, cx| {
-            s.took(&name, got, cx);
+            let _ = tell.send(s.took(&name, got, cx));
         })
+        .detach();
+        told
     }
 
     /// Forgets the key, or signs out.
@@ -208,7 +213,7 @@ impl Swarm {
         cx.notify();
         let (to, name) = (name.to_string(), name.to_string());
         self.asked(cx, move |api| api.disconnect(&to, key), move |s, got, cx| {
-            s.took(&name, got, cx);
+            s.connecting.said = s.took(&name, got, cx).map(|why| (name, why));
         })
         .detach();
     }

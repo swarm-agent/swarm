@@ -446,6 +446,7 @@ func (p *person) firstKey() {
 	}
 	p.key("Escape")
 	p.until("the form is still open", func() bool { _, there := p.look().button(talk); return !there })
+	p.until("what was wrong with the key stays without the form", func() bool { return !red() })
 	p.wheel("5", 40)
 	p.still()
 }
