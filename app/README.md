@@ -872,6 +872,17 @@ What is still wrong:
 - In 20 seconds it was silent 80 times in 28 with an echo of -34, and did not listen any more in 22 of them.
 - "The" is often missing in front of "second", because Swarm says that word too. Words in the first half second can still be lost without a sign: twice with an echo of -60.
 
+## Files in a message
+
+Drop files on a thread, an agent or the companion, or paste a copied picture or copied files. They wait at the box, a picture as a small
+one, and go with the next message, also without text. See "Files in messages" in [docs/api.md](../docs/api.md).
+
+- **What the model gets** is said before sending, and changes with the model. The app takes that from `takes` and has no list of its own. What the model does not get goes along as a file.
+- **On this PC** only the place of the file is sent. What was pasted, and everything for another computer, is brought there first. Until all of it is there nothing leaves the box, and what arrived is not brought again after a failure.
+- **Files and words stay together**: in another chat, after a failed message, and when a newer build takes over.
+- An answer to a question and voice mode take no files. They stay at the box for the next message, and it says so. The same with a Swarm that is too old.
+- A folder cannot go along, and a message has at most 20 files.
+
 ## A web page in the window
 
 `src/page` shows a web page as it really looks, in any part of the window. The app has it [beside a chat](#files-beside-a-chat), where `Paper` in `src/beside.rs` gives it its files, and `shot` gives [the card of a page](#answers) its picture; `examples/page` shows it alone:
@@ -1007,6 +1018,8 @@ environment for agents that work on Swarm has
 | `src/home/voice.rs` | who hears and who speaks, in the settings |
 | `src/beside.rs`, `src/home/beside.rs` | the files of the open chat, and the one that is shown beside it |
 | `src/attached.rs`, `src/cover.rs` | the card of a file in a conversation, and the small picture on that of a web page: when it is drawn, and where it is kept |
+| `src/dropped.rs` | files that are dropped or pasted: where they go while they are held over a chat, those at the box, and bringing them to another computer before they are sent |
+| `src/sent.rs` | what a model takes, what a message says of its files, and the way of a file to a Swarm. It knows no window |
 | `src/document.rs`, `src/picture.rs` | what a text or a picture from a file looks like |
 | `src/video.rs`, `src/video.html` | a video from a file: how it gets to Chrome, and the page that plays it |
 | `src/home/sides.rs` | the panels beside the middle: folding, moving, widening |

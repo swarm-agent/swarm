@@ -51,4 +51,6 @@ cosmic-text = { path = "patches/cosmic-text-0.14.2" }
 # It also has one more thing to paint, the avatar of the companion: src/avatar.rs there.
 # After a click a tooltip stays away until the mouse has left: see ActiveTooltip::Pressed in src/elements/div.rs there.
 # The fonts in the app win over the same ones of the computer: add_fonts in src/platform/linux/text_system.rs there.
+# Files that are dropped land where the mouse is also on a screen with larger pixels, and many of them arrive with X11: see XdndPosition
+# and XDND_DATA in src/platform/linux/x11/client.rs there. Files that were copied in a file manager come as files: clipboard.rs beside it, and in wayland.
 gpui = { path = "patches/gpui-0.2.2" }

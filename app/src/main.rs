@@ -19,6 +19,7 @@ mod deep;
 #[allow(dead_code)]
 mod design;
 mod document;
+mod dropped;
 mod ears;
 mod echo;
 mod example;
@@ -58,6 +59,7 @@ mod remote;
 mod request;
 mod seen;
 mod select;
+mod sent;
 mod shown;
 mod soft;
 mod signin;

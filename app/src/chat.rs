@@ -5,6 +5,8 @@ use gpui::{AnyElement, Context, Div, ElementId, EntityInputHandler, FocusHandle,
 
 use crate::app::App;
 use crate::computers::key;
+use crate::attached::sent_files;
+use crate::dropped::tile;
 use crate::home::NARROW;
 use crate::kit::*;
 use crate::leads;
@@ -320,8 +322,9 @@ impl App {
                 "user" => {
                     // No items_end here: the row of the bubble would not be as wide as the chat, and in a narrow one go over its left edge.
                     let to = self.answers_line(m, cx).map(|l| col().gap(px(4.)).child(row().justify_end().child(l.min_w_0())));
-                    parts.push((Part::Message(m.n), match to {
-                        Some(d) => d.child(bubble(&m.text)).into_any_element(),
+                    let files = sent_files(&t, m).map(|f| row().justify_end().child(f.min_w_0()));
+                    parts.push((Part::Message(m.n), match to.or(files.is_some().then(|| col().gap(px(6.)))) {
+                        Some(d) => d.children(files).when(!m.text.trim().is_empty(), |d| d.child(bubble(&m.text))).into_any_element(),
                         None => bubble(&m.text),
                     }));
                     if let Some(x) = s.world().session(&s.open).filter(|x| x.taken() == Some(m.n) && !x.is_held()) {
@@ -391,7 +394,8 @@ impl App {
             parts.push((Part::Whose, self.whose_line(x, cx).into_any_element()));
         }
         if let Some(text) = &s.sending {
-            parts.push((Part::Passing, bubble(text)));
+            let files = s.sending_files.iter().map(|f| row().justify_end().child(tile(&t, f)));
+            parts.push((Part::Passing, col().gap(px(6.)).children(files).when(!text.is_empty(), |d| d.child(bubble(text))).into_any_element()));
         }
         if let Some(d) = s.doing().filter(|_| s.is_up()) {
             parts.push((Part::Passing, working(&t, "doing", d).into_any_element()));
@@ -451,7 +455,9 @@ impl App {
             }))
             .on_action(cx.listener(|a, _: &Paste, window, cx| {
                 window.focus(&a.input.focus_handle(cx));
-                a.input.update(cx, |i, cx| i.paste(&Paste, window, cx));
+                if !a.paste_files(cx) {
+                    a.input.update(cx, |i, cx| i.paste(&Paste, window, cx));
+                }
             }))
             .on_key_down(cx.listener(|a, e: &KeyDownEvent, window, cx| {
                 let (k, m) = (&e.keystroke, e.keystroke.modifiers);
@@ -471,17 +477,17 @@ impl App {
         let t = self.theme;
         let s = self.swarm.read(cx);
         if s.is_resting() {
-            return div().w_full().child(self.rests_line(cx));
+            return div().w_full().child(self.rests_line(cx)).children(self.files_line(cx));
         }
         // Something can also be said while it works.
         let goes = self.box_goes(cx);
         let send = match &goes {
             Goes::Answer(on, _) => on.read(cx).is_up(),
             Goes::Nowhere(_) => false,
-            Goes::Message => s.can_send() && s.example.is_none(),
+            Goes::Message => s.can_send() && s.example.is_none() && !self.is_bringing(),
         };
         let label = if matches!(goes, Goes::Answer(..)) { "Answer" } else { "Send" };
-        let (stop, open, there) = (s.running && s.is_up() && self.input.read(cx).is_empty(), s.open.clone(), self.swarm.clone());
+        let (stop, open, there) = (s.running && s.is_up() && self.box_is_free(cx), s.open.clone(), self.swarm.clone());
         let width = space.width.min(px(COMPOSER_MAX));
         let narrow = width < px(NARROW);
         // Then voice mode is beside the text, and the model keeps its room.
@@ -511,6 +517,11 @@ impl App {
             .on_action(cx.listener(|a, _: &crate::app::Speak, _, cx| a.press_voice(cx)))
             .on_action(cx.listener(|a, _: &crate::app::Send, window, cx| a.send(window, cx)))
             .on_action(cx.listener(|a, _: &Copy, _, cx| a.reading.select.copy(cx)))
+            .capture_action(cx.listener(|a, _: &Paste, _, cx| {
+                if a.paste_files(cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .gap(px(4.))
             .p(px(8.))
             .rounded(t.round(14.))
@@ -521,6 +532,7 @@ impl App {
             .children(self.kept_line(cx).map(|d| d.px(px(7.))))
             .children(self.listening(&To::Box).map(|d| d.px(px(7.))))
             .children(self.voice_line(cx))
+            .children(self.files_line(cx))
             .child(
                 row()
                     .w_full()

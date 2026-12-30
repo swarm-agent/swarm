@@ -5,12 +5,13 @@ use std::borrow::Cow;
 use gpui::prelude::*;
 use gpui::{AssetSource, Hsla, SharedString, Svg, px, svg};
 
-const ALL: [(&str, &str); 12] = [
+const ALL: [(&str, &str); 13] = [
     ("plus", r#"<path d="M8 3.2v9.6M3.2 8h9.6"/>"#),
     ("closed", r#"<path d="M6.2 4.2 10 8l-3.8 3.8"/>"#),
     ("open", r#"<path d="M4.2 6.2 8 10l3.8-3.8"/>"#),
     ("now", r#"<path d="M1.5 8.5h2.8l2.2-5.3 3 9.6 2.1-4.3h2.9"/>"#),
     ("files", r#"<path d="M1.9 4.4c0-.7.5-1.2 1.2-1.2h2.8l1.5 1.7h5.5c.7 0 1.2.5 1.2 1.2v5.6c0 .7-.5 1.2-1.2 1.2H3.1c-.7 0-1.2-.5-1.2-1.2z"/>"#),
+    ("file", r#"<path d="M4 1.9h5l3.2 3.2v9H4zM8.8 2.1v3.2H12"/>"#),
     ("archive", r#"<path d="M2 3h12v3H2zM3 6v6c0 .6.4 1 1 1h8c.6 0 1-.4 1-1V6M6.4 8.8h3.2"/>"#),
     ("automations", r#"<circle cx="8" cy="8" r="6"/><path d="M8 4.6V8l2.3 1.5"/>"#),
     ("usage", r#"<path d="M3.2 13V9M8 13V3.2M12.8 13V6.4"/>"#),

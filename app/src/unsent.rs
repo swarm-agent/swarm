@@ -8,6 +8,7 @@ use gpui::prelude::*;
 use gpui::{Context, Div, px};
 
 use crate::app::App;
+use crate::dropped::{Dropped, names};
 use crate::kit::*;
 use crate::questions::Goes;
 use crate::remote::Line;
@@ -62,7 +63,7 @@ impl App {
         false
     }
 
-    fn keep(&mut self, line: String, moved: Option<Instant>, cx: &mut Context<Self>) {
+    pub fn keep(&mut self, line: String, moved: Option<Instant>, cx: &mut Context<Self>) {
         if self.companion.says {
             eprintln!("kept {line}");
         }
@@ -72,15 +73,16 @@ impl App {
 
     /// The app went to another conversation, and the person did not ask for that now.
     pub fn moved_itself(&mut self, why: String, cx: &mut Context<Self>) {
-        if !self.input.read(cx).text().trim().is_empty() {
+        if !self.nothing_to_send(cx) {
             self.keep(format!("{why} What you wrote was not sent: Enter sends it here."), Some(Instant::now()), cx);
         }
     }
 
     /// This was sent, and nobody knows whether it arrived. The person decides whether to send it again.
-    pub fn may_be_lost(&mut self, text: &str, cx: &mut Context<Self>) {
-        if self.input.read(cx).is_empty() {
+    pub fn may_be_lost(&mut self, text: &str, files: &[Dropped], cx: &mut Context<Self>) {
+        if self.box_is_free(cx) {
             self.box_has_message(cx);
+            self.dropped.files = files.to_vec();
             self.input.update(cx, |i, cx| i.set_text(text.to_string(), cx));
             if !self.is_voiced(cx) {
                 let why = &self.swarm.read(cx).problem;
@@ -92,6 +94,7 @@ impl App {
             }
         } else if self.is_voiced(cx) {
             // What the person said since then is the rest of it.
+            self.dropped.files.extend(files.iter().cloned());
             self.input.update(cx, |i, cx| i.set_text(format!("{text} {}", i.text().trim_start()), cx));
         } else {
             self.swarm.update(cx, |s, _| s.lies_apart(text));
@@ -109,13 +112,14 @@ impl App {
         let t = self.theme;
         let s = self.swarm.read(cx);
         let can = s.can_send() && s.sending.is_none();
-        let line = |(i, text): (usize, &str)| {
-            let words = text.to_string();
+        let line = |(i, (text, files)): (usize, (&str, &[Dropped]))| {
+            let (words, files) = (text.to_string(), files.to_vec());
+            let text = if text.is_empty() { names(files.iter().map(|f| f.name.as_str())) } else { format!("“{text}”") };
             let again = link(&t, ("lost", i), "Send it again").text_color(t.accent).on_click(cx.listener(move |a, _, _, cx| {
-                let words = words.clone();
-                a.swarm.update(cx, |s: &mut Swarm, cx| s.send(words, Default::default(), cx));
+                let (words, files) = (words.clone(), files.clone());
+                a.swarm.update(cx, |s: &mut Swarm, cx| s.send_with(s.open.clone(), words, files, Default::default(), cx));
             }));
-            row().items_start().gap(px(8.)).child(small(&t, format!("“{text}” may not have arrived.")).text_color(t.err).flex_1().min_w_0()).when(can, |d| d.child(again))
+            row().items_start().gap(px(8.)).child(small(&t, format!("{text} may not have arrived.")).text_color(t.err).flex_1().min_w_0()).when(can, |d| d.child(again))
         };
         s.apart().enumerate().map(line).collect()
     }

@@ -916,7 +916,7 @@ impl Focusable for TextInput {
 }
 
 /// The files of a text/uri-list paste: every non-empty line a file:// URI.
-fn file_uris(text: &str) -> Option<String> {
+pub fn file_uris(text: &str) -> Option<String> {
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
     if lines.is_empty() {
         return None;

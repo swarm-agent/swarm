@@ -152,6 +152,8 @@ pub struct Spot {
     /// Where the person reads in it, if not at the end.
     place: Value,
     draft: String,
+    /// Those at the box, and whether each was pasted.
+    files: Vec<(PathBuf, bool)>,
     cursor: usize,
     /// How the window is, and its place and size.
     window: (String, [f32; 4]),
@@ -312,6 +314,7 @@ impl App {
             once: self.once,
             place: json!(self.reading.place()),
             draft: input.text(),
+            files: self.dropped.files.iter().map(|f| (f.path.clone(), f.pasted)).collect(),
             cursor: input.cursor(),
             window: (how.into(), [at.origin.x, at.origin.y, at.size.width, at.size.height].map(f32::from)),
         }
@@ -454,6 +457,9 @@ impl App {
         }
         if old.is_none_or(|o| o.page != to.page) {
             self.show(serde_json::from_value(to.page.clone()).unwrap_or(Page::Thread), window, cx);
+        }
+        if old.map_or(&[][..], |o| &o.files) != to.files {
+            self.take_files(to.files.clone(), cx);
         }
         let before = old.map_or("", |o| &o.draft);
         if before != to.draft {

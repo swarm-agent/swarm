@@ -11,6 +11,7 @@ use crate::character::Character;
 use crate::chrome::Installing;
 use crate::companion::Companion;
 use crate::computers::Computers;
+use crate::dropped::{Dropping, are};
 use crate::given::Given;
 use crate::home::sides::{Pull, Side};
 use crate::hotkey::Hotkeys;
@@ -56,6 +57,8 @@ pub struct App {
     pub menu: Menu,
     pub theme: Theme,
     pub input: Entity<TextInput>,
+    /// The files that go with it.
+    pub dropped: Dropping,
     /// Why what is in it was not sent.
     pub kept: Option<Kept>,
     pub reading: Reading,
@@ -150,7 +153,7 @@ impl App {
         .detach();
         cx.observe(&input, |a, _, cx| {
             a.box_typed(cx);
-            if a.input.read(cx).is_empty() {
+            if a.box_is_free(cx) {
                 a.kept = None;
             }
             a.voice_typed(cx)
@@ -167,7 +170,7 @@ impl App {
             }
         })
         .detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), given: Given::default(), in_sight: InSight::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), side: ScrollHandle::new(), old_threads: false, all_done: false, doing: None, inside: false, making: false, update: Update::None, clicks: vec![], trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, dropped: Dropping::default(), kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), given: Given::default(), in_sight: InSight::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), side: ScrollHandle::new(), old_threads: false, all_done: false, doing: None, inside: false, making: false, update: Update::None, clicks: vec![], trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
         let (ways, changes) = ways.unzip();
@@ -261,7 +264,7 @@ impl App {
                 a.wrote_to(&on, to, cx);
             }
             if on != a.swarm {
-                if let Told::Unsent(text) = told {
+                if let Told::Unsent(text, _) = told {
                     on.update(cx, |s, _| s.untold(text));
                 }
                 return;
@@ -272,12 +275,13 @@ impl App {
                 Told::Added if !a.inside => a.set_up(cx),
                 Told::Added => {}
                 // What is typed since stays.
-                Told::Unsent(text) => a.may_be_lost(text, cx),
-                Told::Arrived(text) => a.input.update(cx, |i, cx| {
-                    if i.text() == *text {
-                        i.set_text("", cx);
+                Told::Unsent(text, files) => a.may_be_lost(text, files, cx),
+                Told::Arrived(text, files) => {
+                    if a.input.read(cx).text() == *text && are(&a.dropped.files, files) {
+                        a.dropped.files.clear();
+                        a.input.update(cx, |i, cx| i.set_text("", cx));
                     }
-                }),
+                }
             }
             cx.notify();
         })
@@ -322,7 +326,7 @@ impl App {
     /// where it is: nobody should send a message to another one than the box said.
     fn aim(&mut self, cx: &mut Context<Self>) {
         let s = self.swarm.read(cx);
-        if self.inside && self.mode.is_none() && !self.companion.awaited && s.open.is_empty() && s.sending.is_none() && self.input.read(cx).is_empty() {
+        if self.inside && self.mode.is_none() && !self.companion.awaited && s.open.is_empty() && s.sending.is_none() && self.box_is_free(cx) {
             self.swarm = self.all.best(self.known.threads.as_deref(), cx).clone();
         }
     }
@@ -353,10 +357,16 @@ impl App {
     }
 
     pub fn send(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if self.input.read(cx).text().trim().is_empty() || !self.may_send(cx) {
+        self.send_box(cx);
+    }
+
+    pub fn send_box(&mut self, cx: &mut Context<Self>) {
+        if self.nothing_to_send(cx) || !self.may_send(cx) {
             return;
         }
+        let Some(files) = self.files_along(cx) else { return };
         if let Goes::Answer(on, id) = self.box_goes(cx) {
+            self.kept = None; // files can stay in the box, and that line was about before
             return self.send_answer(&on, &id, cx);
         }
         // Later words would be in the box for the next message.
@@ -364,7 +374,8 @@ impl App {
         let how = self.voice_sends(cx);
         let text = self.input.update(cx, |i, cx| i.take_text(cx));
         self.voice_took(cx);
-        self.swarm.update(cx, |s, cx| s.send(text, how, cx));
+        self.dropped.gone(&files, cx);
+        self.swarm.update(cx, |s, cx| s.send_with(s.open.clone(), text, files, how, cx));
     }
 
     /// Opens a thread or an agent of a computer; nothing for a new thread there.
@@ -492,6 +503,7 @@ impl App {
         self.reader.page = None;
         (self.keying, self.picking, self.more) = (None, None, false);
         self.reading = Reading::default();
+        self.dropped = Dropping::default();
         self.input.update(cx, |i, cx| i.set_text("", cx));
         self.set_look(|l| l.skipped = false, cx);
         self.swarm.update(cx, |s, cx| s.restart(cx));

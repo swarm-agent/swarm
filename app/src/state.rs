@@ -12,6 +12,7 @@ use gpui::{Context, EventEmitter, Task};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::dropped::{Dropped, are};
 use crate::home::sides::{Panel, Side};
 use crate::here::{Found, Look as Seek};
 use crate::learned::Learning;
@@ -180,6 +181,7 @@ struct Unsent {
     /// The newest message there at that time.
     after: i64,
     text: String,
+    files: Vec<Dropped>,
     key: String,
     /// The person has it back in the box. If not, they were somewhere else.
     told: bool,
@@ -268,6 +270,8 @@ pub struct Swarm {
     kept: Vec<Message>,
     /// What was sent and is not among the messages yet.
     pub sending: Option<String>,
+    /// Those that go with it.
+    pub sending_files: Vec<Dropped>,
     /// The thread in voice mode, also while another one is open, and the newest message that is read there.
     pub voiced: Option<(String, i64)>,
     /// Of the companion, as far as it is known, and as far as it was read for voice mode.
@@ -303,9 +307,9 @@ pub enum Told {
     /// All cards that were on are projects now.
     Added,
     /// This may not have arrived.
-    Unsent(String),
+    Unsent(String, Vec<Dropped>),
     /// It had arrived.
-    Arrived(String),
+    Arrived(String, Vec<Dropped>),
     /// A message for the thread `from` is in the thread `to`, with this number and the step that answers it, or it is not.
     Sent { from: String, to: String, n: Option<(i64, i64)> },
     /// Nobody answers in this thread any more, or it could not be stopped.
@@ -390,7 +394,9 @@ impl Swarm {
             messages: vec![],
             older: false,
             kept: vec![],
-            sending: None, voiced: None,
+            sending: None,
+            sending_files: vec![],
+            voiced: None,
             turn: Turn::NONE,
             voiced_turn: Turn::NONE,
             lives: Default::default(),
@@ -663,7 +669,7 @@ impl Swarm {
         self.go_to(id, cx);
         for u in self.unsent.iter_mut().filter(|u| u.open == id && !u.told) {
             u.told = true;
-            cx.emit(Told::Unsent(u.text.clone()));
+            cx.emit(Told::Unsent(u.text.clone(), u.files.clone()));
         }
     }
 
@@ -673,8 +679,8 @@ impl Swarm {
     }
 
     /// Those of the open one.
-    pub fn apart(&self) -> impl Iterator<Item = &str> {
-        self.unsent.iter().filter(|u| u.apart && u.open == self.open).map(|u| u.text.as_str())
+    pub fn apart(&self) -> impl Iterator<Item = (&str, &[Dropped])> {
+        self.unsent.iter().filter(|u| u.apart && u.open == self.open).map(|u| (u.text.as_str(), &u.files[..]))
     }
 
     /// The person is on another computer, and gets it when they are here again.
@@ -1383,9 +1389,9 @@ impl Swarm {
                 }
                 if m.role == "user" {
                     s.sending = None;
-                    if let Some(i) = s.unsent.iter().position(|u| u.open == open && u.after < m.n && u.text == m.text.trim()) {
-                        s.unsent.remove(i);
-                        cx.emit(Told::Arrived(m.text.trim().to_string()));
+                    if let Some(i) = s.unsent.iter().position(|u| u.open == open && u.after < m.n && u.text == m.text.trim() && u.files.len() == m.files.len()) {
+                        let u = s.unsent.remove(i);
+                        cx.emit(Told::Arrived(u.text, u.files));
                     }
                 }
                 if m.role == "assistant" {
@@ -1876,14 +1882,19 @@ impl Swarm {
 
     /// Also to a thread that is not open.
     pub fn send_to(&mut self, open: String, text: String, how: Manner, cx: &mut Context<Self>) {
+        self.send_with(open, text, vec![], how, cx);
+    }
+
+    /// With files that this Swarm can reach, see dropped.rs.
+    pub fn send_with(&mut self, open: String, text: String, files: Vec<Dropped>, how: Manner, cx: &mut Context<Self>) {
         let text = text.trim().to_string();
         let here = self.open == open;
-        if text.is_empty() || here && self.sending.is_some() || self.example.is_some() {
+        if text.is_empty() && files.is_empty() || here && self.sending.is_some() || self.example.is_some() {
             return;
         }
         if here {
             self.problem.clear();
-            self.sending = Some(text.clone());
+            (self.sending, self.sending_files) = (Some(text.clone()), files.clone());
             self.running = true;
             cx.emit(Told::End);
             cx.notify();
@@ -1891,21 +1902,23 @@ impl Swarm {
         self.wrote_in(&open, cx);
         let title = if self.first { SETTING_UP } else { "" };
         // The same once more, or what became of the one that was in the box again.
-        let same = self.unsent.iter().position(|u| u.open == open && u.text == text);
+        let same = self.unsent.iter().position(|u| u.open == open && u.text == text && are(&u.files, &files));
         let again = same.or_else(|| self.unsent.iter().position(|u| u.open == open && u.told && !u.apart)).map(|i| self.unsent.remove(i));
         let key = match again {
-            Some(u) if u.text == text => u.key,
+            Some(u) if u.text == text && are(&u.files, &files) => u.key,
             _ => format!("app-{}-{}", std::process::id(), now()),
         };
         // If it was only just opened, its messages can still be on their way.
         let read = self.messages.iter().map(|m| m.n).max().filter(|_| here).unwrap_or(0);
         let after = read.max(self.world.session(&open).map_or(0, |x| x.messages));
         let (to, words, same) = (open.clone(), text.clone(), key.clone());
+        let me = cx.entity_id();
+        let along: Vec<Value> = files.iter().map(|f| f.on(me)).collect();
         self.ask(
             cx,
             move |api| {
                 let to = if to.is_empty() { api.new_chat(&same, title)?.id } else { to };
-                Ok((to.clone(), api.send(&same, &to, &words, &how)))
+                Ok((to.clone(), api.send(&same, &to, &words, &along, &how)))
             },
             move |s, got, cx| {
                 let (to, sent) = got.unwrap_or_else(|e| (open.clone(), Err(e)));
@@ -1919,19 +1932,24 @@ impl Swarm {
                     }
                 }
                 let mut n = sent.as_ref().ok().copied();
-                let arrived = s.messages.iter().find(|m| s.open == to && m.role == "user" && m.n > after && m.text.trim() == text);
+                let arrived = s.messages.iter().find(|m| s.open == to && m.role == "user" && m.n > after && m.text.trim() == text && m.files.len() == files.len());
                 if let Some(m) = arrived {
                     n = n.or(Some((after, m.step)));
                 } else if let Err(e) = sent {
+                    let mut files = files;
+                    if ![SILENT, CUT].contains(&e.as_str()) {
+                        // Swarm said no, perhaps because a copy is gone.
+                        files.iter_mut().for_each(|f| f.forget(me));
+                    }
                     if waits {
                         (s.sending, s.running, s.problem) = (None, false, e);
                     }
                     // Who went on to something else gets it back there, when they return.
                     let told = s.open == to;
                     if told {
-                        cx.emit(Told::Unsent(text.clone()));
+                        cx.emit(Told::Unsent(text.clone(), files.clone()));
                     }
-                    s.unsent.push(Unsent { open: to.clone(), after, text, key, told, apart: false });
+                    s.unsent.push(Unsent { open: to.clone(), after, text, files, key, told, apart: false });
                 }
                 cx.emit(Told::Sent { from: open, to, n });
                 if waits {

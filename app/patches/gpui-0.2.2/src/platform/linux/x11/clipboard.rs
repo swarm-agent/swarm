@@ -77,7 +77,7 @@ x11rb::atom_manager! {
         TEXT_MIME_UNKNOWN: b"text/plain",
 
         // HTML: b"text/html",
-        // URI_LIST: b"text/uri-list",
+        URI_LIST: b"text/uri-list",
 
         PNG__MIME: ImageFormat::mime_type(ImageFormat::Png ).as_bytes(),
         JPEG_MIME: ImageFormat::mime_type(ImageFormat::Jpeg).as_bytes(),
@@ -1053,6 +1053,14 @@ impl Clipboard {
         format_atoms[0..IMAGE_FORMAT_COUNT].copy_from_slice(&image_format_atoms);
         format_atoms[IMAGE_FORMAT_COUNT..].copy_from_slice(&text_format_atoms);
         debug_assert!(!format_atoms.contains(&atom_none));
+
+        // Files that were copied: only this says for certain that they are files.
+        if let Ok(files) = self.inner.read(&[self.inner.atoms.URI_LIST], selection)
+            && files.bytes.starts_with(b"file://")
+            && let Ok(text) = String::from_utf8(files.bytes)
+        {
+            return Ok(ClipboardItem::new_string(text));
+        }
 
         let result = self.inner.read(&format_atoms, selection)?;
 

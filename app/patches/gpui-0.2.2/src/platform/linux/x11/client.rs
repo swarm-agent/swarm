@@ -805,8 +805,11 @@ impl X11Client {
                         || "Failed to query pointer position",
                         state.xcb_connection.query_pointer(event.window),
                     ) {
-                        state.xdnd_state.position =
-                            Point::new(Pixels(pos.win_x as f32), Pixels(pos.win_y as f32));
+                        // The app counts in its own pixels, as for the mouse.
+                        state.xdnd_state.position = Point::new(
+                            px(pos.win_x as f32 / state.scale_factor),
+                            px(pos.win_y as f32 / state.scale_factor),
+                        );
                     }
                     if !state.xdnd_state.retrieved {
                         check_reply(
@@ -857,7 +860,7 @@ impl X11Client {
                         state.atoms.XDND_DATA,
                         AtomEnum::ANY,
                         0,
-                        1024,
+                        1 << 18, // in units of 4 bytes: the paths of many files are long
                     ),
                 )
                 .log_err();

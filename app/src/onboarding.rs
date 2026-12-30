@@ -58,13 +58,14 @@ impl App {
         };
         let add = link(&t, "add", "Add a server").on_click(cx.listener(|a, _, window, cx| a.ask_server(window, cx)));
         let top = row().flex_none().px(px(12.)).pt(px(12.)).child(self.name()).child(div().flex_1()).when(!self.trial, |d| d.child(add)).child(self.skip("leave", "Skip for now", cx));
-        col()
+        let all = col()
             .size_full()
             .relative()
             .child(top)
             .child(div().id("talk").flex_1().min_h(px(TALK)).overflow_y_scroll().track_scroll(&self.reading.scroll).on_scroll_wheel(cx.listener(|a, _, _, cx| a.turned(cx))).child(row().w(wide).justify_center().px(px(28.)).pb(px(36.)).child(talk)))
             .child(self.foot(window.viewport_size(), cx))
-            .children(server)
+            .children(server);
+        self.takes_drops(all, cx)
     }
 
     /// The projects the Orchestrator suggests, and the button that adds them.

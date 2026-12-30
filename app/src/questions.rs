@@ -143,7 +143,7 @@ impl App {
 
     /// The box is different.
     pub fn box_typed(&mut self, cx: &mut Context<Self>) {
-        if self.input.read(cx).is_empty() {
+        if self.box_is_free(cx) {
             if !self.questions.clicked {
                 self.questions.aim = None;
             }
@@ -164,7 +164,7 @@ impl App {
 
     /// Another conversation is open. What is half written answers nothing there.
     pub fn box_moved(&mut self, cx: &mut Context<Self>) {
-        let aim = (!self.input.read(cx).is_empty()).then_some(Aim::Message);
+        let aim = (!self.box_is_free(cx)).then_some(Aim::Message);
         self.questions = Questions { aim, ..Questions::default() };
     }
 

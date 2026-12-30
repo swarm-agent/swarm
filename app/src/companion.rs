@@ -413,8 +413,9 @@ impl App {
     pub fn call_companion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stop_listening(cx);
         let s = self.swarm.read(cx);
-        if !s.world().session(&s.open).is_some_and(|x| x.is_companion()) && !self.input.read(cx).is_empty() {
+        if !s.world().session(&s.open).is_some_and(|x| x.is_companion()) && !self.box_is_free(cx) {
             let of = key(&self.swarm, &s.open);
+            self.leave_files(of.clone());
             let text = self.input.update(cx, |i, cx| i.take_text(cx));
             self.companion.drafts.insert(of, text);
         }
@@ -447,9 +448,12 @@ impl App {
 
     /// Who comes back to a thread finds what was half written there.
     pub fn take_draft(&mut self, cx: &mut Context<Self>) {
-        if self.input.read(cx).is_empty()
-            && let Some(text) = self.companion.drafts.remove(&key(&self.swarm, &self.swarm.read(cx).open))
-        {
+        if !self.box_is_free(cx) {
+            return;
+        }
+        let of = key(&self.swarm, &self.swarm.read(cx).open);
+        self.find_files(&of);
+        if let Some(text) = self.companion.drafts.remove(&of) {
             self.input.update(cx, |i, cx| i.set_text(text, cx));
         }
     }

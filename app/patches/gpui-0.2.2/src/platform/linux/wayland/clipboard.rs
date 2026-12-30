@@ -97,6 +97,16 @@ impl<T: ReceiveData> DataOffer<T> {
         }
     }
 
+    /// Files that were copied: only this says for certain that they are files.
+    fn read_files(&self, connection: &Connection) -> Option<ClipboardItem> {
+        if !self.has_mime_type(FILE_LIST_MIME_TYPE) {
+            return None;
+        }
+        let text = String::from_utf8(self.read_bytes(connection, FILE_LIST_MIME_TYPE)?).ok()?;
+        text.starts_with("file://")
+            .then(|| ClipboardItem::new_string(text.replace("\r\n", "\n")))
+    }
+
     fn read_text(&self, connection: &Connection) -> Option<ClipboardItem> {
         let mime_type = self.mime_types.iter().find(|&mime_type| {
             ALLOWED_TEXT_MIME_TYPES
@@ -206,7 +216,8 @@ impl Clipboard {
         }
 
         let item = offer
-            .read_text(&self.connection)
+            .read_files(&self.connection)
+            .or_else(|| offer.read_text(&self.connection))
             .or_else(|| offer.read_image(&self.connection))?;
 
         self.cached_read = Some(item.clone());

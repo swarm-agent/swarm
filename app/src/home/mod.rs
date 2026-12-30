@@ -93,7 +93,7 @@ impl App {
             window.request_animation_frame();
         }
         if seen == 1. && !going {
-            return self.with_sides(div().flex_1().min_w_0().h_full().child(self.talking(seen, space.width, cx)), cx);
+            return self.with_sides(self.takes_drops(div().flex_1().min_w_0().h_full().child(self.talking(seen, space.width, cx)), cx), cx);
         }
         let middle = match self.page {
             Page::Settings => self.settings(space, cx),
@@ -112,7 +112,8 @@ impl App {
         let middle = div().flex_1().min_h_0().when(self.page != Page::Thread, |d| d.track_focus(&self.focus)).child(middle);
         let middle = col().size_full().when(!plain, |d| d.child(self.head(space.width, cx))).child(middle);
         let middle = div().flex_1().min_w_0().h_full().relative().child(middle.when(seen > 0., |d| d.opacity(1. - seen)));
-        self.with_sides(middle.when(seen > 0., |d| d.child(self.talking(seen, space.width, cx).absolute().top_0().left_0())), cx)
+        let middle = middle.when(seen > 0., |d| d.child(self.talking(seen, space.width, cx).absolute().top_0().left_0()));
+        self.with_sides(self.takes_drops(middle, cx), cx)
     }
 
     /// Above the middle: what is open.

@@ -16,6 +16,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::chrome::Browser;
+use crate::sent::Takes;
 
 #[derive(Clone, Default, Deserialize)]
 #[serde(default)]
@@ -92,6 +93,8 @@ pub struct Model {
     pub also: Vec<String>,
     /// Its place in the price list, or empty.
     pub price: String,
+    /// Which files it gets itself. An older Swarm does not say it, and knows of no files in messages.
+    pub takes: Option<Takes>,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -545,6 +548,8 @@ pub struct Message {
     pub failed: String,
     /// The ID of the question that this is the answer to.
     pub answers: String,
+    /// Those that the person sent with it.
+    pub files: Vec<crate::sent::File>,
     pub at: i64,
 }
 
@@ -777,6 +782,13 @@ impl Api {
     pub fn pour(&self, path: &str) -> Result<UnixStream, String> {
         let (mut s, before) = self.connect()?;
         write!(s, "POST /v1{before}{path} HTTP/1.1\r\nHost: swarm\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n").map_err(|_| CUT)?;
+        Ok(s)
+    }
+
+    /// Begins to send something with so many bytes, as it is.
+    pub fn give(&self, path: &str, size: u64) -> Result<UnixStream, String> {
+        let (mut s, before) = self.connect()?;
+        write!(s, "POST /v1{before}{path} HTTP/1.0\r\nHost: swarm\r\nContent-Type: application/octet-stream\r\nContent-Length: {size}\r\n\r\n").map_err(|_| CUT)?;
         Ok(s)
     }
 
@@ -1047,9 +1059,12 @@ impl Api {
     }
 
     /// Gives the number of the message, and the step that answers it.
-    pub fn send(&self, key: &str, session: &str, text: &str, how: &Manner) -> Result<(i64, i64), String> {
+    pub fn send(&self, key: &str, session: &str, text: &str, files: &[Value], how: &Manner) -> Result<(i64, i64), String> {
         let mut body = json!(how);
         (body["key"], body["text"]) = (key.into(), text.into());
+        if !files.is_empty() {
+            body["files"] = json!(files);
+        }
         let path = format!("/sessions/{session}/messages");
         let open = self.open.lock().unwrap_or_else(PoisonError::into_inner).take().filter(|(_, at)| at.elapsed() < STALE);
         // If that one was cut, asking again does no harm: the same key is the same message.
