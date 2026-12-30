@@ -351,7 +351,7 @@ Each `data` line is one update. Apply `text` first, then `events`.
     `branch` is there once the agent has saved work. When its status is no longer
     `running`, all of its work is saved, unless `error` says otherwise. For a task see below.
     With `asks`, a running agent waits until the person answers: `call`, `command`, `why` it
-    is risky and `at`, since when.
+    is risky and `at`, since when. `command` is as it runs, or for a call of a tool as it is sent: show all of it, and write out what nobody could see in it.
     With `rests`, a running agent waits until that time, because the plan is used up or the
     service is too busy; `error` says which. Then it goes on by itself. With `tries` too, nobody said
     when there is room again, so Swarm only tries it then, and may have to wait again. Nobody has to do

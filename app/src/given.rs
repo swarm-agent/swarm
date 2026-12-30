@@ -12,6 +12,7 @@ use gpui::prelude::*;
 use gpui::{ClickEvent, Context, Div, ElementId, Entity, FontWeight, HighlightStyle, Pixels, ScrollHandle, Stateful, div, px};
 
 use crate::app::App;
+use crate::bidi::from_right;
 use crate::block::{Copy, frame};
 use crate::computers::key;
 use crate::kit::*;
@@ -76,15 +77,22 @@ impl Run {
     }
 }
 
+/// These have a place in letters or drawings, but nobody sees them. The command line has the same ones: see cmd/swarm/shown.go.
+const BLANKS: [char; 12] = ['\u{115f}', '\u{1160}', '\u{2800}', '\u{3164}', '\u{ffa0}', '\u{fffc}', '\u{13441}', '\u{13442}', '\u{16910}', '\u{1d159}', '\u{1da7f}', '\u{1da80}'];
+
 /// The command as it is shown, and where in it something stands for what nobody could see.
 pub fn visible(command: &str) -> (String, Vec<Range<usize>>) {
     let (mut out, mut marks) = (String::new(), vec![]);
+    let mut right = false;
     for (i, c) in command.char_indices() {
         // A space at the end of a line can be all that differs, as after "\".
         let last = c == ' ' && command[i..].trim_start_matches(' ').chars().next().is_none_or(|c| c == '\n');
-        // These have a place in letters, but are blank.
-        let blank = matches!(c, '\u{115f}' | '\u{1160}' | '\u{2800}' | '\u{3164}' | '\u{ffa0}') || c.is_whitespace() && !c.is_ascii();
+        let blank = BLANKS.contains(&c) || c.is_whitespace() && !c.is_ascii();
         let hidden = blank || c.is_control() || !matches!(c, '\'' | '"' | '\\') && c.escape_debug().len() > 1;
+        // Each word that is read from the right is a piece of its own: this sign after it keeps all in the order in which it runs.
+        if std::mem::replace(&mut right, from_right(c) && !hidden) && !right && c != '\n' {
+            out.push('\u{200e}');
+        }
         let from = out.len();
         match c {
             '\n' => out.push(c),

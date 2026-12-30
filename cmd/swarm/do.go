@@ -8,7 +8,6 @@ import (
 	"os/signal"
 	"strings"
 	"time"
-	"unicode"
 
 	"swarm/client"
 	"swarm/wire"
@@ -84,7 +83,7 @@ func show(ctx context.Context, c *client.Client, id string, n int, seq int64) er
 					last, ended = *e.Session, e.Session.Status != wire.Running
 					if a := last.Asks; a != nil && a.Call != asked {
 						asked = a.Call
-						fmt.Printf("\n  It waits for you, because this command is risky: %s\n    %s\n  swarm allow %s\n  swarm refuse %[3]s\n", a.Why, whole(a.Command, "    "), id)
+						fmt.Printf("\n%s\n\n%s", indented("It waits for you, because this command is risky: "+short(a.Why, 300), "  "), waits(a, id))
 					}
 				case e.Message != nil && e.Message.Session == id && e.Message.N > n:
 					list, err := c.Messages(ctx, id, e.Message.N-1, 1)
@@ -117,7 +116,7 @@ func show(ctx context.Context, c *client.Client, id string, n int, seq int64) er
 		fmt.Println("so far: " + spent(all[0]))
 	}
 	if last.Branch != "" {
-		fmt.Printf("its work is on the branch %s\n", last.Branch)
+		fmt.Printf("its work is on the branch %s\n", clean(last.Branch))
 	}
 	if last.Error != "" {
 		return errors.New(last.Error)
@@ -153,7 +152,7 @@ func answer(dir, id string, allow bool) error {
 			}
 			continue
 		}
-		fmt.Printf("%s  %s\n  %s:\n    %s\n", s.ID, s.Title, s.Asks.Why, whole(s.Asks.Command, "    "))
+		fmt.Printf("%s\n%s\n\n%s\n", indented(s.ID+"  "+short(s.Title, 200), ""), indented("It is risky: "+short(s.Asks.Why, 300), "  "), waits(s.Asks, s.ID))
 	}
 	if n == 0 {
 		return errors.New("no such command waits")
@@ -164,45 +163,23 @@ func answer(dir, id string, allow bool) error {
 func print1(m wire.Message) {
 	switch m.Role {
 	case wire.Update:
-		fmt.Printf("\n  * %s\n", short(m.Text, 160))
+		fmt.Printf("\n%s\n", indented("* "+short(m.Text, 160), "  "))
 	case wire.Companion:
-		fmt.Printf("\n  The companion: %s\n", short(m.Text, 300))
+		fmt.Printf("\n%s\n", indented("The companion: "+short(m.Text, 300), "  "))
 	case "assistant":
 		if t := strings.TrimSpace(m.Text); t != "" {
-			fmt.Printf("\n%s\n", t)
+			fmt.Printf("\n%s\n", clean(t))
 		}
 		for _, k := range m.Calls {
-			fmt.Printf("  > %s %s\n", k.Name, short(string(k.Input), 160))
+			fmt.Println(indented("> "+k.Name+" "+short(string(k.Input), 160), "  "))
 		}
 	case "tools":
 		for _, k := range m.Calls {
 			if k.Failed {
-				fmt.Printf("    %s failed: %s\n", k.Name, short(m.Text, 300))
+				fmt.Println(indented(k.Name+" failed: "+short(m.Text, 300), "    "))
 			}
 		}
 	}
-}
-
-// whole is all of a command, with its line breaks, each line after the first behind so much room. What nobody could see
-// in it is written out as in the app: see visible in app/src/given.rs.
-func whole(command, room string) string {
-	lines := strings.Split(strings.Trim(command, "\n"), "\n")
-	for i, line := range lines {
-		text := strings.TrimRight(line, " ")
-		var b strings.Builder
-		for _, r := range text {
-			switch {
-			case r == '\t':
-				b.WriteString("<tab>")
-			case !unicode.IsPrint(r), unicode.In(r, unicode.Mn, unicode.Me), strings.ContainsRune("\u115f\u1160\u2800\u3164\uffa0", r):
-				fmt.Fprintf(&b, "<U+%04X>", r)
-			default:
-				b.WriteRune(r)
-			}
-		}
-		lines[i] = b.String() + strings.Repeat("·", len(line)-len(text))
-	}
-	return strings.Join(lines, "\n"+room)
 }
 
 func short(s string, n int) string {

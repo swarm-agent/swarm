@@ -7,9 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
-	"unicode"
 
 	"swarm/internal/permit"
 	"swarm/internal/provider"
@@ -250,28 +250,32 @@ func plain(t Tool, fields map[string]any) string {
 	for k, v := range fields {
 		text, ok := v.(string)
 		if !ok {
-			text = string(written(v, "  "))
+			text = raw(string(written(v, "  ")))
 		}
-		lines = append(lines, strings.ReplaceAll(seen(k+": "+text), "\n", "\n  "))
+		lines = append(lines, strings.ReplaceAll(k+": "+text, "\n", "\n  "))
 	}
 	slices.SortFunc(lines, func(a, b string) int { return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b)) })
 	if len(lines) == 0 {
 		lines = []string{"(no input)"}
 	}
-	return fmt.Sprintf("Tool %s of the MCP server %s, with\n%s", t.Name, seen(t.ServerName), strings.Join(lines, "\n"))
+	return fmt.Sprintf("Tool %s of the MCP server %s, with\n%s", t.Name, t.ServerName, strings.Join(lines, "\n"))
 }
 
-// seen shows signs that nobody would see, or that turn a text around.
-func seen(text string) string {
-	var b strings.Builder
-	for _, r := range text {
-		if unicode.IsGraphic(r) || r == '\n' || r == '\t' {
-			b.WriteRune(r)
-		} else {
-			fmt.Fprintf(&b, "\\u%04x", r)
+var escaped = regexp.MustCompile(`\\(?:u[0-9a-f]{4}|.)`)
+
+// raw puts signs that JSON has to escape back as they are, but for line breaks and tabs. What nobody could see among them is
+// written out where a call is shown, as in a command.
+func raw(text string) string {
+	return escaped.ReplaceAllStringFunc(text, func(s string) string {
+		switch s[1] {
+		case 'u', 'b', 'f', 'r':
+			var sign string
+			if json.Unmarshal([]byte(`"`+s+`"`), &sign) == nil {
+				return sign
+			}
 		}
-	}
-	return b.String()
+		return s
+	})
 }
 
 func (u *Use) find(ctx context.Context, in findInput) (string, error) {

@@ -178,7 +178,7 @@ func main() {
 		os.Exit(2)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "swarm:", err)
+		fmt.Fprintln(os.Stderr, "swarm:", clean(err.Error())) // it can have words of an agent or a model in it
 		os.Exit(1)
 	}
 }

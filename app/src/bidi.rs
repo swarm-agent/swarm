@@ -14,7 +14,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::written::link;
 
 /// A letter that is read from the right, or a sign that says so.
-fn from_right(c: char) -> bool {
+pub fn from_right(c: char) -> bool {
     matches!(c, '\u{590}'..='\u{8ff}' | '\u{200f}' | '\u{202b}' | '\u{202e}' | '\u{2067}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}' | '\u{10800}'..='\u{10fff}' | '\u{1e800}'..='\u{1efff}')
 }
 

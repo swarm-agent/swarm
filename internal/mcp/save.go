@@ -71,7 +71,7 @@ func (u *Use) aim(input json.RawMessage) (*download, error) {
 
 func (d *download) judged() permit.Command {
 	input := written(map[string]string{"link": d.link.String(), "path": d.path}, "")
-	return permit.Command{Line: seen(fmt.Sprintf("Save a file from the MCP server %s, with the sign-in there\nlink: %s\nas: %s", d.name, d.link, d.path)),
+	return permit.Command{Line: fmt.Sprintf("Save a file from the MCP server %s, with the sign-in there\nlink: %s\nas: %s", d.name, d.link, d.path),
 		Call: &permit.Call{Server: d.name, Tool: saves, Input: string(input), Saves: true}}
 }
 

@@ -96,7 +96,7 @@ func watch(ctx context.Context, c *client.Client, id string, n int, seq int64) {
 					}
 				case e.Session != nil && e.Session.ID == id && e.Session.Status != wire.Running:
 					if e.Session.Error != "" {
-						fmt.Printf("\n(%s)\n", e.Session.Error)
+						fmt.Printf("\n(%s)\n", clean(e.Session.Error))
 					}
 					fmt.Print("\n> ")
 				}
