@@ -30,13 +30,16 @@ func (j *job) mend(ctx context.Context) (time.Duration, error) {
 	}
 	var last wire.Session
 	if j.p.Repair != "" {
+		var asks bool
 		var err error
-		if last, err = j.core.Session(ctx, j.p.Repair); err != nil && !errors.Is(err, core.ErrNotFound) {
+		if last, asks, err = j.core.LastRepair(ctx, j.p.Repair); err != nil && !errors.Is(err, core.ErrNotFound) {
 			return 0, err
 		}
 		switch {
 		case last.Status == wire.Running:
 			return lookEvery, j.because(ctx, "The task "+last.ID+" repairs it", func(p *core.Delivery) { p.Halted = false })
+		case asks: // it goes on with the answer. If the question ends without one, it is like any repair that did not finish
+			return lookEvery, j.because(ctx, "Its repair, the task "+last.ID+", waits for an answer to its question", func(p *core.Delivery) { p.Halted = false })
 		case last.Waits != "":
 			return lookEvery, j.trouble(ctx, wire.DeliverBad, fmt.Sprintf("%s. Its repair, the task %s, is finished and cannot go in yet: %s", j.p.Cause, last.ID, last.Waits), nil)
 		case last.Status == wire.Idle && last.Branch != "" && last.Merged == "" && !last.Unfinished:

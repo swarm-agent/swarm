@@ -65,6 +65,9 @@ to no chat, and neither you nor a chat has anything to do. `internal/deliver/men
 
 - **One repair at a time** for each project. Nobody else stops: newer commits go on being checked, and one that is good is
   pushed, also while the repair still works.
+- **If the repair asks you something**, it goes on with your answer. Until then no other begins, also not with **Try again**, and no work is taken
+  out. The line of the delivery names the task that waits. If its question ends without an answer, also because you stop the task
+  while it waits, it counts as a repair that did not finish, see the next point.
 - **If its work is in and the check is still bad**, or it failed, changed nothing or did not finish, a second task gets the newest output and the
   report of the first.
 - **If that does not help either**, the work that broke it is taken out: one new commit undoes it, together with the repairs that did not help.

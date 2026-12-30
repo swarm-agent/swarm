@@ -32,6 +32,25 @@ func (c *Core) NoRepair(ctx context.Context) (why string, err error) {
 	return why, err
 }
 
+// LastRepair gives the task that repairs or did last, and whether a question of it is open. Both are of the same moment, as an answer
+// ends the question and lets the task go on in one change.
+func (c *Core) LastRepair(ctx context.Context, task string) (s wire.Session, asks bool, err error) {
+	err = c.write(ctx, nil, func(t *Tx) (err error) {
+		s, asks, err = t.lastRepair(task)
+		return err
+	})
+	return s, asks, err
+}
+
+func (t *Tx) lastRepair(task string) (s wire.Session, asks bool, err error) {
+	row, err := scanSession(t.row(sessionCols+" where id=?", task))
+	if err != nil {
+		return s, false, err
+	}
+	open, err := t.questionsOf(task)
+	return row.Session, len(open) > 0, err
+}
+
 // StartRepair begins the task and notes it in the same change, if d is still how it is.
 func (c *Core) StartRepair(ctx context.Context, d Delivery, r Repair, note func(d *Delivery, task string)) (now Delivery, err error) {
 	envs, err := c.Environments(ctx)
@@ -147,16 +166,16 @@ func (c *Core) BackToAgent(ctx context.Context, d Delivery, name, text string) (
 	return now, err
 }
 
-// anew is for when the person lets it go on: a repair that works or is in counts on, any other is over.
+// anew is for when the person lets it go on: a repair that works, waits for an answer or is in counts on, any other is over.
 func (t *Tx) anew(d *Delivery) error {
 	if d.Repair == "" {
 		return nil
 	}
-	s, err := scanSession(t.row(sessionCols+" where id=?", d.Repair))
+	s, asks, err := t.lastRepair(d.Repair)
 	if err != nil && err != ErrNotFound {
 		return err
 	}
-	if err == ErrNotFound || s.Status != wire.Running && s.Waits == "" && s.Merged == "" {
+	if err == ErrNotFound || s.Status != wire.Running && !asks && s.Waits == "" && s.Merged == "" {
 		d.Repair, d.Repairs, d.Halted = "", 0, false
 	}
 	return nil
