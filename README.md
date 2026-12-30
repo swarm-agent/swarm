@@ -14,6 +14,9 @@ works in its own copy of your repository, and its finished work goes into the br
 you have open by itself. Their commands run on your computer, as you: a risky one waits
 for your OK, unless you choose Bypass.
 
+This check, called Auto, catches mistakes, not attacks. The code of a project, such as its tests,
+runs as you and can read your files and keys, so use only projects you trust.
+
 ## Install
 
 On a PC with Ubuntu 24.04 and an Intel or AMD processor (x86-64), open a terminal and run:

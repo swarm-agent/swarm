@@ -18,6 +18,9 @@ use crate::soft::{Soft, lines};
 use crate::state::Swarm;
 use crate::swarm::{Ask, Session};
 
+/// What Auto does, in the same words wherever it can be chosen.
+pub const AUTO: &str = "Commands that look safe just run. A risky one waits for your OK. This catches mistakes, not attacks: use only projects you trust.";
+
 /// As many are shown at once; the next ones follow when these are answered.
 const SHOWN: usize = 2;
 
@@ -92,7 +95,7 @@ impl App {
         div()
             .flex()
             .gap(px(10.))
-            .child(one("auto", "Auto", "Recommended", "Safe commands just run. A risky one waits for your OK, and the other agents go on.", false))
+            .child(one("auto", "Auto", "Recommended", AUTO, false))
             .child(one("bypass", "Bypass", "", "Every command just runs. Nothing is checked, and nobody asks you.", true))
     }
 

@@ -8,6 +8,7 @@ use super::models::BELOW;
 use super::parts::Tip;
 use crate::app::App;
 use crate::kit::*;
+use crate::permit::AUTO;
 
 impl App {
     /// Says which one is on, on the computer of the open thread. None while Swarm there has not said it yet.
@@ -112,7 +113,7 @@ impl App {
                     .child(div().text_size(px(15.)).font_weight(FontWeight::BOLD).child(format!("Commands of agents on {}", self.all.there(&self.swarm, cx))))
                     .child(small(&t, "One setting for all threads and agents there, not only for this chat. Each computer has its own.")),
             )
-            .child(one("commands-auto", "Auto", "Recommended", vec!["Safe commands just run. A risky one waits for your OK.".into()], false))
+            .child(one("commands-auto", "Auto", "Recommended", vec![AUTO.into()], false))
             .child(one("commands-bypass", "Bypass", "", vec!["Nothing is checked any more, and nobody asks you. Only steps in your Chrome are still checked.".into(), runs], true));
         Some(div().absolute().top_0().left_0().w_full().child(deferred(
             anchored().anchor(Corner::BottomLeft).snap_to_window().offset(point(px(0.), px(-6.))).child(popup),
