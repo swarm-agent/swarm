@@ -86,6 +86,11 @@ Steps in the person's [Chrome](chrome.md) are judged with Bypass too.
 Git runs programs that settings in a repository can name. Swarm turns these off
 whenever it looks at files that an agent can change.
 
+In the commands of an agent and in the setup of an environment, Git gets two settings from Swarm, which go before those of the person and of
+a repository: `core.fsmonitor=false`, and `safe.bareRepository=explicit`. So Git does not take a folder for a bare repository just because
+the command is in it. A command that means one names it: `git --git-dir=FOLDER log`, or with `GIT_DIR`. Cloning one, fetching from it and
+pushing to it need nothing more. An environment cannot set variables that begin with `GIT_`.
+
 ## Tools of MCP servers
 
 Threads, agents on tasks and the companion can use the tools of the [MCP servers](api.md#mcp-servers) that the person connected, with a model of any provider. What is

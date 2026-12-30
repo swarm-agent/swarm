@@ -274,6 +274,9 @@ func (b *bench) shell(ctx context.Context, line string, limit time.Duration, p *
 			env = append(env, k+"="+v)
 		}
 	}
+	// Git in a command runs no program that the settings of a repository name for watching files, and takes a folder
+	// for a bare repository only if the command names it with --git-dir or GIT_DIR.
+	env = append(env, "GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=safe.bareRepository", "GIT_CONFIG_VALUE_0=explicit", "GIT_CONFIG_KEY_1=core.fsmonitor", "GIT_CONFIG_VALUE_1=false")
 	var left []string
 	code, err := b.w.runner.Run(in, run.Job{Args: run.Shell(line), Dir: b.copy.Dir, Env: env, Out: out, Heavy: true, Left: &left})
 	text := out.done()
