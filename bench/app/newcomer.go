@@ -50,7 +50,6 @@ var (
 	talkLeft = image.Rect(0, 0, width/2, height)       // without the buttons of the providers
 	goOn     = image.Rect(0, height-80, width, height) // the foot of the step for the companion
 	getKey   = image.Pt(95, 0)                         // from the button to connect
-	keyField = image.Pt(300, -91)                      // and its field from there
 )
 
 // google is the real one, or the stand-in for it.
@@ -197,22 +196,26 @@ func (p *person) connectsGoogle() {
 	was := p.look()
 	p.click(at)
 	p.shows("the field for a key", talk, was)
-	connect := func() bool { _, there := p.look().button(talk); return there }
 	p.write("x")
-	p.until("what is written does not go into the field for the key", connect)
+	p.until("what is written does not go into the field for the key", func() bool { _, there := p.look().button(talk); return there })
 	p.still()
 	give, _ := p.look().button(talk)
+	connect := func() bool { at, there := p.look().button(talk); return there && at == give }
+	empty := func() {
+		p.key("BackSpace")
+		p.until("the field for the key does not get empty", func() bool { return !connect() })
+	}
+	empty()
+	// Nothing is clicked between Get a key and the key, as somebody pastes it. A letter goes first, and only if the hidden field has it
+	// does the key follow: the button to connect can only be pressed then.
 	p.click(give.Add(getKey))
+	p.write("x")
+	p.until("after Get a key, what is written does not go into the field for the key", connect)
 	p.until("Get a key opens no page", func() bool { return p.log("opened") != "" })
 	if page := p.log("opened"); page != all["google"].KeyPage || page == "" {
 		fail("the button for Google opens the form of another provider, with the page %s", page)
 	}
-	// The app gives the keyboard to the box for messages at that click, so a key that is pasted right after it can be read there.
-	// That is a fault of the app. Until it is gone, a person has to click into the field again, and so does this, whether the fault is there or not.
-	fmt.Println("  known fault of the app, not judged here: after Get a key a person has to click into the field for the key again")
-	p.click(give.Add(keyField))
-	p.key("BackSpace")
-	p.until("the field for the key does not get empty", func() bool { return !connect() })
+	empty()
 	p.writeSecret(p.google.key)
 	p.press("to connect", talk)
 	p.untilGoogle(patience, "Google is not ready with its key", func() bool { return need(p.C.Providers(bg))["google"].Ready })

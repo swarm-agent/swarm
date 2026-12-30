@@ -2,7 +2,7 @@
 //! names and texts of a provider come from Swarm. See providers.rs for what happens.
 
 use gpui::prelude::*;
-use gpui::{ClickEvent, ClipboardItem, Context, Div, Entity, Focusable, FontWeight, Window, div, px};
+use gpui::{ClickEvent, ClipboardItem, Context, Div, Entity, Focusable, FontWeight, MouseButton, Window, div, px};
 
 use super::Page;
 use crate::app::App;
@@ -248,11 +248,17 @@ impl App {
         let t = self.theme;
         let good = !asking && !form.field.read(cx).text().trim().is_empty();
         let (send, to, enter, to_too) = (on.clone(), name.to_string(), on.clone(), name.to_string());
+        let keys = form.field.focus_handle(cx);
         let page = Some(p.key_page.clone()).filter(|l| !l.is_empty()).or_else(|| p.fix.as_ref().map(|f| f.link.clone()).filter(|l| !l.is_empty()));
         col()
             .gap(px(8.))
             .key_context("Composer")
             .on_action(cx.listener(move |a, _: &crate::app::Send, window, cx| a.give_key(&enter, &to_too, window, cx)))
+            .on_mouse_down(MouseButton::Left, move |_, window, _| {
+                // Else what is around the form takes the keys, and a key pasted after "Get a key" goes into the box for messages.
+                window.focus(&keys);
+                window.prevent_default();
+            })
             .child(row().px(px(10.)).py(px(7.)).rounded(t.round(8.)).bg(t.bg).border_1().border_color(t.strong).overflow_hidden().text_size(px(14.)).child(form.field.clone()))
             .child(small(&t, format!("{} is asked first whether the key works. Then it stays on {}, in a file that only you can read, and is not shown again.", p.name, on.read(cx).place.computer())))
             .child(
