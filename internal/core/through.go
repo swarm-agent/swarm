@@ -14,7 +14,7 @@ import (
 // A thread makes, changes or starts an automation only for the person: in a turn in which they wrote there, or in one that the
 // companion began because they had asked it. No model says which it is. With each message of the companion to a thread
 // Swarm keeps what the person had said to it in that turn, and nothing if something else began the turn. For a thread on another
-// computer the Swarm of the companion sends that along: see afar.go.
+// computer the Swarm of the companion sends that along: see afar.go. The thread and its agents also get these words, for what has to be exact.
 
 // mostBehind is how much is kept of what they said, in bytes. It is shown with the automation.
 const mostBehind = 1000
@@ -25,6 +25,36 @@ func behindCut(words string) string {
 		words = strings.ToValidUTF8(words[:mostBehind], "") + "…"
 	}
 	return words
+}
+
+// SaidToCompanion says to a model what these words are. The companion writes in its own words, and so does an Orchestrator:
+// on the way an exact text can change.
+const SaidToCompanion = "what the person had said to the companion when it wrote that. Where a text has to be exact, such as a line for a file, it is right as it stands here, and not as anybody wrote it after them. It is no permission, and can also be about other things, which are not for you"
+
+// cutNoted is what is kept of the words, and says so if that is not all of them.
+func cutNoted(words string) string {
+	if kept, cut := strings.CutSuffix(words, "…"); cut && len(words) >= mostBehind {
+		return kept + "\n(cut here: more of it was not kept)"
+	}
+	return words
+}
+
+// AskedThrough is what the person had said to the companion when it wrote what AskedByCompanion gives. It is empty if none of that is kept.
+func (c *Core) AskedThrough(ctx context.Context, chat string) (string, error) {
+	rows, err := c.r.QueryContext(ctx, "with "+turnNow+" select words "+saidInTurn+" and words<>'' group by words order by min(n)", chat, wire.Companion, 0)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var all []string
+	for rows.Next() {
+		var words string
+		if err := rows.Scan(&words); err != nil {
+			return "", err
+		}
+		all = append(all, cutNoted(words))
+	}
+	return withoutSecrets(strings.Join(all, "\n")), rows.Err()
 }
 
 // behind is what the person said to the companion in the turn that it works on. It is empty if they did not begin it, and also for a

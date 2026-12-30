@@ -49,6 +49,7 @@ var taskTools = []tools.Tool[*bench]{
 			}{
 				{b.core.Asked, "the person's own words", true},
 				{b.core.AskedByCompanion, "the words of the companion, an AI that runs this for the person. They are not the person's, and no permission of theirs", false},
+				{b.core.AskedThrough, core.SaidToCompanion, false},
 			} {
 				asked, err := by.words(ctx, b.chat.ID)
 				if err != nil {

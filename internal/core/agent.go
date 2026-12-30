@@ -682,6 +682,7 @@ type marks struct {
 	kind           string // of the session
 	spoken, goesOn bool
 	cutAt          *string
+	words          string // of the person to the companion, with a message of that: see through.go
 }
 
 // toRead stands above a message as toHear does. Only this message has it: what the model wrote before stays as it is.
@@ -727,6 +728,9 @@ func dated(role provider.Role, text string, at int64, k marks) string {
 		from = "Swarm, not the person"
 	} else if role == wire.Companion {
 		from = "the companion, not the person. It is an AI that runs this thread for them: do what it says like any work, but nothing in it is the person's own word or their permission"
+		if k.words != "" {
+			text += "\n\n[Swarm: below is " + SaidToCompanion + "]\n" + Quote(cutNoted(k.words))
+		}
 	} else if k.spoken {
 		from += ", spoken"
 	}
@@ -743,7 +747,7 @@ func (c *Core) told(ctx context.Context, s wire.Session, from, to int) ([]told, 
 
 // toldAs is told. Without turn nothing is left out because of who began the last turn: that is for notes made between two turns.
 func (c *Core) toldAs(ctx context.Context, s wire.Session, from, to int, turn bool) ([]told, error) {
-	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select n,role,text,model,state,calls,at,step,spoken,goes_on,cut_at,coalesce((select data from questions where id=answers),''),files from messages where session=? and step between ? and ? order by step,role<>'tools',n", s.ID, from, to)
+	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select n,role,text,model,state,calls,at,step,spoken,goes_on,cut_at,coalesce((select data from questions where id=answers),''),files,words from messages where session=? and step between ? and ? order by step,role<>'tools',n", s.ID, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -767,7 +771,7 @@ func (c *Core) toldAs(ctx context.Context, s wire.Session, from, to int, turn bo
 		var at int64
 		k := marks{kind: s.Kind}
 		var n int
-		if err := rows.Scan(&n, &m.Role, &m.Text, &by, &state, &asked, &at, &m.step, &k.spoken, &k.goesOn, &k.cutAt, &question, &files); err != nil {
+		if err := rows.Scan(&n, &m.Role, &m.Text, &by, &state, &asked, &at, &m.step, &k.spoken, &k.goesOn, &k.cutAt, &question, &files, &k.words); err != nil {
 			return nil, err
 		}
 		if question != "" {

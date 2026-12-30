@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,6 +23,7 @@ func through() {
 	w := newWorld("one")
 	defer w.end()
 	w.throughHere()
+	w.exact(w, w.now().Session.ID, "")
 
 	there := Must(os.MkdirTemp("", "swarm-afar"))
 	defer os.RemoveAll(there)
@@ -43,6 +45,63 @@ func through() {
 	id := w.now().Session.ID
 	w.until("the companion works for the other computer", func() bool { l := box.now().Session.Lead; return l != nil && l.Afar == id })
 	w.throughAfar(box, id)
+	w.exact(box, id, "box")
+}
+
+// exact: the companion passes a job on with a full stop too many. The thread and its agent also get what the person said, as they said it,
+// and nothing of the kind if news began the turn.
+func (w *world) exact(at *world, id, computer string) {
+	const line, mark = "Open every day from 9 to 5", "what the person had said to the companion"
+	w.settles(id)
+	put(filepath.Join(at.home, "exact", "README.md"), "x\n")
+	git(filepath.Join(at.home, "exact"), "init", "-q", "-b", "main")
+	git(filepath.Join(at.home, "exact"), "add", "-A")
+	git(filepath.Join(at.home, "exact"), "commit", "-q", "-m", "first")
+	at.project("Exact", "exact")
+	// Its first words are all that it got.
+	does := url.Values{"tokens": {"1"}, "do": {script.Calls([]provider.Call{call("start_task", in{"project": "Exact", "title": "Hours", "brief": "Add it"})}), ""}}
+	Must(0, at.C.Set(bg, "orchestrator", wire.Agent{Model: "script/" + does.Encode()}))
+	Must(0, at.C.Set(bg, "tasks", wire.Agent{Model: "script/tokens=1"}))
+	begins := func(title string) [][]provider.Call {
+		return [][]provider.Call{{call("start_thread", in{"title": title, "text": "Add this line: " + line + ".", "computer": computer})}}
+	}
+	got := func(title string) []string {
+		t := at.newest(title)
+		var task string
+		at.until("the thread starts its agent", func() bool {
+			for _, x := range Must(at.C.Tasks(bg, t)) {
+				task = x.ID
+			}
+			return task != ""
+		})
+		list := []string{"", Must(at.C.Messages(bg, task, 0, 1))[0].Text}
+		for _, m := range Must(at.C.Messages(bg, t, 0, 100)) {
+			if m.Role == "assistant" && list[0] == "" {
+				list[0] = m.Text
+			}
+		}
+		return list
+	}
+	w.plays(id, [][][]provider.Call{begins("Exact"), begins("Exact by news")}, "ok", quietly)
+	Must(w.C.Send(bg, id, "", "Add this line: "+line+"\nwith postgres://app:"+"tea4two@db.shop.dev/x"))
+	for i, s := range got("Exact") {
+		if _, words, _ := strings.Cut(s, mark); !strings.Contains(s, line+".") || !strings.Contains(words, "\n> Add this line: "+line+"\n") || strings.Contains(words, "cut here") || strings.Contains(s, "tea4two") {
+			Wrong("%s of the companion's thread got: %s", []string{"the Orchestrator", "the agent"}[i], s)
+		}
+	}
+	for i, s := range got("Exact by news") {
+		if !strings.Contains(s, line+".") || strings.Contains(s, mark) {
+			Wrong("news began the turn, and %s got: %s", []string{"the Orchestrator", "the agent"}[i], s)
+		}
+	}
+	w.settles(id)
+	w.plays(id, [][][]provider.Call{begins("Exact and long")}, "ok", quietly)
+	Must(w.C.Send(bg, id, "", line+"\n"+strings.Repeat("é", 600)))
+	for i, s := range got("Exact and long") {
+		if _, words, _ := strings.Cut(s, mark); !strings.Contains(words, "\n> "+line+"\n") || !strings.Contains(words, "cut here") {
+			Wrong("%s does not hear that the words were cut: %s", []string{"the Orchestrator", "the agent"}[i], s)
+		}
+	}
 }
 
 func automates(more in) string {

@@ -101,7 +101,7 @@ The companion of another computer does this here. Each of its requests has the h
 | `POST /v1/afar/news` `{by, number, saved, next}` | drops the news up to `saved`, and with `next` returns what happened since: `{packet, text, wake}`, or `{}`. Until they are saved the same come again |
 | `POST /v1/afar/said` `{by, number, after, within, newest}` | what the person wrote in chats and to the companion here after the message `after`, the oldest first, and not longer ago than `within` milliseconds, if that is not 0: `{swarm, now, last, end, list}`, each with `thread`, `n`, `at` and `text`. At most 100 messages and about 40,000 bytes, long ones cut, or with `newest` the last 20. Those with a key or a password and threads that are `unlearned:` are left out. `last` is the next `after`, and `end` the last message there is. It is for [learning](companion.md#what-it-learns-by-itself); while the setting `learning` is `false` here, `list` is empty |
 | `POST /v1/afar/leave` `{by, number, saved}` | no longer works for this Swarm: the own companion does again |
-| `POST /v1/afar/threads` `{by, number, word, news, seen, key, title, text, goal, minutes, words}` | begins a thread, and returns its session. `words` is what the person said to that companion in this turn, if they began it: only then the thread can make [automations](#automations). Send it only if the joining said `words`: an older Swarm refuses it. `goal` is the ID of an open goal here |
+| `POST /v1/afar/threads` `{by, number, word, news, seen, key, title, text, goal, minutes, words}` | begins a thread, and returns its session. `words` is what the person said to that companion in this turn, if they began it: only then the thread can make [automations](#automations), and it and its tasks get these words for a text that has to be exact. Send it only if the joining said `words`: an older Swarm refuses it. `goal` is the ID of an open goal here |
 | `POST /v1/afar/threads/{id}/messages` `{by, number, word, news, seen, key, text, words}` | writes to a thread. `words` is as above |
 | `POST /v1/afar/threads/{id}/stop` `{by, number, word, news, seen}` | stops a thread with its tasks |
 | `POST /v1/afar/threads/{id}/lead` `{by, number, word, seen}` | takes back a thread that the person took over. The other Swarm has made sure of their words |
@@ -511,6 +511,8 @@ limit for plans or money at the provider that it uses. Then `held` in `GET /v1/c
 chat of the person's own in which they had it write, until that has ended. `taken` is below. `afar` is there if [the companion of another computer](#from-another-computer) has it. More can be in `lead` later.
 What the companion wrote has the role `companion` in place of `user`, with the `text` as it wrote it. The model is told that this is
 what to do, but not the person's word or permission. Tasks that the chat starts because of it get it as the words of the companion.
+With it the model of the chat, and such a task, get what the person had said to the companion in that turn, without keys and at most 1,000 bytes, for a text that has to be exact. It is not in the `text` of
+the message. If something else than the person began the turn, there is none.
 Such a message never answers a risky command: only `POST /v1/sessions/{id}/answer` does.
 
 **Whose a thread is.** As soon as the person writes in a thread that the companion began, it is theirs. The same change that saves their message puts

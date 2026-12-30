@@ -349,7 +349,7 @@ func (c *Core) plan(ctx context.Context, s wire.Session, set provider.Setup, h d
 // and what began it all. If that is too much, the first and the newest stay, and the notes have the others. The paths of files that the
 // person sent stay also where the words do not.
 func (c *Core) words(ctx context.Context, s wire.Session, to, most int) (string, error) {
-	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,at,spoken,goes_on,files from messages where session=? and step<=? and role in ('user',?,?) order by step,n", s.ID, to, update, wire.Companion)
+	rows, err := c.r.QueryContext(context.WithoutCancel(ctx), "select role,text,at,spoken,goes_on,files,words from messages where session=? and step<=? and role in ('user',?,?) order by step,n", s.ID, to, update, wire.Companion)
 	if err != nil {
 		return "", err
 	}
@@ -361,7 +361,7 @@ func (c *Core) words(ctx context.Context, s wire.Session, to, most int) (string,
 		var text, sent string
 		var at int64
 		var k marks
-		if err := rows.Scan(&role, &text, &at, &k.spoken, &k.goesOn, &sent); err != nil {
+		if err := rows.Scan(&role, &text, &at, &k.spoken, &k.goesOn, &sent, &k.words); err != nil {
 			return "", err
 		}
 		if role != update || len(list) == 0 {
