@@ -112,6 +112,23 @@ pub fn open_folder(dir: &Path) -> Result<Opened, String> {
     show(dir, &[FOLDER])
 }
 
+/// Shows what a folder is in, with it chosen there, so that it can be dragged elsewhere.
+pub fn show_inside(dir: &Path) -> Result<(), String> {
+    #[cfg(not(target_os = "macos"))]
+    {
+        // File managers of Linux know this over the bus. `gdbus` comes with GLib.
+        let ask = ["call", "--session", "--timeout", "10", "--dest", "org.freedesktop.FileManager1", "--object-path", "/org/freedesktop/FileManager1", "--method", "org.freedesktop.FileManager1.ShowItems"];
+        let address = desktop::address(&dir.to_string_lossy());
+        let asked = Command::new("gdbus").args(ask).args([format!("['{address}']"), String::new()]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        match asked {
+            Ok(how) if how.success() => Ok(()),
+            _ => open_folder(dir.parent().unwrap_or(dir)).map(|_| ()),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    open_folder(dir).map(|_| ())
+}
+
 /// A file in the folder for files, as it is now. Links lead nowhere there, for Swarm too.
 pub fn inside(folder: &str, path: &str) -> Result<PathBuf, String> {
     let (folder, path) = (Path::new(folder), Path::new(path));
@@ -340,7 +357,7 @@ mod desktop {
         }
     }
 
-    fn address(path: &str) -> String {
+    pub fn address(path: &str) -> String {
         let letter = |b: u8| if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") };
         format!("file://{}", path.bytes().map(letter).collect::<String>())
     }

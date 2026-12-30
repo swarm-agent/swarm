@@ -16,8 +16,28 @@ import (
 
 const host = "dev.swarmagent.chrome" // the name by which the plugin asks Chrome for the helper
 
-// Folder is what the person loads into Chrome.
-func Folder(dir string) string { return filepath.Join(dir, "chrome") }
+// Name is the folder that the person drags into Chrome. It is in their home folder, where they see it.
+const Name = "Swarm for Chrome"
+
+// folders are where the plugin can be loaded from: the one of today, and the hidden one of before, which Chromes still use.
+func folders(dir string) (now, before string, err error) {
+	home, err := os.UserHomeDir()
+	return filepath.Join(home, Name), filepath.Join(dir, "chrome"), err
+}
+
+// loaded gives the folders that are there, and are the plugin's.
+func loaded(dir string) (there []string) {
+	now, before, err := folders(dir)
+	if err != nil {
+		return nil
+	}
+	for _, at := range []string{now, before} {
+		if _, err := os.Stat(at); err == nil && ours(at) == nil {
+			there = append(there, at)
+		}
+	}
+	return there
+}
 
 func starter(dir string) string { return filepath.Join(dir, "chrome-helper") }
 
@@ -36,21 +56,30 @@ func each(f func(name string, b []byte) error) error {
 	return err
 }
 
-// fresh says whether the plugin in the folder is the one of this program. One that is not there is not missed.
+// fresh says whether the plugin in each folder is the one of this program. One that is not there is not missed.
 func fresh(dir string) bool {
-	if _, err := os.Stat(Folder(dir)); err != nil {
-		return true
-	}
-	return each(func(name string, b []byte) error {
-		if now, err := os.ReadFile(filepath.Join(Folder(dir), name)); err != nil || !bytes.Equal(now, b) {
-			return errors.New("another one")
+	for _, at := range loaded(dir) {
+		if each(func(name string, b []byte) error {
+			if now, err := os.ReadFile(filepath.Join(at, name)); err != nil || !bytes.Equal(now, b) {
+				return errors.New("another one")
+			}
+			return nil
+		}) != nil {
+			return false
 		}
-		return nil
-	}) == nil
+	}
+	return true
 }
 
-func ours(dir string) error {
-	at := Folder(dir)
+// renew brings the plugin of this program into the folders that are there, as nobody knows which one Chrome uses.
+func renew(dir string) (err error) {
+	for _, at := range loaded(dir) {
+		err = errors.Join(err, write(at))
+	}
+	return err
+}
+
+func ours(at string) error {
 	if _, err := os.Lstat(at); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -67,14 +96,14 @@ func ours(dir string) error {
 	return nil
 }
 
-func write(dir string) error {
-	if err := ours(dir); err != nil {
+func write(at string) error {
+	if err := ours(at); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(Folder(dir), 0o700); err != nil {
+	if err := os.MkdirAll(at, 0o700); err != nil {
 		return err
 	}
-	return each(func(name string, b []byte) error { return os.WriteFile(filepath.Join(Folder(dir), name), b, 0o600) })
+	return each(func(name string, b []byte) error { return os.WriteFile(filepath.Join(at, name), b, 0o600) })
 }
 
 // places are where the Chromes of this person look for helpers. there says which of them have been used.
@@ -101,14 +130,26 @@ func places() (all []string, there []string, err error) {
 
 func registered(at string) string { return filepath.Join(at, "NativeMessagingHosts", host+".json") }
 
+// Installed is what the person needs to add the plugin to Chrome.
+type Installed struct {
+	Folder string   `json:"folder"`
+	Chrome string   `json:"chrome,omitempty"` // the program, if one was found that this works with
+	Steps  []string `json:"steps"`            // for a terminal: the app has its own, with pictures
+	Notes  []string `json:"notes,omitempty"`
+}
+
 // Install writes the plugin, registers the helper for this person alone, and says what they do then. The helper is
 // the program, which is the one of dev.Program.
-func Install(dir, program string) (steps []string, err error) {
-	dir, err = filepath.Abs(dir)
+func Install(dir, program string) (*Installed, error) {
+	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
 	}
-	if err := write(dir); err != nil {
+	at, _, err := folders(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := errors.Join(os.MkdirAll(dir, 0o700), write(at), renew(dir)); err != nil {
 		return nil, err
 	}
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
@@ -140,17 +181,11 @@ func Install(dir, program string) (steps []string, err error) {
 			return nil, err
 		}
 	}
-	find := "click Home on the left, press Ctrl+L and paste the path, as the folder is a hidden one"
-	if runtime.GOOS == "darwin" {
-		find = "press Cmd+Shift+G and paste the path, as the folder is a hidden one"
-	}
-	steps = []string{
-		"Open chrome://extensions in Chrome.",
+	return &Installed{Folder: at, Chrome: find(there), Notes: boxed(), Steps: []string{
+		"Open Chrome, type chrome://extensions into its address bar and press Enter.",
 		"Turn on “Developer mode” at the top right.",
-		"Click “Load unpacked” and choose the folder " + Folder(dir) + ": " + find + ".",
-		"Click the puzzle piece beside the address bar and pin Swarm, to see when it is in use. Click its icon: it says what it is connected to.",
-	}
-	return append(steps, boxed()...), nil
+		"Open your home folder and drag the folder “" + Name + "” onto that page. Or click “Load unpacked” there, then Home, and choose the folder.",
+	}}, nil
 }
 
 // boxed names Chromes that are here and cannot start the helper.
@@ -189,8 +224,40 @@ func Remove(dir string) error {
 	if err := os.Remove(starter(dir)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if err := ours(dir); err != nil {
+	now, before, err := folders(dir)
+	if err != nil {
 		return err
 	}
-	return os.RemoveAll(Folder(dir))
+	if err := ours(before); err != nil {
+		return err
+	}
+	return errors.Join(os.RemoveAll(before), clear(now))
+}
+
+// clear takes the plugin out of the folder that the person sees. What else is in there is theirs and stays, with the folder.
+// So does a whole folder of that name that is not the plugin's.
+func clear(at string) error {
+	if _, err := os.Lstat(at); err != nil || ours(at) != nil {
+		return nil
+	}
+	const last = "manifest.json" // without it nobody would know whose folder it is, if this breaks off
+	err := each(func(name string, _ []byte) error {
+		if name == last {
+			return nil
+		}
+		if err := os.Remove(filepath.Join(at, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(at, last)); err != nil {
+		return err
+	}
+	if rest, err := os.ReadDir(at); err != nil || len(rest) > 0 {
+		return err
+	}
+	return os.Remove(at)
 }

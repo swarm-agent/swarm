@@ -7,12 +7,19 @@ What Swarm does on its side is in [chrome.md](chrome.md).
 
 On the computer where your Chrome is, also if your threads run on a server:
 
-1. Run `swarm chrome` in a terminal, or use the settings of the app. It writes the plugin to `~/.swarm/chrome`, and lets Chrome start its helper for you alone.
-2. Open `chrome://extensions` and turn on "Developer mode" at the top right.
-3. Click "Load unpacked" and choose the folder. It is a hidden one: click Home on the left, press Ctrl+L and paste the path. On a Mac press Cmd+Shift+G and paste it.
-4. Pin Swarm behind the puzzle piece beside the address bar, to see when it is in use.
+1. In the settings of the app, under **Your Chrome**, click **Add to Chrome**. It puts the plugin into the folder `Swarm for Chrome` in your home folder, lets Chrome start its helper for you alone, copies the address `chrome://extensions` and opens Chrome.
+2. In Chrome, press Ctrl+V and Enter. Chrome opens this page for nobody but you, so no program can do that.
+3. Turn on "Developer mode" at the top right.
+4. Back in the app, click **Show the folder**, and drag the folder `Swarm for Chrome` onto the page in Chrome. Or click "Load unpacked" there, then Home, and choose the folder.
 
-That is once for each Chrome profile. The plugin connects by itself from then on, and gets a newer version by itself when Swarm has one and no thread uses it. Click its icon to see which computers it is connected to, and what is wrong if one is not.
+The app says by itself when it is connected. In a terminal, `swarm chrome` does the same as the button, but opens nothing, and says the steps.
+
+That is once for each Chrome profile. The plugin connects by itself from then on. Its icon is beside the address bar: click it to see which computers it is connected to, and what is wrong if one is not. If the icon is not there, pin Swarm behind the puzzle piece.
+
+**Leave the folder where it is**, and leave "Developer mode" on: Chrome loads the plugin from that folder at each start. With "Developer mode" off, Chrome turns Swarm off, says that it "may be unsafe" and recommends to remove it, as it is not from the Chrome Web Store. Turn the mode on again to go on.
+
+**Newer versions** come by themselves: when Swarm has one and no thread uses the plugin, the helper writes it into the folder, and the plugin loads itself anew. A plugin that was loaded from `~/.swarm/chrome`, where earlier versions put it, goes on working and is updated in the same way.
+To move it to the new folder, do the steps above. It takes the place of the one before.
 
 It works with Chrome and Chromium from version 120 on, on Linux and Mac. A Chromium from a snap or a Chrome from Flatpak is shut off from other programs, so it cannot start the helper. If you install another Chrome later, or start one with
 `--user-data-dir`, it does not know the helper: for the first run `swarm chrome` again, for the second copy the file `NativeMessagingHosts/dev.swarmagent.chrome.json` into that folder.
@@ -54,7 +61,7 @@ Chrome saves each tab group by itself and shows it as a button in the bookmarks 
 
 ## Removing
 
-Remove Swarm in `chrome://extensions`, and run `swarm chrome off`.
+Remove Swarm in `chrome://extensions`, and run `swarm chrome off`. That takes away the helper and the plugin's files. What else you put into `Swarm for Chrome` stays, and the folder with it. A folder of that name that is not the plugin's is never changed.
 
 ## What it cannot do
 

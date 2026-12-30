@@ -1,4 +1,4 @@
-//! The person's Chrome: that a thread asks for it or uses it, ending that, and installing the plugin. The app allows
+//! The person's Chrome: that a thread asks for it or uses it, ending that, and adding the plugin. The app allows
 //! nothing: only the plugin does. See "Your Chrome" in the README of the app.
 
 use std::path::PathBuf;
@@ -13,15 +13,18 @@ use serde_json::{Value, json};
 
 use crate::app::App;
 use crate::home::{Page, Tip};
+use crate::icons::icon;
 use crate::kit::*;
 use crate::opening;
 use crate::permit::sentence;
-use crate::state::Swarm;
+use crate::state::{Swarm, now};
 use crate::swarm::{Api, Session, program, wait};
 use crate::world::{World, since};
 
 /// Installing only writes some files.
 const MOST: Duration = Duration::from_secs(20);
+/// Where the plugin is added. Chrome opens this page only for who types or pastes it, not for another program.
+const PLACE: &str = "chrome://extensions";
 
 /// What a thread has to do with the person's Chrome.
 #[derive(Clone, Default, Deserialize)]
@@ -67,8 +70,11 @@ pub struct Chromes {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Installed {
-    folder: String,
-    steps: Vec<String>,
+    /// What the person drags into Chrome.
+    folder: PathBuf,
+    /// The program of a Chrome, or nothing if none was found.
+    chrome: String,
+    notes: Vec<String>,
 }
 
 /// Installing the plugin on this PC.
@@ -76,9 +82,11 @@ struct Installed {
 pub struct Installing {
     runs: bool,
     got: Option<Result<Installed, String>>,
+    /// When it was begun. A Chrome that connects later is the one.
+    begun: i64,
     copied: bool,
-    /// What came of opening the folder, and whether it went wrong.
-    said: Option<(String, bool)>,
+    /// Why Chrome or the folder could not be opened.
+    failed: Option<String>,
     /// How often a thread led to this part of the settings, and whether it did now.
     led: usize,
     wanted: bool,
@@ -163,6 +171,18 @@ fn window(t: &Theme) -> Div {
     div().flex_none().w(px(14.)).h(px(11.)).rounded(t.round(2.5)).border_1().border_color(t.accent).child(div().w_full().h(px(3.)).bg(t.accent))
 }
 
+/// A small Chrome with this on its page. `address` is for where the person pastes that of the page.
+fn chrome(t: &Theme, page: Div, address: bool) -> Div {
+    let bar = row().h(px(28.)).px(px(8.)).border_b_1().border_color(t.line).child(row().flex_1().h(px(18.)).px(px(8.)).rounded_full().border_1().border_color(if address { t.accent } else { t.line }).font_family(MONO).text_size(px(11.)).text_color(if address { t.text } else { t.faint }).child(PLACE));
+    col().flex_none().w(px(230.)).h(px(92.)).rounded(t.round(8.)).border_1().border_color(t.frame).bg(t.bg).child(bar).child(div().flex_1().child(page))
+}
+
+/// As it looks in Chrome, turned on.
+fn switch(t: &Theme) -> Div {
+    let knob = row().w(px(26.)).h(px(15.)).p(px(2.)).justify_end().rounded_full().bg(t.accent).child(div().size(px(11.)).rounded_full().bg(t.on_accent));
+    row().gap(px(8.)).px(px(8.)).py(px(4.)).rounded(t.round(6.)).border_1().border_color(t.accent).child(small(t, "Developer mode").text_color(t.text)).child(knob)
+}
+
 /// Runs the program beside the app. What it says is for a person.
 fn install() -> Result<Installed, String> {
     let ran = Command::new(program()).args(["chrome", "--json"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
@@ -182,7 +202,7 @@ fn install() -> Result<Installed, String> {
         return Err(if why.is_empty() { "The plugin could not be installed, and the program swarm did not say why.".into() } else { format!("The plugin could not be installed. {}", sentence(why)) });
     }
     let got: Option<Installed> = serde_json::from_slice(&out.stdout).ok();
-    got.filter(|i| !i.folder.is_empty() && !i.steps.is_empty()).ok_or("The program swarm did not say how to go on, so it is not known whether the plugin is installed.".into())
+    got.filter(|i| i.folder.is_absolute()).ok_or("The program swarm did not say how to go on, so it is not known whether the plugin is installed.".into())
 }
 
 impl App {
@@ -229,7 +249,7 @@ impl App {
 
     /// The settings open, or something else.
     pub fn chrome_shown(&mut self, page: Page, cx: &mut Context<Self>) {
-        (self.chrome.wanted, self.chrome.copied, self.chrome.said) = (false, false, None);
+        (self.chrome.wanted, self.chrome.copied, self.chrome.failed) = (false, false, None);
         for on in self.all.iter() {
             on.update(cx, |s, cx| {
                 s.chromes.shown = page == Page::Settings;
@@ -256,13 +276,16 @@ impl App {
                 .child(cut(14.5, self.all.name(on, cx)))
                 .child(small(&t, about).when(!list.is_empty(), |d| d.text_color(t.ok)))
         };
-        let label = match &c.got {
-            _ if c.runs => "Installing…",
-            Some(Ok(_)) => "Install again",
-            _ => "Install",
+        let here = self.all.here().read(cx).chromes.connected.iter().flatten().map(|b| b.since).max();
+        let added = here.is_some_and(|since| since >= c.begun);
+        let (label, about) = match here {
+            _ if c.runs => ("Adding…", ""),
+            Some(_) => ("Add to Chrome", "This is only needed again for another Chrome or another profile."),
+            None => ("Add to Chrome", "Opens Chrome and shows what to do there."),
         };
-        let install = chip(&t, "chrome-install", label).when(c.runs, |d| d.opacity(0.4)).on_click(cx.listener(|a, _, _, cx| a.install_chrome(cx)));
+        let install = button(&t, "chrome-install", label, here.is_none(), !c.runs).on_click(cx.listener(|a, _, _, cx| a.install_chrome(cx)));
         let steps = match &c.got {
+            Some(Ok(_)) if added => Some(small(&t, "Swarm is in your Chrome now. Its icon beside the address bar shows when a thread uses it.").text_color(t.ok)),
             Some(Ok(i)) => Some(self.chrome_steps(i, cx)),
             Some(Err(why)) => Some(small(&t, why.clone()).text_color(t.err)),
             None => None,
@@ -277,29 +300,49 @@ impl App {
             })
             .child(match self.trial {
                 // It would be for the Swarm in the home folder, and stay.
-                true => small(&t, "It cannot be installed while trying things out."),
-                false => row().gap(px(10.)).child(install).child(small(&t, "Puts the plugin on this PC and shows how to load it in Chrome.").flex_1().min_w_0()),
+                true => small(&t, "It cannot be added while trying things out."),
+                false => row().gap(px(10.)).child(install).child(small(&t, about).flex_1().min_w_0()),
             })
             .children(steps)
     }
 
+    /// What the person does in Chrome, each with a picture of what they look for there.
     fn chrome_steps(&self, i: &Installed, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        let step = |(n, text): (usize, &String)| row().items_start().gap(px(10.)).child(small(&t, format!("{}.", n + 1)).flex_none().w(px(18.)).line_height(px(21.))).child(div().flex_1().min_w_0().text_size(px(14.)).line_height(px(21.)).child(text.clone()));
-        let (copies, opens) = (i.folder.clone(), PathBuf::from(&i.folder));
-        let copy = chip(&t, "chrome-copy", if self.chrome.copied { "Copied" } else { "Copy the path" }).on_click(cx.listener(move |a, _, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(copies.clone()));
+        let step = |n: usize, text: Div, picture: Div| {
+            let text = row().items_start().flex_1().min_w(px(240.)).gap(px(10.)).child(div().flex_none().w(px(18.)).text_size(px(15.)).line_height(px(22.)).text_color(t.accent).child(format!("{n}."))).child(text.flex_1().min_w_0().gap(px(8.)));
+            row().flex_wrap().gap(px(16.)).child(text).child(picture)
+        };
+        let words = |text: String| div().text_size(px(14.5)).line_height(px(22.)).child(text);
+        let first = if i.chrome.is_empty() { "Open Chrome, and click its address bar." } else { "Chrome opens with an empty tab." };
+        let copy = link(&t, "chrome-copy", if self.chrome.copied { "Copied" } else { "Copy it again" }).on_click(cx.listener(|a, _, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(PLACE.into()));
             a.chrome.copied = true;
             cx.notify();
         }));
-        let open = chip(&t, "chrome-open", "Open the folder").on_click(cx.listener(move |a, _, _, cx| a.open_chrome(opens.clone(), cx)));
+        let folder = i.folder.clone();
+        let name = i.folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let show = chip(&t, "chrome-folder", "Show the folder").on_click(cx.listener(move |a, _, _, cx| {
+            let folder = folder.clone();
+            a.beside(move || opening::show_inside(&folder), |a, got, _| a.chrome.failed = got.err(), cx);
+        }));
         panel(&t)
             .p(px(16.))
-            .gap(px(8.))
-            .children(i.steps.iter().enumerate().map(step))
-            .child(div().mt(px(4.)).px(px(10.)).py(px(7.)).rounded(t.round(7.)).bg(t.bg).font_family(MONO).text_size(px(13.)).line_height(px(19.)).child(i.folder.clone()))
-            .child(row().gap(px(8.)).child(copy).child(open))
-            .children(self.chrome.said.as_ref().map(|(text, bad)| small(&t, text.clone()).when(*bad, |d| d.text_color(t.err))))
+            .gap(px(18.))
+            .child(step(
+                1,
+                col().child(words(format!("{first} Press {} and then Enter there. The address is already copied.", if cfg!(target_os = "macos") { "Cmd+V" } else { "Ctrl+V" }))).child(row().child(copy)),
+                chrome(&t, row().size_full().justify_center().child(small(&t, "Extensions")), true),
+            ))
+            .child(step(2, col().child(words("Turn on “Developer mode” at the top right of that page.".into())), chrome(&t, row().size_full().items_start().justify_end().p(px(8.)).child(switch(&t)), false)))
+            .child(step(
+                3,
+                col().child(words(format!("Drag the folder “{name}” onto that page."))).child(row().child(show)).child(small(&t, format!("Or click “Load unpacked” on the page, then Home, and choose “{name}”."))),
+                chrome(&t, row().size_full().justify_center().gap(px(10.)).child(icon("files", 34., t.accent)).child(div().text_color(t.accent).child("→")).child(small(&t, "Drop to install").px(px(8.)).py(px(6.)).border_1().border_dashed().border_color(t.accent).rounded(t.round(6.))), false),
+            ))
+            .child(row().gap(px(10.)).child(busy(&t, "chrome-waits")).child(small(&t, "Waits for your Chrome, and says so here once it is connected. Leave “Developer mode” on and the folder where it is: without either, Chrome turns Swarm off.").flex_1().min_w_0()))
+            .children(i.notes.iter().map(|n| small(&t, n.clone())))
+            .children(self.chrome.failed.as_ref().map(|why| small(&t, sentence(why)).text_color(t.err)))
     }
 
     fn install_chrome(&mut self, cx: &mut Context<Self>) {
@@ -307,13 +350,20 @@ impl App {
             return;
         }
         // The steps come into sight.
-        self.chrome = Installing { runs: true, led: self.chrome.led + 1, wanted: true, ..Installing::default() };
-        self.beside(install, |a, got, _| (a.chrome.runs, a.chrome.got) = (false, Some(got)), cx);
+        self.chrome = Installing { runs: true, begun: now(), led: self.chrome.led + 1, wanted: true, ..Installing::default() };
+        let then = |a: &mut Self, got: Result<Installed, String>, cx: &mut Context<Self>| {
+            a.chrome.runs = false;
+            if let Ok(i) = &got {
+                cx.write_to_clipboard(ClipboardItem::new_string(PLACE.into()));
+                if !i.chrome.is_empty() {
+                    let mut c = Command::new(&i.chrome);
+                    a.beside(move || opening::start(&mut c, "Chrome"), |a, got, _| a.chrome.failed = got.err().map(|why| format!("{why} Open Chrome yourself.")), cx);
+                }
+            }
+            a.chrome.got = Some(got);
+        };
+        self.beside(install, then, cx);
         cx.notify();
-    }
-
-    fn open_chrome(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
-        self.beside(move || opening::open_folder(&folder), |a, got, _| a.chrome.said = Some(got.map_or_else(|why| (why, true), |o| (format!("Opened with {}.", o.with), false))), cx);
     }
 
     /// Does this away from the window, and then uses what came of it.

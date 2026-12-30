@@ -384,7 +384,7 @@ func (b *Browser) AskFor(ctx context.Context, why string) (string, error) {
 	case has:
 		return "This thread has the person's Chrome already. Use the tool browser.", nil
 	case len(b.c.Browsers().Connected) == 0:
-		return "Asked, but no Chrome is connected to Swarm now, so the person does not see it yet. Say in your answer what they have to do: open Chrome on their own computer, with Swarm running there. If Swarm's plugin is not in that Chrome yet, the command `swarm chrome` there says step by step how to add it. Then the request comes up in Chrome by itself, and the answer comes to you by itself. Go on with all that does not need it, and then end your turn.", nil
+		return "Asked, but no Chrome is connected to Swarm now, so the person does not see it yet. Say in your answer what they have to do: open Chrome on their own computer, with Swarm running there. If Swarm's plugin is not in that Chrome yet, the settings of the Swarm app there show under “Your Chrome” how to add it, and so does the command `swarm chrome`. Then the request comes up in Chrome by itself, and the answer comes to you by itself. Go on with all that does not need it, and then end your turn.", nil
 	}
 	return "Asked. The person sees it in their Chrome, and the answer comes to you by itself. Go on with all that does not need it, and then end your turn.", nil
 }

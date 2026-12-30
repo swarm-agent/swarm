@@ -105,7 +105,7 @@ func Help(dir, from string, in io.Reader, out io.Writer) error {
 		case m.Find > 0:
 			go h.find(ctx, m.Find, m.Name)
 		case m.Refresh:
-			if write(dir) == nil {
+			if renew(dir) == nil {
 				h.tell(map[string]any{"fresh": true})
 			}
 		}

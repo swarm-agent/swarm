@@ -17,7 +17,7 @@ func chromePlugin(dir, want string, asJSON bool) error {
 		if err := chrome.Remove(dir); err != nil {
 			return err
 		}
-		fmt.Println("The helper and the folder of the plugin are gone. Remove Swarm in chrome://extensions too.")
+		fmt.Println("The helper and the plugin are gone from this computer. Remove Swarm in chrome://extensions too.")
 		return nil
 	default:
 		return fmt.Errorf("it is swarm chrome, or swarm chrome off, not %q", want)
@@ -26,17 +26,21 @@ func chromePlugin(dir, want string, asJSON bool) error {
 	if err != nil {
 		return err
 	}
-	steps, err := chrome.Install(dir, program)
+	got, err := chrome.Install(dir, program)
 	if err != nil {
 		return err
 	}
 	if asJSON {
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"folder": chrome.Folder(dir), "steps": steps})
+		return json.NewEncoder(os.Stdout).Encode(got)
 	}
 	fmt.Println("The plugin is ready. Do this once in Chrome:")
-	for i, s := range steps {
+	for i, s := range got.Steps {
 		fmt.Printf("  %d. %s\n", i+1, s)
 	}
-	fmt.Println("Later versions come by themselves. swarm chrome off takes it away.")
+	fmt.Println("It connects by itself, and later versions come by themselves. Leave “Developer mode” on and the folder where it is: without either, Chrome turns Swarm off.")
+	for _, n := range got.Notes {
+		fmt.Println(n)
+	}
+	fmt.Println("swarm chrome off takes it away.")
 	return nil
 }

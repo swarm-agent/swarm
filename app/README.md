@@ -404,7 +404,9 @@ In the list, one that asks or waits has the sign of a command that waits for you
 
 **Your Chrome** in the settings is about this PC, whatever computer is chosen below. It says for each computer that answers which Chromes are connected to it, asked every 3 seconds while the settings are open.
 That can also be the Chrome of another PC that uses the same server.
-**Install** runs the program `swarm` beside the app with `chrome --json`, and shows the steps that it says, with the folder to copy or open. A `swarm` that is too old, or what went wrong, is said there. With `--try` nothing can be installed.
+**Add to Chrome** runs the program `swarm` beside the app with `chrome --json`, copies the address `chrome://extensions` and opens Chrome with an empty tab. Then it shows the three steps that are left to you, each with a small picture of what to look for:
+paste the address, turn on "Developer mode", and drag the folder onto the page. **Show the folder** opens the file manager with it chosen. Once a Chrome connects, the steps go and it says so. [Installing](../docs/chrome-plugin.md#installing) has more.
+A `swarm` that is too old, or what went wrong, is said there. With `--try` nothing can be added.
 A server with an older Swarm is left out, and nothing in its threads is about Chrome.
 
 ## Files
@@ -966,7 +968,7 @@ environment for agents that work on Swarm has
 | `src/shown.rs` | scrolls so that what was opened is in view |
 | `src/signin.rs` | waiting for the browser after a sign-in on a page, of a provider or an MCP server |
 | `src/permit.rs` | Auto or Bypass, and the commands that wait for you |
-| `src/chrome.rs` | that a thread asks for your Chrome or uses it, ending that, and installing the plugin |
+| `src/chrome.rs` | that a thread asks for your Chrome or uses it, ending that, and adding the plugin |
 | `src/named.rs` | the computer at the buttons of a command and at the choices of a question, so that it is in sight before a click |
 | `src/questions.rs` | questions and "What next" above the box, and whether the box holds an answer or a message, in `box_goes` alone |
 | `src/seen.rs` | a button that comes up in the place of something else, and takes no click before it was in sight for 0.8 seconds; and since when each command that waits for your OK is in sight |
