@@ -16,11 +16,10 @@ import (
 	"time"
 )
 
-// Tell shows a notification. A computer that cannot show any only gets a line in the log.
+// Tell shows a notification. Title and text can be Markdown, of which it shows the words: see plain.go.
+// A computer that cannot show any only gets a line in the log.
 func Tell(title, text string) {
-	if r := []rune(text); len(r) > 200 {
-		text = string(r[:200]) + "…"
-	}
+	title, text = plain(title), short(plain(text))
 	var c *exec.Cmd
 	if runtime.GOOS == "darwin" {
 		c = exec.Command("osascript", "-e", "on run a", "-e", "display notification (item 2 of a) with title (item 1 of a)", "-e", "end run", "--", title, text)

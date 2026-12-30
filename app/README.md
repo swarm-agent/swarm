@@ -969,6 +969,7 @@ environment for agents that work on Swarm has
 | `src/written.rs` | what in an answer is a block of code, a table or a link, for showing it and for reading it aloud |
 | `src/table.rs` | a table, as columns or as a list |
 | `src/aloud.rs` | what of an answer is said |
+| `src/unmarked.rs` | a short text without the signs of Markdown, such as a question in a notification |
 | `src/growing.rs` | what of an answer can be said while it is still written |
 | `src/heard.rs` | which letter of a text that is read aloud is heard now, and how loud it is |
 | `src/deep.rs` | takes the offset and the rumble out of what a microphone gives, once, for all who use it |

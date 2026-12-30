@@ -29,6 +29,7 @@ use crate::swarm::Manner;
 use crate::spoken::{BEAT, LINES, Look, NARROW, WORDS, hints};
 use crate::talk::{MOMENTS, bars};
 use crate::turns::{Do, FORGOTTEN, Phase, Turns};
+use crate::unmarked::unmarked;
 use crate::voice::{self, Heard, Hearing, Room, Speaking, Spoke, Trouble};
 
 /// In seconds, in place of `FORGOTTEN`: bench/app cannot wait that long.
@@ -308,7 +309,7 @@ pub fn last_words(text: &str) -> String {
 
 /// Nothing that is said allows it.
 pub fn waits_line(task: Option<String>) -> String {
-    task.map_or("Something here waits for your OK, on the screen.".into(), |name| format!("A command waits for your OK, in the task {name}."))
+    task.map_or("Something here waits for your OK, on the screen.".into(), |name| format!("A command waits for your OK, in the task {}.", unmarked(&name)))
 }
 
 /// What Swarm said last in the open thread, as it would be read aloud.

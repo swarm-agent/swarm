@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::over::join;
 use crate::swarm::Question;
+use crate::unmarked::unmarked;
 
 /// Nobody spoke for so long before a question is asked.
 const SILENCE: Duration = Duration::from_millis(1500);
@@ -235,15 +236,15 @@ impl<C> Asking<C> {
         if q.run.is_some() {
             return format!("{} has a command for you. It waits for your click, on the screen.", self.from);
         }
-        let text = q.text.trim();
-        let text = if text.ends_with(['.', '?', '!', '。', '？', '！']) { text.to_string() } else { format!("{text}.") };
+        let text = unmarked(&q.text);
+        let text = if text.ends_with(['.', '?', '!', '。', '？', '！']) { text } else { format!("{text}.") };
         let names: Vec<_> = q.files.iter().map(|f| f.rsplit('/').next().unwrap_or(f)).collect();
         let text = match &names[..] {
             [] => text,
             [one] => format!("{text} There is a file to look at: {one}."),
             [all @ .., last] => format!("{text} There are {} files to look at: {} and {last}.", names.len(), all.join(", ")),
         };
-        let choices = q.choices.iter().map(|c| bare(c)).collect::<Vec<_>>().join(", or ");
+        let choices = q.choices.iter().map(|c| bare(&unmarked(c))).collect::<Vec<_>>().join(", or ");
         if q.offer { format!("What next in {}? {text} {choices}?", self.from) } else { format!("{} asks: {text} {choices}?", self.from) }
     }
 }

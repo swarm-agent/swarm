@@ -74,6 +74,7 @@ mod terminal;
 mod text_input;
 mod theme;
 mod turns;
+mod unmarked;
 mod unsent;
 mod update;
 mod video;

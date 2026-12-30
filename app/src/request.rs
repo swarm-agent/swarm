@@ -28,6 +28,7 @@ use crate::swarm::{Manner, Message, Question};
 use crate::tail::{MOST, Tail};
 use crate::talk::{MOMENT, told};
 use crate::turns::{Do, FORGOTTEN, Phase, Turns};
+use crate::unmarked::unmarked;
 use crate::voice::{self, Heard, Hearing, Speaking, Spoke, Trouble};
 
 /// Who lets go sooner has said nothing: that ends what went on.
@@ -123,8 +124,8 @@ fn beginning(text: &str, most: usize) -> String {
 
 /// A question with its choices, to be read. None of them is cut off for another that is long.
 fn asked(q: &Question) -> String {
-    let choices = q.choices.iter().enumerate().map(|(i, c)| format!("\n{}. {}", i + 1, beginning(c, 88)));
-    beginning(&q.text, 140) + &choices.collect::<String>()
+    let choices = q.choices.iter().enumerate().map(|(i, c)| format!("\n{}. {}", i + 1, beginning(&unmarked(c), 88)));
+    beginning(&unmarked(&q.text), 140) + &choices.collect::<String>()
 }
 
 #[derive(Default)]
