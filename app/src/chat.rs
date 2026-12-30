@@ -153,6 +153,7 @@ pub fn did(calls: &[Call], done: bool) -> Vec<String> {
             "change_goal" => lines.push(say("Changed a goal", "Changing a goal")),
             "finish_goal" => lines.push(say("Finished a goal", "Finishing a goal")),
             "character" => lines.push(match field(c, "do").as_str() {
+                "list" => say("Looked at the ready characters", "Looking at the ready characters"),
                 "try" => say("Tried a character", "Trying a character"),
                 "wear" => say("Put on a character", "Putting on a character"),
                 "name" => say("Took another name", "Taking another name"),

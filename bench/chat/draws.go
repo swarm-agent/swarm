@@ -100,12 +100,19 @@ func draws() {
 	w.no(me, tool, try("Nobody"), "nothing that can draw is connected")
 	w.no(me, tool, wear, "nothing to wear")
 
+	// A ready one needs nobody who draws.
+	w.yes(me, tool, in{"do": "list"}, "- Pip: ", "(you wear this one)", "- Oona: a night owl", "- Momo: a drop, jelly, with cat ears")
+	w.no(me, tool, in{"do": "wear", "ready": "Fox"}, "no ready character")
+	worn("")
+	w.yes(me, tool, in{"do": "wear", "ready": "oona"}, "You wear Oona now")
+	worn("Oona")
+
 	// A broken one, a correction, and wearing it.
 	first := w.painter(sheet)
 	w.no(me, tool, try("BROKEN"), "cannot be drawn: Line 2 of the shape")
 	w.no(me, tool, wear, "nothing to wear")
 	w.no(me, tool, in{"do": "try", "design": "body: drop"}, "no name")
-	worn("")
+	worn("Oona")
 	w.yes(me, tool, try("Octo"), "It can be drawn", "asleep")
 	drawn()
 	w.yes(me, tool, wear, "You wear Octo now")

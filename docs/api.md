@@ -696,8 +696,12 @@ Commands of agents can read the designs, but not put one on.
 
 ### Drawing for the companion
 
-The companion changes its character itself when the person asks for it, with its tool `character`, which also changes [its name](#the-companion): it reads the design and how to write one, has a design drawn, looks at the picture, and wears it.
-It can only wear the text that it tried last, if that was drawn without a complaint and it got the picture in a step before.
+The companion changes its character itself when the person asks for it, with its tool `character`, which also changes [its name](#the-companion).
+
+It can list the ready characters, those in `app/src/looks`, and put one on by its name. Nothing is drawn for that, so no client has to be there. Clients hear of it as when the person chose it: the event `design`, with the same text.
+
+For all others it reads the design and how to write one, has a design drawn, looks at the picture, and wears it.
+Of these it can only wear the text that it tried last, if that was drawn without a complaint and it got the picture in a step before.
 A design with the name of Pip or of one that is kept, but another text, is refused until the companion gives it a name of its own or says with `same` that it is that look, a little changed. Swarm cannot draw, so a client does:
 
 1. A client that can draw follows the live stream with `draws=true`.

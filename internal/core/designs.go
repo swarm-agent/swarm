@@ -39,8 +39,8 @@ func (c *Core) Designs(ctx context.Context) (wire.Designs, error) {
 	return d, ctx.Err()
 }
 
-// Wear puts on a design for every client. The person does it with a request, and the companion with WearTried, after a
-// client drew and checked the design: nothing here does.
+// Wear puts on a design for every client. The person does it with a request, and the companion with a ready one, or with
+// WearTried after a client drew and checked the design: nothing here does.
 func (c *Core) Wear(ctx context.Context, in wire.Wear) (d wire.Design, err error) {
 	if (in.ID == "") == (in.Text == "") {
 		return d, refuse("give the text of a design, or the id of one from before")

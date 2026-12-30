@@ -1,10 +1,10 @@
 # A character for the companion
 
 The companion has a body, and what makes it that body is one text. Swarm brings the rest: the nine states, the face, the light and how it moves work with every shape.
-The characters of Swarm are in `app/src/looks`. An AI can write one from this page alone.
+The ready characters of Swarm are the texts in `app/src/looks`: the companion lists each one there by itself, and the gallery of the app those that `looks!` in `app/src/design.rs` names. An AI can write one from this page alone.
 In the settings of the app, under "Companion", such a text is copied out and pasted in.
 The one that is worn and the last ten before it are kept with the companion: see [api.md](api.md#its-character).
-The companion reads this page too, before it changes its character for the person.
+The companion puts on a ready one without drawing. It reads this page too, before it draws or changes a character for the person.
 
     name: Octo
     color: #7a4dff
@@ -26,7 +26,7 @@ One line for each, in any order; only `shape:` is the last, and all lines after 
 | | |
 |---|---|
 | `name` | 1 to 24 letters. A new look gets a name of its own, also if it is made from another one; a small change, such as bigger eyes, may keep it. It is not the name of the companion |
-| `about` | what it is, for people; Swarm does nothing with it |
+| `about` | what it is, in a few words. By this the companion finds a ready one, such as "the owl"; without it, it gets the body, finish and headwear. It changes nothing in the picture |
 | `color`, `light` | its main color, and that of its light and its glowing parts, like `#2f7bff` |
 | `body` | `swarm` (cubes), `drop`, `bot`, `flame`, or `shape`: the function below |
 | `finish` | `glossy`, `metal`, `jelly`, `clay`, `hologram` |
