@@ -88,12 +88,13 @@ Then the three steps, each only if the one before ended with 0. What is exported
     bash release.sh
     export SWARM_RELEASE_GOOGLE_KEY="$(cat KEYS/google)" SWARM_RELEASE_OPENAI_KEY="$(cat KEYS/openai)"
     export SWARM_RELEASE_OPENROUTER_KEY="$(cat KEYS/openrouter)" SWARM_RELEASE_FIREWORKS_KEY="$(cat KEYS/fireworks)"
+    export SWARM_RELEASE_ELEVENLABS_KEY="$(cat KEYS/elevenlabs)"
     go run ./bench/release release/swarm-linux-x86_64.tar.gz
-    unset SWARM_RELEASE_GOOGLE_KEY SWARM_RELEASE_OPENAI_KEY SWARM_RELEASE_OPENROUTER_KEY SWARM_RELEASE_FIREWORKS_KEY
+    unset SWARM_RELEASE_GOOGLE_KEY SWARM_RELEASE_OPENAI_KEY SWARM_RELEASE_OPENROUTER_KEY SWARM_RELEASE_FIREWORKS_KEY SWARM_RELEASE_ELEVENLABS_KEY
     bash .github/draft.sh make COMMIT release
 
 1. **Make** puts the two files into the folder `release`: [see above](#making-the-files).
-2. **Test** runs all twelve tests at the same time. Only if every one ran and passed, it writes `swarm-linux-x86_64.tar.gz.tested` beside the archive.
+2. **Test** runs all thirteen tests at the same time. Only if every one ran and passed, it writes `swarm-linux-x86_64.tar.gz.tested` beside the archive.
 3. **Draft** puts exactly the tested files into a draft on GitHub and says where it is. It needs `curl`, `jq` and a token that can write to the
    repository, in `GH_TOKEN`. Give it only to `draft.sh`, and never to the build or the tests.
 
@@ -101,8 +102,8 @@ If one of them fails, it says why, and there is nothing to publish.
 
 ### The keys for the providers
 
-For each provider that takes a key, one test goes through the first start like somebody new, with a real model of that provider, until an agent's
-change is in the project. All of them, or only some, also run without the rest of the tests:
+For each provider that takes a key and has models, one test goes through the first start like somebody new, with a real model of that provider, until an agent's
+change is in the project. ElevenLabs has only voice, and [a test of its own](#the-key-for-elevenlabs). All of them, or only some, also run without the rest of the tests:
 
     go run ./bench/release release/swarm-linux-x86_64.tar.gz providers
     go run ./bench/release release/swarm-linux-x86_64.tar.gz openrouter
@@ -128,6 +129,21 @@ Such a run ends with 0 if the chosen tests passed. It never says that a release 
 - Pictures of every step stay in `swarm-linux-x86_64.tar.gz.pictures` beside the archive, in a folder for each provider. If a test failed, the last ones show where. They are not part of the draft,
   and the next run removes them.
 - Without a key, `go run ./bench/app newcomer` goes the same way with a stand-in for each provider, and `go run ./bench/app newcomer openai` for one. That proves nothing about the real ones.
+
+### The key for ElevenLabs
+
+One test connects ElevenLabs in the settings, has an answer read aloud, plays that sound into the microphone, and looks at the words
+that arrive. Its word is `elevenlabs`, and its secret `SWARM_RELEASE_ELEVENLABS_KEY`. What is said above about keys, NOT RUN and pictures holds for it too.
+
+- Of the 24 words three quarters have to arrive, in their order, because a real service can hear a word differently. Signs and capital letters do not count.
+  No other service is asked: a script plays the model.
+- Take a key of its own that has only the rights Speech to Text, Text to Speech and Voices (Read). If one of them is missing, the test fails and names it.
+  The account needs at least one voice. Give the key a small credit quota, such as 5000 a month: a run speaks 122 letters and hears them once. Delete it when no more releases are made.
+- A run costs about 0.6 cents: 122 letters with Eleven v4 Turbo at 40 dollars for a million, which is 0.5 cents, and about ten seconds of Scribe v3 Live
+  at 0.22 dollars an hour. That is worked out from `internal/prices/list.json`, and not from a bill. A plan with credits counts in another way.
+- ElevenLabs keeps the text and the sound in the history of the account. Nothing in them is private.
+
+Without a key, `go run ./bench/app elevenlabs` goes the same way with a stand-in. That says nothing about the real ElevenLabs.
 
 ### Publish, for the person
 

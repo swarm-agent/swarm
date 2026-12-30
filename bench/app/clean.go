@@ -35,6 +35,7 @@ type run struct {
 	alive  io.Closer // the keeper cleans up when this is closed, also because we were killed
 	once   sync.Once
 	seller *seller // that somebody new thinks with, in place of a script: see newcomer.go
+	eleven *eleven // that is connected, speaks and hears: see elevenlabs.go
 }
 
 // begin makes the folder and starts the keeper. From here on nothing is left behind,

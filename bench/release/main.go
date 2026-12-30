@@ -1,6 +1,6 @@
 // Command release says whether a release is safe to publish. From the top folder, on Ubuntu 24.04:
 //
-//	go run ./bench/release swarm-linux-x86_64.tar.gz [providers|google|openai|openrouter|fireworks]...
+//	go run ./bench/release swarm-linux-x86_64.tar.gz [providers|google|openai|openrouter|fireworks|elevenlabs]...
 //
 // It takes the file that people will download, with its .sha256 beside it, builds neither of the programs in it, and runs
 // every test in the list once, all at the same time. The code is 0 only if each of them ran and passed. Only then there
@@ -39,6 +39,7 @@ var tests = []test{
 	{"somebody new gets a change made with a real OpenAI model", (*try).newcomer, "openai"},
 	{"somebody new gets a change made with a real OpenRouter model", (*try).newcomer, "openrouter"},
 	{"somebody new gets a change made with a real Fireworks model", (*try).newcomer, "fireworks"},
+	{"the real ElevenLabs is connected, speaks and hears", (*try).voices, "elevenlabs"},
 	{"install.sh installs it on a fresh Ubuntu 24.04", (*try).installs, ""},
 	{"an update from the release before keeps everything", (*try).over, ""},
 	{"after a newer one that does not start it comes back", (*try).back, ""},
@@ -77,7 +78,7 @@ func main() {
 		tests = chosen(os.Args[2:])
 	}
 	if tests == nil {
-		fmt.Fprintln(os.Stderr, "usage: go run ./bench/release swarm-linux-x86_64.tar.gz [providers|google|openai|openrouter|fireworks]...")
+		fmt.Fprintln(os.Stderr, "usage: go run ./bench/release swarm-linux-x86_64.tar.gz [providers|google|openai|openrouter|fireworks|elevenlabs]...")
 		os.Exit(2)
 	}
 	some := len(os.Args) > 2

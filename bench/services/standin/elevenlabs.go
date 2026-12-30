@@ -173,7 +173,8 @@ func elevenHears(s *Server, service string, v Voice, key, lacks string, w http.R
 		line.send(map[string]any{"message_type": "session_started", "session_id": "made-up", "config": map[string]any{"sample_rate": 16000}})
 	}
 	ear, end := v.Ear(), func() {}
-	guess := "" // of v.Says
+	guess := ""    // of v.Says
+	var all []byte // for v.Own
 	if r.URL.Query().Get("commit_strategy") == "manual" {
 		ear.Rest = time.Hour
 	}
@@ -204,6 +205,9 @@ func elevenHears(s *Server, service string, v Voice, key, lacks string, w http.R
 			continue
 		}
 		said := ear.Hear(*in.Sound)
+		if v.Own {
+			all = append(all, *in.Sound...)
+		}
 		select {
 		case x := <-v.Says:
 			if guess = x.Text; x.Final {
@@ -215,6 +219,9 @@ func elevenHears(s *Server, service string, v Voice, key, lacks string, w http.R
 		if *in.Commit {
 			time.Sleep(v.Ends)
 			rest := ear.End()
+			if text := toned(all); text != "" {
+				rest, all = []provider.Heard{{Text: text, Final: true}}, nil
+			}
 			if guess != "" {
 				rest, guess = []provider.Heard{{Text: guess, Final: true}}, ""
 			}

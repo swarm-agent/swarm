@@ -20,6 +20,7 @@ import (
 type Voice struct {
 	Words string        // one for each script.Tone
 	Says  chan Piece    // in place of Words: ElevenLabs hears just this, whatever the sound is
+	Own   bool          // in place of Words: ElevenLabs speaks in tones, and hears the words in them when they come back, see tones.go
 	Fault string        // one of package script, or Trouble
 	Lasts time.Duration // of one connection to hear, if the service ends it; then the next one hears the words that are left
 	Slow  time.Duration // before it takes a connection to hear
@@ -75,6 +76,9 @@ const most = 3
 
 // sound is what a text sounds like. With a drawl every other word is loud, and script.Spoken can still read it.
 func (v Voice) sound(text string) []byte {
+	if v.Own {
+		return tones(text)
+	}
 	slow := v.Drawn(text)
 	pcm := script.Sound(slow)
 	if v.Drawl <= 1 {

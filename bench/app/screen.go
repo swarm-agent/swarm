@@ -76,6 +76,8 @@ func (r *run) sit() *person {
 	with := `--script-model --stand-in "` + p.shop.URL + `"`
 	if r.seller != nil {
 		with = r.seller.begins(p.shop)
+	} else if r.eleven != nil {
+		with = r.eleven.begins(p.shop)
 	}
 	program(p.path("bin", "swarm"), `[ "$1" = daemon ] && exec "`+Bin+`" "$@" `+with+`
 exec "`+Bin+`" "$@"`)

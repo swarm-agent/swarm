@@ -31,7 +31,7 @@ var newcomers = []doing{
 	{"add the project", (*person).addsProject},
 	{"make the companion", (*person).makesCompanion},
 	{"get a small change", (*person).getsChange},
-	{"close the window", func(p *person) { p.closes(); p.leaksNothing() }},
+	{"close the window", func(p *person) { p.closes(); p.leaksNothing(p.seller.name, p.seller.key, p.seller.real) }},
 }
 
 const (
@@ -251,16 +251,21 @@ func (p *person) isConnected(id string) {
 	p.still()
 }
 
-// connectsByKey pastes the key. Before it is written, the page for a key that the form opens has to be that of the provider:
-// no other service may ever get it, and nothing but the hidden field.
 func (p *person) connectsByKey() {
 	was := p.asksToConnect(p.seller.id)
 	p.shows("the field for a key", talk, was)
+	p.givesKey(talk, p.seller.id, p.seller.key)
+	p.isConnected(p.seller.id)
+}
+
+// givesKey pastes the key into the form that is open in this part of the window. Before it is written, the page for a key that the form opens has to be that of the provider:
+// no other service may ever get it, and nothing but the hidden field.
+func (p *person) givesKey(in image.Rectangle, id, key string) {
 	p.write("x")
-	p.until("what is written does not go into the field for the key", func() bool { _, there := p.look().button(talk); return there })
+	p.until("what is written does not go into the field for the key", func() bool { _, there := p.look().button(in); return there })
 	p.still()
-	give, _ := p.look().button(talk)
-	connect := func() bool { at, there := p.look().button(talk); return there && at == give }
+	give, _ := p.look().button(in)
+	connect := func() bool { at, there := p.look().button(in); return there && at == give }
 	empty := func() {
 		p.key("BackSpace")
 		p.until("the field for the key does not get empty", func() bool { return !connect() })
@@ -272,13 +277,12 @@ func (p *person) connectsByKey() {
 	p.write("x")
 	p.until("after Get a key, what is written does not go into the field for the key", connect)
 	p.until("Get a key opens no page", func() bool { return p.log("opened") != "" })
-	if page := p.log("opened"); page == "" || page != need(p.C.Providers(bg))[p.seller.id].KeyPage {
-		fail("the button for %s opens the form of another provider, with the page %s", p.seller.name, page)
+	if page := p.log("opened"); page == "" || page != need(p.C.Providers(bg))[id].KeyPage {
+		fail("the button for %s opens the form of another provider, with the page %s", id, page)
 	}
 	empty()
-	p.writeSecret(p.seller.key)
-	p.press("to connect", talk)
-	p.isConnected(p.seller.id)
+	p.writeSecret(key)
+	p.press("to connect", in)
 }
 
 // choosesCheap takes the same model for the threads and for the agents, in the list above the box to write in.
@@ -366,17 +370,17 @@ func (p *person) getsChange() {
 }
 
 // leaksNothing looks into every file of this Swarm, its home and the agent's work.
-func (p *person) leaksNothing() {
-	if !p.seller.real {
+func (p *person) leaksNothing(name, key string, real bool) {
+	if !real {
 		if _, wrong := p.shop.Seen(); len(wrong) > 0 {
-			fail("%s was not asked as it wants to be: %s", p.seller.name, strings.Join(wrong, "; "))
+			fail("%s was not asked as it wants to be: %s", name, strings.Join(wrong, "; "))
 		}
 	}
 	need(0, filepath.WalkDir(p.dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() || filepath.Dir(path) == filepath.Join(p.swarm, "keys") {
 			return nil
 		}
-		if b, _ := os.ReadFile(path); bytes.Contains(b, []byte(p.seller.key)) {
+		if b, _ := os.ReadFile(path); bytes.Contains(b, []byte(key)) {
 			fail("the key is in the file %s", strings.TrimPrefix(path, p.dir))
 		}
 		return nil

@@ -190,6 +190,8 @@ type played struct {
 	pipe  *os.File
 	many  int // samples that are loud, and when the last one came
 	at    time.Time
+	keeps bool   // from record on
+	raw   []byte // all sound since then, as it is
 }
 
 // holds is what ALSA keeps back before it writes to a file: as much as the app wants to wait in the device, PLAYS
@@ -230,6 +232,9 @@ func (s *played) first() time.Time {
 func (s *played) add(b []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.keeps {
+		s.raw = append(s.raw, b...)
+	}
 	for i := 0; i+1 < len(b); i += 2 {
 		if v := int16(binary.LittleEndian.Uint16(b[i:])); v > 300 || v < -300 {
 			s.many++
@@ -247,6 +252,20 @@ func (s *played) add(b []byte) {
 	} else if s.quiet++; s.quiet == 5 && len(s.pcm) > 0 {
 		s.over, s.pcm = s.over+script.Spoken(s.pcm), nil
 	}
+}
+
+// record keeps the sound itself from now on, and recorded gives it and ends that.
+func (s *played) record() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keeps, s.raw = true, nil
+}
+
+func (s *played) recorded() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keeps = false
+	return s.raw
 }
 
 // all has a letter 0 for each one of a pause.
