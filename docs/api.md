@@ -651,7 +651,7 @@ A question is data of its own: who asks, one short sentence, and two choices tha
 - `"spoken": true` is for an answer that the person said. It counts as [spoken](#messages-that-are-spoken) only for a chat or the companion that asked the person itself, and is no error elsewhere.
 - **What it never does:** allow a risky command. That is only `POST /v1/sessions/{id}/answer`, whatever a question says.
 
-`withdrawn` means that nobody has to answer any more, and `why` can say the reason. The person puts an offer away with `POST /v1/questions/{id}/withdraw` `{}`. A question they answer in their own words.
+`withdrawn` means that nobody has to answer any more, and `why` can say the reason, such as what the one who asked gave with `take_back`. If the person had it (the last of `way`), show them that it is gone, and why; the same if somebody else answered it. The person puts an offer away with `POST /v1/questions/{id}/withdraw` `{}`. A question they answer in their own words.
 
 **The way up.** An agent asks the Orchestrator of its chat. An Orchestrator asks the companion if that leads the thread, else the person: so also if the person took the thread over or stopped it, or if the companion is stopped or held back.
 Who has it gets it as an `update`, and answers or passes the same one on. What they still have when their turn ends goes on by itself. When the person answers, everybody in between hears it, which wakes nobody.

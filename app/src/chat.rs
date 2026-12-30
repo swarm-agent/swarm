@@ -483,8 +483,7 @@ impl App {
         let goes = self.box_goes(cx);
         let send = match &goes {
             Goes::Answer(on, _) => on.read(cx).is_up(),
-            Goes::Nowhere(_) => false,
-            Goes::Message => s.can_send() && s.example.is_none() && !self.is_bringing(),
+            Goes::Message | Goes::Over(_) => s.can_send() && s.example.is_none() && !self.is_bringing(),
         };
         let label = if matches!(goes, Goes::Answer(..)) { "Answer" } else { "Send" };
         let (stop, open, there) = (s.running && s.is_up() && self.box_is_free(cx), s.open.clone(), self.swarm.clone());
@@ -529,7 +528,7 @@ impl App {
             .border_1()
             .border_color(t.frame)
             .children(self.goes_line(&goes, cx))
-            .children(self.kept_line(cx).map(|d| d.px(px(7.))))
+            .children(self.kept_line().map(|d| d.px(px(7.))))
             .children(self.listening(&To::Box).map(|d| d.px(px(7.))))
             .children(self.voice_line(cx))
             .children(self.files_line(cx))

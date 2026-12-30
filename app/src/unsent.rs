@@ -16,7 +16,7 @@ use crate::state::Swarm;
 use crate::swarm::{CUT, SILENT};
 
 /// Whoever presses Enter so soon after the app went to another conversation by itself still means the one before.
-const UNSEEN: Duration = Duration::from_secs(1);
+pub const UNSEEN: Duration = Duration::from_secs(1);
 
 /// Why the words are still in the box.
 pub struct Kept {
@@ -33,8 +33,7 @@ impl App {
         match self.box_goes(cx) {
             Goes::Answer(on, _) if !on.read(cx).is_up() => return Some(format!("{} did not answer", self.all.there(&on, cx))),
             Goes::Answer(..) => return None,
-            Goes::Nowhere(_) => return Some("the question could not be answered then".into()),
-            Goes::Message => {}
+            Goes::Message | Goes::Over(_) => {}
         }
         let why = match &s.line {
             _ if s.example.is_some() => "this is an example".into(),
@@ -57,6 +56,10 @@ impl App {
     pub fn may_send(&mut self, cx: &mut Context<Self>) -> bool {
         if self.kept.as_ref().and_then(|k| k.moved).is_some_and(|at| at.elapsed() < UNSEEN) {
             return false; // the line says where they are
+        }
+        if self.was_just_over(cx) {
+            cx.notify();
+            return false; // the box says what they are now
         }
         let Some(why) = self.why_not(cx) else { return true };
         self.keep(format!("Not sent: {why}. It is still in the box, and Enter sends it."), None, cx);
@@ -102,8 +105,8 @@ impl App {
     }
 
     /// At the box.
-    pub fn kept_line(&self, cx: &Context<Self>) -> Option<Div> {
-        let k = self.kept.as_ref().filter(|_| !matches!(self.box_goes(cx), Goes::Nowhere(_)))?;
+    pub fn kept_line(&self) -> Option<Div> {
+        let k = self.kept.as_ref()?;
         Some(small(&self.theme, k.line.clone()).text_color(self.theme.err).w_full().min_w_0())
     }
 

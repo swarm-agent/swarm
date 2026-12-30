@@ -80,6 +80,8 @@ pub struct Known {
     pub named: String,
     /// The keys that work from any program, if the person chose others: "request" and "open". Nothing is no key.
     pub keys: BTreeMap<String, String>,
+    /// The questions that went away without the person's answer, by their IDs, once they were told.
+    pub gone: Vec<String>,
     /// Only while trying things out: nothing is kept.
     #[serde(skip)]
     pub trial: bool,

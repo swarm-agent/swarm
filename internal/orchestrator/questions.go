@@ -88,10 +88,10 @@ var questionTools = []tools.Tool[*bench]{
 			return fmt.Sprintf("The %s has it now, with both choices. Do not say it again.", q.With), nil
 		}),
 	tools.New("take_back", tools.TakeBackAbout, tools.TakeBackSchema,
-		func(ctx context.Context, b *bench, in struct{ Question string }) (string, error) {
+		func(ctx context.Context, b *bench, in struct{ Question, Why string }) (string, error) {
 			id, err := b.core.Mine(ctx, b.chat.ID, in.Question, false)
 			if err == nil {
-				_, err = b.core.Withdraw(ctx, id, b.chat.ID, "")
+				_, err = b.core.Withdraw(ctx, id, b.chat.ID, in.Why)
 			}
 			if err != nil {
 				return "", err

@@ -54,7 +54,7 @@ type Job struct {
 	Message func() (came <-chan struct{}, done func())
 	// Ask asks a question for this agent, and TakeBack takes one of its own back, or without an ID the only one.
 	Ask      func(ctx context.Context, q wire.NewQuestion) (wire.Question, error)
-	TakeBack func(ctx context.Context, question string) error
+	TakeBack func(ctx context.Context, question, why string) error
 	Browser  *Browser // the person's Chrome, as far as they allow it
 }
 

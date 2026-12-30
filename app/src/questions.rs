@@ -1,9 +1,14 @@
 //! What the person is asked, above the box to write in: the question, two choices, and own words in the box. "What next"
 //! is the same block, but waits for nobody. Which question the box answers, or that it holds a message, is decided here
-//! alone, in `box_goes`, and the box says it. A risky command is no question: those are in permit.rs and look different.
+//! alone, in `box_goes`, and the box says it. Who writes a message has the questions there in one line each from then on. One
+//! that is over without the person is said in a short line, with the reason. A risky command is no question: those are in permit.rs and look different.
+
+use std::cell::Cell;
+use std::collections::HashSet;
+use std::time::Instant;
 
 use gpui::prelude::*;
-use gpui::{Context, Div, Entity, Focusable, FontWeight, Pixels, ScrollHandle, Stateful, div, px};
+use gpui::{ClickEvent, Context, Div, Entity, Focusable, FontWeight, Pixels, ScrollHandle, Stateful, div, px};
 
 use crate::app::App;
 use crate::attached::Attached;
@@ -14,8 +19,9 @@ use crate::kit::*;
 use crate::leads::asked_about;
 use crate::named::PLACE;
 use crate::soft::soft_ends;
-use crate::state::Swarm;
+use crate::state::{Swarm, now};
 use crate::swarm::{Message, Question};
+use crate::unsent::UNSEEN;
 
 /// So high is the list of those that are in one line each, before it scrolls: half a line says that there are more.
 const LINES: f32 = 116.;
@@ -32,6 +38,10 @@ const PICTURE: [f32; 2] = [90., 240.];
 /// So much more is in sight of the files: the name below a picture, and the head of the next one, so that nobody misses it.
 const BELOW: f32 = 68.;
 
+/// For so long it is said that a question went away without the person, if they do not put that away, and of so many at once.
+const GONE: i64 = 24 * 3_600_000;
+const SAID: usize = 3;
+
 /// Before the name of the computer at the choices.
 const ASKED: &str = "Asked on";
 
@@ -41,6 +51,8 @@ enum Aim {
     Message,
     /// The question, by its key.
     Answer(String),
+    /// The same, but the person clicked one of its choices while their words were in the box. So these are no answer any more.
+    Chosen(String),
 }
 
 #[derive(Default)]
@@ -51,6 +63,12 @@ pub struct Questions {
     aim: Option<Aim>,
     /// It was a click: then it also stays while the box is empty.
     clicked: bool,
+    /// There was something in the box before.
+    written: bool,
+    /// Since when the box shows that the question of its words is over.
+    over: Cell<Option<Instant>>,
+    /// In one line each, as the person wrote a message: the conversation where they did, and the question, by their keys.
+    aside: HashSet<(String, String)>,
     /// Where the files of the question and of the offer are scrolled to.
     files: [ScrollHandle; 2],
 }
@@ -59,8 +77,8 @@ pub struct Questions {
 pub enum Goes {
     Message,
     Answer(Entity<Swarm>, String),
-    /// The question that was being answered is over, for this reason. The person says what becomes of their words.
-    Nowhere(String),
+    /// The question that was being answered is over, for this reason. So it is a message, and the box says that.
+    Over(String),
 }
 
 type Asked<'a> = (&'a Entity<Swarm>, &'a Question);
@@ -74,10 +92,17 @@ impl Question {
     /// Why nobody can answer it any more.
     fn over(&self) -> String {
         match &self.answer {
-            Some(a) => format!("It was answered already: “{}”.", a.text),
+            Some(a) if a.by == "person" => format!("You answered it: “{}”.", a.text),
+            Some(a) => format!("The {} answered it: “{}”.", if a.by == "orchestrator" { "Orchestrator" } else { "companion" }, a.text),
             None if !self.why.is_empty() => format!("It was taken back: {}.", self.why.trim_end_matches('.')),
-            None => "It was taken back.".into(),
+            None => "It was taken back by who asked, who gave no reason.".into(),
         }
+    }
+
+    /// The person had it, and it is over without their answer.
+    fn is_gone(&self) -> bool {
+        let without = if self.status == "withdrawn" { true } else { self.answer.as_ref().is_some_and(|a| a.by != "person") };
+        without && !self.offer && self.run.is_none() && self.way.last().is_some_and(|h| h.who == "person")
     }
 }
 
@@ -103,9 +128,33 @@ impl App {
     /// the first one.
     fn shown_question<'a>(&self, asked: &[Asked<'a>], cx: &gpui::App) -> Option<Asked<'a>> {
         let list = || asked.iter().copied().filter(|(_, q)| !q.offer);
-        let all = self.in_companion(cx) || self.swarm.read(cx).open.is_empty();
+        let here = self.conversation(cx);
         let clicked = list().find(|(on, q)| self.questions.open.as_ref() == Some(&key(on, &q.id)));
-        clicked.or_else(|| list().next().filter(|(on, q)| all || self.is_from_here(on, q, cx)))
+        clicked.or_else(|| list().find(|(on, q)| self.belongs(on, q, cx) && !self.questions.aside.contains(&(here.clone(), key(on, &q.id)))))
+    }
+
+    /// The open one, by its key.
+    fn conversation(&self, cx: &gpui::App) -> String {
+        key(&self.swarm, &self.swarm.read(cx).open)
+    }
+
+    /// Whether a question is shown with its choices in the open conversation: one from here, and where all threads come together each.
+    fn belongs(&self, on: &Entity<Swarm>, q: &Question, cx: &gpui::App) -> bool {
+        self.in_companion(cx) || self.swarm.read(cx).open.is_empty() || self.is_from_here(on, q, cx)
+    }
+
+    /// The person wrote a message here and answered nothing. So the questions are out of the way, and the box is for messages until
+    /// they open one or a new one comes. In voice mode they are asked aloud, and stay.
+    pub fn wrote_message(&mut self, cx: &mut Context<Self>) {
+        let here = self.conversation(cx);
+        (self.questions.aim, self.questions.clicked) = (None, false);
+        if self.is_voiced(cx) || self.swarm.read(cx).open.is_empty() {
+            return;
+        }
+        self.questions.open = None;
+        let aside: Vec<_> = self.asked(cx).iter().filter(|(on, q)| !q.offer && self.belongs(on, q, cx)).map(|(on, q)| (here.clone(), key(on, &q.id))).collect();
+        self.questions.aside.extend(aside);
+        self.know_gone(cx);
     }
 
     /// What is written answers a question where that was asked. Everywhere else it is a message, until the person says
@@ -117,15 +166,16 @@ impl App {
         let asked = self.asked(cx);
         match &self.questions.aim {
             Some(Aim::Message) => return Goes::Message,
-            Some(Aim::Answer(of)) => {
+            Some(aim @ (Aim::Answer(of) | Aim::Chosen(of))) => {
                 if let Some((on, q)) = asked.iter().find(|(on, q)| key(on, &q.id) == *of) {
-                    return Goes::Answer((*on).clone(), q.id.clone());
+                    // A click that did not arrive makes the words no answer again.
+                    return if matches!(aim, Aim::Chosen(_)) { Goes::Message } else { Goes::Answer((*on).clone(), q.id.clone()) };
                 }
                 if !self.input.read(cx).is_empty() {
                     let is = |on: &&Entity<Swarm>| on.read(cx).world().questions.iter().flatten().find(|q| key(on, &q.id) == *of).cloned();
-                    return Goes::Nowhere(match self.all.iter().find_map(|on| is(&on)) {
+                    return Goes::Over(match self.all.iter().find_map(|on| is(&on)) {
                         Some(q) if q.is_theirs() => match self.all.iter().find_map(|on| on.read(cx).answers.get(&q.id)) {
-                            Some(r) => format!("You answered “{}”.", r.said),
+                            Some(r) => format!("You answered it: “{}”.", r.said),
                             None => "Its computer does not answer now.".into(),
                         },
                         Some(q) => q.over(),
@@ -143,11 +193,19 @@ impl App {
 
     /// The box is different.
     pub fn box_typed(&mut self, cx: &mut Context<Self>) {
+        let written = !self.input.read(cx).is_empty();
+        let first = !std::mem::replace(&mut self.questions.written, written) && written;
         if self.box_is_free(cx) {
             if !self.questions.clicked {
                 self.questions.aim = None;
             }
-        } else if self.questions.aim.is_none() {
+            return;
+        }
+        // One that was over before the first letter was never meant.
+        if first && matches!(self.box_goes(cx), Goes::Over(_)) {
+            (self.questions.aim, self.questions.clicked) = (None, false);
+        }
+        if self.questions.aim.is_none() {
             self.questions.aim = Some(match self.box_goes(cx) {
                 Goes::Answer(on, id) => Aim::Answer(key(&on, &id)),
                 _ => Aim::Message,
@@ -164,8 +222,14 @@ impl App {
 
     /// Another conversation is open. What is half written answers nothing there.
     pub fn box_moved(&mut self, cx: &mut Context<Self>) {
+        let written = !self.input.read(cx).is_empty();
         let aim = (!self.box_is_free(cx)).then_some(Aim::Message);
-        self.questions = Questions { aim, ..Questions::default() };
+        self.questions = Questions { aim, written, aside: std::mem::take(&mut self.questions.aside), ..Questions::default() };
+    }
+
+    /// The question of these words was over only just now, so whoever sends them can still mean it. The box says what they are now.
+    pub fn was_just_over(&self, cx: &gpui::App) -> bool {
+        matches!(self.questions.aim, Some(Aim::Answer(_))) && matches!(self.box_goes(cx), Goes::Over(_)) && self.questions.over.get().is_none_or(|at| at.elapsed() < UNSEEN)
     }
 
     fn aim_box(&mut self, aim: Aim, window: &mut gpui::Window, cx: &mut Context<Self>) {
@@ -202,7 +266,12 @@ impl App {
         // What is half written stays when a choice is clicked. It is no answer any more, and the box says so.
         if self.input.read(cx).is_empty() {
             (self.questions.aim, self.questions.clicked) = (None, false);
+        } else if self.questions.aim == Some(Aim::Answer(of.clone())) {
+            self.questions.aim = Some(Aim::Chosen(of));
         }
+        // Who answers one gets the next, also after a message.
+        let here = self.conversation(cx);
+        self.questions.aside.retain(|(there, _)| *there != here);
         on.update(cx, |s, cx| s.answer_question(id, choice, words, cx));
         cx.notify();
     }
@@ -221,14 +290,13 @@ impl App {
         let t = self.theme;
         let line = |text: String| row().w_full().min_w_0().px(px(7.)).gap(px(8.)).child(cut(13., text));
         let message = |label: &'static str| link(&t, "as-message", label).text_color(t.accent).on_click(cx.listener(|a, _, window, cx| a.aim_box(Aim::Message, window, cx)));
+        self.questions.over.set(matches!(goes, Goes::Over(_)).then(|| self.questions.over.get().unwrap_or_else(Instant::now)));
         match goes {
             Goes::Answer(on, id) => {
                 let q = on.read(cx).world().question(id)?;
                 Some(line(format!("Answers: {}", q.text)).text_color(t.accent).child(message("Write a message instead")))
             }
-            Goes::Nowhere(why) => Some(
-                row().w_full().items_start().px(px(7.)).gap(px(8.)).child(small(&t, format!("This cannot be sent as an answer. {why}")).text_color(t.err).flex_1().min_w_0()).child(message("Make it a message")),
-            ),
+            Goes::Over(why) => Some(small(&t, format!("{why} What you wrote is a message now, not an answer.")).text_color(t.accent).w_full().min_w_0().px(px(7.))),
             Goes::Message => {
                 let shown = !self.is_voiced(cx) && self.shown_question(&self.asked(cx), cx).is_some();
                 shown.then(|| line("A message, not an answer".into()).text_color(t.faint))
@@ -256,8 +324,10 @@ impl App {
         let others: Vec<_> = asked.iter().copied().filter(|(on, q)| !q.offer && shown.is_none_or(|(o, s)| (o, &s.id) != (*on, &q.id))).collect();
         let offer = asked.iter().copied().find(|(_, q)| q.offer);
         let late = self.late_answers(cx);
+        let gone = self.gone_lines(cx);
+        let away = self.unreachable_lines(cx);
         let old: Vec<_> = if self.in_companion(cx) { self.all.without_questions(cx) } else { vec![] };
-        if asked.is_empty() && late.is_empty() && old.is_empty() {
+        if asked.is_empty() && late.is_empty() && gone.is_none() && away.is_empty() && old.is_empty() {
             return None;
         }
         let mixed = self.all.is_mixed(cx);
@@ -280,6 +350,7 @@ impl App {
                     true => d.tooltip(self.tip(&format!("Asked on {}", on.read(cx).place.server.as_deref().unwrap_or("this PC")))),
                     false => d,
                 })
+                .when(q.waits, |d| d.child(small(&t, if width >= px(SIDE) { "Waits for you" } else { "Waits" }).flex_none()))
                 .child(small(&t, "Answer").flex_none().text_color(t.accent))
                 .on_click(cx.listener(move |a, _, _, cx| {
                     a.questions.open = Some(of.clone());
@@ -293,11 +364,16 @@ impl App {
                 .min_w_0()
                 .gap(px(8.))
                 .children((!old.is_empty()).then(|| small(&t, format!("Questions of {names} cannot be shown: Swarm there has to be newer."))))
+                .children(away)
+                .children(gone)
                 .children(late)
                 .when(!others.is_empty(), |d| {
-                    let n = match shown {
-                        Some(_) => count(others.len(), "more question"),
-                        None => format!("{} in other threads", count(others.len(), "question")),
+                    let here = others.iter().filter(|(on, q)| self.belongs(on, q, cx)).count();
+                    let n = match (shown, others.len() - here) {
+                        (Some(_), _) => format!("{} open", count(others.len(), "more question")),
+                        (None, 0) => format!("{} open", count(here, "question")),
+                        (None, n) if here == 0 => format!("{} in other threads", count(n, "question")),
+                        (None, n) => format!("{} open, and {n} in other threads", count(here, "question")),
                     };
                     d.child(small(&t, n)).child(panel(&t).overflow_hidden().child(div().id("asked-all").flex().flex_col().max_h(px(LINES)).overflow_y_scroll().children(list)))
                 })
@@ -339,7 +415,12 @@ impl App {
                 .line_height(px(20.))
                 .child(div().w_full().min_w_0().child(text.clone()))
                 .when(i == 0 && !q.offer, |d| d.child(small(&t, "Recommended").text_size(px(12.)).line_height(px(16.))))
-                .on_click(cx.listener(move |a, _, _, cx| a.answer_question(&on, &id, i + 1, "", cx)))
+                // The second click of a double one would answer the next question, which is there by then.
+                .on_click(cx.listener(move |a, e: &ClickEvent, _, cx| {
+                    if e.click_count() < 2 {
+                        a.answer_question(&on, &id, i + 1, "", cx);
+                    }
+                }))
         };
         let answers = matches!(self.box_goes(cx), Goes::Answer(o, id) if o == *on && id == q.id);
         let id = q.id.clone();
@@ -445,6 +526,57 @@ impl App {
             }
         }
         list
+    }
+
+    /// Those that went away without the person, the last one first, where they were asked and where all threads come together.
+    fn gone<'a>(&'a self, cx: &'a gpui::App) -> Vec<Asked<'a>> {
+        let mut list = vec![];
+        // The box says it of the one that its words were for.
+        let said = match (&self.questions.aim, self.box_goes(cx)) {
+            (Some(Aim::Answer(of)), Goes::Over(_)) => of.as_str(),
+            _ => "",
+        };
+        for on in self.all.iter() {
+            let s = on.read(cx);
+            let new = |q: &&Question| q.is_gone() && key(on, &q.id) != said && now() - q.ended < GONE && !s.answers.contains_key(&q.id) && !self.known.gone.contains(&q.id);
+            list.extend(s.world().questions.iter().flatten().filter(new).filter(|q| self.belongs(on, q, cx)).map(|q| (on, q)));
+        }
+        list.sort_by_key(|(_, q)| -q.ended);
+        // A Swarm can be in the list twice.
+        let mut seen = HashSet::new();
+        list.retain(|(_, q)| seen.insert(&q.id));
+        list
+    }
+
+    /// The person has seen those.
+    fn know_gone(&mut self, cx: &mut Context<Self>) {
+        let ids: Vec<_> = self.gone(cx).iter().map(|(_, q)| q.id.clone()).collect();
+        if !ids.is_empty() {
+            self.known.change(|k| {
+                k.gone.extend(ids.iter().filter(|id| !k.gone.contains(id)).cloned().collect::<Vec<_>>());
+                k.gone.drain(..k.gone.len().saturating_sub(200));
+            });
+            cx.notify();
+        }
+    }
+
+    fn gone_lines(&self, cx: &Context<Self>) -> Option<Div> {
+        let t = self.theme;
+        let list = self.gone(cx);
+        let more = list.len().saturating_sub(SAID);
+        let lines = list.iter().take(SAID).map(|(on, q)| small(&t, format!("{} no longer asks “{}” {}", self.who_asks(on, q, cx), q.text, q.over())));
+        let lines = col().flex_1().min_w_0().gap(px(4.)).children(lines).children((more > 0).then(|| small(&t, format!("And {}.", count(more, "more question")))));
+        let known = link(&t, "gone", "OK").on_click(cx.listener(|a, _, _, cx| a.know_gone(cx)));
+        (!list.is_empty()).then(|| row().items_start().gap(px(8.)).child(lines).child(known))
+    }
+
+    /// Those of a computer that does not answer now are not lost.
+    fn unreachable_lines(&self, cx: &Context<Self>) -> Vec<Div> {
+        let line = |(on, list): (&Entity<Swarm>, Vec<&Question>)| {
+            let n = list.iter().filter(|q| self.belongs(on, q, cx)).count();
+            (n > 0).then(|| small(&self.theme, format!("{} on {} still open. You can answer once it is connected again.", count(n, "question"), if n == 1 { format!("{} is", self.all.there(on, cx)) } else { format!("{} are", self.all.there(on, cx)) })))
+        };
+        self.all.questions_away(cx).into_iter().filter_map(line).collect()
     }
 
     /// Above a message that is the answer to a question: which one, and whose answer, if it is not the person's.

@@ -199,10 +199,10 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			q.From = id
 			return c.Ask(ctx, q)
 		}
-		job.TakeBack = func(ctx context.Context, question string) error {
+		job.TakeBack = func(ctx context.Context, question, why string) error {
 			question, err := c.Mine(ctx, id, question, false)
 			if err == nil {
-				_, err = c.Withdraw(ctx, question, id, "")
+				_, err = c.Withdraw(ctx, question, id, why)
 			}
 			return err
 		}

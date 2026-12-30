@@ -22,7 +22,7 @@ const AskSchema = `{"type":"object","properties":{
 		"waits":{"type":"boolean","description":"true if you can do nothing more without the answer"}},
 	"required":["question","choices"],"additionalProperties":false}`
 
-const TakeBackSchema = `{"type":"object","properties":{"question":{"type":"string","description":"its ID, also that of a command; may be left out if only one of yours is open"}},"additionalProperties":false}`
+const TakeBackSchema = `{"type":"object","properties":{"question":{"type":"string","description":"its ID, also that of a command; may be left out if only one of yours is open"},"why":{"type":"string","description":"one short sentence for the person: why nobody has to answer it any more"}},"additionalProperties":false}`
 
 // TakeBackAbout says what take_back is for.
 const TakeBackAbout = "Take back a question of yours that nobody has to answer any more, or a command that you gave the person and that they need not run any more."
@@ -45,8 +45,8 @@ func Asked(id string, waits bool) string {
 }
 
 var takeBack = New("take_back", TakeBackAbout, TakeBackSchema,
-	func(ctx context.Context, at Place, in struct{ Question string }) (string, error) {
-		if err := at.TakeBack(ctx, in.Question); err != nil {
+	func(ctx context.Context, at Place, in struct{ Question, Why string }) (string, error) {
+		if err := at.TakeBack(ctx, in.Question, in.Why); err != nil {
 			return "", err
 		}
 		return "Taken back.", nil

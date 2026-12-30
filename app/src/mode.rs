@@ -1241,7 +1241,7 @@ impl App {
             .when(seen == 1., |d| {
                 let width = (wide - px(56.)).max(px(0.)).min(px(COMPOSER_MAX));
                 let above = div().id("voice-above").absolute().top(px(64.)).left_0().w_full().bottom(px(WORDS + 124.)).overflow_y_scroll();
-                d.children(self.companion_large(cx)).child(above.child(row().justify_center().px(px(28.)).child(self.known_first(width, cx).children(self.kept_line(cx))))).child(keys)
+                d.children(self.companion_large(cx)).child(above.child(row().justify_center().px(px(28.)).child(self.known_first(width, cx).children(self.kept_line())))).child(keys)
             })
     }
 

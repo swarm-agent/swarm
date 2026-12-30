@@ -154,6 +154,13 @@ impl Computers {
         list
     }
 
+    /// The questions that are with the person on each computer that does not answer now.
+    pub fn questions_away<'a>(&'a self, cx: &'a App) -> There<'a, Vec<&'a Question>> {
+        let mut list: Vec<_> = self.worlds(cx).filter(|(on, _)| on.read(cx).example.is_none()).collect();
+        list.sort_by_key(|(on, _)| !on.read(cx).is_up());
+        self.once(list.into_iter()).filter(|(on, _)| !on.read(cx).is_up()).map(|(on, w)| (on, w.for_person().filter(|q| !q.offer && q.run.is_none()).collect())).collect()
+    }
+
     /// The commands that the person can run, and what became of them, the oldest first. Those of a computer that does not answer are there too.
     pub fn given<'a>(&'a self, cx: &'a App) -> There<'a, &'a Question> {
         let mut list: Vec<_> = self.once(self.worlds(cx)).flat_map(|(on, w)| w.questions.iter().flatten().filter(move |q| q.run.is_some() && !on.read(cx).is_answering(&q.id)).map(move |q| (on, q))).collect();

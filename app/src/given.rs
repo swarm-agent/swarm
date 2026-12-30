@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use futures::channel::oneshot;
 use gpui::prelude::*;
-use gpui::{Context, Div, ElementId, Entity, FontWeight, HighlightStyle, Pixels, ScrollHandle, Stateful, div, px};
+use gpui::{ClickEvent, Context, Div, ElementId, Entity, FontWeight, HighlightStyle, Pixels, ScrollHandle, Stateful, div, px};
 
 use crate::app::App;
 use crate::block::{Copy, frame};
@@ -225,7 +225,12 @@ impl App {
                     runs = (may && !opens).then(|| cx.listener(move |a, _, _, cx| a.run_given(&to, &id, cx)));
                 }
                 let (to, id, label) = (on.clone(), q.id.clone(), "Don't run it");
-                foot.push((label, button(&t, name("no"), label, false, s.is_up()).when(s.is_up(), |d| d.on_click(cx.listener(move |a, _, _, cx| a.answer_question(&to, &id, 2, "", cx))))));
+                foot.push((label, button(&t, name("no"), label, false, s.is_up()).when(s.is_up(), |d| d.on_click(cx.listener(move |a, e: &ClickEvent, _, cx| {
+                    // The second click of a double one would be for the next command.
+                    if e.click_count() < 2 {
+                        a.answer_question(&to, &id, 2, "", cx);
+                    }
+                })))));
             }
             // There the line above says where.
             "running" => {}

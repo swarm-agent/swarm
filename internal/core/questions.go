@@ -783,7 +783,7 @@ func (t *Tx) quits(where string, args ...any) error {
 	for i := range list {
 		q := &list[i]
 		if err == nil {
-			err = t.withdraw(q, "It was stopped")
+			err = t.withdraw(q, "Who asked was stopped")
 		}
 		if err == nil && !q.Offer {
 			_, err = t.hear(q.asker(), update, "", fmt.Sprintf("Your question %q was taken back, because you were stopped. If it still matters when you go on, ask it again.", q.Text), false)

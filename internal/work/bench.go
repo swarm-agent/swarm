@@ -100,8 +100,8 @@ func (b *bench) Give(ctx context.Context, command, why string, waits bool) (stri
 
 func (b *bench) Browser() tools.Chrome { return b.job.Browser }
 
-func (b *bench) TakeBack(ctx context.Context, question string) error {
-	return b.job.TakeBack(ctx, question)
+func (b *bench) TakeBack(ctx context.Context, question, why string) error {
+	return b.job.TakeBack(ctx, question, why)
 }
 
 // Save puts all work on the branch. It says whether there is any.

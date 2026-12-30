@@ -374,6 +374,7 @@ impl App {
         let how = self.voice_sends(cx);
         let text = self.input.update(cx, |i, cx| i.take_text(cx));
         self.voice_took(cx);
+        self.wrote_message(cx);
         self.dropped.gone(&files, cx);
         self.swarm.update(cx, |s, cx| s.send_with(s.open.clone(), text, files, how, cx));
     }
