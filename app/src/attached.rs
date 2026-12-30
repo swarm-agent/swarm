@@ -332,8 +332,9 @@ impl Held {
             Some(f) if large(f) => "It is too large to be shown here.".into(),
             Some(_) if !self.wrong.is_empty() => self.wrong.clone(),
             _ if self.old => format!("The Swarm on {there} is too old to show files."),
-            None if self.looked && self.places.is_empty() => format!("It is not in the folder for files on {there}, so it cannot be shown here."),
-            None if self.looked => format!("There is no such file on {there}."),
+            // Whether it is there is not looked up, or what an AI wrote could tell something about private files. So this is true for both.
+            None if self.looked && self.places.is_empty() => format!("This file was not found in the folder for files on {there}. Only files from that folder are shown here."),
+            None if self.looked => format!("This file was not found in the folder for files on {there}."),
             _ if self.picture.is_some() => return None,
             _ if !s.is_up() => format!("There is no answer from {there}, so this cannot be shown now."),
             _ if !self.failed.is_empty() => format!("It could not be read: {}", self.failed),
@@ -437,6 +438,8 @@ impl RenderOnce for Attached {
                 }
             });
             let below = match trouble {
+                // All of the path, so that one sees what was meant.
+                Some(why) if h.file.is_none() => div().child(div().text_color(t.muted).child(why)).child(path),
                 Some(why) => div().text_color(t.muted).child(why),
                 None => cut(13., path),
             };

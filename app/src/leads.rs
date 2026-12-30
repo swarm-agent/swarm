@@ -138,20 +138,21 @@ pub fn end() -> (Vec<String>, Vec<Wanted>) {
     (ASKED.take(), WANTED.take())
 }
 
-/// Who has the file that a conversation shows, its folder, and the address there. None elsewhere, or if it is certain that it lies
-/// outside of the folder for files.
+/// Who has the file that a conversation shows, its folder, and the address there. None elsewhere.
 fn whose(address: &str) -> Option<(Entity<Swarm>, String, String)> {
-    let (on, folder, address) = if address.starts_with(FAR) {
-        OTHERS.with_borrow(|all| far(address, all).map(|(f, path)| (f.on.clone(), f.folder.clone(), path)))?
+    if address.starts_with(FAR) {
+        OTHERS.with_borrow(|all| far(address, all).map(|(f, path)| (f.on.clone(), f.folder.clone(), path)))
     } else {
-        WHOSE.with_borrow(|w| w.as_ref().map(|(on, folder)| (on.clone(), folder.clone(), address.to_string())))?
-    };
-    (folder.is_empty() || !places(&address, &folder).is_empty()).then_some((on, folder, address))
+        WHOSE.with_borrow(|w| w.as_ref().map(|(on, folder)| (on.clone(), folder.clone(), address.to_string())))
+    }
 }
 
-/// The same, for a card.
+/// The same, for a card. There is one too for a path outside of the folder for files, which is not looked up: see `trouble` in
+/// attached.rs. None for what is no file, such as "#top".
 pub fn files_of(address: &str) -> Option<(Entity<Swarm>, String)> {
-    whose(address).map(|(on, _, address)| (on, address))
+    let (on, _, address) = whose(address)?;
+    let address = address.strip_prefix("file://").filter(|p| p.starts_with('/')).unwrap_or(&address).to_string();
+    (!address.starts_with('#') && !address.contains("://")).then_some((on, address))
 }
 
 /// Looks for all of these at once. Nothing if that Swarm is too old for files.
