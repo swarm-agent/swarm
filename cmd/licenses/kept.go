@@ -107,6 +107,7 @@ var works = []work{
 // ours are the embedded files that were made for Swarm, and these licenses.
 var ours = []string{
 	"app/src/finished/LICENSES.txt",
+	"app/src/logo/*.png",
 	"app/src/looks/*.png",
 	"app/src/looks/*.txt",
 	"app/src/page/beside.js",

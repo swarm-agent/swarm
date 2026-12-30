@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use gpui::prelude::*;
 use gpui::{AssetSource, Hsla, SharedString, Svg, px, svg};
 
-const ALL: [(&str, &str); 15] = [
+const ALL: [(&str, &str); 12] = [
     ("plus", r#"<path d="M8 3.2v9.6M3.2 8h9.6"/>"#),
     ("closed", r#"<path d="M6.2 4.2 10 8l-3.8 3.8"/>"#),
     ("open", r#"<path d="M4.2 6.2 8 10l3.8-3.8"/>"#),
@@ -18,10 +18,6 @@ const ALL: [(&str, &str); 15] = [
     ("pin", r#"<path d="M5.4 2.2h5.2M6.2 2.2v4L4 8.6v1.2h8V8.6L9.8 6.2v-4M8 9.8V14"/>"#),
     ("unpin", r#"<path fill="black" d="M6.2 2.2v4L4 8.6v1.2h8V8.6L9.8 6.2v-4z"/><path d="M5.4 2.2h5.2M8 9.8V14"/>"#),
     ("play", r#"<path fill="black" d="M5.2 3.6v8.8L12 8z"/>"#),
-    // The logo of 15 triangles, as in chrome/icon48.svg, from its tip to its last row. See `mark` in kit.rs.
-    ("logo-tip", r#"<path fill="black" stroke="none" transform="scale(.25)" d="M63.55 .45L59.91 12.23L51.77 4.09ZM50.64 4.52L47.07 16.04L39.12 8.09ZM59.48 13.36L55.91 24.88L47.96 16.93Z"/>"#),
-    ("logo-middle", r#"<path fill="black" stroke="none" transform="scale(.25)" d="M37.61 8.71L34.21 19.71L26.61 12.11ZM46.45 17.55L43.05 28.55L35.45 20.95ZM55.29 26.39L51.89 37.39L44.29 29.79ZM24.48 13L21.31 23.24L14.24 16.17ZM33.32 21.84L30.15 32.08L23.08 25.01ZM42.16 30.68L38.99 40.92L31.92 33.85ZM51 39.52L47.83 49.76L40.76 42.69Z"/>"#),
-    ("logo-last", r#"<path fill="black" stroke="none" transform="scale(.25)" d="M11.23 17.41L8.38 26.62L2.02 20.26ZM20.07 26.25L17.22 35.46L10.86 29.1ZM28.91 35.09L26.06 44.3L19.7 37.94ZM37.75 43.93L34.9 53.14L28.54 46.78ZM46.59 52.77L43.74 61.98L37.38 55.62Z"/>"#),
 ];
 
 /// Where GPUI finds them.

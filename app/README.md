@@ -1000,7 +1000,8 @@ environment for agents that work on Swarm has
 | `src/home/does.rs` | the menu of a line: stop, archive, pin, and removing a server |
 | `src/home/today.rs` | what works now, what today cost and what was done, at the left |
 | `src/home/list.rs` | which threads there are and which of them work, the open list of them, and the archive |
-| `src/icons.rs` | the small pictures on buttons, and the parts of the logo |
+| `src/icons.rs` | the small pictures on buttons |
+| `src/logo` | the logo in each size that `mark` in `src/kit.rs` draws, for a light and a dark theme, and for dense screens (`-2x`) |
 | `src/home/goals.rs` | the goals of all computers above the conversation of the companion, and the form for one |
 | `src/learned.rs`, `src/home/learned.rs` | what the companion learned by itself, the picture, the diary and the notes on its own work: getting and changing it, and its part of the settings |
 | `src/home/voice.rs` | who hears and who speaks, in the settings |
