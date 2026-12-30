@@ -159,11 +159,10 @@ const countWait = 50 * time.Millisecond
 const holdAgain = 100 * time.Millisecond
 
 // writer is the only code that changes the database. It saves everything that
-// is waiting in one go, with one disk sync.
-func (c *Core) writer() {
+// is waiting in one go, with one disk sync. It begins with the database held, and the statements for that.
+func (c *Core) writer(st map[string]*sql.Stmt) {
 	defer close(c.written)
-	st := map[string]*sql.Stmt{}
-	held := c.hold(st)
+	held := true
 	defer func() { // or the database cannot close cleanly
 		for _, s := range st {
 			s.Close()
@@ -231,7 +230,7 @@ func (c *Core) writer() {
 		}
 		if err == nil {
 			if counts, err = tx.commit(batch, c.counts); err != nil {
-				c.seen = 0 // what is undone here looks like a change of others
+				c.seen = unsure
 			}
 		}
 		if err == nil {

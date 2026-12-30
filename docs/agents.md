@@ -179,6 +179,9 @@ command `swarm`, and for what a command leaves running. There is no key or passw
 - **The database.** While Swarm runs, another program that wants to write hears `database is locked`. One that tries until it gets in between two
   changes is noticed at once: its messages, answers, settings, goals, questions, changes to a command that waits for the person, the character and name of the companion, what it learned and for whom it works are undone, and the person gets a notification. The app shows the command that
   waits as Swarm has it, and it waits for an answer again. See `internal/core/own.go`.
+- **The structure of the database.** Only the tables, columns and indexes that Swarm makes itself stay in it. Anything else, such as a trigger, a view or
+  another table, is taken away before Swarm's next change, and at each start before anything is read. A table that was changed is made again with its rows. If
+  that does not work, Swarm saves nothing, so no command that needs an OK runs, and the person gets a notification. At the start Swarm then ends and says why. See `internal/core/structure.go`.
 
 A Swarm that an agent starts in a folder of its own, such as for a test, takes that agent's commands for its person.
 

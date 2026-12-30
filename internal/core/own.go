@@ -17,6 +17,9 @@ import (
 // between two changes. The writer sees that at once, and undoes what would speak or decide as the
 // person. The settings say what agents may do, so they are not even read from the file again.
 
+// unsure stands for seen after a change of Swarm failed: taking it back looks like a change of others, and there can have been one.
+const unsure = -1
+
 const newest = "select coalesce(max(id),0) from messages"
 
 // begin takes that place, and looks whether another program had it since the last change.
@@ -27,27 +30,38 @@ func (c *Core) begin(t *Tx) error {
 		}
 		var seen int64
 		err := t.row("pragma data_version").Scan(&seen) // changes only when others write
-		others := c.seen != 0 && seen != c.seen
+		first, others := c.seen == 0, c.seen != 0 && seen != c.seen
+		now, changed := c.structure, false
+		if err == nil && (first || others) { // before anything else is changed, as that is saved as the structure says
+			now, changed, err = putRight(t.conn, len(schema), c.structure)
+		}
 		if err == nil && others {
-			if err = c.undo(t); err == nil {
-				_, err = t.exec("commit")
-			}
-			if err == nil {
-				t.undone = true
-				c.hub.publish(t.evs, nil)
-			}
-			t.evs = nil
+			err = c.undo(t, c.seen != unsure)
+		}
+		if err == nil && (changed || others) {
+			_, err = t.exec("commit")
 		} else if err == nil {
 			err = t.row(newest).Scan(&c.last)
 		}
 		if err != nil {
-			if others {
-				log.Printf("undo what another program wrote to the database: %v", err)
-			}
+			t.evs = nil
 			t.exec("rollback")
+			if (first || others) && err.Error() != c.fault {
+				c.fault = err.Error()
+				log.Printf("undo what another program wrote to the database: %v", err)
+				go c.tell("Swarm cannot save anything", "Another program changed its database, and that cannot be undone. Until it can, no command runs that needs your OK.")
+			}
 			return err
 		}
-		if c.seen = seen; !others {
+		if changed {
+			log.Print("the structure of the database was not that of Swarm, and is put right")
+		}
+		if others {
+			t.undone = t.undone || c.seen != unsure
+			c.hub.publish(t.evs, nil)
+			t.evs = nil
+		}
+		if c.seen, c.structure, c.fault = seen, now, ""; !changed && !others {
 			return nil
 		}
 	}
@@ -59,9 +73,12 @@ func (c *Core) hold(st map[string]*sql.Stmt) bool {
 }
 
 // undo puts the settings, the goals, the open questions, the designs, what was learned and the joinings back, removes messages that Swarm did not write, and lets every command
-// that waited or was just answered wait for the person, as Swarm showed it.
-func (c *Core) undo(t *Tx) error {
-	log.Print("another program wrote to the database of Swarm: messages, commands that wait, answers, settings, goals, questions, designs and joinings from it are undone")
+// that waited or was just answered wait for the person, as Swarm showed it. If it is not sure that another program wrote, answers stay
+// as Swarm saved them, and nobody is told.
+func (c *Core) undo(t *Tx, sure bool) error {
+	if sure {
+		log.Print("another program wrote to the database of Swarm: messages, commands that wait, answers, settings, goals, questions, designs and joinings from it are undone")
+	}
 	if _, err := t.exec("delete from messages where id>?", c.last); err != nil {
 		return err
 	}
@@ -90,7 +107,7 @@ func (c *Core) undo(t *Tx) error {
 	if _, err := t.exec("update sessions set title=? where kind='companion'", name); err != nil {
 		return err
 	}
-	if err := c.returnAsks(t); err != nil {
+	if err := c.returnAsks(t, sure); err != nil {
 		return err
 	}
 	if err := c.returnGoals(t); err != nil {
@@ -108,7 +125,9 @@ func (c *Core) undo(t *Tx) error {
 	if _, err := t.exec("insert or replace into learned values(1,?)", learned); err != nil {
 		return err
 	}
-	go c.tell("Something changed Swarm's database", "It was not Swarm, and could be a command of an agent. Messages, commands that wait for you, answers, settings, goals, questions, the companion's character, what it learned and whom it works for are undone.")
+	if sure {
+		go c.tell("Something changed Swarm's database", "It was not Swarm, and could be a command of an agent. Messages, commands that wait for you, answers, settings, goals, questions, the companion's character, what it learned and whom it works for are undone.")
+	}
 	return nil
 }
 

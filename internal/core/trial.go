@@ -32,6 +32,9 @@ func Trial(dir string) ([]string, error) {
 	defer wdb.Close()
 	defer w.Close()
 	defer r.Close()
+	if err := righted(w); err != nil {
+		return nil, err
+	}
 	var bad []string
 	broken := was[0].err != nil || len(was[0].bad) > 0 // the file itself was, so some of it can be unreadable for any Swarm
 	for i, q := range questions {

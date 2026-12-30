@@ -391,15 +391,15 @@ func (c *Core) readAsks() error {
 	return rows.Err()
 }
 
-// returnAsks gives every session the command that it had, without the person's answer, takes away those that Swarm did
+// returnAsks gives every session the command that it had, with wait without the person's answer, takes away those that Swarm did
 // not write, and tells clients of both.
-func (c *Core) returnAsks(t *Tx) error {
+func (c *Core) returnAsks(t *Tx, wait bool) error {
 	ids, err := t.asking()
 	if err != nil {
 		return err
 	}
 	for id, a := range c.asks {
-		if a.Answer != checked {
+		if wait && a.Answer != checked {
 			a.Answer, a.Unbegun = "", false
 			c.asks[id] = a
 		}

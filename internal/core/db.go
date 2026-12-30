@@ -474,9 +474,8 @@ func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
 	if err = known(v); err != nil {
 		return
 	}
-	for ; v < len(schema); v++ {
-		if _, err = w.ExecContext(ctx, fmt.Sprintf("begin immediate; %s; pragma user_version=%d; commit", schema[v], v+1)); err != nil {
-			err = fmt.Errorf("update the database to version %d: %w", v+1, err)
+	if v < len(schema) {
+		if err = toNewest(ctx, w); err != nil {
 			return
 		}
 	}
@@ -486,6 +485,35 @@ func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
 	r.SetMaxOpenConns(8)
 	r.SetMaxIdleConns(8)
 	return
+}
+
+// toNewest makes the database one of this version, or leaves it as it is.
+func toNewest(ctx context.Context, w *sql.Conn) (err error) {
+	if _, err = w.ExecContext(ctx, "begin immediate"); err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			w.ExecContext(ctx, "rollback")
+		}
+	}()
+	var v int
+	if err = w.QueryRowContext(ctx, "pragma user_version").Scan(&v); err != nil {
+		return err
+	}
+	if err = known(v); err != nil {
+		return err
+	}
+	if _, _, err = putRight(w, v, nil); err != nil {
+		return err
+	}
+	for ; v < len(schema); v++ {
+		if _, err = w.ExecContext(ctx, fmt.Sprintf("%s; pragma user_version=%d", schema[v], v+1)); err != nil {
+			return fmt.Errorf("update the database to version %d: %w", v+1, err)
+		}
+	}
+	_, err = w.ExecContext(ctx, "commit")
+	return err
 }
 
 func known(v int) error {

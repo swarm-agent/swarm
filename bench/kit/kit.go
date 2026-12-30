@@ -3,6 +3,7 @@
 package kit
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -78,6 +79,7 @@ func Must[T any](v T, err error) T {
 type Swarm struct {
 	Dir       string
 	Env, Args []string // besides the benchmark's own
+	Bin       string   // another program than the one that was built, or empty
 	Cmd       *exec.Cmd
 	C         *client.Client
 }
@@ -91,7 +93,7 @@ func Begin(env ...string) *Swarm {
 }
 
 func (s *Swarm) Start() {
-	s.Cmd = exec.Command(Bin, append([]string{"daemon", "--dir", s.Dir, "--script-model"}, s.Args...)...)
+	s.Cmd = exec.Command(cmp.Or(s.Bin, Bin), append([]string{"daemon", "--dir", s.Dir, "--script-model"}, s.Args...)...)
 	s.Cmd.Env = append(os.Environ(), s.Env...)
 	log := Must(os.OpenFile(filepath.Join(s.Dir, "log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600))
 	defer log.Close()

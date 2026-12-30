@@ -73,6 +73,9 @@ type Core struct {
 	open map[string]questionRow // the open questions, the same
 	asks map[string]asking      // the commands that wait, are being checked or were just answered, by their session, the same
 
+	structure structure // of the database, as Swarm left it, see structure.go; only the writer uses this and the next
+	fault     string    // why what another program wrote cannot be undone, as the person was told
+
 	opened    time.Time
 	terminals map[string]int // how many terminals say that they run a command, by its question; under mu, see handed.go
 
@@ -142,6 +145,13 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	c.chromes = chromes{on: map[string]*Chrome{}, steps: map[string]*browserStep{}, tabs: map[string]int64{}, sites: map[string]string{}, change: make(chan struct{})}
 	c.judge.Home, c.calls.Home = dir, dir
 	c.hub = hub{c: c, subs: map[*Sub]struct{}{}, drawings: map[string]drawing{}, lives: map[string]*Live{}}
+	// From here on the database is held: what is read now is what Swarm keeps.
+	st := map[string]*sql.Stmt{}
+	if err = c.begin(&Tx{conn: w, st: st}); err != nil {
+		wdb.Close()
+		r.Close()
+		return nil, err
+	}
 	if c.hub.head, err = head(r); err != nil {
 		wdb.Close()
 		r.Close()
@@ -162,7 +172,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 		r.Close()
 		return nil, err
 	}
-	go c.writer()
+	go c.writer(st)
 	ids, err := c.ids(running)
 	if err == nil && len(ids) > 0 { // before anything else is saved
 		err = c.write(context.Background(), nil, func(t *Tx) error { return t.wasOff(ids) })

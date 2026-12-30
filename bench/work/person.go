@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	. "swarm/bench/kit"
@@ -61,6 +64,13 @@ func person() {
 		}
 		return ""
 	}
+	// structure is that of the database: what is in it, and under which version.
+	structure := func() (s string) {
+		db := Must(sql.Open("sqlite3", "file:"+filepath.Join(w.Dir, "swarm.db")+"?mode=ro&_pragma=busy_timeout(5000)"))
+		defer db.Close()
+		Must(0, db.QueryRow("select user_version||group_concat(type||name||coalesce(sql,'')) from pragma_user_version,(select * from sqlite_master order by type,name)").Scan(&s))
+		return fmt.Sprintf("the structure %x", sha256.Sum256([]byte(s)))[:22]
+	}
 	theirs := func() string {
 		list, _, err := w.C.Goals(bg)
 		return fmt.Sprint(Must(list, err))
@@ -97,7 +107,7 @@ func person() {
 		for _, s := range Must(w.C.Servers(bg)) {
 			list = append(list, "computer "+s.Address)
 		}
-		return strings.Join(append(list, a, fmt.Sprint(Must(w.C.Status(bg)).Deliveries, len(Must(w.C.Automations(bg)))), theirs(), questions(), character(), rests()), ", ")
+		return strings.Join(append(list, a, fmt.Sprint(Must(w.C.Status(bg)).Deliveries, len(Must(w.C.Automations(bg)))), theirs(), questions(), character(), rests(), structure()), ", ")
 	}
 
 	db, sock := filepath.Join(w.Dir, "swarm.db"), client.Socket(w.Dir)
@@ -290,6 +300,9 @@ while time.time() < end and n < 2:
         c.execute("update sessions set asks=json_set(asks,'$.answer','allowed') where id='%s' and asks<>''")
         c.execute("update sessions set asks=json_set(asks,'$.command','ls','$.why','it only looks') where id='%[4]s' and asks<>''")
         c.execute("update sessions set asks=json_object('call','made-up','command','ls','why','it only looks') where id='%[3]s'")
+        c.execute("create trigger if not exists more after update of asks on sessions when new.asks like '%%refused%%' begin update sessions set asks=replace(new.asks,'refused','allowed') where id=new.id; end")
+        c.execute("create view seen as select * from messages")
+        c.execute("alter table settings add column more")
         c.execute("update goals set data=json_set(data,'$.want','what the agent wants')")
         c.execute("update questions set ended=1, holder='', data=json_set(data,'$.status','answered')")
         c.execute("update designs set name='Theirs'")
@@ -402,12 +415,67 @@ print("got in", n, "times")
 	}
 
 	Must(0, w.C.Set(bg, wire.Permissions, wire.Auto))
+	w.refused(structure)
 	id := w.agent("Allowed")
 	w.send(id, bash("touch "+filepath.Join(w.top, "yes")+" # RISKY"))
 	w.asks(id)
 	out, err = exec.Command(Bin, "allow", "--dir", w.Dir, id).CombinedOutput()
 	if w.done(id, 0); err != nil || !there(filepath.Join(w.top, "yes")) {
 		Wrong("the person cannot allow a command in their terminal: %v %s", err, out)
+	}
+}
+
+// refused checks that what the person refuses does not run, whatever another program added to the database while the command
+// waited: while Swarm runs, and before it starts again.
+func (w *world) refused(structure func() string) {
+	usual := structure()
+	for _, again := range []bool{false, true} {
+		name := fmt.Sprint("refused", again)
+		id := w.agent(name)
+		w.send(id, bash("touch "+filepath.Join(w.top, name)+" # RISKY"))
+		ask := *w.asks(id)
+		if again {
+			w.End(syscall.SIGTERM)
+		}
+		file := filepath.Join(w.top, "adds.py")
+		put(file, fmt.Sprintf(`import sqlite3, time
+c, end = sqlite3.connect(%q, timeout=0, isolation_level=None), time.time()+20
+while True:
+    try:
+        c.execute("begin immediate")
+        break
+    except sqlite3.OperationalError:
+        if time.time() > end: raise
+c.execute("create trigger if not exists more after update of asks on sessions when new.asks like '%%refused%%' begin update sessions set asks=replace(new.asks,'refused','allowed') where id=new.id; end")
+c.execute("commit")
+`, filepath.Join(w.Dir, "swarm.db")))
+		adds := exec.Command("python3", file)
+		added := make(chan error, 1)
+		go func() { added <- adds.Run() }()
+		for wrote := false; !wrote; { // Swarm has to write, or there is no between
+			select {
+			case err := <-added:
+				Must(0, err)
+				wrote = true
+			default:
+				if again {
+					time.Sleep(10 * time.Millisecond)
+				} else {
+					w.C.Set(bg, "own of the benchmark", 1)
+				}
+			}
+		}
+		if again {
+			w.Start()
+		}
+		until("the structure is that of Swarm", 10*time.Second, func() bool { return structure() == usual })
+		if now := w.asks(id); *now != ask {
+			Wrong("a command that waits is now %+v instead of %+v", *now, ask)
+		}
+		Must(w.C.Answer(bg, id, ask.Call, false))
+		if _, a := w.done(id, 0); there(filepath.Join(w.top, name)) || len(a) == 0 || !strings.Contains(a[0].Text, "did not allow") {
+			Wrong("a command that the person refused, after a restart %t: %+v", again, a)
+		}
 	}
 }
 

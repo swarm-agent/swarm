@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -62,8 +63,32 @@ exit $code
 	return w
 }
 
-// refuses is what a trigger does to a change that Swarm has to stand still at.
-const refuses = "select raise(abort,'held by the benchmark')"
+// refuses starts a Swarm whose own database has one more step, a trigger that refuses the changes that Swarm has to stand still at.
+func (w *stands) refuses(changes string) {
+	w.End(syscall.SIGTERM)
+	const file, end = "internal/core/db.go", "`}\n\nfunc openDB("
+	code := string(Must(os.ReadFile(file)))
+	if strings.Count(code, end) != 1 {
+		Must(0, fmt.Errorf("%s does not have the end of the steps once", file))
+	}
+	put(w.at("db.go"), strings.Replace(code, end, "`, `\ncreate trigger stands "+changes+" begin select raise(abort,'held by the benchmark'); end;\n"+end, 1))
+	put(w.at("overlay.json"), string(Must(json.Marshal(map[string]any{"Replace": map[string]string{Must(filepath.Abs(file)): w.at("db.go")}}))))
+	w.Bin = w.at("swarm")
+	if out, err := exec.Command("go", "build", "-trimpath", "-overlay", w.at("overlay.json"), "-o", w.Bin, "./cmd/swarm").CombinedOutput(); err != nil {
+		Must(0, fmt.Errorf("build: %s", out))
+	}
+	w.Start()
+}
+
+// refusesNoMore takes that step back, so that the next Swarm is the usual one again.
+func (w *stands) refusesNoMore() {
+	db := Must(sql.Open("sqlite3", "file:"+filepath.Join(w.Dir, "swarm.db")+"?_pragma=busy_timeout(5000)"))
+	defer db.Close()
+	var version int
+	Must(0, db.QueryRow("pragma user_version").Scan(&version))
+	Must(db.Exec(fmt.Sprintf("drop trigger stands; pragma user_version=%d", version-1)))
+	w.Bin = ""
+}
 
 func (w *stands) end() {
 	log := strings.Split(w.Log(), "\n") // what it refused itself is no fault of Swarm
@@ -158,10 +183,7 @@ func moment(when string) {
 	w.env("gate", "until test -e "+w.at("open")+"; do sleep 0.05; done")
 	Must(0, w.C.Set(bg, "tasks", map[string]string{"model": "script/tokens=1"}))
 	if when == atUnsaved {
-		w.End(syscall.SIGTERM)
-		w.sql(`create trigger stands before insert on messages when new.role='tools' and (new.text like '%done-%' or new.text='done' or new.text like 'Started %')
-			begin ` + refuses + `; end`)
-		w.Start()
+		w.refuses("before insert on messages when new.role='tools' and (new.text like '%done-%' or new.text='done' or new.text like 'Started %')")
 	}
 	// Each agent goes on afterwards, so it hears what there is to hear.
 	rest := [][]provider.Call{bash("sleep 1"), bash("ls")}
@@ -223,7 +245,7 @@ func moment(when string) {
 	}
 	w.kill()
 	if when == atUnsaved {
-		w.sql("drop trigger stands")
+		w.refusesNoMore()
 	}
 	w.Start()
 	os.Remove(w.at("closed"))
@@ -300,16 +322,14 @@ func moment(when string) {
 func askedBefore() {
 	w := newStands("the person's OK")
 	defer w.end()
-	w.End(syscall.SIGTERM)
-	w.sql(`create trigger stands before update on sessions when old.asks like '%"answer":"allowed"%' begin ` + refuses + `; end`)
-	w.Start()
+	w.refuses(`before update on sessions when old.asks like '%"answer":"allowed"%'`)
 	id := w.agent("Allowed")
 	w.send(id, bash(w.line("allowed")+" RISKY"), bash("ls"))
 	Must(w.C.Answer(bg, id, w.asks(id).Call, true))
 	until("a refused change", 20*time.Second, func() bool { return strings.Contains(w.Log(), "session "+id+": saving failed") })
 	before := w.times("allowed")
 	w.kill()
-	w.sql("drop trigger stands")
+	w.refusesNoMore()
 	w.Start()
 	w.done(id, 0)
 	if before == 0 {
@@ -324,14 +344,13 @@ func askedBefore() {
 func checkedTwice() {
 	w := newStands(atHalf)
 	defer w.end()
-	w.End(syscall.SIGTERM)
-	w.sql("create trigger stands before update on sessions when old.asks like '%checked%' begin " + refuses + "; end")
-	w.Start()
+	w.refuses("before update on sessions when old.asks like '%checked%'")
 	id := w.agent("Checked")
 	w.send(id, bash(w.line("checked")), bash("ls"))
 	until("a refused change", 20*time.Second, func() bool { return strings.Contains(w.Log(), "session "+id+": saving failed") })
 	w.End(syscall.SIGKILL)
-	w.sql("drop trigger stands; insert or replace into settings(key,value) values('permissions','\"bypass\"')")
+	w.refusesNoMore()
+	w.sql("insert or replace into settings(key,value) values('permissions','\"bypass\"')")
 	w.Start()
 	until("the command stands", 20*time.Second, func() bool { return there(w.at("reached-checked")) })
 	w.kill()
