@@ -318,7 +318,8 @@ impl App {
             }
             match m.role.as_str() {
                 "user" => {
-                    let to = self.answers_line(m, cx).map(|l| col().items_end().gap(px(4.)).child(l));
+                    // No items_end here: the row of the bubble would not be as wide as the chat, and in a narrow one go over its left edge.
+                    let to = self.answers_line(m, cx).map(|l| col().gap(px(4.)).child(row().justify_end().child(l.min_w_0())));
                     parts.push((Part::Message(m.n), match to {
                         Some(d) => d.child(bubble(&m.text)).into_any_element(),
                         None => bubble(&m.text),
