@@ -69,6 +69,7 @@ Agents that work on Swarm itself build it quickly with the environment in
 | --- | --- |
 | `cmd/swarm` | the command: starts the daemon |
 | `cmd/check` | says whether one commit is good |
+| `cmd/chromestore` | packs the plugin for the Chrome Web Store |
 | `internal/core` | storage, pictures, live text, running agents, telling clients |
 | `internal/files` | the folder for files of agents and chats, on the disk: what changed there, and the content of every version |
 | `internal/orchestrator` | the rules and tools of the chat that starts the others |
@@ -124,6 +125,8 @@ Agents that work on Swarm itself build it quickly with the environment in
 | `docs/dev.md` | dev mode: how Swarm keeps itself at the newest commit |
 | `docs/updates.md` | how a Swarm that was installed ready-built goes over to a newer release |
 | `docs/chrome-plugin.md` | your own Chrome for a thread: installing, allowing, ending and removing the plugin, and what it cannot do |
+| `docs/chrome-store.md` | the plugin for the Chrome Web Store: making the package, and what has to change before the one from there works |
+| `docs/chrome-privacy.md` | what the plugin does with the person's data, as the store shows it |
 | `docs/providers.md` | how to add a provider |
 | `docs/agents.md` | where agents work, Auto and Bypass, how to add a tool |
 
