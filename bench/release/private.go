@@ -18,7 +18,7 @@ import (
 
 // private searches all that is in the archive for what must not be published. It says what and where, never the
 // value. What only looks like a value because of how a program is packed is shown too.
-func (r *release) private(ctx context.Context) error {
+func (t *try) private(ctx context.Context) error {
 	src, err := sources(ctx)
 	if err != nil {
 		return unknown("the source of the programs cannot be read: %w", err)
@@ -28,7 +28,7 @@ func (r *release) private(ctx context.Context) error {
 	var order []kind
 	var failed error
 	pub := &published{of: map[string]map[string]string{}}
-	for _, p := range r.parts {
+	for _, p := range t.parts {
 		texts(p.data, func(text string, at int) {
 			for _, f := range keys.InProgram(text) {
 				k := kind{f.What, p.name, src.explain(text, f)}
@@ -47,7 +47,7 @@ func (r *release) private(ctx context.Context) error {
 		if k.looks == "" {
 			bad = append(bad, errors.New(line))
 		} else {
-			fmt.Printf("  no find: what looks like %s, %s\n", line, k.looks)
+			fmt.Fprintf(&t.out, "  no find: what looks like %s, %s\n", line, k.looks)
 		}
 	}
 	if failed != nil { // then nobody showed that the addresses may be there, so they are finds

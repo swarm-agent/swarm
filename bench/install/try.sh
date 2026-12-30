@@ -7,15 +7,18 @@
 # Each is a folder "release" that release.sh made: FOLDER from the code as it is, and BEFORE with an older version, for
 # the update. Without a word it does all four. It ends with 1 if something is wrong, and with 2 if it could not try.
 # It needs proot 5.4 (that of Ubuntu 24.04 is too old: https://proot.gitlab.io/proot/bin/proot), curl and python3, no sudo. The systems are kept in ~/.cache/swarm-install, or
-# in $SWARM_INSTALL. proot is no real container: there is no systemd in it and no graphics card.
+# in $SWARM_INSTALL, and nothing changes them: each run works in copies of its own, so many can go on at the same time.
+# proot is no real container: there is no systemd in it and no graphics card.
 set -euo pipefail
 shopt -s inherit_errexit
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 old=$(realpath "$1") newer=$(realpath "$2")
-all=${SWARM_INSTALL:-$HOME/.cache/swarm-install}
+cache=${SWARM_INSTALL:-$HOME/.cache/swarm-install}
 file=swarm-linux-x86_64.tar.gz
-mkdir -p "$all"
+mkdir -p "$cache"
+all=$(realpath "$(mktemp -d "${TMPDIR:-/tmp}/XXXX")") # all that this run makes, and nothing else runs from there. Short, for the paths of sockets
+export TMPDIR=$all
 
 good() { echo "  good: $*"; }
 bad() {
@@ -37,9 +40,15 @@ on() {
 		bash -c 'exec 3<>/tmp/jobs/next; while read -r n <&3; do (exec 3>&-; bash /tmp/jobs/$n </dev/null >/tmp/jobs/$n.out 2>&1; echo $? >/tmp/jobs/$n.ends; mv /tmp/jobs/$n.ends /tmp/jobs/$n.code) & done' >"$all/shell.log" 2>&1 &
 }
 off() {
-	local p
-	for p in $(pgrep -u "$(id -u)"); do # only what runs in the systems made here
-		if [[ $(readlink "/proc/$p/root" 2>/dev/null) == / ]] && grep -qsF " $all/" "/proc/$p/maps"; then kill -9 "$p" 2>/dev/null || true; fi
+	local p some=yes
+	while [ -n "$some" ]; do # one that is ended can just have started another
+		some=
+		for p in $(pgrep -u "$(id -u)"); do # only what runs in the systems of this run
+			if [[ $(readlink "/proc/$p/root" 2>/dev/null) == / ]] && grep -qsF " $all/" "/proc/$p/maps"; then
+				kill -9 "$p" 2>/dev/null || true
+				some=yes
+			fi
+		done
 	done
 }
 count=0
@@ -63,42 +72,76 @@ cannot() {
 	exit 2
 }
 add() { root apt-get -o APT::Sandbox::User=root -qq "$@" >>"$all/apt.log" 2>&1 || cannot "apt: $(tail -n 3 "$all/apt.log")"; }
-make_systems() {
-	if [ ! -e "$all/server.done" ]; then
+make_systems() { # one run makes them, and the others wait for it
+	[ ! -e "$cache/server.done" ] || [ ! -e "$cache/desktop.done" ] || return 0
+	exec 9>"$cache/lock"
+	flock 9
+	if [ ! -e "$cache/server.done" ]; then
 		echo "making a server"
 		sys=$all/server
-		rm -rf "$sys" && mkdir -p "$sys"
+		mkdir "$sys"
 		local base=https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release name
 		name=$(curl -fsS $base/SHA256SUMS | grep -oE 'ubuntu-base-24.04[.0-9]*-base-amd64.tar.gz' | sort -V | tail -n 1) || cannot "no Ubuntu from $base"
 		curl -fsS -o "$all/$name" "$base/$name" || cannot "no Ubuntu from $base"
-		(cd "$all" && curl -fsS $base/SHA256SUMS | grep "$name" | sha256sum -c --quiet)
+		(cd "$all" && curl -fsS $base/SHA256SUMS | grep "$name" | sha256sum -c --quiet) || cannot "Ubuntu did not arrive whole"
 		tar -xzf "$all/$name" -C "$sys" --exclude='dev/*'
 		add update
 		add install -y --no-install-recommends wget ca-certificates git
 		echo "me:x:$(id -u):$(id -g):me:/home/me:/bin/bash" >>"$sys/etc/passwd"
 		cp -r "$sys/etc/skel" "$sys/home/me"
-		touch "$all/server.done"
+		keep server
 	fi
-	if [ ! -e "$all/desktop.done" ]; then
+	if [ ! -e "$cache/desktop.done" ]; then
 		echo "making a desktop"
 		sys=$all/desktop
-		rm -rf "$sys" && cp -a "$all/server" "$sys"
+		cp -a "$cache/server" "$sys" || cannot "the system cannot be copied"
 		# As on the desktop of Ubuntu, which has no git; and what this script looks with.
 		add remove -y git
 		add install -y --no-install-recommends libxcb1 libxkbcommon0 libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers libasound2t64 \
 			fonts-dejavu-core i3-wm desktop-file-utils libglib2.0-bin xvfb xdotool x11-apps
-		touch "$all/desktop.done"
+		keep desktop
 	fi
+	exec 9>&-
+}
+keep() { # a system that is complete
+	off
+	half=$cache/$1
+	rm -rf "$half"
+	mv "$all/$1" "$half" || cannot "the system cannot be kept"
+	touch "$half.done"
+	half=
+}
+# copy takes a kept system, unless this run has it already. In usr and var, which are nearly all of it, only a package
+# manager changes a file that is there, and none runs in a copy. So these are links: Swarm waits for the disk when it
+# starts, and gigabytes that are written beside it would hold it up.
+copy() {
+	local from to=$all/$1
+	[ ! -e "$to" ] || return 0
+	mkdir "$to" && mkdir -m 1777 "$to/tmp"
+	for from in "$cache/$1"/*; do
+		case ${from##*/} in
+		tmp) continue ;;
+		usr | var)
+			if cp -al "$from" "$to/" 2>/dev/null; then continue; fi
+			rm -rf "${to:?}/${from##*/}" ;; # on another disk
+		esac
+		cp -a "$from" "$to/" || cannot "the system cannot be copied"
+	done
 }
 
 # serve gives out a folder like the page of the releases; what is in it can change.
 serve() {
-	web=$(mktemp -d)
+	web=$all/web
 	mkdir -p "$web/releases/latest/download"
 	cp "$here/install.sh" "$web/"
-	port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-	python3 -I -m http.server --bind 127.0.0.1 --directory "$web" "$port" >"$all/web.log" 2>&1 &
+	python3 -I -u -m http.server --bind 127.0.0.1 --directory "$web" 0 >"$all/web.log" 2>&1 &
 	server=$!
+	port=
+	while [ -z "$port" ]; do # it takes a free one, and says which
+		kill -0 $server 2>/dev/null || cannot "no server for the files: $(cat "$all/web.log")"
+		sleep 0.05
+		port=$(sed -n 's/^Serving HTTP on .* port \([0-9]*\) .*/\1/p' "$all/web.log")
+	done
 	at=http://127.0.0.1:$port
 	curl -fs --retry 20 --retry-connrefused --retry-delay 1 -o /dev/null "$at/install.sh"
 }
@@ -117,7 +160,9 @@ halve() { truncate -s $(($(stat -c %s "$web/releases/latest/download/$file") / 2
 end() {
 	off
 	[ -z "${server:-}" ] || kill "$server" 2>/dev/null || true
-	rm -rf "${web:-}"
+	wait
+	[ -z "${half:-}" ] || rm -rf "$half"
+	rm -rf "$all"
 }
 trap end EXIT
 
@@ -165,6 +210,7 @@ runs_installed() { awk '{print $5}' "/proc/$(daemon)/maps" | grep -qx "$(stat -c
 data() { (cd "$sys/home/me/.swarm" && find . ! -type f -printf '%p %l\n' | LC_ALL=C sort && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum); }
 says() { grep -qwF "$version" <<<"$1" || bad "$2 does not say that it is $version: $1"; }
 begin() { # in which system
+	copy "$1"
 	sys=$all/$1
 	fresh
 	on
@@ -200,8 +246,11 @@ starting() {
 }
 past_start() { connected && drawn "$all/starting.xwd"; }
 opens_app() { # on a new screen
-	DISPLAY_IN=:$((RANDOM % 1000 + 1000))
-	start Xvfb $DISPLAY_IN -screen 0 1280x860x24 -nolisten tcp
+	local number
+	start Xvfb -displayfd 1 -screen 0 1280x860x24 -nolisten tcp # it takes a free number, and says which
+	number=$jobs/$BASHPID.$count.out
+	wait_for grep -qx '[0-9][0-9]*' "$number"
+	DISPLAY_IN=:$(grep -x '[0-9][0-9]*' "$number")
 	wait_for me xdotool getdisplaygeometry
 	echo '# i3 config file (v4)' >"$sys/tmp/i3"
 	start i3 -c /tmp/i3
@@ -233,7 +282,8 @@ installs() {
 	me desktop-file-validate $entry || bad "the entry among the programs is wrong"
 	opens_app
 	runs_installed || bad "the app started another Swarm"
-	good "with a desktop: the app $version opens from the entry, starts Swarm and gets past the start; a picture is in $all/app.png"
+	cp "$all/app.png" "$cache/" || cannot "the picture cannot be kept"
+	good "with a desktop: the app $version opens from the entry, starts Swarm and gets past the start; a picture is in $cache/app.png"
 }
 
 broken() { # downloads of the newer one

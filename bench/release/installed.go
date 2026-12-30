@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -12,65 +13,70 @@ import (
 
 // What people do with the archive: install it, go over to it, and from it to the next one. bench/install/try.sh does
 // it on a fresh Ubuntu, and bench/app with a window. Both get the archive as it is, with its checksum.
+// Two of them need the release before, and wait for it.
 
-func (r *release) installs(ctx context.Context) error { return r.fresh(ctx, "installs") }
-func (r *release) declines(ctx context.Context) error { return r.fresh(ctx, "declines") }
-func (r *release) removes(ctx context.Context) error  { return r.fresh(ctx, "removes") }
-
-func (r *release) over(ctx context.Context) error {
-	if err := r.before(ctx); err != nil {
+func (t *try) installs(ctx context.Context) error { return t.fresh(ctx, "installs") }
+func (t *try) removes(ctx context.Context) error  { return t.fresh(ctx, "removes") }
+func (t *try) declines(ctx context.Context) error {
+	if err := t.before(ctx); err != nil {
 		return err
 	}
-	return r.app(ctx, "packed", "over", r.at("before"), r.at("release"))
-}
-func (r *release) back(ctx context.Context) error {
-	return r.app(ctx, "packed", "back", r.at("release"))
-}
-func (r *release) broken(ctx context.Context) error {
-	return r.app(ctx, "packed", "broken", r.at("release"))
+	return t.fresh(ctx, "declines")
 }
 
-// before brings the release that people have now, once.
-func (r *release) before(ctx context.Context) error {
-	if r.had {
-		return nil
+func (t *try) over(ctx context.Context) error {
+	if err := t.before(ctx); err != nil {
+		return err
 	}
+	return t.app(ctx, "packed", "over", t.at("before"), t.at("release"))
+}
+func (t *try) back(ctx context.Context) error {
+	return t.app(ctx, "packed", "back", t.at("release"))
+}
+func (t *try) broken(ctx context.Context) error {
+	return t.app(ctx, "packed", "broken", t.at("release"))
+}
+
+// before brings the release that people have now, once for all that need it: the first one gets it, and the others wait.
+func (t *try) before(ctx context.Context) error {
+	t.had.Do(func() {
+		t.hadNot = unknown("the release before was not brought")
+		t.hadNot = t.brings(ctx)
+	})
+	return t.hadNot
+}
+
+func (t *try) brings(ctx context.Context) error {
 	b, err := os.ReadFile("internal/api/version.txt")
 	if err != nil {
 		return unknown("%w", err)
 	}
-	if err := os.MkdirAll(r.at("before"), 0o700); err != nil {
+	if err := os.MkdirAll(t.at("before"), 0o700); err != nil {
 		return unknown("%w", err)
 	}
-	if err := script(ctx, "bench/release/before.sh", strings.TrimSpace(string(b)), r.at("before")); err != nil {
-		return err
-	}
-	r.had = true
-	return nil
+	return t.script(ctx, "bench/release/before.sh", strings.TrimSpace(string(b)), t.at("before"))
 }
 
-func (r *release) fresh(ctx context.Context, part string) error {
+func (t *try) fresh(ctx context.Context, part string) error {
 	for _, p := range []string{"proot", "curl", "python3"} {
 		if _, err := exec.LookPath(p); err != nil {
 			return unknown("a fresh Ubuntu cannot be made on this computer, because %s is missing", p)
 		}
 	}
-	if err := r.before(ctx); err != nil {
-		return err
-	}
-	return script(ctx, "bench/install/try.sh", r.at("before"), r.at("release"), part)
+	return t.script(ctx, "bench/install/try.sh", t.at("before"), t.at("release"), part)
 }
 
 // script runs one that ends with 1 if something is wrong with the release, and with 2 if it could not find out.
-func script(ctx context.Context, args ...string) error {
+func (t *try) script(ctx context.Context, args ...string) error {
 	ctx, stop := context.WithTimeout(ctx, time.Hour) // the first time a system is made, or a release is built
 	defer stop()
 	var said tail
 	c := exec.CommandContext(ctx, "bash", args...)
-	c.Stdout, c.Stderr = os.Stdout, &said
+	c.Env = t.env()
+	c.Stdout, c.Stderr = &t.out, io.MultiWriter(&t.out, &said)
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGTERM) } // it then cleans up
-	c.WaitDelay = 10 * time.Second
+	c.WaitDelay = time.Minute
 	err := c.Run()
 	switch why := strings.TrimSpace(string(said)); {
 	case err == nil:
@@ -84,11 +90,11 @@ func script(ctx context.Context, args ...string) error {
 	}
 }
 
-// tail shows what a script complains about, and keeps the end of it.
+// tail keeps the end of what a script complains about.
 type tail []byte
 
 func (t *tail) Write(b []byte) (int, error) {
 	*t = append(*t, b...)
 	*t = (*t)[max(0, len(*t)-2000):]
-	return os.Stderr.Write(b)
+	return len(b), nil
 }

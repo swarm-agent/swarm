@@ -3,7 +3,9 @@
 //	go run ./bench/release swarm-linux-x86_64.tar.gz
 //
 // It takes the file that people will download, with its .sha256 beside it, builds neither of the programs in it, and runs
-// every test in the list once. The code is 0 only if each of them ran and passed. A new test is one more line in the list.
+// every test in the list once, all at the same time. The code is 0 only if each of them ran and passed. Only then there
+// is also a file beside the archive, with .tested behind its name: the first line is that of sha256sum for the archive,
+// and then comes the name of each test. A new test is one more line in the list.
 // On a fresh computer, "bash bench/release/ready.sh" puts all there that it needs.
 package main
 
@@ -11,25 +13,28 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
 
 var tests = []struct {
 	name string
-	run  func(*release, context.Context) error
+	run  func(*try, context.Context) error
 }{
-	{"no keys and nothing private in the files", (*release).private},
-	{"the app works", (*release).works},
-	{"install.sh installs it on a fresh Ubuntu 24.04", (*release).installs},
-	{"an update from the release before keeps everything", (*release).over},
-	{"after a newer one that does not start it comes back", (*release).back},
-	{"install.sh refuses broken downloads", (*release).declines},
-	{"an update refuses broken downloads", (*release).broken},
-	{"removing leaves the person's data", (*release).removes},
+	{"no keys and nothing private in the files", (*try).private},
+	{"the app works", (*try).works},
+	{"install.sh installs it on a fresh Ubuntu 24.04", (*try).installs},
+	{"an update from the release before keeps everything", (*try).over},
+	{"after a newer one that does not start it comes back", (*try).back},
+	{"install.sh refuses broken downloads", (*try).declines},
+	{"an update refuses broken downloads", (*try).broken},
+	{"removing leaves the person's data", (*try).removes},
 }
 
 // notRun is why a test could say nothing about the release. Any other error is something wrong with it.
@@ -42,48 +47,103 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: go run ./bench/release swarm-linux-x86_64.tar.gz")
 		os.Exit(2)
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer stop()
-	r, err := unpack(os.Args[1])
-	if err == nil {
-		fmt.Printf("%s\nsha256 %s\n", os.Args[1], r.sum)
-		err = here()
-	}
-	passed := 0
-	var said []string
-	for _, t := range tests {
-		began, why := time.Now(), err
-		if why == nil && ctx.Err() == nil {
-			fmt.Printf("\n%s:\n", t.name)
-			why = t.run(r, ctx)
-		}
-		if ctx.Err() != nil {
-			why = unknown("it was interrupted")
-		}
-		word := "PASSED"
-		switch {
-		case why == nil:
-			passed++
-		case errors.As(why, new(notRun)):
-			word = "NOT RUN"
-		default:
-			word = "FAILED"
-		}
-		line := fmt.Sprintf("%-8s %s, %.0f s", word, t.name, time.Since(began).Seconds())
-		if why != nil {
-			line += "\n         " + strings.ReplaceAll(why.Error(), "\n", "\n         ")
-		}
-		said = append(said, line)
-	}
-	if r != nil {
-		os.RemoveAll(r.dir)
-	}
-	fmt.Println("\n" + strings.Join(said, "\n"))
-	if passed < len(tests) {
-		fmt.Printf("\nDO NOT PUBLISH: only %d of %d tests passed\n", passed, len(tests))
+	file := os.Args[1]
+	tested := file + ".tested"
+	if err := os.Remove(tested); err != nil && !errors.Is(err, fs.ErrNotExist) { // one from before says nothing about this run
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	fmt.Printf("\nSAFE TO PUBLISH, as far as these %d tests can tell\n", passed)
+	ctx, stop := interrupted()
+	defer stop()
+	r, err := unpack(file)
+	if err == nil {
+		fmt.Printf("%s\nsha256 %s\n", file, r.sum)
+		err = here()
+	}
+	said := make([]string, len(tests))
+	passed := make([]bool, len(tests))
+	if err == nil {
+		fmt.Printf("\nAll %d tests run at the same time. What one of them says comes when it has ended. Folders that it names are gone by then.\n", len(tests))
+	}
+	var all sync.WaitGroup
+	var mu sync.Mutex // what one test says stays together
+	for i, t := range tests {
+		all.Go(func() {
+			began, why, out := time.Now(), err, ""
+			if why == nil {
+				out, why = r.try(ctx, t.run)
+			}
+			if ctx.Err() != nil {
+				why = unknown("it was interrupted")
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			word := "PASSED"
+			switch {
+			case why == nil:
+				passed[i] = true
+			case errors.As(why, new(notRun)):
+				word = "NOT RUN"
+			default:
+				word = "FAILED"
+			}
+			said[i] = fmt.Sprintf("%-8s %s, %.0f s", word, t.name, time.Since(began).Seconds())
+			if err == nil {
+				fmt.Printf("\n%s:\n%s%s\n", t.name, out, said[i])
+			}
+			if why != nil {
+				said[i] += "\n         " + strings.ReplaceAll(why.Error(), "\n", "\n         ")
+			}
+		})
+	}
+	all.Wait()
+	if r != nil {
+		clean(r.dir)
+	}
+	fmt.Println("\n" + strings.Join(said, "\n"))
+	names := []string{}
+	for i, t := range tests {
+		if passed[i] {
+			names = append(names, t.name)
+		}
+	}
+	if len(names) < len(tests) {
+		fmt.Printf("\nDO NOT PUBLISH: only %d of %d tests passed\n", len(names), len(tests))
+		os.Exit(1)
+	}
+	if err := note(tested, fmt.Sprintf("%s  %s\n%s\n", r.sum, filepath.Base(file), strings.Join(names, "\n"))); err != nil {
+		fmt.Printf("\nDO NOT PUBLISH: all tests passed, but that cannot be noted: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Printf("\nSAFE TO PUBLISH, as far as these %d tests can tell\n", len(names))
+}
+
+// note writes a file that is either whole or not there.
+func note(file, text string) error {
+	err := os.WriteFile(file+".new", []byte(text), 0o644)
+	if err == nil {
+		err = os.Rename(file+".new", file)
+	}
+	if err != nil {
+		os.Remove(file + ".new")
+	}
+	return err
+}
+
+// interrupted is over when somebody ends this program, or the "go run" that started it, which does not pass that on.
+func interrupted() (context.Context, context.CancelFunc) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, cancel := context.WithCancel(ctx)
+	parent := os.Getppid()
+	go func() {
+		for range time.Tick(200 * time.Millisecond) {
+			if os.Getppid() != parent {
+				cancel()
+				return
+			}
+		}
+	}()
+	return ctx, func() { cancel(); stop() }
 }
 
 // here says whether this computer is the one that the release is for. What works on another one proves nothing.

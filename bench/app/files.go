@@ -14,14 +14,28 @@ import (
 )
 
 var (
-	toFiles     = image.Pt(140, height-76)
-	findFile    = image.Pt(700, 206)
-	firstFile   = image.Pt(500, 285) // once one was looked for by name, and there are tags
-	firstTag    = image.Pt(322, 238)
-	oldVersion  = image.Pt(1060, 505) // of three versions
-	itsFolder   = image.Pt(1066, 397)
-	itsVersions = image.Pt(1085, 300)
+	toFiles = image.Pt(140, height-76)
+	// These are below the middle of the box to look for a file: see onFiles.
+	firstTag    = image.Pt(322, 43)
+	firstFile   = image.Pt(500, 90) // once one was looked for by name, and there are tags
+	itsVersions = image.Pt(1085, 105)
+	itsFolder   = image.Pt(1066, 202)
+	oldVersion  = image.Pt(1060, 310) // of three versions
 )
+
+// findFile is the middle of the box to look for a file. What is said above it takes one line or two, as the font has it.
+func (p *person) findFile() (at image.Point) {
+	p.until("the page has no box to look for a file", func() (ok bool) {
+		at, ok = p.look().field(page)
+		return
+	})
+	return
+}
+
+// onFiles is a place on the page with files, wherever the font has it.
+func (p *person) onFiles(below image.Point) image.Point {
+	return image.Pt(below.X, p.findFile().Y+below.Y)
+}
 
 // keepsFiles is a person with a server who looks for what agents and chats made, on both computers. The programs that show files are
 // scripts that note what they get, and nothing that a file says may run.
@@ -112,7 +126,7 @@ func (p *person) findsFiles() {
 		return
 	}
 	finds := func(words string) {
-		p.click(findFile)
+		p.click(p.findFile())
 		p.key("ctrl+a")
 		p.key("BackSpace")
 		p.write(words)
@@ -124,12 +138,12 @@ func (p *person) findsFiles() {
 		}
 	}
 	finds("shop")
-	p.click(firstFile)
+	p.click(p.onFiles(firstFile))
 	wants("the plan", "editor "+plan)
 	// Something changes while the page is open.
 	puts(here, "plans/shop.md", "Sell tea and cake\n", 0o600)
 	p.until("there is no second version", func() bool { return need(here.C.Files(bg, wire.FilesQuery{Limit: 1})).Files[0].N == 2 })
-	p.click(itsVersions)
+	p.click(p.onFiles(itsVersions))
 	// An agent's command that names the folder is only perhaps who did it.
 	shop := filepath.Join(p.home, "shop")
 	need(0, os.Mkdir(shop, 0o700))
@@ -144,34 +158,34 @@ func (p *person) findsFiles() {
 	})
 	time.Sleep(time.Second)
 	shot("2 versions")
-	p.click(oldVersion)
+	p.click(p.onFiles(oldVersion))
 	old := strings.TrimPrefix(shown("the old version"), "editor ")
 	if text, err := os.ReadFile(old); err != nil || string(text) != "Sell tea\n" || filepath.Base(old) != "shop (old version 1 of 3).md" || need(os.Stat(old)).Mode() != 0o400 {
 		fail("the old version was shown as %q: %q %v", old, text, err)
 	}
 	time.Sleep(time.Second)
 	shot("2 an old one")
-	p.click(itsFolder)
+	p.click(p.onFiles(itsFolder))
 	wants("the folder", "manager "+filepath.Dir(plan))
-	p.click(itsVersions)
+	p.click(p.onFiles(itsVersions))
 	finds("")
-	p.click(firstTag)
+	p.click(p.onFiles(firstTag))
 	time.Sleep(time.Second)
 	shot("2 with a tag")
-	p.click(firstFile)
+	p.click(p.onFiles(firstFile))
 	wants("the plan, found by its tag", "editor "+plan)
-	p.click(firstTag)
+	p.click(p.onFiles(firstTag))
 	for _, x := range []string{"run.sh", "Click me.desktop"} {
 		finds(strings.ToLower(x))
-		p.click(firstFile)
+		p.click(p.onFiles(firstFile))
 		wants(x, "editor "+filepath.Join(here.Dir, "files", x))
 	}
 	finds("tool")
-	p.click(firstFile)
+	p.click(p.onFiles(firstFile))
 	time.Sleep(time.Second)
 	shot("3 a program")
 	finds("far")
-	p.click(firstFile)
+	p.click(p.onFiles(firstFile))
 	got := strings.TrimPrefix(shown("the page on the server"), "browser ")
 	if text, err := os.ReadFile(got); err != nil || string(text) != "<p>From the server</p>\n" || filepath.Base(got) != "far (copy from "+named+").html" {
 		fail("the page on the server was shown as %q: %q %v", got, text, err)

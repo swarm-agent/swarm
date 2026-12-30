@@ -347,13 +347,14 @@ func (p *person) opens() {
 	seen := len(p.log("shown"))
 	p.goTo("files", toFiles)
 	p.still()
-	second := image.Rect(page.Min.X+60, 345, page.Max.X-60, 420)
+	find := p.findFile()
+	second := image.Rect(page.Min.X+60, find.Y+173, page.Max.X-60, find.Y+248)
 	p.until("the page does not have both files", func() bool { return p.look().ink(second) >= least(second) })
-	p.click(findFile.Sub(image.Pt(0, 34))) // with one computer there is a line less above it than in findsFiles
+	p.click(find)
 	p.write("shop")
 	p.until("the page does not have only the file that was looked for", func() bool { return p.look().ink(second) == 0 })
 	p.still()
-	p.click(firstFile)
+	p.click(p.onFiles(firstFile))
 	p.until("the file was not opened", func() bool { return len(p.log("shown")) > seen })
 	if got, want := last(strings.TrimSpace(p.log("shown")[seen:])), "editor "+shelf.lived.Plan; got != want {
 		fail("%q was opened, and not %q", got, want)

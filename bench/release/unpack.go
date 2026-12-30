@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sync"
 )
 
 // release is one archive, read once: all tests see the same bytes.
@@ -19,7 +20,12 @@ type release struct {
 	sum   string
 	dir   string // has both programs, as they were packed, and in the folder release the archive with its checksum
 	parts []part
-	had   bool // the release before this one is in the folder before
+	tmp   string // where each test gets a folder of its own
+
+	had      sync.Once // the release before this one is in the folder before
+	hadNot   error     // or why not
+	built    sync.Once // bench/app is there, as the program person
+	notBuilt error
 }
 
 const archive = "swarm-linux-x86_64.tar.gz"
@@ -48,7 +54,13 @@ func unpack(file string) (r *release, err error) {
 		return nil, err
 	}
 	r = &release{sum: fmt.Sprintf("%x", sha256.Sum256(b))}
-	if r.dir, err = os.MkdirTemp("", "swarm-release"); err != nil {
+	if r.tmp, err = filepath.EvalSymlinks(os.TempDir()); err != nil {
+		return r, err
+	}
+	if r.dir, err = os.MkdirTemp(r.tmp, "swarm-release"); err != nil {
+		return r, err
+	}
+	if err := os.Setenv("TMPDIR", r.dir); err != nil { // all that is started here leaves nothing elsewhere
 		return r, err
 	}
 	check, err := os.ReadFile(file + ".sha256") // people get that one too, so none is made here

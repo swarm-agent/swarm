@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Puts all that the tests of a release need onto a fresh Ubuntu 24.04. It asks for sudo where it needs it:
+# Puts all that a release needs onto a fresh Ubuntu 24.04: to make it, to test it and to put it into a draft. It asks for sudo where it needs it:
 #
 #   bash bench/release/ready.sh
-#   go run ./bench/release swarm-linux-x86_64.tar.gz     # without sudo
 #
-# A Go and a Rust that are there stay. Rust and what the app is built with are only for the release before this one, as
-# long as that has to be built: see before.sh.
+# The three steps themselves need no sudo: see docs/releasing.md. A Go and a Rust that are there stay.
 set -euo pipefail
 shopt -s inherit_errexit
 cd "$(dirname "$0")/../.."
@@ -16,7 +14,7 @@ go=$(sed -n 's/^go //p' go.mod)
 
 as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
 as_root apt-get -qq update
-as_root env DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends ca-certificates curl git python3 xz-utils \
+as_root env DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends ca-certificates curl git jq python3 xz-utils \
 	xvfb i3-wm xdotool libvulkan1 mesa-vulkan-drivers fonts-dejavu-core libasound2t64 openssh-client openssh-server \
 	build-essential clang cmake pkg-config libfontconfig-dev libwayland-dev libasound2-dev \
 	libxcb1-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev
@@ -43,4 +41,4 @@ if ! cargo --version >/dev/null 2>&1; then
 fi
 fetch https://proot.gitlab.io/proot/bin/proot "$proot"
 as_root install -m 755 "$tmp/file" /usr/local/bin/proot
-echo "All that the tests need is here."
+echo "All that a release needs is here."

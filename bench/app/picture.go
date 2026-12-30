@@ -210,6 +210,29 @@ func (p *picture) lowest(in image.Rectangle, high int, has func(uint32) bool) (a
 	return
 }
 
+// field finds the highest box to write a line in, by the color of a card: it is much wider than high, and a card is higher.
+func (p *picture) field(in image.Rectangle) (image.Point, bool) {
+	in = in.Intersect(image.Rect(0, 0, p.w, p.h))
+	for y := in.Min.Y; y < in.Max.Y; y++ {
+		for x := in.Min.X; x < in.Max.X; x++ {
+			from, low := x, y
+			for x < in.Max.X && p.at(x, y) == card {
+				x++
+			}
+			if x-from < 180 {
+				continue
+			}
+			for low < in.Max.Y && p.at(from, low) == card { // in front of the words
+				low++
+			}
+			if low-y >= 26 && low-y <= 44 {
+				return image.Pt((from+x)/2, (y+low)/2), true
+			}
+		}
+	}
+	return image.Point{}, false
+}
+
 func (p *picture) at(x, y int) uint32 { return p.dots[y*p.w+x] }
 
 // sides is how far the panels reach into the window, from the left and from the right. In the

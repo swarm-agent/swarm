@@ -34,6 +34,11 @@ fi
 
 echo "  there is no release of the new Swarm yet, so the one before is commit ${earlier:0:9}, called $number"
 kept=${XDG_CACHE_HOME:-$HOME/.cache}/swarm-release/$earlier
+if [ ! -e "$kept/release/$file.sha256" ]; then # one makes it, and another run waits for it
+	mkdir -p "${kept%/*}"
+	exec 9>"$kept.lock"
+	flock 9
+fi
 if [ ! -e "$kept/release/$file.sha256" ]; then
 	if [ "$(git -C "$kept" log -1 --format=%s 2>/dev/null)" != "$number" ]; then # else one that was cut off goes on
 		git cat-file -e "$earlier^{tree}" 2>/dev/null || git fetch --quiet --depth 1 origin "$earlier" || cannot "commit $earlier cannot be loaded"
@@ -44,6 +49,7 @@ if [ ! -e "$kept/release/$file.sha256" ]; then
 		git -C "$kept" add -A
 		git -C "$kept" -c user.name=release -c user.email=release@example.com commit -q -m "$number"
 	fi
-	bash "$kept/release.sh" >"$kept.log" 2>&1 || cannot "commit $earlier does not build: $(tail -n 5 "$kept.log")"
+	# Other tests run beside it.
+	nice bash "$kept/release.sh" >"$kept.log" 2>&1 9>&- || cannot "commit $earlier does not build: $(tail -n 5 "$kept.log")"
 fi
 cp "$kept/release/$file" "$kept/release/$file.sha256" "$to/"
