@@ -25,6 +25,7 @@ use crate::questions::{Goes, Questions};
 use crate::reading::Reading;
 use crate::request::Requests;
 use crate::remote::{Change, Ways};
+use crate::permit::Long;
 use crate::seen::InSight;
 use crate::shown::Shown;
 use crate::spoken::Spoken;
@@ -104,6 +105,7 @@ pub struct App {
     pub given: Given,
     /// The commands that wait for an OK, and since when each is in sight.
     pub in_sight: InSight,
+    pub long: Long,
     /// What is looked for among the files.
     pub finds: Finds,
     /// Installing the plugin for the person's Chrome.
@@ -170,7 +172,7 @@ impl App {
             }
         })
         .detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, dropped: Dropping::default(), kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), given: Given::default(), in_sight: InSight::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), side: ScrollHandle::new(), old_threads: false, all_done: false, doing: None, inside: false, making: false, update: Update::None, clicks: vec![], trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, dropped: Dropping::default(), kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), given: Given::default(), in_sight: InSight::default(), long: Long::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), side: ScrollHandle::new(), old_threads: false, all_done: false, doing: None, inside: false, making: false, update: Update::None, clicks: vec![], trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
         let (ways, changes) = ways.unzip();

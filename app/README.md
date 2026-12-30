@@ -92,7 +92,7 @@ It is about the one companion that works, whatever computer you choose below. Wh
 
 **Goals** are what you want to get done. The open ones stand above the conversation of the companion: where each stands, what waits for you, and its threads, which a click opens.
 A click on the line above them, such as **1 open goal**, folds them to that line, which then says what waits for you, and another one unfolds them. They stay as you left them, also after a restart. Until you click it, they are folded while nothing waits for you.
-Both buttons are always there in full. Where there is less room than the command and the reason need, these scroll above the buttons, and only one command is shown if two could not be read. A line says how many more wait.
+The card shows all of the command, or of the call of a tool, and what nobody could see in it stands there in red, as in a command for you. Both buttons are always there in full. Where there is less room than the command and the reason need, these scroll above the buttons, **Scroll to read all** stands at the top of the card, and only one command is shown if two could not be read. A line says how many more wait.
 
 The box to write in is always in sight. Where the window is too low for all of it, what waits above the box comes first and scrolls, and the goals are only their line, without **Hide**, until there is room again.
 A long text stops after two lines. **More** shows all of it and what counts as done, and there you can change a goal, finish it, or open it again. **Add a goal** and **Done goals** are at the top. Without a goal nothing else is there. The goals are kept by Swarm, so every client has the same.

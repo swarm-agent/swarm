@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"strings"
 	"time"
+	"unicode"
 
 	"swarm/client"
 	"swarm/wire"
@@ -83,7 +84,7 @@ func show(ctx context.Context, c *client.Client, id string, n int, seq int64) er
 					last, ended = *e.Session, e.Session.Status != wire.Running
 					if a := last.Asks; a != nil && a.Call != asked {
 						asked = a.Call
-						fmt.Printf("\n  It waits for you, because this command is risky: %s\n    %s\n  swarm allow %s\n  swarm refuse %[3]s\n", a.Why, short(a.Command, 300), id)
+						fmt.Printf("\n  It waits for you, because this command is risky: %s\n    %s\n  swarm allow %s\n  swarm refuse %[3]s\n", a.Why, whole(a.Command, "    "), id)
 					}
 				case e.Message != nil && e.Message.Session == id && e.Message.N > n:
 					list, err := c.Messages(ctx, id, e.Message.N-1, 1)
@@ -152,7 +153,7 @@ func answer(dir, id string, allow bool) error {
 			}
 			continue
 		}
-		fmt.Printf("%s  %s\n  %s:\n    %s\n", s.ID, s.Title, s.Asks.Why, short(s.Asks.Command, 300))
+		fmt.Printf("%s  %s\n  %s:\n    %s\n", s.ID, s.Title, s.Asks.Why, whole(s.Asks.Command, "    "))
 	}
 	if n == 0 {
 		return errors.New("no such command waits")
@@ -180,6 +181,28 @@ func print1(m wire.Message) {
 			}
 		}
 	}
+}
+
+// whole is all of a command, with its line breaks, each line after the first behind so much room. What nobody could see
+// in it is written out as in the app: see visible in app/src/given.rs.
+func whole(command, room string) string {
+	lines := strings.Split(strings.Trim(command, "\n"), "\n")
+	for i, line := range lines {
+		text := strings.TrimRight(line, " ")
+		var b strings.Builder
+		for _, r := range text {
+			switch {
+			case r == '\t':
+				b.WriteString("<tab>")
+			case !unicode.IsPrint(r), unicode.In(r, unicode.Mn, unicode.Me), strings.ContainsRune("\u115f\u1160\u2800\u3164\uffa0", r):
+				fmt.Fprintf(&b, "<U+%04X>", r)
+			default:
+				b.WriteRune(r)
+			}
+		}
+		lines[i] = b.String() + strings.Repeat("·", len(line)-len(text))
+	}
+	return strings.Join(lines, "\n"+room)
 }
 
 func short(s string, n int) string {

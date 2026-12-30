@@ -77,7 +77,7 @@ impl Run {
 }
 
 /// The command as it is shown, and where in it something stands for what nobody could see.
-fn visible(command: &str) -> (String, Vec<Range<usize>>) {
+pub fn visible(command: &str) -> (String, Vec<Range<usize>>) {
     let (mut out, mut marks) = (String::new(), vec![]);
     for (i, c) in command.char_indices() {
         // A space at the end of a line can be all that differs, as after "\".
@@ -98,6 +98,14 @@ fn visible(command: &str) -> (String, Vec<Range<usize>>) {
         }
     }
     (out, marks)
+}
+
+/// Stands below a command with such signs.
+pub const HIDDEN: &str = "In red is what you could not see otherwise. An ordinary command has none of that.";
+
+/// Whether something in it is more than a tab or a space at the end of a line.
+pub fn is_hidden(text: &str, marks: &[Range<usize>]) -> bool {
+    marks.iter().any(|m| text[m.clone()].starts_with("<U+"))
 }
 
 impl App {
@@ -169,7 +177,7 @@ impl App {
         buttons.push(Copy::new(&t, name("copy"), r.command.clone().into()).into_any_element());
 
         let (text, marks) = visible(&r.command);
-        let hidden = marks.iter().any(|m| text[m.clone()].starts_with("<U+"));
+        let hidden = is_hidden(&text, &marks);
         let marks = marks.into_iter().map(|m| (m, HighlightStyle { color: Some(t.err), ..Default::default() })).collect();
         let command = div().id(name("command")).max_h((high - px(AROUND)).clamp(px(LEAST), px(COMMAND))).overflow_y_scroll().track_scroll(&scroll).font_family(MONO).text_size(px(13.)).line_height(px(20.)).text_color(t.text).child(words(text).marks(marks).kind(Kind::Code));
         let say = |text: String| small(&t, text).w_full();
@@ -271,7 +279,7 @@ impl App {
             .gap(px(10.))
             .child(div().w_full().text_size(px(15.)).line_height(px(22.)).font_weight(FontWeight::BOLD).text_color(t.text).child(words(q.text.clone())))
             .child(div().relative().w_full().child(command).child(soft_ends(t.card, &scroll)))
-            .when(hidden, |d| d.child(say("In red is what you could not see otherwise. An ordinary command has none of that.".into()).text_color(t.err)))
+            .when(hidden, |d| d.child(say(HIDDEN.into()).text_color(t.err)))
             .child(state)
             .children(self.not_arrived(on, q, cx))
             .children(foot);

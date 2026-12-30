@@ -56,8 +56,8 @@ With Auto, `internal/permit` decides in this order:
    found harmless is not asked about again. The setting `checks`, a `{model, effort}`, names another model.
 3. **The person**, if it is risky: something outside the copy and the folder for files is deleted or changed, something leaves
    this computer, such as a push or an upload, keys are read, money is spent, or
-   the computer itself is changed. The app shows the command and why, with Allow and Don't allow;
-   `swarm allow` and `swarm refuse` do the same.
+   the computer itself is changed. The app shows all of the command and why, with Allow and Don't allow;
+   `swarm allow` and `swarm refuse` do the same. What nobody could see in a command, such as U+202E, is written out in both.
 
 Whatever is chosen here, a command of an agent cannot [speak or decide as the person](#who-speaks).
 

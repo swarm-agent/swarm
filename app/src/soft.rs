@@ -1,5 +1,8 @@
 //! Text that does not all fit: it ends in "…" after two lines, or runs out softly where one can scroll on.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::prelude::*;
 use gpui::{App, Bounds, Div, ElementId, Font, Hsla, LineFragment, Pixels, ScrollHandle, Window, canvas, div, fill, linear_color_stop, linear_gradient, point, px, size};
 
@@ -36,12 +39,14 @@ pub fn lines(font: Font, size: f32, text: &str, width: Pixels, cx: &App) -> usiz
 pub struct Soft {
     of: ElementId,
     ground: Hsla,
+    /// Whether it has to be scrolled, as of the last frame.
+    long: Rc<Cell<bool>>,
     inside: Div,
 }
 
 impl Soft {
-    pub fn new(of: ElementId, ground: Hsla, inside: Div) -> Soft {
-        Soft { of, ground, inside }
+    pub fn new(of: ElementId, ground: Hsla, long: Rc<Cell<bool>>, inside: Div) -> Soft {
+        Soft { of, ground, long, inside }
     }
 }
 
@@ -49,7 +54,17 @@ impl RenderOnce for Soft {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let scroll = window.use_keyed_state(self.of.clone(), cx, |_, _| ScrollHandle::new()).read(cx).clone();
         let inside = div().id(self.of).min_h_0().overflow_y_scroll().track_scroll(&scroll).child(self.inside.flex_none());
-        div().flex().flex_col().relative().min_h_0().child(inside).child(soft_ends(self.ground, &scroll))
+        let (long, all) = (self.long, scroll.clone());
+        let measure = canvas(
+            move |_, window, _| {
+                let now = all.max_offset().height > px(1.);
+                if long.replace(now) != now {
+                    window.on_next_frame(|window, _| window.refresh());
+                }
+            },
+            |_, _, _, _| {},
+        );
+        div().flex().flex_col().relative().min_h_0().child(inside).child(measure.absolute().size_0()).child(soft_ends(self.ground, &scroll))
     }
 }
 
