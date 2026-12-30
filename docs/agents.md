@@ -35,7 +35,9 @@ once or one is cut off.
 
 A command runs on this computer as the person: with their programs, logins and home
 folder, and with the internet. It begins in the agent's copy. What it may do is one
-choice, made at the first start and in the app's settings, as the setting `permissions`:
+choice, made at the first start, in the app's settings and with the button on the right of the model at the
+box to write in, as the setting `permissions`. It is one for all of a Swarm and not for one chat, and each
+computer has its own:
 
 | | |
 | --- | --- |

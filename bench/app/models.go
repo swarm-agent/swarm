@@ -16,7 +16,7 @@ const (
 	card        = 0x232427 // the Graphite color of both the composer and its popup
 )
 
-const narrow = 280 // from app/src/home/models.rs: in a box less wide the model has a line of its own
+const narrow = 360 // from app/src/home/models.rs: in a box less wide the model has a line of its own
 
 // The box is centered between the panels. Its width stops at 720, as in app/src/chat.rs.
 func (p *person) composer() image.Rectangle {

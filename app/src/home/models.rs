@@ -19,10 +19,12 @@ use crate::text_input::TextInput;
 const FEW: usize = 6;
 const LINE: f32 = 32.;
 /// What the list in the bar leaves free of the window: the bar with a line below it, and the edges.
-const BELOW: f32 = 170.;
+pub const BELOW: f32 = 170.;
 
-/// In a box narrower than this the model has a line of its own, above the microphone and Send.
-pub const NARROW: f32 = 280.;
+/// In a box narrower than this the model has a line of its own, with Auto or Bypass, above the microphone and Send.
+pub const NARROW: f32 = 360.;
+/// In one narrower than this the computer of a new thread has one, so that the model keeps its room.
+pub const APART: f32 = 560.;
 
 /// The open list.
 pub struct Picker {
@@ -171,7 +173,7 @@ impl App {
     }
 
     /// The model of the thread or the agent that is open. That of the agents is in its list, and
-    /// only stands here too, below or beside, when it keeps them from working.
+    /// only stands here too, below or beside, when it keeps them from working. Auto or Bypass is right of the model.
     pub fn model_buttons(&self, width: Pixels, cx: &Context<Self>) -> Div {
         let s = self.swarm.read(cx);
         let (target, next) = (s.composer_model(), ModelFor::NextAgents(s.open.clone()));
@@ -179,15 +181,19 @@ impl App {
         let bar = if narrow { col().w_full() } else { row().flex_1() }.min_w_0().gap(px(2.));
         // In a line of its own a button is as wide as its words.
         let one = |b: Stateful<Div>| if narrow { row().w_full().min_w_0().child(b).into_any_element() } else { b.into_any_element() };
+        let first = |b: Stateful<Div>| {
+            let bypass = self.bypass_button(cx);
+            if narrow { bar.child(row().w_full().min_w_0().gap(px(2.)).child(b).children(bypass)) } else { bar.child(b).children(bypass) }
+        };
         if matches!(target, ModelFor::Companion(_)) {
-            return bar.child(one(self.model_button(s.world().companion_name(), target, false, cx)));
+            return first(self.model_button(s.world().companion_name(), target, false, cx));
         }
         if matches!(target, ModelFor::Agent(_)) {
-            return bar.child(one(self.model_button("Agent", target, width >= px(500.), cx)));
+            return first(self.model_button("Agent", target, width >= px(500.), cx));
         }
         let lost = |target| s.model_label(target).1;
         let warn = lost(&next) && !lost(&target);
-        bar.child(one(self.model_button("Orchestrator", target, false, cx))).when(warn, |d| d.child(one(self.model_button("Agents", next, false, cx))))
+        first(self.model_button("Orchestrator", target, false, cx)).when(warn, |d| d.child(one(self.model_button("Agents", next, false, cx))))
     }
 
     fn model_button(&self, role: impl Into<SharedString>, target: ModelFor, show_role: bool, cx: &Context<Self>) -> Stateful<Div> {

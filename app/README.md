@@ -245,7 +245,10 @@ name of one belongs into its code.
   on, and for new threads too. **Agents** is what agents get that start from now on; while nobody chose one, that follows the thread. In an open agent, **Agent**
   changes only that one, also while it works or waits for a plan. If the model cannot work now, its button says **Not ready**. If only that for agents cannot, the lower line
   also says **Agents not ready**, and a click there leads right to their list. If Swarm refuses a
-  change, nothing is changed, and the reason stands above the box. In a narrow box the model has a line of its own.
+  change, nothing is changed, and the reason stands above the box. In a narrow box the model has a line of its own, and in a less narrow one the computer of a new thread has one.
+- **Auto or Bypass** is the button on the right of the model, in red while Bypass is on. A click shows what [both](../docs/agents.md#commands) mean, for which computer, and how much waits for
+  your OK and would run at once with Bypass; a click on one takes it. It is the same setting as in the settings: one for all threads and agents of the computer that the open thread is on.
+  While that computer does not answer, it cannot be changed. If Swarm refuses it, the reason stands above the box.
 
 ## MCP servers
 
@@ -1016,6 +1019,7 @@ environment for agents that work on Swarm has
 | `src/home/providers.rs` | the list of providers, and the field for a key |
 | `src/mcp.rs`, `src/home/mcp.rs` | the MCP servers of one computer: the list and what the person does with one, and its part of the settings with the form |
 | `src/home/models.rs` | choosing a model and its effort, with a search: in the settings, and from the box to write in |
+| `src/home/bypass.rs` | the button for Auto or Bypass beside the model, and its list |
 | `src/home/character.rs` | the page where you choose what the companion looks like |
 | `src/home/left.rs` | the left side, also folded away: how it stands, what waits for you, the automations, and the names that lead to the pages |
 | `src/home/does.rs` | the menu of a line: stop, archive, pin, and removing a server |

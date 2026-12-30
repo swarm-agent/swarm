@@ -69,7 +69,7 @@ impl App {
         let below = if !above { BUTTONS } else if beside >= -gap { BUTTONS + px(25.) } else { BUTTONS * 2. + px(25.) };
         let more = all.len().saturating_sub(SHOWN);
         // Each of these lists opens over what is above the box, or can.
-        let covered = self.doing.is_some() || self.picking.is_some() || self.menu == Menu::Where;
+        let covered = self.doing.is_some() || self.picking.is_some() || matches!(self.menu, Menu::Where | Menu::Commands(_));
         col()
             .gap(px(8.))
             .children(all.into_iter().take(SHOWN).enumerate().filter_map(|(i, (on, x))| {

@@ -1797,7 +1797,18 @@ impl Swarm {
     }
 
     pub fn set_bypass(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.set("permissions", json!(if on { "bypass" } else { "auto" }), cx);
+        let old = self.settings.insert("permissions".into(), json!(if on { "bypass" } else { "auto" }));
+        self.refused.clear();
+        self.model_problem.clear();
+        cx.notify();
+        self.ask(cx, move |api| api.set("permissions", json!(if on { "bypass" } else { "auto" })), move |s, got, _| {
+            if let Err(e) = got {
+                s.settings.insert("permissions".into(), old.unwrap_or_default());
+                // In the settings, and above the box to write in.
+                s.refused = format!("Auto or Bypass was not changed: {e}");
+                s.model_problem = s.refused.clone();
+            }
+        });
     }
 
     /// The person's answer to the command that an agent waits with.

@@ -20,6 +20,8 @@ pub enum Menu {
     Closed,
     /// Where a new thread goes.
     Where,
+    /// Auto or Bypass, for this computer.
+    Commands(Entity<Swarm>),
     /// The box for the name of a new server.
     Add(Entity<TextInput>),
 }

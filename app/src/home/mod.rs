@@ -3,6 +3,7 @@
 
 mod automations;
 mod beside;
+mod bypass;
 mod character;
 pub use character::Fields;
 mod computers;
@@ -41,7 +42,7 @@ pub use does::Doing;
 pub use goals::Goals;
 pub use learned::LearnedPage;
 pub use mcp::McpPage;
-pub use models::{NARROW, Picker};
+pub use models::{APART, NARROW, Picker};
 pub use now::Thread;
 pub use providers::KeyForm;
 pub use parts::{Above, TALK, Tip, sign};
