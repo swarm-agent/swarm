@@ -14,7 +14,7 @@ const (
 )
 
 // Pictures is what a model is told of read and pictures.
-const Pictures = " If you can look at pictures, it shows you a PNG or JPEG, such as a screenshot. A side over 2000 pixels is made smaller, so for small details cut out that part first."
+const Pictures = " If you can look at pictures, it shows you a PNG, JPEG, WebP or GIF, such as a screenshot. A side over 2000 pixels is made smaller, so for small details cut out that part first."
 
 var Read = Shows("read", "Read a file, or list a folder. A long file comes in parts: the end says how to go on."+Pictures,
 	`{"type":"object","properties":{
@@ -48,7 +48,7 @@ var Read = Shows("read", "Read a file, or list a folder. A long file comes in pa
 			return Picture(text)
 		}
 		if strings.ContainsRune(text[:min(len(text), 8000)], 0) || !utf8.ValidString(text) {
-			return a, errors.New("this is neither text nor a PNG or JPEG")
+			return a, errors.New("this is neither text nor a PNG, JPEG, WebP or GIF")
 		}
 		if text == "" {
 			return Answer{Text: "(empty file)"}, nil

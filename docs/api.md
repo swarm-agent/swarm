@@ -307,13 +307,13 @@ The person can send files of any kind with a message, to every session:
       "picture": {"id": "p…", "width": 800, "height": 600, "bytes": 48211}}]
 
 - `kind` is `picture`, `pdf`, `audio`, `video` or `other`, by what is in the file, or by its name where that says more. `copy` is `false` if `path` is the original itself.
-- `picture` is how it was when it was sent: a PNG at `GET /v1/pictures/{id}`. It is what the model gets and what a client shows, also if the file changes or goes later. It is kept as long as [those of tools](#tools).
+- `picture` is how it was when it was sent: a PNG at `GET /v1/pictures/{id}`, upright, and of an animated one the first frame. It is what the model gets and what a client shows, also if the file changes or goes later. It is kept as long as [those of tools](#tools).
 - If a picture has no `picture`, `why` says in English what was in the way, such as that it is broken. Then it went along as a file.
 - A task that a thread starts in answer to the person has the files of that message too.
 
 **What a model gets itself** is in `takes` of each model in `GET /v1/providers`. Ask there, and keep no list of models, kinds or limits:
 
-    "takes": {"picture": {"can": true, "types": ["image/png", "image/jpeg"], "most": 20000000}, "pdf": {"can": false}, "audio": {"can": false}, "video": {"can": false}}
+    "takes": {"picture": {"can": true, "types": ["image/png", "image/jpeg", "image/webp", "image/gif"], "most": 20000000}, "pdf": {"can": false}, "audio": {"can": false}, "video": {"can": false}}
 
 - `can` says that the model takes it by the [price list](providers.md#pictures), and that Swarm can pass it on with this provider. Without `can` nobody knows it, and it counts as no. For now only pictures are passed on.
 - `types` and `most`, the bytes of one file, are what Swarm takes for it. What does not fit goes along as a file, and is not refused.

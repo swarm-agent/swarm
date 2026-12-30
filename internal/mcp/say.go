@@ -179,10 +179,13 @@ func (sv *server) answer(result json.RawMessage) (a tools.Answer, err error) {
 				p, err = tools.Picture(string(b))
 			}
 			if err != nil {
-				texts = append(texts, "[Swarm: a picture was left out: it is broken, too large, or neither PNG nor JPEG]")
+				texts = append(texts, "[Swarm: a picture was left out: it is broken, too large, or no PNG, JPEG, WebP or GIF]")
 				continue
 			}
 			a.Pictures = append(a.Pictures, p.Pictures...)
+			if strings.Contains(p.Text, tools.FirstFrame) {
+				texts = append(texts, fmt.Sprintf("[Swarm: picture %d is %s]", len(a.Pictures), tools.FirstFrame))
+			}
 		case "resource":
 			if c.Resource.Text == "" {
 				texts = append(texts, "[Swarm: a file was left out: "+c.Resource.URI+"]")

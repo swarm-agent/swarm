@@ -197,7 +197,7 @@ type Request struct {
 // The model gets a PNG that is made of it.
 const MostPicture = 20_000_000
 
-var PictureTypes = []string{"image/png", "image/jpeg"}
+var PictureTypes = []string{"image/png", "image/jpeg", "image/webp", "image/gif"}
 
 // Takes is what a model takes of which only the pictures are to be said: Swarm passes on nothing else yet. A kind that is new
 // needs a provider that sends it.

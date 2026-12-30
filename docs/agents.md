@@ -79,7 +79,7 @@ Steps in the person's [Chrome](chrome.md) are judged with Bypass too.
 - `$TMPDIR` is a scratch folder of the agent, deleted when it ends.
 - Reading, searching and changing files with the other tools stays inside the copy, that folder and
   [the one for files](files.md), `$SWARM_FILES`, also through links.
-- `read` shows a PNG or JPEG as a picture, so an agent can look at its own screenshot: see [Pictures](providers.md#pictures).
+- `read` shows a PNG, JPEG, WebP or GIF as a picture, so an agent can look at its own screenshot: see [Pictures](providers.md#pictures).
 
 Git runs programs that settings in a repository can name. Swarm turns these off
 whenever it looks at files that an agent can change.

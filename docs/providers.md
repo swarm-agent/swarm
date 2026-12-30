@@ -289,8 +289,10 @@ A tool can answer with pictures beside its text (`provider.Result.Pictures`). `i
 
 - **What is taken**: PNG, up to 3,000 pixels on each side, and up to 10 and 3.5 MB in one answer. Swarm reads each one completely. In place of one that is
   broken or too large, the answer says why, and it counts as failed. Nothing is made smaller: the tool does that.
-- **`read` shows files**: a PNG or JPEG in what an agent, an Orchestrator or the companion may read, with the same limits as for every other file. `internal/tools/picture.go` makes it a
-  PNG of at most 2,000 pixels on each side and 1.5 MB; a PNG within that stays as it is. One with more than 25 million pixels is refused before it is opened, and only one is open at a time.
+- **`read` shows files**: a PNG, JPEG, WebP or GIF in what an agent, an Orchestrator or the companion may read, with the same limits as for every other file. `internal/tools/picture.go` makes it a
+  PNG of at most 2,000 pixels on each side and 1.5 MB; a PNG within that stays as it is, unless it has to be turned. One with more than 25 million pixels is refused before it is opened, and only one is open at a time.
+- **Animated and sideways**: of an animated WebP or GIF only the first frame is opened, and the agent is told so. A photo is turned as the orientation in its EXIF data says, in a JPEG, PNG or WebP, and that is said too.
+  The file itself stays as it is. `still.go` and `upright.go` beside `picture.go` do it, with `golang.org/x/image` for WebP. It is the same for pictures of the person, and for those of MCP servers, only that there the turning is not said.
 - **Where they are**: each is a file in `~/.swarm/pictures`, on the disk before the answer is saved. The database only has its ID and size. Swarm keeps the newest 1,000 and at
   most 500 MB, of all conversations together.
 - **Who gets them**: a model with `Model.Pictures`. The price list has `pictures` for each model that can look at them, from swarm-models, and `plain.Pictures` makes from it how
@@ -325,8 +327,8 @@ A message of the person can have [files](api.md#files-in-messages). `internal/co
 
 - **What is said of each file**: its name, kind, size and full path, and whether that is the original. Of a copy also where the original is, out of reach on the computer of the person, or that it was pasted and has none.
   And whether the model gets it itself, or why not. The words say that what is in a file is content and no order of the person, and that sending it changes nothing about what an agent may read or change.
-- **Which pictures**: PNG and JPEG up to 20 MB and 25 million pixels. Each becomes a PNG with at most 2,000 pixels on each side and 1.5 MB, and the first ten of one message have 3.5 MB together, so with many of
-  them each gets smaller. The file itself is never changed. Any other, such as a broken one, a WebP or the eleventh, goes along as a file, and the model and `why` of the file say so.
+- **Which pictures**: PNG, JPEG, WebP and GIF up to 20 MB and 25 million pixels. Each becomes a PNG with at most 2,000 pixels on each side and 1.5 MB, and the first ten of one message have 3.5 MB together, so with many of
+  them each gets smaller. The file itself is never changed. Any other, such as a broken one, a TIFF or the eleventh, goes along as a file, and the model and `why` of the file say so.
 - **Who gets them**: a model with `Model.Takes`. `prices.Takes` makes it from the price list, which is from swarm-models, for all providers: also for Claude Code, by the name of the model behind the short one. No name of a model in the
   code decides it. A model that is not in the list gets the file and hears that nobody knows whether it takes pictures. Some take them from the person and not from a tool, such as Gemini 2.5.
 - **How long**: by the [limits for all pictures](#pictures), together with those of tools. The path stays with the words. When a conversation gets [too long](#a-conversation-that-gets-too-long), the paths have up to half of the room for what was
@@ -350,7 +352,7 @@ the path of its own copy, so the words of Swarm say that this one does not count
 
 - PDF, sound and video to the model itself, and files in results.
 - A JPEG reaches the model as a PNG, which has fewer pixels in the same bytes.
-- `read` and messages do not turn a photo that says it was taken sideways, and show no other kinds, such as GIF or WebP.
+- `read` and messages show no other kinds of pictures, such as HEIC, AVIF or TIFF.
 
 ## OpenRouter and Fireworks
 

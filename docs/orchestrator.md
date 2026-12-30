@@ -35,7 +35,7 @@ wants remembered. Nothing else is saved from one chat to the next. What [the com
 | The person's Chrome | ask for it, work there once they allow it, say that it is done: see [chrome.md](chrome.md) |
 | Later | set, list, run and remove automations |
 | Memory | remember and forget something about the person |
-| The computer | find Git folders, read and search files, look at a PNG or JPEG, write and change files in [the folder for them](files.md) |
+| The computer | find Git folders, read and search files, look at a PNG, JPEG, WebP or GIF, write and change files in [the folder for them](files.md) |
 
 It has no shell and changes no file of a project. It writes only in [the folder for files](files.md). It reads below the person's home
 folder and in their projects, but no hidden files and none whose name says that they

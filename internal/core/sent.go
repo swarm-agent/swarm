@@ -192,7 +192,7 @@ func kindOf(kind string) string {
 // portray keeps how a picture is now, small enough for a model.
 func (c *Core) portray(f wire.Sent, most int) (p wire.Picture, about string, err error) {
 	if !slices.Contains(provider.PictureTypes, f.Type) {
-		return p, "", fmt.Errorf("Swarm can read only PNG and JPEG as pictures, and this is %s", f.Type)
+		return p, "", fmt.Errorf("Swarm can read only PNG, JPEG, WebP and GIF as pictures, and this is %s", f.Type)
 	}
 	if f.Size > provider.MostPicture {
 		return p, "", fmt.Errorf("it has %s, and Swarm reads pictures with up to %s", weight(f.Size), weight(provider.MostPicture))
