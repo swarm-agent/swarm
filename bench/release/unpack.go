@@ -17,6 +17,7 @@ import (
 
 // release is one archive, read once: all tests see the same bytes.
 type release struct {
+	file  string // as it was named to this program
 	sum   string
 	dir   string // has both programs, as they were packed, and in the folder release the archive with its checksum
 	parts []part
@@ -53,7 +54,7 @@ func unpack(file string) (r *release, err error) {
 	if err != nil {
 		return nil, err
 	}
-	r = &release{sum: fmt.Sprintf("%x", sha256.Sum256(b))}
+	r = &release{file: file, sum: fmt.Sprintf("%x", sha256.Sum256(b))}
 	if r.tmp, err = filepath.EvalSymlinks(os.TempDir()); err != nil {
 		return r, err
 	}

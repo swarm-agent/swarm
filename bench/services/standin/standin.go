@@ -98,6 +98,7 @@ type Server struct {
 	holds            map[string]int64
 	long             map[string]func(n int) Turn
 	watch            func(r Request)
+	answers          func(r Request) Turn
 	blind            map[string]bool  // services that take no pictures after all
 	voice            map[string]Voice // see voice.go, as the next ones
 	open             map[string]int
@@ -220,6 +221,13 @@ func (s *Server) Watch(f func(r Request)) {
 	s.watch = f
 }
 
+// Answers says what to answer where no message has a plan, as when the app writes them.
+func (s *Server) Answers(f func(r Request) Turn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.answers = f
+}
+
 // read is what a request counts as.
 func (s *Server) read(r Request) int64 {
 	s.mu.Lock()
@@ -306,7 +314,7 @@ func (s *Server) Next(r Request) Turn {
 	s.mu.Lock()
 	s.asked = append(s.asked, r)
 	made := maps.Clone(s.made)
-	holds, watch := s.holds[r.Service+"/"+r.Model], s.watch
+	holds, watch, answers := s.holds[r.Service+"/"+r.Model], s.watch, s.answers
 	s.mu.Unlock()
 	if watch != nil {
 		watch(r)
@@ -369,6 +377,9 @@ func (s *Server) Next(r Request) Turn {
 		turn := s.long[long]
 		s.mu.Unlock()
 		return turn(n)
+	}
+	if plan == nil && answers != nil {
+		return answers(r)
 	}
 	if n >= len(plan) {
 		return Turn{Text: "There is nothing left to do."}

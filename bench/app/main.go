@@ -2,14 +2,14 @@
 // a screen that nobody sees, with a Swarm, a home folder and a repository of its own, and
 // does with mouse and keyboard what a person does:
 //
-//	go run ./bench/app [works|pictures|far|voice|over|first|itself|key|request|late|companion|chats|designs|asks|files|update]
+//	go run ./bench/app [works|pictures|far|voice|over|first|itself|key|request|late|companion|chats|designs|asks|files|update|newcomer]
 //
 // Without a word it does all of that in eight windows at once, and ends after 5 minutes at the latest: see both.
 // After each step it asks Swarm whether the right thing happened, and looks at the screen.
 // With "pictures" it keeps one of every step, and says where. With "far" it only talks with a Swarm on another
 // computer, with "voice" it does only voice mode, with pictures, and with "over" somebody talks
 // over Swarm, which takes 12 minutes, with "first" only over the first answer, with "itself" Swarm hears its own voice, with "key" it only presses the key that works from any program, with "request" it only says requests to the companion from another program, with "late" only lets go of that key right after the last word while the microphone is late,
-// with "companion" it does only what has to do with the companion, with pictures, with "chats" only that it stays one chat and chats that are long, with "asks" only that questions are asked aloud in voice mode, with "files" only the page with files, with pictures, with "update" only that a ready-built Swarm goes over to a newer release, and back from one that does not start, with pictures, and with "designs" the person chooses what the companion looks like, and it gets bad designs. A script plays the model, and
+// with "companion" it does only what has to do with the companion, with pictures, with "chats" only that it stays one chat and chats that are long, with "asks" only that questions are asked aloud in voice mode, with "files" only the page with files, with pictures, with "update" only that a ready-built Swarm goes over to a newer release, and back from one that does not start, with pictures, with "newcomer" somebody new goes through the first start with Google and gets a small change, with pictures: see newcomer.go, and with "designs" the person chooses what the companion looks like, and it gets bad designs. A script plays the model, and
 // a Claude Code that is signed out stands before the real one, so no plan is used.
 package main
 
@@ -49,16 +49,17 @@ func main() {
 	onlyAsks := len(os.Args) == 2 && os.Args[1] == "asks"
 	onlyUpdate := len(os.Args) == 2 && os.Args[1] == "update"
 	onlyFiles := len(os.Args) == 2 && os.Args[1] == "files"
+	onlyNewcomer := len(os.Args) > 1 && os.Args[1] == "newcomer" && (len(os.Args) == 2 || len(os.Args) == 3 && os.Args[2] == "google")
 	onlyPacked := len(os.Args) > 3 && os.Args[1] == "packed" // for bench/release: over|back|broken, and folders that release.sh made
-	if len(os.Args) > 1 && !onlyPacked && !onlyWorks && !onlyUpdate && !onlyFiles && !onlyAsks && !onlyDesigns && !onlyChats && !onlyCompanion && !onlyFirst && !onlyKey && !onlyRequest && !onlyLate && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {
-		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [works|pictures|far|voice|over|first|itself|key|request|late|companion|chats|designs|asks|files|update]")
+	if len(os.Args) > 1 && !onlyPacked && !onlyNewcomer && !onlyWorks && !onlyUpdate && !onlyFiles && !onlyAsks && !onlyDesigns && !onlyChats && !onlyCompanion && !onlyFirst && !onlyKey && !onlyRequest && !onlyLate && !pictures && !onlyFar && !onlyVoice && !onlyOver && !onlyItself {
+		fmt.Fprintln(os.Stderr, "usage: go run ./bench/app [works|pictures|far|voice|over|first|itself|key|request|late|companion|chats|designs|asks|files|update|newcomer]")
 		os.Exit(2)
 	}
 	args := os.Args
 	os.Args = os.Args[:1]
 	r := begin()
 	build := exec.Command("cargo", "build", "--release", "--quiet", "--bins")
-	if !onlyWorks {
+	if !onlyWorks && !onlyNewcomer {
 		build.Args = append(build.Args, "--example", "designs")
 	}
 	build.Dir = "app"
@@ -70,6 +71,10 @@ func main() {
 	Main("app", Part{Name: "app", Run: func() {
 		if onlyWorks {
 			r.itWorks()
+			return
+		}
+		if onlyNewcomer {
+			newRun(r.tmp).newcomer(len(args) == 3)
 			return
 		}
 		if onlyFar {
@@ -288,6 +293,9 @@ func (p *person) models() {
 		if l != "" && l != "auth status" {
 			Wrong("Claude Code was asked for more than whether it is signed in: claude %.200s", l)
 		}
+	}
+	if p.google != nil {
+		return // what it used is looked at there
 	}
 	list, _ := p.C.Usage(bg, "provider") // without an answer there is nothing to see
 	for _, u := range list {

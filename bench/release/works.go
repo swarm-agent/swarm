@@ -45,6 +45,7 @@ func (t *try) app(ctx context.Context, args ...string) error {
 	ctx, stop := context.WithTimeout(ctx, 10*time.Minute)
 	defer stop()
 	use := exec.CommandContext(ctx, person, args...)
+	use.Stdin = strings.NewReader(t.in)
 	use.Stdout, use.Stderr = &t.out, &t.out
 	use.Env = append(t.env(), kit.Tests+"="+t.at("swarm"), kit.Window+"="+t.at("swarm-app"), kit.Results+"="+result)
 	use.Cancel = func() error { return use.Process.Signal(syscall.SIGTERM) } // it then cleans up

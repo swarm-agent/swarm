@@ -19,6 +19,7 @@ type try struct {
 	*release
 	own string // its folder, and the temporary one of all that it starts
 	out said
+	in  string // what bench/app reads, for what no list of processes may have
 }
 
 // said is what a test prints. It is shown in one piece.

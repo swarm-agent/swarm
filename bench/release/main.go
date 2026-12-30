@@ -6,6 +6,7 @@
 // every test in the list once, all at the same time. The code is 0 only if each of them ran and passed. Only then there
 // is also a file beside the archive, with .tested behind its name: the first line is that of sha256sum for the archive,
 // and then comes the name of each test. A new test is one more line in the list.
+// One test needs a key for Google in SWARM_RELEASE_GOOGLE_KEY: see newcomer.go.
 // On a fresh computer, "bash bench/release/ready.sh" puts all there that it needs.
 package main
 
@@ -29,6 +30,7 @@ var tests = []struct {
 }{
 	{"no keys and nothing private in the files", (*try).private},
 	{"the app works", (*try).works},
+	{"somebody new gets a change made with a real Google model", (*try).newcomer},
 	{"install.sh installs it on a fresh Ubuntu 24.04", (*try).installs},
 	{"an update from the release before keeps everything", (*try).over},
 	{"after a newer one that does not start it comes back", (*try).back},
@@ -47,8 +49,14 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: go run ./bench/release swarm-linux-x86_64.tar.gz")
 		os.Exit(2)
 	}
+	googleKey = strings.TrimSpace(os.Getenv(keyName))
+	os.Unsetenv(keyName) // so nothing that is started here gets it with its environment
 	file := os.Args[1]
 	tested := file + ".tested"
+	if err := os.RemoveAll(file + pictures); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	if err := os.Remove(tested); err != nil && !errors.Is(err, fs.ErrNotExist) { // one from before says nothing about this run
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -72,6 +80,7 @@ func main() {
 			began, why, out := time.Now(), err, ""
 			if why == nil {
 				out, why = r.try(ctx, t.run)
+				out = hidden(out)
 			}
 			if ctx.Err() != nil {
 				why = unknown("it was interrupted")
@@ -92,7 +101,7 @@ func main() {
 				fmt.Printf("\n%s:\n%s%s\n", t.name, out, said[i])
 			}
 			if why != nil {
-				said[i] += "\n         " + strings.ReplaceAll(why.Error(), "\n", "\n         ")
+				said[i] += "\n         " + strings.ReplaceAll(hidden(why.Error()), "\n", "\n         ")
 			}
 		})
 	}

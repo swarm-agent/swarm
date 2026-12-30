@@ -42,7 +42,7 @@ func (p *person) leadButton() image.Point {
 func (p *person) popup(bar image.Rectangle, s *picture) image.Rectangle {
 	x, right := bar.Min.X+4, bar.Max.X-5
 	is := func(y int) bool { return s.at(x, y) == card && s.at(right, y) == card }
-	for y := bar.Min.Y - 5; y > 22; y-- {
+	for y := bar.Min.Y - 5; y > max(22, bar.Min.Y-40); y-- { // further up are the cards of the first start
 		if !is(y) || !is(y-22) {
 			continue
 		}

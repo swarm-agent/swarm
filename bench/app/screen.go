@@ -73,7 +73,11 @@ func (r *run) sit() *person {
 	// The services that take a key are played on this computer, so no real one is asked.
 	p.good = "made-up-" + strings.ToLower(rand.Text())
 	p.shop = standin.Start(map[string]string{service: p.good, voice: p.good})
-	program(p.path("bin", "swarm"), `[ "$1" = daemon ] && exec "`+Bin+`" "$@" --script-model --stand-in "`+p.shop.URL+`"
+	with := `--script-model --stand-in "` + p.shop.URL + `"`
+	if r.google != nil {
+		with = r.google.begins(p.shop)
+	}
+	program(p.path("bin", "swarm"), `[ "$1" = daemon ] && exec "`+Bin+`" "$@" `+with+`
 exec "`+Bin+`" "$@"`)
 	// Swarm finds this Claude Code before any other. It is signed out, and notes who asks. With a
 	// list of models it is signed in, says that list, and notes what else it is asked.
@@ -243,6 +247,15 @@ func (p *person) boxInSight() bool {
 
 func (p *person) write(text string) { p.xdo("type", "--delay", "8", text) }
 
+// writeSecret is write for what must be in no list of processes and in no error.
+func (p *person) writeSecret(text string) {
+	c := p.command("xdotool", "type", "--delay", "8", "--file", "-")
+	c.Stdin = strings.NewReader(text)
+	if err := c.Run(); err != nil {
+		fail("xdotool could not type a secret: %v", err)
+	}
+}
+
 // stopped ends a step that went wrong, and says why.
 type stopped string
 
@@ -265,15 +278,17 @@ func need[T any](v T, err error) T {
 const patience = 20 * time.Second
 
 // until waits for something to become true.
-func (p *person) until(what string, is func() bool) {
-	for end := time.Now().Add(patience); !is(); time.Sleep(30 * time.Millisecond) {
+func (p *person) until(what string, is func() bool) { p.untilFor(patience, what, is) }
+
+func (p *person) untilFor(most time.Duration, what string, is func() bool) {
+	for end := time.Now().Add(most); !is(); time.Sleep(30 * time.Millisecond) {
 		select {
 		case <-p.ended:
 			fail("the app ended by itself (%v): %s", p.appEnd, last(p.log("app.log")))
 		default:
 		}
 		if time.Now().After(end) {
-			fail("%s, not even after %v", what, patience)
+			fail("%s, not even after %v", what, most)
 		}
 	}
 }

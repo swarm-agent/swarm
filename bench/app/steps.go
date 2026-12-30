@@ -397,13 +397,17 @@ func (p *person) git(args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func (p *person) firstStart() {
+// hasShop puts a small repository into the home folder.
+func (p *person) hasShop() {
 	need(0, os.Mkdir(filepath.Join(p.home, "shop"), 0o755))
 	need(0, os.WriteFile(filepath.Join(p.home, "shop", "README.md"), []byte("A shop for tea.\n"), 0o644))
 	p.git("init", "-q", "-b", "main")
 	p.git("add", "-A")
 	p.git("commit", "-q", "-m", "first")
+}
 
+func (p *person) firstStart() {
+	p.hasShop()
 	p.open()
 	p.until("the app started no Swarm", func() bool { _, err := p.C.Status(bg); return err == nil })
 	// Before anything is asked: a script is every model, also the one that looks at commands.
@@ -473,15 +477,7 @@ func (p *person) firstProject() {
 
 // skipsCompanion goes on without the last step of the first start. An older app, which has no such step, never says that it is to come.
 func (p *person) skipsCompanion() {
-	toCome := func() bool {
-		var known struct {
-			Step bool `json:"companion_step"`
-		}
-		b, _ := os.ReadFile(filepath.Join(p.home, ".config", "swarm-app.json"))
-		json.Unmarshal(b, &known)
-		return known.Step
-	}
-	if !toCome() {
+	if !p.companionToCome() {
 		return
 	}
 	var at image.Point
@@ -494,7 +490,17 @@ func (p *person) skipsCompanion() {
 		return same == 5
 	})
 	p.click(at.Add(skipIt))
-	p.until("the step for the companion cannot be skipped", func() bool { return !toCome() })
+	p.until("the step for the companion cannot be skipped", func() bool { return !p.companionToCome() })
+}
+
+// companionToCome is what the app keeps about the last step of the first start.
+func (p *person) companionToCome() bool {
+	var known struct {
+		Step bool `json:"companion_step"`
+	}
+	b, _ := os.ReadFile(filepath.Join(p.home, ".config", "swarm-app.json"))
+	json.Unmarshal(b, &known)
+	return known.Step
 }
 
 // drawn waits for the first picture of the window. On a busy computer it can stay away until the

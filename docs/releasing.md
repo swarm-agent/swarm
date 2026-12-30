@@ -83,18 +83,30 @@ Whether the commit can become a release is better known before anything is built
 
     bash .github/draft.sh check COMMIT
 
-Then the three commands, each only if the one before ended with 0:
+Then the three commands, each only if the one before ended with 0. The second needs [a key for Google](#the-key-for-google):
 
     bash release.sh
-    go run ./bench/release release/swarm-linux-x86_64.tar.gz
+    SWARM_RELEASE_GOOGLE_KEY="$(cat FILE)" go run ./bench/release release/swarm-linux-x86_64.tar.gz
     bash .github/draft.sh make COMMIT release
 
 1. **Make** puts the two files into the folder `release`: [see above](#making-the-files).
-2. **Test** runs all eight tests at the same time. Only if every one ran and passed, it writes `swarm-linux-x86_64.tar.gz.tested` beside the archive.
+2. **Test** runs all nine tests at the same time. Only if every one ran and passed, it writes `swarm-linux-x86_64.tar.gz.tested` beside the archive.
 3. **Draft** puts exactly the tested files into a draft on GitHub and says where it is. It needs `curl`, `jq` and a token that can write to the
    repository, in `GH_TOKEN`. Give it only to `draft.sh`, and never to the build or the tests.
 
 If one of them fails, it says why, and there is nothing to publish.
+
+### The key for Google
+
+One test goes through the first start like somebody new, with a real Google model. It gets its key in `SWARM_RELEASE_GOOGLE_KEY`. Without
+one it is NOT RUN, and the release is not safe. The same if Google cannot be reached, does not take the key, or its limit is used up.
+
+- `FILE` above has only the key, and only you can read it (`chmod 600`). Do not write the key into the command: it would stay in the history of the shell.
+- Take a key of its own from Google AI Studio, in a project that has nothing else, and allow it only the Gemini API (`generativelanguage.googleapis.com`).
+  It needs no other right. Give that project a small limit for spending, such as 5 dollars a month: a run should cost some cents. Delete the key when no more releases are made.
+- The program takes it out of its environment at once and gives it only to this test. Swarm keeps it in the test's own folder, which is removed
+  afterwards, also after a failure. It is hidden on the screen, and taken out of what the tests print.
+- Pictures of every step stay in `swarm-linux-x86_64.tar.gz.pictures` beside the archive. If the test failed, the last ones show where. They are not part of the draft.
 
 ### Publish, for the person
 
