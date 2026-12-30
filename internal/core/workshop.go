@@ -70,8 +70,9 @@ type Bench interface {
 	// does so once. Whoever finds that it may run calls Begin, from any goroutine, with led as for Run.
 	Setup() (permit.Command, bool)
 	Begin(ctx context.Context, led string)
-	// Fill puts every file in its place, so that what is judged is what the command finds.
-	Fill(ctx context.Context) error
+	// Fill puts every file in its place, and keeps it there while do runs: so what is judged is what the command finds.
+	// If it fails, do did not run.
+	Fill(ctx context.Context, do func()) error
 	// Hold is called before the person is asked about a command. From then on nothing changes
 	// what the command could use, until it has ended or Unhold is called. If something still
 	// runs that could, it says so, for the agent, and the person is not asked.

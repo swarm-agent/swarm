@@ -121,6 +121,16 @@ func (c *Core) bypass(ctx context.Context) (bool, error) {
 	return i >= 0 && bypasses(list[i].Value), nil
 }
 
+// harmless says whether the rules let a command run. They look at where its paths lead, so every file has to be there: if that
+// cannot be, they let nothing run.
+func harmless(ctx context.Context, bench Bench, cmd permit.Command) (yes bool) {
+	if cmd.Call != nil {
+		return false
+	}
+	err := bench.Fill(ctx, func() { yes = permit.Harmless(cmd) })
+	return err == nil && yes
+}
+
 // permitted says whether a call can run. If it cannot, no says why, for the agent. If it was judged and can, led is where its words
 // have to lead when it begins. idle is called when the answer takes long. When ctx ends it says no with no reason.
 func (c *Core) permitted(ctx context.Context, id string, call provider.Call, bench Bench, idle func()) (yes bool, led, no string, owes bill, err error) {
@@ -143,7 +153,7 @@ func (c *Core) permitted(ctx context.Context, id string, call provider.Call, ben
 		led = s.asking.Led
 	}
 	if !holds { // else it waited already when Swarm ended, and the person sees just this one
-		if free, err := c.bypass(ctx); err != nil || free || permit.Harmless(cmd) {
+		if free, err := c.bypass(ctx); err != nil || free || harmless(ctx, bench, cmd) {
 			if err == nil && s.asking != nil { // it had not begun when Swarm ended
 				_, err = c.begins(id, s.asking.Answer)
 			}
@@ -158,9 +168,6 @@ func (c *Core) permitted(ctx context.Context, id string, call provider.Call, ben
 			return err
 		}); err != nil {
 			return false, "", "", nil, err
-		}
-		if cmd.Call == nil {
-			bench.Fill(ctx) // if that fails, so does the command
 		}
 		risk, saw, owes, err := c.look(ctx, &s, cmd, idle)
 		if err != nil || ctx.Err() != nil {
@@ -237,8 +244,7 @@ func (c *Core) prepare(ctx context.Context, id string, bench Bench) {
 		led := ""
 		if free, err := c.bypass(ctx); err != nil {
 			return
-		} else if !free && !permit.Harmless(cmd) {
-			bench.Fill(ctx)
+		} else if !free && !harmless(ctx, bench, cmd) {
 			risk, asked, failed := c.judge.Look(ctx, cmd)
 			if asked.Reply.Usage != (provider.Usage{}) {
 				if err := c.insist(nil, id, func(t *Tx) error { return t.countBeside(id, c.place, "check", asked) }); err != nil {

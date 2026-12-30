@@ -213,12 +213,15 @@ func (b *bench) Unfinished() bool                   { return false }
 func (b *bench) Repeats(provider.Call) bool         { return false }
 func (b *bench) Setup() (permit.Command, bool)      { return permit.Command{}, false }
 func (b *bench) Begin(context.Context, string)      {}
-func (b *bench) Fill(context.Context) error         { return nil }
-func (b *bench) Astray() bool                       { return false }
-func (b *bench) Hold() string                       { return "" }
-func (b *bench) Unhold()                            {}
-func (b *bench) Open() string                       { return "" }
-func (b *bench) WithNews(text string) string        { return text }
-func (b *bench) Untold() string                     { return "" }
-func (b *bench) Close()                             {}
-func (b *bench) Leave() error                       { return nil }
+func (b *bench) Fill(_ context.Context, do func()) error {
+	do()
+	return nil
+}
+func (b *bench) Astray() bool                { return false }
+func (b *bench) Hold() string                { return "" }
+func (b *bench) Unhold()                     {}
+func (b *bench) Open() string                { return "" }
+func (b *bench) WithNews(text string) string { return text }
+func (b *bench) Untold() string              { return "" }
+func (b *bench) Close()                      {}
+func (b *bench) Leave() error                { return nil }

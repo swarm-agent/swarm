@@ -46,7 +46,7 @@ computer has its own:
 
 With Auto, `internal/permit` decides in this order:
 
-1. **Rules**, in no time: commands that only look, or that change only the agent's copy
+1. **Rules**, in no time once every file of the copy is on the disk; if that cannot be, they let nothing run: commands that only look, or that change only the agent's copy
    and its scratch folder, or [the folder for files](files.md), and the usual ones that build and test. What counts is where
    a path really leads, through links and after `cd`, and not how it is written. What formats or
    checks a project by itself counts only while no link in it leads out, and so does `tsc`. Its other builds and tests always do, but for

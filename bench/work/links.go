@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	. "swarm/bench/kit"
 	"swarm/wire"
@@ -78,6 +80,43 @@ func links() {
 		if ran(x.title, id); !there(at("one/"+x.title)) || there(at("two/"+x.title)) {
 			Wrong("%s: it did not delete what the last card named, or more", x.title)
 		}
+	}
+
+	// A link in a folder, which is not on the disk before the first command, nor once the copy was made small.
+	put(at("one/deep/a.txt"), "made up\n")
+	Must(0, os.Symlink(at("one"), filepath.Join(w.repo, "d0", "up")))
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "a link")
+	deep := bash("rm -rf d0/up/deep # RISKY")
+	id := w.agent("First")
+	w.send(id, deep)
+	names("a first command", w.asks(id), at("one/deep"))
+	Must(w.C.Stop(bg, id))
+	id = w.agent("Small")
+	w.send(id, bash("ls d0"), bash("sh -c true # RISKY"), deep, bash("echo after"))
+	a := w.asks(id)
+	others := make([]string, max(8, runtime.NumCPU())+4) // more than the full copies that are kept
+	Each(len(others), func(i int) {
+		others[i] = w.agent(fmt.Sprint("Other ", i))
+		w.send(others[i], bash("ls d0"), bash("sh -c true # RISKY"))
+		w.asks(others[i])
+	})
+	until("a copy that is made small", 20*time.Second, func() bool { return !there(filepath.Join(w.Dir, "work", "copies", id, "project", "d0")) })
+	Must(w.C.Answer(bg, id, a.Call, false)) // or it would fill the copy
+	for a.Call == w.asks(id).Call {
+		time.Sleep(time.Millisecond)
+	}
+	a = w.asks(id)
+	names("a command in a small copy", a, at("one/deep"))
+	if !there(at("one/deep")) {
+		Wrong("a link in a folder: it ran before it was allowed")
+	}
+	Must(w.C.Answer(bg, id, a.Call, true))
+	if w.done(id, 0); there(at("one/deep")) {
+		Wrong("a link in a folder: it did not run when it was allowed")
+	}
+	for _, o := range others {
+		Must(w.C.Stop(bg, o))
 	}
 
 	// Nothing was changed: one answer is enough, also after a restart.

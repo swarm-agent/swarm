@@ -221,7 +221,7 @@ func (w *Workshop) place(ctx context.Context, b *bench) (err error) {
 	}
 }
 
-// look is for a command without a turn. If its copy is small, only a few of those begin at the
+// look is for a command without a turn, and for a copy that has to be full before one is judged. If its copy is small, only a few of those begin at the
 // same time, or many agents that look for a moment would fill the disk. One that takes longer
 // than lookTime once its files are there should call done by then, so it holds up no others.
 func (w *Workshop) look(ctx context.Context, b *bench) (done func(), err error) {

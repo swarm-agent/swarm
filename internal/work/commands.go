@@ -296,9 +296,14 @@ func (b *bench) inside(ctx context.Context, do func() (string, error)) (string, 
 	return do()
 }
 
-// Fill leaves every file there until others need the room.
-func (b *bench) Fill(ctx context.Context) error {
-	_, err := b.inside(ctx, func() (string, error) { return "", nil })
+// Fill leaves every file there also afterwards, until others need the room.
+func (b *bench) Fill(ctx context.Context, do func()) error {
+	done, err := b.w.look(ctx, b)
+	if err != nil {
+		return err
+	}
+	defer done()
+	_, err = b.inside(ctx, func() (string, error) { do(); return "", nil })
 	return err
 }
 
