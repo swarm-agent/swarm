@@ -208,6 +208,9 @@ runs_installed() { awk '{print $5}' "/proc/$(daemon)/maps" | grep -qx "$(stat -c
 
 # data is all that Swarm keeps for the person.
 data() { (cd "$sys/home/me/.swarm" && find . ! -type f -printf '%p %l\n' | LC_ALL=C sort && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum); }
+# chosen is what the person chose for the app: this one file, which the app makes when it opens for the first time.
+settings=.config/swarm-app.json
+chosen() { (cd "$sys/home/me" && stat -c '%n %F %a' $settings && sha256sum $settings) 2>&1; }
 says() { grep -qwF "$version" <<<"$1" || bad "$2 does not say that it is $version: $1"; }
 begin() { # in which system
 	copy "$1"
@@ -367,12 +370,14 @@ updates() {
 }
 
 removes() {
-	local kept one
+	local kept one choice
 	for one in server desktop; do
 		begin $one
 		takes "$newer"
+		[ ! -e "$sys/home/me/$settings" ] || bad "the installer made the file of the app"
 		if [ $one = desktop ]; then
 			opens_app
+			wait_for test -s "$sys/home/me/$settings"
 		else
 			start /home/me/.local/bin/swarm daemon
 			wait_for me /home/me/.local/bin/swarm status
@@ -381,11 +386,18 @@ removes() {
 		refuses "removing while Swarm runs" --remove
 		ends
 		[ -s "$sys/home/me/.swarm/swarm.db" ] || bad "Swarm kept nothing, so there is nothing to lose"
+		[ $one = desktop ] || [ ! -e "$sys/home/me/$settings" ] || bad "there is a file of the app without a desktop"
 		kept=$(data)
+		choice=$(chosen) || [ $one = server ] || bad "the app kept nothing: $choice"
 		installer --remove >"$all/said" 2>&1 || bad "it cannot be removed: $(cat "$all/said")"
+		if [ $one = desktop ]; then
+			[ "$(chosen)" = "$choice" ] || bad "removing changed what the person chose for the app: $(diff <(echo "$choice") <(chosen))"
+			mv "$sys/home/me/$settings" "$all/settings" # only this file is the person's: without it, all has to be as before Swarm
+			rmdir "$sys/home/me/.config" || bad "removing left something beside it: $(ls -A "$sys/home/me/.config")"
+		fi
 		[ "$(state)" = "$clean" ] || bad "removing left something: $(diff <(echo "$clean") <(state))"
 		[ "$(data)" = "$kept" ] || bad "removing changed the data: $(diff <(echo "$kept") <(data))"
-		good "removed from the $one, and all data is as it was"
+		good "removed from the $one, and all that is the person's is as it was"
 	done
 }
 
