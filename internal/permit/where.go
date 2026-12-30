@@ -300,6 +300,50 @@ func (g *ground) product(name string) bool {
 	})
 }
 
+// fillsTarget are the commands of cargo that write into the target folder.
+var fillsTarget = []string{"build", "test", "check", "clippy"}
+
+// targets says that no target folder in the project is a link that leads out or has one in it, nor the one that an option names.
+func (g *ground) targets(args []string) bool {
+	fine := func(dir string) bool {
+		return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if g.looked++; g.looked > mostWhole || err != nil && !missing(err) || err == nil && d.Type()&fs.ModeSymlink != 0 && !g.stay(p) {
+				return fs.ErrInvalid
+			}
+			// What is in build/NAME/out comes from the project's own code, often links to libraries of the computer.
+			if err == nil && d.IsDir() && p != dir && d.Name() == "out" && path.Base(path.Dir(path.Dir(p))) == "build" {
+				return fs.SkipDir
+			}
+			return nil
+		}) == nil
+	}
+	for i, a := range args[1:] { // args[i] is the word before
+		if args[i] != "--target-dir" && !strings.HasPrefix(a, "--target-dir=") {
+			continue
+		}
+		if places, ok := g.find(value(a)); !ok || slices.ContainsFunc(places, func(p string) bool { return !fine(p) }) {
+			return false
+		}
+	}
+	return !slices.ContainsFunc(g.projects(), func(own string) bool {
+		return filepath.WalkDir(own, func(p string, d fs.DirEntry, err error) error {
+			if g.looked++; g.looked > mostWhole || err != nil && !missing(err) {
+				return fs.ErrInvalid
+			}
+			if err != nil || d.Name() != "target" || p == own {
+				return nil
+			}
+			if real, ok := g.lead(p); !ok || !g.inside(real) || !fine(real) {
+				return fs.ErrInvalid
+			}
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}) != nil
+	})
+}
+
 // value is what an option is given with =, or else the word itself.
 func value(word string) string {
 	if _, v, ok := strings.Cut(word, "="); ok && strings.HasPrefix(word, "-") {
@@ -337,6 +381,9 @@ func (g *ground) does(name string, args []string, alone bool) bool {
 		}
 		return args[0] == "version" || g.closed(args, true)
 	case "cargo":
+		if slices.Contains(fillsTarget, args[0]) && !g.targets(args) {
+			return false
+		}
 		return slices.Contains([]string{"build", "test", "check", "tree"}, args[0]) || args[0] == "clippy" && without("--fix")(args) || g.closed(args, true)
 	case "npm", "pnpm", "yarn", "bun", "make":
 		return !slices.ContainsFunc(args, func(a string) bool { return slices.Contains(tidy, a) }) || g.closed(args, true)

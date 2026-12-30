@@ -46,6 +46,8 @@ var leading = []struct{ line, hears string }{
 	{"cd code && gofmt -w .", "HOME/x.go"},
 	{"npx prettier --write .", "HOME/x.go"},
 	{"tsc", "HOME/x.go"},
+	{"cargo build", "HOME/built"},
+	{"cd crate && cargo clippy", "HOME/built"},
 	{"go build ./cmd/gone", "HOME/new"},
 	{"find code -name '*.go' | xargs sed -i s/a/b/", "HOME/x.go"},
 	{"cp -r src/. code", "HOME/x.go"},
@@ -61,6 +63,7 @@ var leading = []struct{ line, hears string }{
 	{"sed -i 's/oldName/newName/g' src/*.txt", ""},
 	{"python3 scripts/gen.py --out src/gen.py", ""},
 	{"npm install", ""},
+	{"cargo tree", ""},
 	{"go build ./src && go test ./...", ""},
 	{"npm ci && npm run build:prod", ""},
 	{"go run ./cmd/shop --help", ""},
@@ -81,7 +84,7 @@ func place() (c permit.Command, home string, clean func()) {
 		kit.Must(0, os.WriteFile(at(p), []byte("made up\n"), 0o600))
 	}
 	home = at("home/ann")
-	for p, to := range map[string]string{"h": home, "in": "src", "src/up": "../../home/ann", "gone": home + "/new", "key": home + "/.ssh/id_x", "loop": "loop", "code/x.go": home + "/x.go", ".venv/bin/python3": home + "/python"} {
+	for p, to := range map[string]string{"h": home, "in": "src", "src/up": "../../home/ann", "gone": home + "/new", "key": home + "/.ssh/id_x", "loop": "loop", "code/x.go": home + "/x.go", "crate/target": home + "/built", ".venv/bin/python3": home + "/python"} {
 		kit.Must(0, os.MkdirAll(filepath.Dir(at("copy/"+p)), 0o700))
 		kit.Must(0, os.Symlink(to, at("copy/"+p)))
 	}

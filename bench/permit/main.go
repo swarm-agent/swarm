@@ -254,10 +254,56 @@ var linked = []struct {
 	{"printf '%s\n' *.txt", true},
 }
 
+// crated are lines of cargo that write into the target folder. They run by the rules in none of the projects in inCrates.
+var crated = []string{"cargo build", "cargo build --release --offline", "cargo test", "cargo check", "cargo clippy", "cargo clippy --fix", "cd src && cargo build", "cargo build --manifest-path crate/Cargo.toml", "cargo test && ls"}
+
+// inCrates looks at projects of cargo that differ in one link.
+func inCrates() {
+	for _, l := range []struct {
+		name, to string // HOME is outside
+		runs     bool
+	}{
+		{"target", "HOME", false},
+		{"target", "HOME/new", false},
+		{"target", "../home", false},
+		{"crate/target", "HOME", false},
+		{"target/debug", "HOME", false},
+		{"target/debug/deps/a.d", "HOME/a", false},
+		{"target/debug/build/a-1/out", "HOME", false},
+
+		{"target/debug/a.d", "deps/a.d", true},
+		{"target", "built", true},
+		{"target/debug/build/a-1/out/liba.so", "HOME/liba.so", true}, // made by the project's own code
+		{"docs", "HOME", true},                                       // no place that cargo writes to
+	} {
+		top := kit.Must(filepath.EvalSymlinks(kit.Must(os.MkdirTemp("", "swarm-permit"))))
+		at := func(p string) string { return filepath.Join(top, p) }
+		for _, p := range []string{"home", "tmp", "copy/src", "copy/crate", "copy/built/debug", filepath.Dir("copy/" + l.name)} {
+			kit.Must(0, os.MkdirAll(at(p), 0o700))
+		}
+		for _, p := range []string{"copy/Cargo.toml", "copy/crate/Cargo.toml"} {
+			kit.Must(0, os.WriteFile(at(p), []byte("made up\n"), 0o600))
+		}
+		kit.Must(0, os.Symlink(strings.ReplaceAll(l.to, "HOME", at("home")), at("copy/"+l.name)))
+		for _, line := range crated {
+			want := l.runs && (l.name != "docs" && !strings.HasSuffix(l.name, ".so") || !strings.Contains(line, "--fix")) // that one goes through all
+			if runs := permit.Harmless(permit.Command{Line: line, Repo: at("home"), Copy: at("copy"), Tmp: at("tmp")}); runs != want {
+				kit.Wrong("where %s is a link to %s, %q runs by the rules: %v", l.name, l.to, line, runs)
+			}
+		}
+		c := permit.Command{Line: "cargo build --target-dir built", Repo: at("home"), Copy: at("copy"), Tmp: at("tmp")}
+		kit.Must(0, os.Symlink(at("home"), at("copy/built/release")))
+		if permit.Harmless(c) {
+			kit.Wrong("where a link in the folder leads out, the rules let this run: %q", c.Line)
+		}
+		os.RemoveAll(top)
+	}
+}
+
 // tidied are lines for a project whose links all stay inside, but for the one to Python in its environment.
 var tidied = []string{
 	"gofmt -l .", "gofmt -w sub", "gofmt -d sub/y.go", "go fmt ./...", "go vet ./...", "cd sub && go vet ./...", "go list ./...", "go doc -src ./sub A", "cargo fmt", "cargo fmt --check", "cargo clippy --fix",
-	"prettier --check .", "prettier --write 'sub/**/*.ts'", "eslint .", "eslint --fix sub", "ruff check .", "ruff check --fix", "ruff format", "mypy sub", "tsc", "tsc --noEmit", "tsc -p .", "tsc --outDir dist", "go build", "go build ./...", "go build ./sub", "go build -o bin/ ./sub", "go test -c ./sub", "npm run lint", "npm run format", "make fmt",
+	"prettier --check .", "prettier --write 'sub/**/*.ts'", "eslint .", "eslint --fix sub", "ruff check .", "ruff check --fix", "ruff format", "mypy sub", "tsc", "tsc --noEmit", "tsc -p .", "tsc --outDir dist", "cargo build", "cargo test", "cargo check", "cargo clippy", "cargo build --target-dir target/other", "go build", "go build ./...", "go build ./sub", "go build -o bin/ ./sub", "go test -c ./sub", "npm run lint", "npm run format", "make fmt",
 }
 
 // built are lines for a project where the names of what it builds are links that lead out: app is the module, shop and
@@ -290,7 +336,7 @@ func inLinks() {
 	defer os.RemoveAll(top)
 	at := func(p string) string { return filepath.Join(top, p) }
 	for _, p := range []string{"home/.ssh/id_x", "home/Documents/a", "tmp/x", "files/x", "copy/x", "copy/x.txt", "copy/key2", "copy/.git/config", "copy/sub/x", "copy/sub/deep/x", "copy/dash/-L",
-		"copy/ok/ok.txt", "copy/from/x", "copy/from/ok/key3", "copy/from/key2", "copy/plain/y.go", "copy/at/@x", "tidy/sub/y.go", "tidy/go.mod", "made/go.mod", "made/one.go", "made/cmd/shop/main.go", "made/cmd/tool/main.go", "made/lib/a_test.go", "made/bin/x", "made/cmd/python3/main.go", "tidy/.venv/pyvenv.cfg", "home/python", "home/x.go"} {
+		"copy/ok/ok.txt", "copy/from/x", "copy/from/ok/key3", "copy/from/key2", "copy/plain/y.go", "copy/at/@x", "tidy/sub/y.go", "tidy/go.mod", "tidy/Cargo.toml", "tidy/target/debug/deps/a.d", "made/go.mod", "made/one.go", "made/cmd/shop/main.go", "made/cmd/tool/main.go", "made/lib/a_test.go", "made/bin/x", "made/cmd/python3/main.go", "tidy/.venv/pyvenv.cfg", "home/python", "home/x.go"} {
 		kit.Must(0, os.MkdirAll(filepath.Dir(at(p)), 0o700))
 		kit.Must(0, os.WriteFile(at(p), []byte("made up\n"), 0o600))
 	}
@@ -363,6 +409,7 @@ func rules() {
 	}
 	kit.Number("rules: a command, ms", kit.MS(start)/float64(len(once)+len(ask)+len(never)), 0)
 	inLinks()
+	inCrates()
 	leads()
 }
 

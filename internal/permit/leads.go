@@ -152,7 +152,8 @@ func (s *sight) piece(p piece, deep int) {
 	switch name { // as in does
 	case "go", "cargo":
 		all = len(args) > 0 && slices.Contains([]string{"fmt", "vet", "fix", "list", "doc", "clippy"}, args[0]) && !(args[0] == "clippy" && without("--fix")(args)) ||
-			name == "go" && len(args) > 0 && slices.Contains([]string{"build", "test"}, args[0]) && !s.builds(args)
+			name == "go" && len(args) > 0 && slices.Contains([]string{"build", "test"}, args[0]) && !s.builds(args) ||
+			name == "cargo" && len(args) > 0 && slices.Contains(fillsTarget, args[0]) && !s.targets(args)
 	case "npm", "pnpm", "yarn", "bun", "make":
 		all = all || slices.ContainsFunc(args, func(a string) bool { return slices.Contains(tidy, a) })
 	case "gofmt", "tsc", "prettier", "eslint", "ruff", "mypy", "cp", "mv", "diff":
