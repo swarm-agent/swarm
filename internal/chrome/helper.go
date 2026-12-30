@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	plugin "swarm/chrome"
@@ -53,6 +54,7 @@ type line struct {
 	to   func() http.RoundTripper // nil while there is no way
 	path string
 	said chan []byte
+	left atomic.Int32 // of said, what did not get there yet
 	poke chan struct{}
 	end  context.CancelFunc
 }
@@ -66,6 +68,9 @@ type helper struct {
 
 	mu    sync.Mutex
 	lines []*line
+	moved time.Time // when something last went to or from the plugin for a thread
+
+	free chan struct{} // the plugin wants newer files, as nobody uses it
 }
 
 // Help is the program that Chrome starts for the plugin. It ends when Chrome closes its input.
@@ -75,7 +80,8 @@ func Help(dir, from string, in io.Reader, out io.Writer) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	h := &helper{dir: dir, chrome: out}
+	h := &helper{dir: dir, chrome: out, free: make(chan struct{}, 1)}
+	o := over{runs: starting(dir)}
 	r := bufio.NewReader(in)
 	for {
 		var m struct {
@@ -97,14 +103,17 @@ func Help(dir, from string, in io.Reader, out io.Writer) error {
 		case m.Hello != nil && h.hello == nil:
 			h.hello = m.Hello
 			go h.connect(ctx)
-			if !fresh(dir) {
-				h.tell(map[string]any{"newer": true})
-			}
+			go h.keep(ctx, o)
 		case m.Said != nil && h.hello != nil:
 			h.pass(m.To, m.Said)
 		case m.Find > 0:
 			go h.find(ctx, m.Find, m.Name)
-		case m.Refresh:
+		case m.Refresh && h.hello != nil:
+			select {
+			case h.free <- struct{}{}:
+			default:
+			}
+		case m.Refresh: // a helper from before asks, see brings
 			if renew(dir) == nil {
 				h.tell(map[string]any{"fresh": true})
 			}
@@ -153,11 +162,14 @@ func (h *helper) pass(to string, said map[string]json.RawMessage) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.moved = time.Now()
 	for _, l := range h.lines {
 		if l.ID == to {
+			l.left.Add(1)
 			select {
 			case l.said <- b:
 			default: // so many only wait if that Swarm takes nothing, and then it is about to be left
+				l.left.Add(-1)
 			}
 		}
 	}
@@ -394,6 +406,7 @@ func (h *helper) work(ctx context.Context, l *line) error {
 	}
 	for len(l.said) > 0 { // was meant for the connection before
 		<-l.said
+		l.left.Add(-1)
 	}
 	h.is(l, "up", "")
 	h.tell(map[string]any{"up": l.ID})
@@ -409,6 +422,7 @@ func (h *helper) work(ctx context.Context, l *line) error {
 					a.Body.Close()
 				}
 				done()
+				l.left.Add(-1)
 				if err != nil {
 					cancel() // nobody knows whether it got there: begin anew
 					return
@@ -433,6 +447,9 @@ func (h *helper) work(ctx context.Context, l *line) error {
 		if json.Unmarshal(b, &m) != nil || len(bytes.TrimSpace(b)) <= 2 {
 			continue
 		}
+		h.mu.Lock()
+		h.moved = time.Now()
+		h.mu.Unlock()
 		if !h.tell(map[string]any{"from": l.ID, "line": json.RawMessage(b)}) && m.Step != nil {
 			id, _ := json.Marshal(map[string]any{"id": m.Step.ID, "ok": false, "error": "That is too long for Chrome."})
 			h.pass(l.ID, map[string]json.RawMessage{"did": id})

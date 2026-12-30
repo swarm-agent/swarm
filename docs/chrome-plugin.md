@@ -24,6 +24,11 @@ That is once for each Chrome profile. The plugin connects by itself from then on
 **Newer versions** come by themselves: when Swarm has one and no thread uses the plugin, the helper writes it into the folder, and the plugin loads itself anew. A plugin that was loaded from `~/.swarm/chrome`, where earlier versions put it, goes on working and is updated in the same way.
 To move it to the new folder, do the steps above. It takes the place of the one before.
 
+Chrome can stay open for that. A few seconds after an update has replaced the program of Swarm, the helper sees it and goes over to the new one: as soon as no thread uses this Chrome and nothing waits for your answer. The icon can show `!` for a moment.
+If the new program is missing or does not start, the one before goes on, and tries again after ten minutes, or once the program is replaced again. A program that an update only tries is never taken.
+
+**Once by hand:** a helper from a version that could not do this yet goes on with the old files after the update. Close Chrome and open it again, or click the round arrow at Swarm in `chrome://extensions`, while no thread uses it. From then on it goes by itself.
+
 It works with Chrome and Chromium from version 120 on, on Linux and Mac. A Chromium from a snap or a Chrome from Flatpak is shut off from other programs, so it cannot start the helper. If you install another Chrome later, or start one with
 `--user-data-dir`, it does not know the helper: for the first run `swarm chrome` again, for the second copy the file `NativeMessagingHosts/dev.swarmagent.chrome.json` into that folder.
 
@@ -90,5 +95,6 @@ Remove Swarm in `chrome://extensions`, and run `swarm chrome off`. That takes aw
     internal/chrome/  the helper, and installing
 
 - Chrome starts the helper, `swarm chrome-helper`, for this plugin alone, by its ID. It opens no port. It connects to the Swarm here and through it to those on servers, or holds these connections itself while none runs here.
+- When the program of the helper was replaced, the plugin says when it is free, the new program writes its files, and the plugin loads itself anew. With that Chrome ends the old helper and starts the new one, which connects to all computers again. See `internal/chrome/over.go`.
 - Whose thread it is comes from the connection, never from what a Swarm sends.
 - The permission is only in Chrome's memory. The right to pages is `optional_host_permissions`. `declarativeNetRequestWithHostAccess` stops barred requests and `webRequest` shows which address answered and why a page did not load; neither can do anything without the right to pages, and neither adds a warning.

@@ -23,7 +23,7 @@ The store gives the plugin another ID than the one it has unpacked. It is known 
 | `chrome/chrome.go` | the ID from the store, beside `ID`, which stays for the unpacked plugin |
 | `internal/chrome/install.go`, `Install` | `allowed_origins`: Chrome lets only these IDs start the helper |
 | `internal/chrome/helper.go`, `Help` | `from`: the helper itself refuses every other one |
-| `internal/chrome/helper.go`, `Help`, and `background.js` | `newer` and `refresh` write the plugin's folder anew and load it again. That is for the unpacked one: the store updates its own |
+| `internal/chrome/helper.go`, `Help`, `internal/chrome/over.go`, and `background.js` | `newer` and `refresh` write the plugin's folder anew and load it again. That is for the unpacked one: the store updates its own |
 | `chrome/helper.js`, `plain` | says to load the plugin from a folder |
 | `internal/chrome/install.go`, `cmd/swarm/chrome.go`, `app/src/chrome.rs`, `internal/core/browser.go` | how the person installs it |
 

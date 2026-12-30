@@ -26,7 +26,7 @@ function heard(m) {
     return;
   }
   if (m.newer) return newer = true, renew();
-  if (m.fresh) return threads.threads().length || chrome.runtime.reload();
+  if (m.fresh) return threads.threads().length || asking.waiting.length || chrome.runtime.reload();
   const c = helper.computer(m.from), l = m.line;
   if (!c || !l) return;
   if (l.ask) asked(c, l.ask);
