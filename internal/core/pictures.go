@@ -34,9 +34,11 @@ const (
 	besideOne = 60 // tokens of what stands beside a picture
 )
 
-// album has the files of the pictures. If there are too many, the oldest are removed.
+// album has the files of the pictures, and another one those of PDFs. If there are too many, the oldest are removed.
 type album struct {
 	dir  string
+	end  string // of the names
+	most int64  // bytes
 	mu   sync.Mutex
 	list []stored // the oldest first
 	size int64
@@ -49,8 +51,8 @@ type stored struct {
 	at    int64
 }
 
-func openAlbum(dir string) (*album, error) {
-	a := &album{dir: dir}
+func openAlbum(dir, end string, most int64) (*album, error) {
+	a := &album{dir: dir, end: end, most: most}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -59,7 +61,10 @@ func openAlbum(dir string) (*album, error) {
 		return nil, err
 	}
 	for _, f := range files {
-		id, whole := strings.CutSuffix(f.Name(), ".png")
+		if f.IsDir() {
+			continue
+		}
+		id, whole := strings.CutSuffix(f.Name(), end)
 		if !whole { // it was being written when Swarm ended
 			os.Remove(filepath.Join(dir, f.Name()))
 			continue
@@ -73,7 +78,7 @@ func openAlbum(dir string) (*album, error) {
 	return a, nil
 }
 
-func (a *album) path(id string) string { return filepath.Join(a.dir, id+".png") }
+func (a *album) path(id string) string { return filepath.Join(a.dir, id+a.end) }
 
 // check says how large a picture is, or why it cannot be taken.
 func (a *album) check(b []byte) (width, height int, err error) {
@@ -97,7 +102,7 @@ func (a *album) check(b []byte) (width, height int, err error) {
 
 // put saves a picture for good before anything can name it.
 func (a *album) put(id string, b []byte) error {
-	draft := filepath.Join(a.dir, id+".new")
+	draft := filepath.Join(a.dir, newID(id+"-")+".new")
 	f, err := os.OpenFile(draft, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -120,7 +125,7 @@ func (a *album) put(id string, b []byte) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.list, a.size = append(a.list, stored{id: id, bytes: int64(len(b))}), a.size+int64(len(b))
-	for len(a.list) > mostStored || a.size > mostStoreIn {
+	for len(a.list) > mostStored || a.size > a.most {
 		os.Remove(a.path(a.list[0].id))
 		a.size -= a.list[0].bytes
 		a.list = a.list[1:]
@@ -128,12 +133,17 @@ func (a *album) put(id string, b []byte) error {
 	return nil
 }
 
-// Picture gives the PNG of one.
-func (c *Core) Picture(id string) ([]byte, error) {
+// get reads one.
+func (a *album) get(id string) ([]byte, error) {
 	if len(id) < 2 || strings.ContainsFunc(id, func(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') }) {
 		return nil, ErrNotFound
 	}
-	b, err := os.ReadFile(c.album.path(id))
+	return os.ReadFile(a.path(id))
+}
+
+// Picture gives the PNG of one.
+func (c *Core) Picture(id string) ([]byte, error) {
+	b, err := c.album.get(id)
 	if errors.Is(err, fs.ErrNotExist) {
 		err = fmt.Errorf("the picture is not there, or no longer: Swarm keeps the newest %d: %w", mostStored, ErrNotFound)
 	}
@@ -180,6 +190,7 @@ func beside(text, word string) string {
 type eyes struct {
 	gone int // pictures up to this message have left
 	left int // the step before which they did
+	pdfEyes
 	*sight
 }
 
@@ -190,12 +201,17 @@ type sight struct {
 	how   *wire.Pictures // nil: it takes none from a tool
 	sent  *wire.Pictures // the same for those of the person, and
 	why   string         // why it takes none of these
+	pdf   wire.Take      // of the person
 }
 
 func (c *Core) eyes(ctx context.Context, id string) (e eyes, err error) {
-	err = c.r.QueryRowContext(context.WithoutCancel(ctx), "select gone,made from unseen where session=?", id).Scan(&e.gone, &e.left)
+	var refused string
+	err = c.r.QueryRowContext(context.WithoutCancel(ctx), "select gone,made,anew,copied,refused from unseen where session=?", id).Scan(&e.gone, &e.left, &e.anew, &e.copied, &refused)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
+	}
+	if refused != "" {
+		err = json.Unmarshal([]byte(refused), &e.refused)
 	}
 	return
 }
@@ -205,6 +221,9 @@ func (c *Core) see(ctx context.Context, s *sight) {
 		var m provider.Model
 		m, s.known = c.providers.Model(ctx, s.model)
 		s.how = m.Pictures
+		if m.Takes != nil {
+			s.pdf = m.Takes.PDF
+		}
 		if m.Takes != nil && m.Takes.Picture.Can != nil {
 			if s.sent = m.Takes.Picture.Count; !*m.Takes.Picture.Can {
 				s.why = "this model does not take pictures"
@@ -267,18 +286,31 @@ func (c *Core) fill(list []provider.Message) {
 	}
 }
 
-// crowded says up to which message pictures have to leave, because there are too many for one request, or 0. Then
-// half of the room is free again: each time that some leave, the service has to read the conversation anew.
+// crowded says up to which message pictures and PDFs have to leave, because there are too many for one request, or 0. Then
+// half of the room is free again: each time that some leave, the service has to read the conversation anew. Those of the newest
+// message stay, as they always fit.
 func crowded(all []provider.Picture) (gone int) {
-	n, size := len(all), 0
-	for _, p := range all {
-		size += p.Bytes
+	n, shown, size := len(all), 0, 0
+	count := func(p provider.Picture, by int) {
+		if size += by * p.Bytes; !p.PDF {
+			shown += by * p.Bytes
+		}
 	}
-	if n <= mostShown && size <= mostShownIn {
+	for _, p := range all {
+		count(p, 1)
+	}
+	if n <= mostShown && shown <= mostShownIn && size <= provider.MostFiles {
 		return 0
 	}
-	for i := 0; i < len(all) && (n > mostShown/2 || size > mostShownIn/2 || all[i].Message == gone); i++ {
-		gone, n, size = all[i].Message, n-1, size-all[i].Bytes
+	all = slices.Clone(all) // what the person sent while a tool ran stands behind its answer
+	slices.SortStableFunc(all, func(a, b provider.Picture) int { return a.Message - b.Message })
+	last := all[len(all)-1].Message
+	for _, p := range all {
+		if p.Message == last || p.Message != gone && n <= mostShown/2 && shown <= mostShownIn/2 && size <= provider.MostFiles/2 {
+			break
+		}
+		gone, n = p.Message, n-1
+		count(p, -1)
 	}
 	return gone
 }
@@ -292,17 +324,22 @@ func older(all []provider.Picture, news []provider.Message) (gone int) {
 	return
 }
 
-// leave lets the model go on without the pictures up to a message. They stay in the database and for clients.
-func (c *Core) leave(id string, h *digest, step, gone int, owes bill) error {
+// leave lets the model go on without the pictures and PDFs up to a message. They stay in the database and for clients. With anew
+// a provider that has its own copy of the conversation lets go of it.
+func (c *Core) leave(id string, h *digest, step, gone int, anew bool, owes bill) error {
+	e := h.eyes
+	if e.gone, e.left = gone, step; anew {
+		e.anew, e.copied = e.anew+1, gone
+	}
 	err := c.insist(nil, id, func(t *Tx) error {
 		if err := owes.save(t); err != nil {
 			return err
 		}
-		_, err := t.exec("insert into unseen(session,gone,made) values(?,?,?) on conflict(session) do update set gone=excluded.gone, made=excluded.made", id, gone, step)
+		_, err := t.exec("insert or replace into unseen(session,gone,made,anew,copied,refused) values(?,?,?,?,?,?)", id, e.gone, e.left, e.anew, e.copied, asJSON(e.refused))
 		return err
 	})
 	if err == nil {
-		h.gone, h.left = gone, step
+		h.eyes = e
 	}
 	return err
 }
@@ -317,10 +354,15 @@ func without(all []provider.Picture, news []provider.Message, gone int) (tokens 
 	return
 }
 
+func isBad(err error) bool {
+	var e *provider.Error
+	return errors.As(err, &e) && e.Kind == provider.Bad
+}
+
 // noPictures says whether a service refused a request because of the pictures in it, although its model should take them.
 func noPictures(err error) bool {
 	var e *provider.Error
-	if !errors.As(err, &e) || e.Kind != provider.Bad {
+	if !isBad(err) || !errors.As(err, &e) {
 		return false
 	}
 	text := strings.ToLower(e.Text)
@@ -361,6 +403,9 @@ func checkPictures(dir string, r *sql.DB) (bad []string, err error) {
 			return nil, err
 		}
 		for _, p := range append(picturesOf(calls, n), portraits(sent, n)...) {
+			if p.PDF {
+				continue // see checkPDFs
+			}
 			// The oldest are removed, so only one that is there can be wrong.
 			if s, err := os.Stat(filepath.Join(dir, p.ID+".png")); err == nil && s.Size() != int64(p.Bytes) {
 				bad = append(bad, fmt.Sprintf("the picture %s of session %s has %d bytes and not %d", p.ID, id, s.Size(), p.Bytes))

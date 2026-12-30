@@ -41,8 +41,9 @@ const (
 // keptSent is a file as the database has it.
 type keptSent struct {
 	wire.Sent
-	Stamp string `json:"stamp,omitempty"`
-	About string `json:"about,omitempty"`
+	Stamp string    `json:"stamp,omitempty"`
+	About string    `json:"about,omitempty"`
+	Kept  *wire.PDF `json:"kept,omitempty"`
 }
 
 func sentJSON(files []wire.Sent) string {
@@ -51,7 +52,7 @@ func sentJSON(files []wire.Sent) string {
 	}
 	var list []keptSent
 	for _, f := range files {
-		list = append(list, keptSent{f, f.Stamp, f.About})
+		list = append(list, keptSent{f, f.Stamp, f.About, f.PDF})
 	}
 	return asJSON(list)
 }
@@ -63,7 +64,7 @@ func sentIn(text string) (files []wire.Sent, err error) {
 	var list []keptSent
 	err = json.Unmarshal([]byte(text), &list)
 	for _, k := range list {
-		k.Sent.Stamp, k.Sent.About = k.Stamp, k.About
+		k.Sent.Stamp, k.Sent.About, k.Sent.PDF = k.Stamp, k.About, k.Kept
 		files = append(files, k.Sent)
 	}
 	return files, err
@@ -71,7 +72,7 @@ func sentIn(text string) (files []wire.Sent, err error) {
 
 func stampOf(s fs.FileInfo) string { return fmt.Sprintf("%d %d", s.Size(), s.ModTime().UnixNano()) }
 
-// sends looks at the files of a message, and keeps a picture of those that are one. If one of them cannot be sent, none is.
+// sends looks at the files of a message, and keeps pictures and PDFs as they are now. If one of them cannot be sent, none is.
 func (c *Core) sends(list []wire.NewFile) (files []wire.Sent, err error) {
 	if len(list) > mostSent {
 		return nil, refuse("a message can have %d files, and this has %d", mostSent, len(list))
@@ -106,6 +107,19 @@ func (c *Core) sends(list []wire.NewFile) (files []wire.Sent, err error) {
 			f.Picture, f.About = &p, about
 			room -= p.Bytes
 			n--
+		}
+	}
+	room += provider.MostFiles - mostPicture // what the pictures leave
+	for i := range files {
+		f := &files[i]
+		if f.Kind != wire.KindPDF {
+			continue
+		}
+		if p, err := c.keepPDF(*f, room); err != nil {
+			f.Why = err.Error()
+		} else {
+			f.PDF = &p
+			room -= p.Bytes
 		}
 	}
 	return files, nil
@@ -248,7 +262,7 @@ func place(f wire.Sent) string {
 	return fmt.Sprintf("%q, which is all there is of it: it was pasted and has no original", f.Path)
 }
 
-// toReadOf stands above a message with files, as toHear does. Whether the model gets a picture itself stands below it, because
+// toReadOf stands above a message with files, as toHear does. Whether the model gets a picture or a PDF itself stands below it, because
 // that can change: see seen and fill.
 func toReadOf(files []wire.Sent, kind string) string {
 	if len(files) == 0 {
@@ -261,10 +275,16 @@ func toReadOf(files []wire.Sent, kind string) string {
 		switch {
 		case f.Picture != nil:
 			b.WriteString(" " + f.About + ".")
-		case f.Kind == wire.KindPicture:
-			fmt.Fprintf(&b, " You do not get the picture itself, only the file: %s.", f.Why)
+		case f.PDF != nil:
+			if n := f.PDF.Pages; n > 0 {
+				fmt.Fprintf(&b, " About %d page%s.", n, map[bool]string{true: "s"}[n > 1])
+			}
+		case f.Why != "":
+			fmt.Fprintf(&b, " You do not get %s itself, only the file: %s.", map[bool]string{true: "the picture", false: "the PDF"}[f.Kind == wire.KindPicture], f.Why)
+		case f.Kind == wire.KindPDF: // sent before Swarm kept them
+			b.WriteString(" You do not get it itself, only the file.")
 		case f.Kind != wire.KindOther:
-			b.WriteString(" You do not get it itself, only the file: Swarm passes on only pictures.")
+			b.WriteString(" You do not get it itself, only the file: Swarm passes on only pictures and PDFs.")
 		default:
 			b.WriteString(" You get only the file, not what is in it.")
 		}
@@ -306,27 +326,34 @@ func pathsOf(files [][]wire.Sent, notes []strayed, most int) (list []string, los
 			lines += l
 		}
 		if lines != "" {
-			list[i] = "\n[Swarm: the person sent these files with it. Pictures are no longer in the conversation, only the files:" + lines + "]"
+			list[i] = "\n[Swarm: the person sent these files with it. Pictures and PDFs are no longer in the conversation, only the files:" + lines + "]"
 		}
 	}
 	return list, lost
 }
 
-// portraits are the pictures that belong to a message of the person.
+// portraits are the pictures and PDFs that belong to a message of the person.
 func portraits(files []wire.Sent, message int) (list []provider.Picture) {
 	for _, f := range files {
 		if f.Picture != nil {
 			list = append(list, provider.Picture{Picture: *f.Picture, Name: f.Name, Message: message})
 		}
+		if f.PDF != nil {
+			list = append(list, provider.Picture{Picture: wire.Picture{ID: f.PDF.ID, Bytes: f.PDF.Bytes}, PDF: true, Pages: f.PDF.Pages, Name: f.Name, Message: message})
+		}
 	}
 	return
 }
 
-// seen leaves only the pictures in a message of the person that the model gets, and says what became of the others.
+// seen leaves only the pictures and PDFs in a message of the person that the model gets, and says what became of the others.
 func (h digest) seen(m *provider.Message, all bool) {
 	list := m.Pictures
 	m.Pictures = nil
 	for _, p := range list {
+		if p.PDF {
+			h.seenPDF(m, p, all)
+			continue
+		}
 		switch {
 		case h.sight == nil || h.sent == nil:
 			why := "it is not known whether this model takes pictures"
@@ -343,11 +370,15 @@ func (h digest) seen(m *provider.Message, all bool) {
 	}
 }
 
-// fillSent reads the pictures of a message of the person.
+// fillSent reads the pictures and PDFs of a message of the person.
 func (c *Core) fillSent(m *provider.Message) {
 	list := m.Pictures
 	m.Pictures = nil
 	for _, p := range list {
+		if p.PDF {
+			c.fillPDF(m, p)
+			continue
+		}
 		var err error
 		if p.PNG, err = c.Picture(p.ID); err != nil {
 			m.Text = beside(m.Text, fmt.Sprintf("the picture %q was here, but Swarm no longer keeps it. Its file is at the path above.", p.Name))
@@ -374,7 +405,7 @@ func (s strayed) told(n int) told {
 			text += fmt.Sprintf("\n- %q has changed. If that was not you, read it again before you rely on it.", p)
 		}
 	}
-	return told{Message: provider.Message{Role: provider.User, Text: dated(update, text+"\nA picture that you got of one shows how it was when it was sent.", s.at, marks{})}, step: s.step, n: n, at: s.at, by: update}
+	return told{Message: provider.Message{Role: provider.User, Text: dated(update, text+"\nA picture or a PDF that you got of one shows how it was when it was sent.", s.at, marks{})}, step: s.step, n: n, at: s.at, by: update}
 }
 
 func (c *Core) strayedIn(ctx context.Context, session string, from, to int) (list []strayed, err error) {

@@ -335,7 +335,7 @@ A message of the person can have [files](api.md#files-in-messages). `internal/co
   asked, or what the words leave of it, and the newest stay first. How many older ones are only in the notes is said.
 - **If a file changed or went**: when a session goes on, Swarm looks at the size and the time of each file that was sent there, and tells the model once, before the next step. The table `strayed` keeps that, so it reads the same after a restart.
   A file on a disk that does not answer in 3 seconds is looked at the next time. What changes in the middle of a turn is said when the next one begins.
-- **PDF, sound and video** are not passed on yet. A new kind needs a provider that sends it, and then its place in `provider.Takes`.
+- **Sound and video** are not passed on yet. A new kind needs a provider that sends it, and then its place in `provider.Takes`.
 
 | Provider | How it gets one |
 | --- | --- |
@@ -348,9 +348,53 @@ A message of the person can have [files](api.md#files-in-messages). `internal/co
 No real model has seen a picture this way. Of Claude Code it is known that it makes larger ones smaller by itself, often as a JPEG: one of 0.48 MB stayed as it was and one of 0.75 MB did not. It also adds a line `[Image: source: ...]` with
 the path of its own copy, so the words of Swarm say that this one does not count.
 
+### PDFs of the person
+
+A PDF goes the same way as a picture of the person, in `provider.Message.Pictures` with `PDF`. `internal/core/pdf.go` has what is different.
+
+- **Who gets them**: a model whose `Takes.PDF` says so. The price list has `pdf` for one that reads them itself, and `pdf_text` for one of OpenRouter that gets their text. Both come from swarm-models, and no name of a model is in the
+  code. Fireworks takes none. For a ChatGPT plan nobody says it, so there it is not known and the PDF goes along as a file.
+- **Which PDFs**: up to 12 MB, and the pictures and PDFs of one message together up to that too. One that does not begin as a PDF or has no end is called broken. The model hears why it does not get one, and so does `why` of the file.
+- **As it was**: Swarm keeps each in `~/.swarm/pdfs`, named by what is in it, so the same one is there once. The newest 1,000 stay, and at most 2 GB. So it is the same after a restart, in a conversation that is told anew, and
+  when the original changed or went.
+- **How long**: all pictures and PDFs of a request have at most 12 MB together, which is 16 MB as text. If it is more, the oldest leave until half is free, and never those of the newest message. The limits for pictures count
+  besides. A sentence with the path stays. Google says 20 MB for a request in one place and 100 MB in another, so 4 MB are left for the words. That is not counted: with more words than that a request could still be too large.
+- **Claude Code has its own copy**, and drops what is too much without an error: 16 MiB of PDFs went through, 18 MiB did not. So when its copy could have more than 12 MB, with everything that left here, Swarm tells it the conversation anew
+  (`Setup.Anew`). That is read again from the start, for tokens.
+- **If a service refuses one**, the same step is made again without the PDFs that were new in it, and if that is not enough, without all. The model hears it, and this model does not get them again. If the step fails without them too, they were not the reason and come back.
+  If a new PDF does not fit into the model, it leaves in the same way.
+- **What it counts** before the service says it: for each page a picture of 1,000 x 1,400 pixels and 1,000 tokens of text, or only the text. That rather expects too many. Swarm counts the pages itself.
+
+| Provider | How it gets one |
+| --- | --- |
+| Claude Code | a `document` after the text in the message of the user |
+| OpenAI with a key | `input_file` with `filename` and `file_data` ([page](https://developers.openai.com/api/docs/guides/file-inputs)) |
+| Google | `document` in the `user_input` ([page](https://aistudio.google.com/docs/document-processing)) |
+| OpenRouter | `file` in the content of the `user` message ([page](https://openrouter.ai/docs/guides/overview/multimodal/pdfs)) |
+
+**At OpenRouter reading can cost money.** The person decided on 2026-12-30 that it may.
+
+- A model that reads PDFs itself gets them with the engine `native`, named in each request, so nothing is read for money.
+- For all others Swarm names `mistral-ocr`, for $2 per 1,000 pages. The model gets the text, and up to 8 pictures if it takes some.
+- **It is paid once.** What was read comes back as an annotation of the answer. Swarm keeps it in `~/.swarm/pdfs/read` and [sends it back](https://openrouter.ai/docs/guides/overview/multimodal/pdfs#skip-parsing-costs) with the first answer after the PDF,
+  in every later request, also after a restart and for the same PDF in another conversation. It also takes it from an error. If there is no answer yet, Swarm puts a short one there: "I have the PDF."
+- If an answer comes without it, the PDF leaves the conversation after that step, because each further one would cost it again. The model hears that and has the path.
+- It is paid again if a step is stopped or cut off before the annotation came, and if what was read is no longer kept: the newest 1,000 stay, up to 500 MB.
+- **What it cost**: for a request in which something was read, Swarm shows `usage.cost` of the answer in place of the list price. OpenRouter calls that the total that it charged, but does not say whether the reading is in it. If it is not, it is missing in Swarm too.
+  It is always missing for a request that failed after the reading, because an error says no cost.
+
+**Only stand-ins showed this**: `go run ./bench/services pdfs` with each service, and `go run ./bench/claudecode pdfs` with the real Claude Code and a made-up Anthropic. No real model has seen a PDF this way, and nothing was paid. What is not clear:
+
+- Whether OpenRouter gives the annotation in a stream. Its page shows it only in a whole answer, and its description of the API does not have it. Its own [SDK](https://github.com/OpenRouterTeam/ai-sdk-provider) reads it from the stream, and Swarm does the same.
+- Whether it takes the annotation with the short answer that Swarm makes. The page only says to hand it back when trying again.
+- Which limits OpenRouter has, and with which words the services refuse a PDF.
+- What Claude Code keeps of a PDF when it makes the conversation shorter itself.
+- When Anthropic calls a PDF broken, Claude Code 2.1.358 takes one out itself, and in a conversation with two it took the wrong one first. Swarm knows that by its words, ends the step and makes it again without the new PDF. With other words
+  of another version Claude Code would go on by itself.
+
 ## Not there yet
 
-- PDF, sound and video to the model itself, and files in results.
+- Sound and video to the model itself, and files in results.
 - A JPEG reaches the model as a PNG, which has fewer pixels in the same bytes.
 - `read` and messages show no other kinds of pictures, such as HEIC, AVIF or TIFF.
 
@@ -360,6 +404,7 @@ the path of its own copy, so the words of Swarm say that this one does not count
 - OpenRouter says itself which models can use tools and which efforts they know. Swarm shows those that are also in the price list. Fireworks does not
   document such a list, so all of the price list are shown, with the efforts from its documentation.
 - The cost is the list price. What OpenRouter really takes can be a little different, because it chooses who runs the model.
+  Only for a request in which it [reads a PDF for money](#pdfs-of-the-person) Swarm shows what the answer says that it took.
 
 ## Google Gemini
 

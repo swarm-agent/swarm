@@ -273,6 +273,12 @@ func main() {
 		}
 		return
 	}
+	if slices.Contains(os.Args[1:], "pdfs") { // only this
+		if pdfs(real); failed {
+			os.Exit(1)
+		}
+		return
+	}
 	dir, err := os.MkdirTemp("", "swarm-claudecode")
 	if err != nil {
 		panic(err)
@@ -444,6 +450,7 @@ func main() {
 	wg.Wait()
 	os.Setenv("PATH", before)
 	compacts(real)
+	pdfs(real)
 	apart(real)
 	if failed {
 		os.RemoveAll(dir)

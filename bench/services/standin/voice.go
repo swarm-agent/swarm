@@ -209,7 +209,7 @@ func voiced(s *Server, service string, w http.ResponseWriter, r *http.Request) {
 	defer s.Line(service)()
 	if r.URL.Path == "/speak" {
 		var in struct{ Model, Voice, Text string }
-		if !s.Read(service, r, &in) || in.Model == "" || in.Text == "" {
+		if !s.body(service, r, &in) || in.Model == "" || in.Text == "" {
 			s.Wrong("%s: a request to speak has not all it needs", service)
 		}
 		s.Asked(service, in.Voice+": "+in.Text)

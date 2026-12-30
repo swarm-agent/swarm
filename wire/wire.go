@@ -220,6 +220,8 @@ type Take struct {
 	Types []string  `json:"types,omitempty"`
 	Most  int64     `json:"most,omitempty"` // bytes of one file
 	Count *Pictures `json:"-"`              // how it counts a picture
+	Page  int64     `json:"-"`              // tokens of one page of a PDF
+	Text  bool      `json:"-"`              // it gets a PDF as the text that the service reads from it, for money
 }
 
 // Pictures is how a model counts one: By tokens for each square of Side pixels that is needed to cover it,
@@ -268,6 +270,9 @@ type Priced struct {
 	Output  int64  `json:"output,omitempty"`  // the most it writes in one answer
 	// Pictures says that it can look at them.
 	Pictures bool `json:"pictures,omitempty"`
+	// PDF says that it reads them itself, and PDFText that the seller turns them into text first, for money.
+	PDF     bool `json:"pdf,omitempty"`
+	PDFText bool `json:"pdf_text,omitempty"`
 	// Unknown has the kinds of files, such as KindPicture, of which nobody knows whether it takes them.
 	Unknown []string `json:"unknown,omitempty"`
 	Rates   []Rate   `json:"rates"` // the normal one first

@@ -6,7 +6,7 @@
 // for the real services: that is ./bench/provider, with a key and real calls.
 //
 //	go run ./bench/services          every part, about two minutes
-//	go run ./bench/services faults   one part: keys, inuse, plan, work, moves, faults, pages, long, pictures or sent
+//	go run ./bench/services faults   one part: keys, inuse, plan, work, moves, faults, pages, long, pictures, sent or pdfs
 package main
 
 import (
@@ -46,7 +46,7 @@ var services = map[string]string{
 }
 
 func main() {
-	Main("services", Part{Name: "keys", Run: secrets}, Part{Name: "inuse", Run: inUse}, Part{Name: "plan", Run: signins}, Part{Name: "work", Run: work}, Part{Name: "moves", Run: moves}, Part{Name: "names", Run: names}, Part{Name: "faults", Run: faults}, Part{Name: "pages", Run: pages}, Part{Name: "long", Run: long}, Part{Name: "pictures", Run: pictures}, Part{Name: "sent", Run: sent})
+	Main("services", Part{Name: "keys", Run: secrets}, Part{Name: "inuse", Run: inUse}, Part{Name: "plan", Run: signins}, Part{Name: "work", Run: work}, Part{Name: "moves", Run: moves}, Part{Name: "names", Run: names}, Part{Name: "faults", Run: faults}, Part{Name: "pages", Run: pages}, Part{Name: "long", Run: long}, Part{Name: "pictures", Run: pictures}, Part{Name: "sent", Run: sent}, Part{Name: "pdfs", Run: pdfs})
 }
 
 type world struct {

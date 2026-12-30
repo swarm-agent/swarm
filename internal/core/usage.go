@@ -54,6 +54,10 @@ func price(r provider.Reply, at int64) *int64 {
 	}
 	var sum int64
 	for _, q := range all {
+		if q.Charged > 0 {
+			sum += q.Charged
+			continue
+		}
 		if q.Usage == (provider.Usage{}) {
 			continue // it failed before it began
 		}

@@ -1,6 +1,7 @@
 package standin
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -53,13 +54,18 @@ func completions(s *Server, service string, w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var in struct {
-		Model    string
-		Stream   bool
-		Session  string                  `json:"session_id"`
-		Effort   string                  `json:"reasoning_effort"`
-		Reason   struct{ Effort string } `json:"reasoning"`
+		Model   string
+		Stream  bool
+		Session string                  `json:"session_id"`
+		Effort  string                  `json:"reasoning_effort"`
+		Reason  struct{ Effort string } `json:"reasoning"`
+		Plugins []struct {
+			ID  string
+			PDF struct{ Engine string }
+		}
 		Messages []struct {
 			Role    string
+			Notes   []struct{ File struct{ Hash string } } `json:"annotations"`
 			Content json.RawMessage
 			Call    string          `json:"tool_call_id"`
 			Text    string          `json:"reasoning_content"`
@@ -77,11 +83,11 @@ func completions(s *Server, service string, w http.ResponseWriter, r *http.Reque
 			}
 		}
 	}
-	if !s.Read(service, r, &in) {
+	if !s.body(service, r, &in) {
 		fail(400, "invalid_request", "Invalid JSON", nil)
 		return
 	}
-	ask := Request{Service: service, Model: in.Model, Effort: in.Effort + in.Reason.Effort, Talk: in.Session + r.Header.Get("X-Session-Affinity"), Size: r.ContentLength / 4}
+	ask := Request{Service: service, Model: in.Model, Effort: in.Effort + in.Reason.Effort, Talk: in.Session + r.Header.Get("X-Session-Affinity"), Size: r.ContentLength / 4, Whole: r.ContentLength}
 	if _, ok := prices.List()[service].Models[in.Model]; !ok {
 		fail(404, "not_found", "Model not found: "+in.Model, nil)
 		return
@@ -95,6 +101,10 @@ func completions(s *Server, service string, w http.ResponseWriter, r *http.Reque
 		}
 		ask.Tools = append(ask.Tools, t.Function.Name)
 	}
+	names := map[string]string{} // of the PDFs, by what is in them
+	for _, p := range in.Plugins {
+		ask.Engine += p.PDF.Engine
+	}
 	for _, m := range in.Messages {
 		if !slices.Contains([]string{"system", "user", "assistant", "tool"}, m.Role) || (m.Role == "tool") != (m.Call != "") {
 			s.Wrong("%s: a message has the role %q", service, m.Role)
@@ -103,11 +113,21 @@ func completions(s *Server, service string, w http.ResponseWriter, r *http.Reque
 		var parts []struct {
 			Type, Text string
 			Image      struct{ URL string } `json:"image_url"`
+			File       struct {
+				Name string `json:"filename"`
+				Data string `json:"file_data"`
+			}
 		}
 		if json.Unmarshal(m.Content, &text) != nil && json.Unmarshal(m.Content, &parts) != nil {
 			s.Wrong("%s: the content of a message is not right: %.80s", service, m.Content)
 		}
 		to := Message{Role: m.Role, Text: text, Answers: m.Call, Thinking: m.Text}
+		for _, n := range m.Notes {
+			if m.Role != "assistant" || n.File.Hash == "" {
+				s.Wrong("%s: an annotation is in a message of the role %s", service, m.Role)
+			}
+			to.Notes = append(to.Notes, n.File.Hash)
+		}
 		if router && m.Details != nil {
 			var pieces []struct{ Type, Text, Signature string }
 			json.Unmarshal(m.Details, &pieces)
@@ -127,12 +147,16 @@ func completions(s *Server, service string, w http.ResponseWriter, r *http.Reque
 				to.Text += p.Text
 			case "image_url":
 				s.url(&ask, &to, p.Image.URL)
+			case "file":
+				s.pdf(&ask, &to, p.File.Name, p.File.Data)
+				names[Hash(to.PDFs[len(to.PDFs)-1])] = p.File.Name
 			default:
 				s.Wrong("%s: a part of a message is a %q", service, p.Type)
 			}
 		}
 		ask.Messages = append(ask.Messages, to)
 	}
+	notes, pages := s.reads(ask, names)
 	t := s.Next(ask)
 	switch t.Fault {
 	case Unpaid:
@@ -143,7 +167,14 @@ func completions(s *Server, service string, w http.ResponseWriter, r *http.Reque
 		fail(429, "rate_limit_exceeded", "Rate limit exceeded", nil)
 		return
 	case Busy:
-		fail(503, "provider_overloaded", "Service overloaded", nil)
+		var more map[string]any
+		if len(notes) > 0 { // what was read is not lost
+			more = map[string]any{"file_annotations": notes}
+		}
+		fail(503, "provider_overloaded", "Service overloaded", more)
+		return
+	case NoPDF:
+		fail(400, "invalid_request", "Provider returned error", nil)
 		return
 	case Blind:
 		fail(404, "not_found", "No endpoints found that support image input", nil)
@@ -181,6 +212,9 @@ func completions(s *Server, service string, w http.ResponseWriter, r *http.Reque
 	}
 	text := halves(t.Text)
 	send(map[string]any{"role": "assistant", "content": text[0]}, nil, nil)
+	if len(notes) > 0 {
+		send(map[string]any{"annotations": notes}, nil, nil)
+	}
 	switch t.Fault {
 	case Break:
 		Hang()
@@ -210,10 +244,55 @@ func completions(s *Server, service string, w http.ResponseWriter, r *http.Reque
 		finish = "content_filter"
 	}
 	read := s.read(ask)
-	used := map[string]any{"usage": map[string]any{"prompt_tokens": read, "completion_tokens": 100, "total_tokens": read + 100, "prompt_tokens_details": map[string]any{"cached_tokens": 600}}}
+	used := map[string]any{"usage": map[string]any{"prompt_tokens": read, "completion_tokens": 100, "total_tokens": read + 100, "prompt_tokens_details": map[string]any{"cached_tokens": 600}, "cost": Tokens + PerPDF*float64(pages)}}
 	if router { // the end comes twice, and the tokens with the second
 		send(map[string]any{}, finish, nil)
 	}
 	send(map[string]any{}, finish, used)
 	fmt.Fprint(w, "data: [DONE]\n\n")
+}
+
+// What the stand-in of OpenRouter says that it takes, in dollars: for the tokens of a request, and for each PDF that it reads.
+const (
+	Tokens = 0.001
+	PerPDF = 0.25
+)
+
+// Hash names what was read from a PDF.
+func Hash(pdf string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(pdf))) }
+
+// reads is what OpenRouter makes of PDFs for a model that does not read them itself, by
+// https://openrouter.ai/docs/guides/overview/multimodal/pdfs. What came back with an answer after the PDF costs nothing.
+func (s *Server) reads(ask Request, names map[string]string) (notes []any, paid int) {
+	m := prices.List()[ask.Service].Models[ask.Model]
+	if len(names) == 0 {
+		return nil, 0
+	}
+	if want := map[bool]string{true: "native", false: "mistral-ocr"}[m.PDF]; ask.Engine != want {
+		s.Wrong("%s: a PDF goes to %s through %q", ask.Service, ask.Model, ask.Engine)
+	}
+	if m.PDF {
+		return nil, 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	known := map[string]bool{}
+	for _, m := range slices.Backward(ask.Messages) {
+		for _, h := range m.Notes {
+			known[h] = true
+		}
+		for _, p := range m.PDFs {
+			h := Hash(p)
+			if known[h] {
+				continue
+			}
+			known[h] = true
+			paid++
+			if !s.mute {
+				notes = append(notes, map[string]any{"type": "file", "file": map[string]any{"hash": h, "name": names[h], "content": []any{map[string]any{"type": "text", "text": "read"}}}})
+			}
+		}
+	}
+	s.paid += paid
+	return notes, paid
 }

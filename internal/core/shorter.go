@@ -545,7 +545,7 @@ func noteLine(m told) string {
 	default:
 		b.WriteString("[The person, or who gave the task]\n" + m.Text)
 		if len(m.Pictures) > 0 {
-			fmt.Fprintf(&b, "\n[and %d pictures, which are not here]", len(m.Pictures))
+			fmt.Fprintf(&b, "\n[and %d pictures or PDFs, which are not here]", len(m.Pictures))
 		}
 	}
 	return b.String()

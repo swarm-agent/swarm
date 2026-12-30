@@ -47,6 +47,7 @@ type model struct {
 	Modalities struct{ Input, Output []string }
 	Can        struct {
 		Pictures *bool `json:"supports_image_input"` // null: not known
+		PDF      *bool `json:"supports_pdf_input"`
 	} `json:"capabilities"`
 	Pricing struct {
 		Input   *float64 `json:"input_price_per_million_tokens"`
@@ -180,6 +181,12 @@ func read(path string, voice bool) (s wire.Seller, err error) {
 		it := wire.Priced{Name: m.Name, Context: or(m.Context, m.Limits.Context), Output: m.Limits.Output, Pictures: slices.Contains(m.Modalities.Input, "image"), Rates: rates}
 		if !it.Pictures && m.Can.Pictures == nil {
 			it.Unknown = []string{wire.KindPicture}
+		}
+		if m.Can.PDF == nil {
+			it.Unknown = append(it.Unknown, wire.KindPDF)
+		} else if *m.Can.PDF { // OpenRouter says it of every model, and turns it into text for those that take no file
+			it.PDF = slices.Contains(m.Modalities.Input, "file")
+			it.PDFText = !it.PDF
 		}
 		s.Models[id] = it
 	}

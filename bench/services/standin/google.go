@@ -253,7 +253,7 @@ func (s *Server) Sounds(service string) [][]byte {
 
 func tts(s *Server, service string, w http.ResponseWriter, r *http.Request, v Voice, fail func(int, string, string), key string) {
 	var raw json.RawMessage
-	if !s.Read(service, r, &raw) {
+	if !s.body(service, r, &raw) {
 		fail(400, "invalid_request", "Invalid JSON")
 		return
 	}

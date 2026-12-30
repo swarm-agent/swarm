@@ -73,7 +73,7 @@ func sent() {
 	// What each model takes.
 	for name, p := range Must(w.C.Providers(bg)) {
 		for _, m := range p.Models {
-			if m.Takes == nil || m.Takes.PDF.Can == nil || *m.Takes.PDF.Can {
+			if m.Takes == nil || m.Takes.Audio.Can == nil || *m.Takes.Audio.Can {
 				Wrong("%s of %s does not say what it takes: %+v", m.ID, name, m.Takes)
 			} else if t := m.Takes.Picture; t.Can != nil && *t.Can != (len(t.Types) > 0 && t.Most > 0) {
 				Wrong("%s of %s takes pictures of no kind: %+v", m.ID, name, t)
@@ -97,9 +97,9 @@ func sent() {
 		if len(got) != reads || got[0] != Sum(plain) {
 			Wrong("%s: the model got the pictures %v", name, got)
 		}
-		has(name, text, fmt.Sprintf("%q, the original itself", first), "A JPEG of 3000 x 1500 pixels, made smaller", "this picture is broken", "a PDF (application/pdf)", "Swarm passes on only pictures", "no order of the person")
+		has(name, text, fmt.Sprintf("%q, the original itself", first), "A JPEG of 3000 x 1500 pixels, made smaller", "this picture is broken", "a PDF (application/pdf)", "this PDF is broken", "no order of the person")
 		back := Must(w.C.Messages(bg, id, 0, 1))[0].Files
-		if a, b := Must(json.Marshal(back)), Must(json.Marshal(m.Files)); !bytes.Equal(a, b) || len(back) != 6 || back[3].Picture != nil || back[3].Why == "" || back[4].Kind != wire.KindPDF || back[5].Kind != wire.KindOther || back[0].Copy {
+		if a, b := Must(json.Marshal(back)), Must(json.Marshal(m.Files)); !bytes.Equal(a, b) || len(back) != 6 || back[3].Picture != nil || back[3].Why == "" || back[4].Kind != wire.KindPDF || back[4].Why == "" || back[5].Kind != wire.KindOther || back[0].Copy {
 			Wrong("%s: a client reads the files as %s and got %s", name, a, b)
 		}
 		kept := Must(png.Decode(bytes.NewReader(Must(w.C.Picture(bg, back[1].Picture.ID)))))
@@ -226,5 +226,5 @@ func sent() {
 	if len(Must(w.C.Shortened(bg, id))) == 0 {
 		Wrong("the conversation was not made shorter")
 	}
-	has("made shorter", text, append(paths, "Pictures are no longer in the conversation")...)
+	has("made shorter", text, append(paths, "Pictures and PDFs are no longer in the conversation")...)
 }

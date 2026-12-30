@@ -441,6 +441,11 @@ create table strayed(
 	files text not null, -- how each was then, by its path, as JSON
 	primary key(session, step)
 ) without rowid;
+`, `
+-- PDFs that the person sent: see pdf.go. A provider with its own copy of the conversation begins anew without the files up to a message.
+alter table unseen add column anew integer not null default 0;   -- how often that was
+alter table unseen add column copied integer not null default 0; -- the message up to which its copy has none
+alter table unseen add column refused text not null default '';  -- PDFs that a model does not get, and why, as JSON
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {
@@ -574,6 +579,10 @@ func Check(dir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	pdfs, err := checkPDFs(filepath.Join(dir, "pdfs"), r)
+	if err != nil {
+		return nil, err
+	}
 	kept, err := checkFiles(dir, r)
-	return slices.Concat(bad, more, kept), err
+	return slices.Concat(bad, more, pdfs, kept), err
 }

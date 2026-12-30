@@ -41,10 +41,14 @@ type object = map[string]any
 
 func text(s string) []object { return []object{{"type": "text", "text": s}} }
 
-// shown is a text with the pictures that belong to it.
+// shown is a text with the pictures and PDFs that belong to it.
 func shown(s string, pictures []provider.Picture) []object {
 	parts := text(s)
 	for _, p := range pictures {
+		if p.PDF {
+			parts = append(parts, object{"type": "document", "mime_type": "application/pdf", "data": p.Base64()})
+			continue
+		}
 		parts = append(parts, object{"type": "image", "mime_type": "image/png", "data": p.Base64()})
 	}
 	return parts

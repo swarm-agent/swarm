@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"swarm/internal/keys"
+	"swarm/internal/prices"
 	"swarm/internal/provider"
 	"swarm/internal/provider/completions"
 	"swarm/internal/provider/plain"
@@ -65,7 +66,12 @@ func check(ctx context.Context, s *plain.Service) (st provider.Status, err error
 }
 
 func (p Provider) Open(_ context.Context, set provider.Setup) (provider.Chat, error) {
-	return completions.Open(&p.Service, completions.Dialect{Seller: seller, Thinking: "reasoning_details",
+	// Without a name it could turn a PDF into text for money also for a model that reads it itself.
+	engine := "native"
+	if prices.PDFText(seller, set.Model) {
+		engine = "mistral-ocr"
+	}
+	return completions.Open(&p.Service, completions.Dialect{Seller: seller, Thinking: "reasoning_details", PDF: engine,
 		Ask: func(r map[string]any, _ http.Header, effort, talk string) {
 			r["session_id"] = talk
 			if effort != "" {

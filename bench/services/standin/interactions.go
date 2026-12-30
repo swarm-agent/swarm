@@ -80,7 +80,7 @@ func interactions(s *Server, service string, w http.ResponseWriter, r *http.Requ
 		}
 	}
 	var all map[string]json.RawMessage
-	if !s.Read(service, r, &all) {
+	if !s.body(service, r, &all) {
 		fail(400, map[string]any{"code": "invalid_request", "message": "Invalid JSON"})
 		return
 	}
@@ -102,7 +102,7 @@ func interactions(s *Server, service string, w http.ResponseWriter, r *http.Requ
 	if !in.Stream || in.Store == nil || *in.Store || in.Config.Summaries != "auto" {
 		s.Wrong("%s: a request has no stream or no summaries, or Google is to keep it", service)
 	}
-	ask := Request{Service: service, Model: in.Model, Effort: in.Config.Level, Size: r.ContentLength / 4}
+	ask := Request{Service: service, Model: in.Model, Effort: in.Config.Level, Size: r.ContentLength / 4, Whole: r.ContentLength}
 	for _, t := range in.Tools {
 		if t.Type != "function" || t.Parameters["type"] != "object" {
 			s.Wrong("%s: the tool %q is not described well", service, t.Name)
@@ -117,6 +117,9 @@ func interactions(s *Server, service string, w http.ResponseWriter, r *http.Requ
 		return
 	case Busy:
 		fail(503, map[string]any{"code": "service_unavailable", "message": "The model is overloaded"})
+		return
+	case NoPDF:
+		fail(400, map[string]any{"code": "invalid_request", "message": "Request contains an invalid argument."})
 		return
 	case Blind:
 		fail(400, map[string]any{"code": "invalid_request", "message": "Image input is not enabled for this model"})
@@ -283,6 +286,9 @@ func (s *Server) parts(ask *Request, to *Message, content any) {
 		if kind, _ := p["mime_type"].(string); p["type"] == "image" {
 			data, _ := p["data"].(string)
 			s.picture(ask, to, kind, data)
+		} else if p["type"] == "document" {
+			data, _ := p["data"].(string)
+			s.pdf(ask, to, "document", "data:"+kind+";base64,"+data)
 		} else if p["type"] != "text" {
 			s.Wrong("%s: a part of a %s is a %q", ask.Service, to.Role, p["type"])
 		}

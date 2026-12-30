@@ -77,7 +77,7 @@ func responses(s *Server, service string, w http.ResponseWriter, r *http.Request
 		return
 	}
 	var raw map[string]json.RawMessage
-	if !s.Read(service, r, &raw) {
+	if !s.body(service, r, &raw) {
 		fail(400, "invalid_request_error", "", "Invalid JSON")
 		return
 	}
@@ -127,7 +127,7 @@ func responses(s *Server, service string, w http.ResponseWriter, r *http.Request
 	if !in.Stream || in.Store == nil || *in.Store || in.Reasoning.Summary != "auto" && in.Model != Unverified {
 		s.Wrong("%s: a request has no stream, is stored, or wants no summary", service)
 	}
-	ask := Request{Service: service, Model: in.Model, Effort: in.Reasoning.Effort, Talk: in.Key, Size: r.ContentLength / 4}
+	ask := Request{Service: service, Model: in.Model, Effort: in.Reasoning.Effort, Talk: in.Key, Size: r.ContentLength / 4, Whole: r.ContentLength}
 	tools, space := in.Tools, ""
 	if plan && len(tools) > 0 {
 		if len(tools) != 1 || tools[0].Type != "namespace" || tools[0].Name == "" {
@@ -154,6 +154,8 @@ func responses(s *Server, service string, w http.ResponseWriter, r *http.Request
 		var parts []struct {
 			Type, Text string
 			URL        string `json:"image_url"`
+			Name       string `json:"filename"`
+			Data       string `json:"file_data"`
 		}
 		if json.Unmarshal(i.Content, &text) != nil && json.Unmarshal(i.Content, &parts) == nil {
 			for _, p := range parts {
@@ -207,6 +209,8 @@ func responses(s *Server, service string, w http.ResponseWriter, r *http.Request
 			for _, p := range parts {
 				if p.Type == "input_image" {
 					s.url(&ask, &to, p.URL)
+				} else if p.Type == "input_file" {
+					s.pdf(&ask, &to, p.Name, p.Data)
 				} else if p.Type != "input_text" {
 					s.Wrong("%s: a part of a message is a %q", service, p.Type)
 				}
@@ -219,6 +223,9 @@ func responses(s *Server, service string, w http.ResponseWriter, r *http.Request
 	t := s.Next(ask)
 	const limit = "subscription_sharing_usage_limit_exceeded"
 	switch t.Fault {
+	case NoPDF:
+		fail(400, "invalid_request_error", "invalid_value", "The request is not right")
+		return
 	case Unpaid:
 		if plan {
 			fail(403, "invalid_request_error", "subscription_sharing_user_not_eligible", "ChatGPT plan usage is not available")

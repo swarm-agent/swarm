@@ -52,6 +52,7 @@ const (
 	Refused Fault = "refused" // a filter does not let it through
 
 	Blind Fault = "blind" // it takes no pictures, whatever the list of models says
+	NoPDF Fault = "nopdf" // it takes no PDF, and does not say that this is the reason
 
 	LateLimit Fault = "late limit" // a plan is used up in the middle of the answer
 )
@@ -72,6 +73,8 @@ type Message struct {
 	Answers    string   // the call that this is the answer to
 	Thinking   string   // that came back
 	Pictures   []string // of a tool or the person: what Sum gives for each
+	PDFs       []string // of the person: all that is in each
+	Notes      []string // annotations of an answer that came back, by their hash
 }
 
 // Request is one that was made.
@@ -80,6 +83,9 @@ type Request struct {
 	Messages                     []Message
 	Size                         int64 // tokens; four bytes are one
 	Bytes                        int   // of the pictures, as text
+	PDFBytes                     int   // the same of the PDFs
+	Whole                        int64 // bytes of all of it
+	Engine                       string
 	Tools                        []string
 	At                           time.Time
 }
@@ -99,7 +105,10 @@ type Server struct {
 	long             map[string]func(n int) Turn
 	watch            func(r Request)
 	answers          func(r Request) Turn
-	blind            map[string]bool  // services that take no pictures after all
+	blind            map[string]bool // services that take no pictures after all
+	noPDF            map[string]bool
+	mute             bool
+	paid             int
 	voice            map[string]Voice // see voice.go, as the next ones
 	open             map[string]int
 	ended            map[string]time.Time
@@ -214,6 +223,24 @@ func (s *Server) Blind(services ...string) {
 	}
 }
 
+// NoPDF makes services refuse every request with a PDF, until it is called without one.
+func (s *Server) NoPDF(services ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.noPDF = map[string]bool{}
+	for _, name := range services {
+		s.noPDF[name] = true
+	}
+}
+
+// Read is how often OpenRouter read a PDF for money. With mute it does not give back what it read.
+func (s *Server) Read(mute bool) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mute = mute
+	return s.paid
+}
+
 // Watch is called with each request before it is answered.
 func (s *Server) Watch(f func(r Request)) {
 	s.mu.Lock()
@@ -297,6 +324,23 @@ func (s *Server) picture(ask *Request, to *Message, kind, data string) {
 	ask.Bytes += len(data)
 }
 
+// pdf notes one in a message of the person. In a request it counts as 1,000 tokens.
+func (s *Server) pdf(ask *Request, to *Message, name, url string) {
+	data, ok := strings.CutPrefix(url, "data:application/pdf;base64,")
+	b, err := base64.StdEncoding.DecodeString(data)
+	if !ok || err != nil || name == "" || !bytes.HasPrefix(b, []byte("%PDF-")) {
+		s.Wrong("%s: the PDF %q cannot be read", ask.Service, name)
+		return
+	}
+	m := prices.List()[ask.Service].Models[ask.Model]
+	if to.Role != "user" || !m.PDF && !m.PDFText {
+		s.Wrong("%s: %s got a PDF in a message of the role %s, and takes it %v", ask.Service, ask.Model, to.Role, m.PDF || m.PDFText)
+	}
+	to.PDFs = append(to.PDFs, string(b))
+	ask.Size += int64(1000 - len(data)/4)
+	ask.PDFBytes += len(data)
+}
+
 // url is picture for one that is in an address.
 func (s *Server) url(ask *Request, to *Message, url string) {
 	kind, data, ok := strings.Cut(strings.TrimPrefix(url, "data:"), ";base64,")
@@ -318,6 +362,15 @@ func (s *Server) Next(r Request) Turn {
 	s.mu.Unlock()
 	if watch != nil {
 		watch(r)
+	}
+	if r.Service == "google" && r.Whole > 20_000_000 {
+		s.Wrong("google: a request has %d bytes", r.Whole)
+	}
+	s.mu.Lock()
+	none := s.noPDF[r.Service]
+	s.mu.Unlock()
+	if none && r.PDFBytes > 0 {
+		return Turn{Fault: NoPDF}
 	}
 	if holds > 0 && r.Size > holds {
 		return Turn{Fault: Full}
@@ -366,7 +419,9 @@ func (s *Server) Next(r Request) Turn {
 					s.Wrong("%s: the thinking of turn %d came back as %q", r.Service, n, m.Thinking)
 				}
 			}
-			n++
+			if len(m.Notes) == 0 || n >= len(plan) || m.Text == plan[n].Text { // else Swarm made it to give back what was read
+				n++
+			}
 		}
 	}
 	if len(open) > 0 {
@@ -399,8 +454,8 @@ func (s *Server) Next(r Request) Turn {
 	return t
 }
 
-// Read gives the body of a request, and notes a wrong one.
-func (s *Server) Read(service string, r *http.Request, into any) bool {
+// body gives the body of a request, and notes a wrong one.
+func (s *Server) body(service string, r *http.Request, into any) bool {
 	b, err := io.ReadAll(r.Body)
 	if err == nil {
 		err = json.Unmarshal(b, into)

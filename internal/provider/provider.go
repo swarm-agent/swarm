@@ -81,6 +81,12 @@ type Setup struct {
 	// that a stop or a crash left open.
 	History []Message
 	Shorter int // how often the history was made shorter; 0 if it is whole
+	// Anew is another number each time that files left the conversation of which a provider with its own copy still has too many. It
+	// must not go on from a copy that was made under another number.
+	Anew int
+	// Reads hears what the service made of a PDF for money, by its ID, to have it again in Picture.Read. Nil says that it was made, but
+	// did not come back: the next request would cost it again. It is called within Step, and can be nil.
+	Reads func(id string, as json.RawMessage)
 	// Again gives, in at most so many bytes, what the model has to know anew after the provider itself made
 	// the conversation shorter. Such a provider calls it right then, from any goroutine, and the model has to
 	// get it before it goes on. It is nil if there is nothing.
@@ -115,7 +121,7 @@ type Message struct {
 	Results []Result        // what they answered
 	State   json.RawMessage // Reply.State of this step, if this provider made it
 	// Pictures are those that the person sent with the text, which says which they are. They come right after it, and
-	// stay with it wherever it goes. A provider only gets some for a model whose Takes.Picture says so.
+	// stay with it wherever it goes. A provider only gets some for a model whose Takes.Picture says so. PDFs are among them, by Takes.PDF.
 	Pictures []Picture
 }
 
@@ -139,20 +145,30 @@ type Result struct {
 	Pictures []Picture
 }
 
-// Picture is one that a tool answered with or that the person sent. A tool only gives the PNG; the core does the rest.
+// Picture is one that a tool answered with or that the person sent. A tool only gives the PNG; the core does the rest. It can also
+// be a PDF of the person, which has no width and height.
 type Picture struct {
 	wire.Picture
-	PNG     []byte
-	Name    string // of the file, if the person sent it
-	Message int    // that it is in
-	Tokens  int64  // that the model counts for it
+	PNG     []byte // or all of the PDF
+	PDF     bool
+	Pages   int             // of a PDF; 0 if not known
+	Text    bool            // the model gets a PDF as the text that the service reads from it, for money, and
+	Read    json.RawMessage // that is what it read before: see Setup.Reads
+	Name    string          // of the file, if the person sent it
+	Message int             // that it is in
+	Tokens  int64           // that the model counts for it
 }
 
 // Base64 is how all services want it.
 func (p Picture) Base64() string { return base64.StdEncoding.EncodeToString(p.PNG) }
 
 // URL has all of it in an address.
-func (p Picture) URL() string { return "data:image/png;base64," + p.Base64() }
+func (p Picture) URL() string {
+	if p.PDF {
+		return "data:application/pdf;base64," + p.Base64()
+	}
+	return "data:image/png;base64," + p.Base64()
+}
 
 type Reply struct {
 	Calls []Call
@@ -191,6 +207,9 @@ type Usage struct{ Input, CacheRead, CacheWrite, CacheWriteLong, Output int64 }
 type Request struct {
 	Model string // that answered
 	Usage Usage
+	// Charged is what the service says that it took, in billionths of a dollar, if there was more to pay than tokens. With 0 the
+	// list price counts.
+	Charged int64
 }
 
 // MostPicture is how many bytes a picture can have that the person sends, and PictureTypes are the kinds that Swarm can read.
@@ -199,11 +218,18 @@ const MostPicture = 20_000_000
 
 var PictureTypes = []string{"image/png", "image/jpeg", "image/webp", "image/gif"}
 
-// Takes is what a model takes of which only the pictures are to be said: Swarm passes on nothing else yet. A kind that is new
+// MostFiles is how many bytes one PDF can have, and all pictures and PDFs of one request together. As text they are a third more, so
+// 4 MB are left for the words of a request with 20 MB, which is what Google surely takes. Claude Code takes about 22 MB as text, and drops
+// what is more without an error.
+const MostFiles = 12_000_000
+
+var PDFTypes = []string{"application/pdf"}
+
+// Takes is what a model takes of which only pictures and PDFs are to be said: Swarm passes on nothing else yet. A kind that is new
 // needs a provider that sends it.
-func Takes(pictures wire.Take) *wire.Takes {
+func Takes(pictures, pdf wire.Take) *wire.Takes {
 	no := false
-	return &wire.Takes{Picture: pictures, PDF: wire.Take{Can: &no}, Audio: wire.Take{Can: &no}, Video: wire.Take{Can: &no}}
+	return &wire.Takes{Picture: pictures, PDF: pdf, Audio: wire.Take{Can: &no}, Video: wire.Take{Can: &no}}
 }
 
 // Status and Model are what clients see too. A provider names its models without
@@ -232,6 +258,7 @@ type Error struct {
 	Kind  Kind
 	Text  string
 	Until time.Time // when a limit ends, if known
+	Said  []byte    // all that the service answered, for the provider that asked
 }
 
 func (e *Error) Error() string { return e.Text }
@@ -337,7 +364,7 @@ func (s Set) status(ctx context.Context, name string) Status {
 			m.Also[j] = name + "/" + m.Also[j]
 		}
 		if m.Takes == nil { // a client would take it for that of an older Swarm
-			m.Takes = Takes(wire.Take{})
+			m.Takes = Takes(wire.Take{}, wire.Take{})
 		}
 		models[i] = m
 	}

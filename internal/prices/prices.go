@@ -46,14 +46,29 @@ func find(seller, model string) (wire.Priced, bool) {
 // a picture.
 func Takes(seller, model string, count *wire.Pictures) *wire.Takes {
 	m, ok := find(seller, model)
-	if !ok || slices.Contains(m.Unknown, wire.KindPicture) {
-		return provider.Takes(wire.Take{})
+	var picture, pdf wire.Take
+	if ok && !slices.Contains(m.Unknown, wire.KindPicture) {
+		if picture.Can = &m.Pictures; m.Pictures {
+			picture.Types, picture.Most, picture.Count = provider.PictureTypes, provider.MostPicture, count
+		}
 	}
-	t := wire.Take{Can: &m.Pictures}
-	if m.Pictures {
-		t.Types, t.Most, t.Count = provider.PictureTypes, provider.MostPicture, count
+	if ok && !slices.Contains(m.Unknown, wire.KindPDF) {
+		can := m.PDF || m.PDFText
+		if pdf.Can = &can; can {
+			pdf.Types, pdf.Most, pdf.Text = provider.PDFTypes, provider.MostFiles, m.PDFText
+			// A page is its text and, if the model looks at it, a picture. This rather expects too many.
+			if pdf.Page = 1000; m.PDF && picture.Count != nil {
+				pdf.Page += picture.Count.Tokens(1000, 1400)
+			}
+		}
 	}
-	return provider.Takes(t)
+	return provider.Takes(picture, pdf)
+}
+
+// PDFText says whether a seller turns a PDF into text for a model, for money.
+func PDFText(seller, model string) bool {
+	m, _ := find(seller, model)
+	return m.PDFText
 }
 
 // Cost is the list price of one request in billionths of a dollar. It is not

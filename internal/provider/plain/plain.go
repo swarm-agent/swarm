@@ -135,9 +135,13 @@ func (s *Service) sendWith(ctx context.Context, secret, method, path string, hea
 		return nil, hide, &provider.Error{Kind: provider.Busy, Text: s.Name + " could not be reached: " + hide(inner(err).Error())}
 	}
 	if res.StatusCode/100 != 2 {
-		b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+		b, _ := io.ReadAll(io.LimitReader(res.Body, mostEvent)) // it can have the text of a PDF in it
 		res.Body.Close()
-		err = s.Failure(res.StatusCode, res.Header, []byte(hide(string(b))))
+		b = []byte(hide(string(b)))
+		err = s.Failure(res.StatusCode, res.Header, b)
+		if e, ok := err.(*provider.Error); ok {
+			e.Said = b
+		}
 		if res.StatusCode == http.StatusUnauthorized {
 			err = unaccepted{err}
 		}

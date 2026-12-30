@@ -28,9 +28,17 @@ type Sent struct {
 	Pasted bool   `json:"pasted"` // it has no original
 	// Picture is what the model gets and a client shows, also if the file changes or goes later.
 	Picture *Picture `json:"picture,omitempty"`
-	// Why says of a picture that it could not be kept, and for what reason. It goes along only as a file.
+	// Why says of a picture or a PDF that it could not be kept, and for what reason. It goes along only as a file.
 	Why string `json:"why,omitempty"`
 
+	PDF   *PDF   `json:"-"` // what the model gets of a PDF, also if the file changes or goes later
 	Stamp string `json:"-"` // to see whether the file changed since
 	About string `json:"-"` // of Picture: how it was made
+}
+
+// PDF is one that Swarm keeps as it was when the person sent it.
+type PDF struct {
+	ID    string `json:"id"` // by what is in it, so the same one is kept once
+	Bytes int    `json:"bytes"`
+	Pages int    `json:"pages,omitempty"` // 0: not known
 }

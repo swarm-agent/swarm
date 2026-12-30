@@ -108,7 +108,7 @@ func elevenlabs(s *Server, service string, w http.ResponseWriter, r *http.Reques
 		Text  string
 		Model string `json:"model_id"`
 	}
-	if !s.Read(service, r, &in) || in.Text == "" || in.Model != "eleven_flash_v2_5" || q.Get("output_format") != "pcm_24000" {
+	if !s.body(service, r, &in) || in.Text == "" || in.Model != "eleven_flash_v2_5" || q.Get("output_format") != "pcm_24000" {
 		s.Wrong("%s: a request to speak has not all it needs", service)
 	}
 	s.Asked(service, voice+": "+in.Text)

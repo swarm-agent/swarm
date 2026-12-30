@@ -102,6 +102,7 @@ type line struct {
 		Usage usage // message_delta
 	}
 	Message struct { // assistant: a finished piece of the model's message
+		Model   string
 		Content json.RawMessage
 	}
 	Error  string // assistant: the kind of an error that is told as a message
@@ -311,11 +312,15 @@ func (q *process) send(v any) error {
 
 func text(t string) object { return object{"type": "text", "text": t} }
 
-// shown is a text with the pictures that belong to it.
+// shown is a text with the pictures and PDFs that belong to it.
 func shown(t string, pictures []provider.Picture) []object {
 	said := []object{text(t)}
 	for _, p := range pictures {
-		said = append(said, object{"type": "image", "source": object{"type": "base64", "media_type": "image/png", "data": p.Base64()}})
+		block, kind := "image", "image/png"
+		if p.PDF {
+			block, kind = "document", "application/pdf"
+		}
+		said = append(said, object{"type": block, "source": object{"type": "base64", "media_type": kind, "data": p.Base64()}})
 	}
 	return said
 }

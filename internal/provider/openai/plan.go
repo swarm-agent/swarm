@@ -102,6 +102,7 @@ func models(ctx context.Context, s *plain.Service) (list []provider.Model, err e
 		if known, ok := prices.List()[seller].Models[m.Slug]; ok {
 			model.Context, model.Price = known.Context, seller+"/"+m.Slug
 			model.Pictures, model.Takes = plain.Pictures(seller, m.Slug), plain.Takes(seller, m.Slug)
+			model.Takes.PDF = wire.Take{} // the list is about a key, and nobody says it for a plan
 		}
 		list = append(list, model)
 	}

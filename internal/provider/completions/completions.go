@@ -31,6 +31,8 @@ type Dialect struct {
 	// Thinking is the field with the thinking that has to come back unchanged in the next
 	// request: "reasoning_details", which are pieces, or "reasoning_content", which is a text.
 	Thinking string
+	// PDF is what OpenRouter makes of a PDF: "native", or a name for turning it into text, which costs money. See pdf.go.
+	PDF string
 }
 
 type chat struct {
@@ -41,6 +43,7 @@ type chat struct {
 	ids   map[string]bool  // of calls
 	talk  string
 	holds int64
+	pdfs  []pdf
 }
 
 // state is what Swarm keeps of a step for the next ones.
@@ -71,6 +74,7 @@ func (c *chat) hear(news []provider.Message) {
 			var content any = m.Text
 			if len(m.Pictures) > 0 {
 				content = shown(m.Text, m.Pictures)
+				c.keep(m.Pictures)
 			}
 			c.said = append(c.said, map[string]any{"role": "user", "content": content})
 		case provider.Assistant:
@@ -107,10 +111,14 @@ func (c *chat) hear(news []provider.Message) {
 	}
 }
 
-// shown is a text with the pictures that belong to it.
+// shown is a text with the pictures and PDFs that belong to it.
 func shown(text string, pictures []provider.Picture) []map[string]any {
 	parts := []map[string]any{{"type": "text", "text": text}}
 	for _, p := range pictures {
+		if p.PDF {
+			parts = append(parts, map[string]any{"type": "file", "file": map[string]any{"filename": p.Name, "file_data": p.URL()}})
+			continue
+		}
 		parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": p.URL()}})
 	}
 	return parts
@@ -119,11 +127,10 @@ func shown(text string, pictures []provider.Picture) []map[string]any {
 func (c *chat) Step(ctx context.Context, news []provider.Message, out provider.Out) (r provider.Reply, err error) {
 	c.hear(news)
 	r.Seller, r.Paid = c.Seller, wire.Money
-	said := c.said
-	if n := len(said); n == 0 || said[n-1]["role"] == "assistant" || said[n-1]["role"] == "system" {
-		said = append(slices.Clone(said), map[string]any{"role": "user", "content": "Carry on from there."})
+	body := map[string]any{"model": c.set.Model, "stream": true}
+	if len(c.pdfs) > 0 {
+		body["plugins"] = []any{map[string]any{"id": "file-parser", "pdf": map[string]any{"engine": c.PDF}}}
 	}
-	body := map[string]any{"model": c.set.Model, "messages": said, "stream": true}
 	if len(c.set.Tools) > 0 {
 		var tools []map[string]any
 		for _, t := range c.set.Tools {
@@ -136,12 +143,23 @@ func (c *chat) Step(ctx context.Context, news []provider.Message, out provider.O
 	var a *answer
 	err = plain.Step(ctx, out, func(out provider.Out) error {
 		a = &answer{chat: c, out: out}
+		said := c.withRead() // each time, because a try that failed can have read a PDF
+		if n := len(said); n == 0 || said[n-1]["role"] == "assistant" || said[n-1]["role"] == "system" {
+			said = append(said, map[string]any{"role": "user", "content": "Carry on from there."})
+		}
+		body["messages"] = said
+		pays := c.unread() >= 0
 		err := c.Stream(ctx, "/chat/completions", head, body, a.event)
 		if err == nil || a.finish != "" { // all that counts was there
 			err = a.end()
 		}
+		c.took(a.notes, err)
 		if u := a.usage(); u != (provider.Usage{}) { // also a bad answer was paid for
-			r.Requests = append(r.Requests, provider.Request{Model: c.served(a.model), Usage: u})
+			q := provider.Request{Model: c.served(a.model), Usage: u}
+			if pays {
+				q.Charged = a.charged()
+			}
+			r.Requests = append(r.Requests, q)
 			r.Usage.Input += u.Input
 			r.Usage.CacheRead += u.CacheRead
 			r.Usage.CacheWrite += u.CacheWrite
@@ -188,10 +206,16 @@ type answer struct {
 	parts   []*call
 	calls   []provider.Call
 	finish  string
+	notes   []json.RawMessage // what was read from PDFs
 	used    struct {
 		Prompt     int64 `json:"prompt_tokens"`
 		Completion int64 `json:"completion_tokens"`
-		Details    struct {
+		Cost       float64
+		Own        bool `json:"is_byok"`
+		Costs      struct {
+			Upstream float64 `json:"upstream_inference_cost"`
+		} `json:"cost_details"`
+		Details struct {
 			Cached  int64 `json:"cached_tokens"`
 			Written int64 `json:"cache_write_tokens"`
 		} `json:"prompt_tokens_details"`
@@ -220,6 +244,7 @@ func (a *answer) event(_ string, data []byte) error {
 				Reasoning        string
 				ReasoningContent string           `json:"reasoning_content"`
 				Details          []map[string]any `json:"reasoning_details"`
+				Annotations      []json.RawMessage
 				Calls            []struct {
 					Index    int
 					ID       string
@@ -243,6 +268,7 @@ func (a *answer) event(_ string, data []byte) error {
 			failed = k.Error
 		}
 		d := k.Delta
+		a.notes = append(a.notes, d.Annotations...)
 		if t := d.Reasoning + d.ReasoningContent; t != "" { // a service has only one of them
 			a.think.WriteString(t)
 			a.out.Think(t)
@@ -281,7 +307,9 @@ func (a *answer) event(_ string, data []byte) error {
 			status = int(n)
 		}
 		whole, _ := json.Marshal(map[string]json.RawMessage{"error": failed})
-		return a.Failure(status, http.Header{}, whole)
+		err := a.Failure(status, http.Header{}, whole)
+		err.Said = whole
+		return err
 	}
 	return nil
 }

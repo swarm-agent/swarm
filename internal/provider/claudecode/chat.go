@@ -38,18 +38,26 @@ const (
 	roomTime = 500 * time.Millisecond // an answer takes about 5 ms; one that takes longer comes with the next step or never
 )
 
+// Claude Code says this, in a message of its own, when Anthropic calls a PDF broken. It takes one out, tells the model only in this turn,
+// and can take the wrong one. So Swarm ends the step there and says itself which one the model goes on without (seen with 2.1.358).
+const (
+	synthetic    = "<synthetic>"
+	documentGone = "a document in the conversation could not be processed"
+)
+
 // state finds a finished step in Claude Code's own copy.
 type state struct {
 	Session string `json:"session"`
 	At      string `json:"at"`                // its last message of the step
-	Shorter int    `json:"shorter,omitempty"` // see provider.Setup: its copy is not made shorter with Swarm's
+	Shorter int    `json:"shorter,omitempty"` // see provider.Setup: its copy is not made shorter with Swarm's, and
+	Anew    int    `json:"anew,omitempty"`    // no file leaves it
 }
 
 func (p *Provider) Open(_ context.Context, s provider.Setup) (provider.Chat, error) {
 	c := &chat{p: p, setup: s}
 	for i := len(s.History) - 1; i >= 0; i-- {
 		var st state
-		if json.Unmarshal(s.History[i].State, &st) == nil && st.At != "" && st.Shorter == s.Shorter {
+		if json.Unmarshal(s.History[i].State, &st) == nil && st.At != "" && st.Shorter == s.Shorter && st.Anew == s.Anew {
 			return c, c.start(st, s.History[i+1:])
 		}
 	}
@@ -180,11 +188,15 @@ func (c *chat) step(ctx context.Context, news []provider.Message, out provider.O
 				writing = false
 			}
 		case "assistant":
+			if l.Message.Model == synthetic && strings.Contains(string(l.Message.Content), documentGone) {
+				c.proc.kill()
+				return r, &provider.Error{Kind: provider.Bad, Text: "Anthropic did not take a PDF in this conversation"}
+			}
 			if l.Error != "" {
 				failure = l.Error
 				continue
 			}
-			at = state{l.Session, l.UUID, c.setup.Shorter}
+			at = state{l.Session, l.UUID, c.setup.Shorter, c.setup.Anew}
 			var blocks []struct {
 				Type, ID, Name string
 				Input          json.RawMessage

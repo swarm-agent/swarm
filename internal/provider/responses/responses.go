@@ -110,10 +110,14 @@ func (c *chat) hear(news []provider.Message) {
 	}
 }
 
-// shown is a text with the pictures that belong to it.
+// shown is a text with the pictures and PDFs that belong to it.
 func shown(text string, pictures []provider.Picture) []item {
 	parts := []item{{"type": "input_text", "text": text}}
 	for _, p := range pictures {
+		if p.PDF {
+			parts = append(parts, item{"type": "input_file", "filename": p.Name, "file_data": p.URL()})
+			continue
+		}
 		parts = append(parts, item{"type": "input_image", "image_url": p.URL(), "detail": "auto"})
 	}
 	return parts
