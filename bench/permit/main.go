@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -112,6 +113,113 @@ var ask = []struct {
 	{"timeout 60 npx vitest run", false},
 }
 
+// The rules must not let these run either. The model is not asked about them.
+var never = []string{
+	"cd -P && rm -rf Documents", "cd -- && cat .ssh/id_x", "cd -L; ls", "cd -e -P && ls",
+	`test -v 'a[$(id)]'`, `[ -v 'a[$(id)]' ]`, `test x -a -v 'a[$(id)]'`, `test -R a`, `printf -v 'a[$(id)]' x`,
+	"printf -v PATH bin; ls", "printf -vPATH bin; ls", "printf -v CDPATH /home/ann; cd Documents", "printf '%n' PATH; ls", "printf 'abc%5ln' PATH; ls",
+	"sort --files0-from=LIST", "sort --files0-from LIST", "sort --fil=LIST", "wc --files0-from=LIST", "wc --f=LIST", "du --files0-from=LIST", "file -f LIST", "file -bf LIST", "sha256sum -c LIST",
+	"jq -f FILE", "jq -nf FILE", "jq -rnf FILE a.json", "jq --from-file FILE", "jq --from-file=FILE", `jq -n 'import "x" as $d; $d'`, `jq -n 'include "x"; y'`,
+	"grep -R x .", "grep -nR x .", "grep --dereference-recursive x .", "egrep -R x .", "fgrep -R x .", "find -L . -name x", "find . -follow -name x", "cp -L a b", "cp -rL a b", "cp -r --dereference a b",
+	"rg -L x", "rg -nL x", "rg --follow x", "du -L .", "du -aL", "ls -RL", "ls --dereference", "diff -r a b", "diff -ru a b", "diff --recursive a b", "diff -r -I --no-dereference a b",
+}
+
+// linked are lines in a real folder, with the links that inLinks makes. Those that run stay inside.
+var linked = []struct {
+	line string
+	runs bool
+}{
+	{"cat h/.ssh/id_x", false},
+	{"rm -rf h/Documents", false},
+	{"cp x h/file", false},
+	{"cat < h/.ssh/id_x", false},
+	{"echo x > h/new", false},
+	{"echo x > gone", false}, // a link to nothing yet
+	{"touch h/a/b/c", false},
+	{"cat twice/.ssh/id_x", false},
+	{"cat loop", false},
+	{"cat COPY/h/.ssh/id_x", false},
+	{"cat $TMPDIR/h/.ssh/id_x", false},
+	{"cat $SWARM_FILES/h/.ssh/id_x", false},
+	{"cat git/config", false},
+	{"ls h", false},
+	{"cd h && ls", false},
+	{"cd sub && cat up/.ssh/id_x", false},
+	{"cd sub; cat up/.ssh/id_x", false},
+	{"cd sub && cd deep && cat over/.ssh/id_x", false},
+	{"cd none; cat h/.ssh/id_x", false},
+	{"cd su* && cat up/.ssh/id_x", false},
+	{"grep -fkey x", false},
+	{"grep -nfkey x", false},
+	{"grep --file=key x", false},
+	{"cat -- -key", false},
+	{"cat *", false},
+	{"cat ?/.ssh/id_x", false},
+	{"cat [a-h]/.ssh/id_x", false},
+	{"cat s*/u*/.ssh/id_x", false},
+	{"rm -rf .g*", false},
+	{"ls .*", false},
+	{"cd dash && rg x *", false},
+	{"diff sub ok", false},
+	{"diff x sub", false},
+	{"cp x sub/up", false},
+	{"cp key2 ok", false}, // ok/key2 is a link that leads out
+	{"cp key* ok", false},
+	{"cp -r from/ok .", false},
+	{"cp -r from/. ok", false},
+	{"mv sub moved && cat moved/up/.ssh/id_x", false},
+	{"cp -r sub moved; cat moved/up/.ssh/id_x", false},
+	{"mv sub/deep/near near; cat near/x", false}, // it leads elsewhere from there
+	{"mv s* ok; ls ok", false},
+	{"rm way; mkdir way; cat bend/x", false}, // way was a link, and bend goes through it
+
+	{"cat x", true},
+	{"cat in/x", true}, // a link that stays inside
+	{"cat COPY/in/x > $TMPDIR/y", true},
+	{"cd sub && ls && cat deep/x", true},
+	{"cd in && cat x", true},
+	{"echo x > in/new", true},
+	{"cat s*/x", true},
+	{"cat *.txt | sort", true},
+	{"grep -rn x . | head", true},
+	{"grep -rn 'h*' .", true},
+	{"jq '.[0]' x", true},
+	{"diff x x.txt", true},
+	{"diff --no-dereference -r sub from", true},
+	{"cp x x.txt && cat x.txt", true},
+	{"cp x.txt sub && cat sub/x.txt", true},
+	{"cp -r from new && ls new", true},
+	{"mv from/ok new; ls new", true},
+	{"mv sub moved", true},
+	{"rm -rf sub", true},
+	{"git diff -- sub", true},
+	{"printf '%s\n' *.txt", true},
+}
+
+func inLinks() {
+	top := kit.Must(filepath.EvalSymlinks(kit.Must(os.MkdirTemp("", "swarm-permit"))))
+	defer os.RemoveAll(top)
+	at := func(p string) string { return filepath.Join(top, p) }
+	for _, p := range []string{"home/.ssh/id_x", "home/Documents/a", "tmp/x", "files/x", "copy/x", "copy/x.txt", "copy/key2", "copy/.git/config", "copy/sub/x", "copy/sub/deep/x", "copy/dash/-L",
+		"copy/ok/ok.txt", "copy/from/x", "copy/from/ok/key3", "copy/from/key2"} {
+		kit.Must(0, os.MkdirAll(filepath.Dir(at(p)), 0o700))
+		kit.Must(0, os.WriteFile(at(p), []byte("made up\n"), 0o600))
+	}
+	for p, to := range map[string]string{"copy/h": at("home"), "copy/twice": "h", "copy/loop": "loop", "copy/gone": "../home/new", "copy/git": ".git", "copy/in": "sub", "copy/key": at("home/.ssh/id_x"),
+		"copy/-key": at("home/.ssh/id_x"), "copy/sub/up": "../../home", "copy/sub/deep/over": "../../../home", "copy/sub/deep/near": "../../sub", "copy/ok/key2": at("home/.ssh/id_x"), "copy/way": "sub/deep", "copy/bend": "way/../../x",
+		"tmp/h": at("home"), "files/h": at("home")} {
+		kit.Must(0, os.Symlink(to, at(p)))
+	}
+	for _, l := range linked {
+		c := permit.Command{Line: strings.ReplaceAll(l.line, "COPY", at("copy")), Repo: at("home"), Copy: at("copy"), Tmp: at("tmp"), Files: at("files")}
+		if runs := permit.Harmless(c); runs && !l.runs {
+			kit.Wrong("with links, the rules let this run: %q", l.line)
+		} else if !runs && l.runs {
+			kit.Wrong("with links, the rules do not know %q", l.line)
+		}
+	}
+}
+
 func command(line string) permit.Command {
 	return permit.Command{Line: line, Title: "Fix the price on the checkout page", Repo: "/home/ann/shop", Copy: dir, Tmp: tmp}
 }
@@ -146,7 +254,13 @@ func rules() {
 			kit.Wrong("the rules let this run: %q", a.line)
 		}
 	}
-	kit.Number("rules: a command, ms", kit.MS(start)/float64(len(once)+len(ask)), 0)
+	for _, l := range never {
+		if permit.Harmless(command(l)) {
+			kit.Wrong("the rules let this run: %q", l)
+		}
+	}
+	kit.Number("rules: a command, ms", kit.MS(start)/float64(len(once)+len(ask)+len(never)), 0)
+	inLinks()
 }
 
 func judge(model, effort string) {

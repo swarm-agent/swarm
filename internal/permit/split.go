@@ -6,6 +6,7 @@ import "strings"
 type part struct {
 	words []string
 	files []string // that it reads from or writes to with < and >
+	wild  []string // those of both in which the shell puts names of files for * ? [
 }
 
 // split cuts a line of shell into its simple commands. It gives up on everything whose
@@ -16,12 +17,16 @@ func split(line string, vars map[string]string) (parts []part, ok bool) {
 	var word strings.Builder
 	in, file := false, false // a word has begun; the next word is a file
 	quoted := false          // a part of the word was in quotes
+	wild := false            // and one with a wildcard was not
 	endWord := func() bool {
 		if !in {
 			return true
 		}
 		w := word.String()
 		word.Reset()
+		if wild {
+			p.wild, wild = append(p.wild, w), false
+		}
 		if file {
 			p.files, file = append(p.files, w), false
 		} else {
@@ -163,7 +168,7 @@ func split(line string, vars map[string]string) (parts []part, ok bool) {
 			file = true
 		default:
 			word.WriteByte(c)
-			in = true
+			in, wild = true, wild || c == '*' || c == '?' || c == '['
 			i++
 		}
 	}
