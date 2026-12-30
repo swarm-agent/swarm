@@ -6,15 +6,17 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
 )
 
 const (
-	mostFolders = 16     // that a line can be in, through cd
-	mostLinks   = 40     // in one path, as on Linux
-	mostEntries = 20_000 // of folders that are looked at for one line
+	mostFolders = 16      // that a line can be in, through cd
+	mostLinks   = 40      // in one path, as on Linux
+	mostEntries = 20_000  // of folders that are looked at for one line
+	mostWhole   = 200_000 // the same for a whole project, with what it has installed and built
 )
 
 // ground is the agent's own folders on the disk, and where a line can be in them. Every path
@@ -169,14 +171,65 @@ func (g *ground) from(at, word string, wild bool) ([]string, bool) {
 	return places, !slices.ContainsFunc(places, func(p string) bool { return !g.inside(p) })
 }
 
-// tree says whether every link at or below a place is fine.
-func (g *ground) tree(place string, fine func(link string) bool) bool {
+// tree says whether every link at or below a place is fine. It gives up after so many entries.
+func (g *ground) tree(place string, most int, fine func(link string) bool) bool {
 	return filepath.WalkDir(place, func(p string, d fs.DirEntry, err error) error {
-		if g.looked++; g.looked > mostEntries || err != nil && !missing(err) || err == nil && d.Type()&fs.ModeSymlink != 0 && !fine(p) {
+		if g.looked++; g.looked > most || err != nil && !missing(err) || err == nil && d.Type()&fs.ModeSymlink != 0 && !fine(p) {
 			return fs.ErrInvalid
 		}
 		return nil
 	}) == nil
+}
+
+// stay says that a link leads to the agent's own folders.
+func (g *ground) stay(link string) bool {
+	to, ok := g.lead(link)
+	return ok && g.inside(to)
+}
+
+// python is the name of the link to Python that is in each of its environments. No program takes it for code of the project.
+var python = regexp.MustCompile(`^python[0-9.]*$`)
+
+// closed says that no link in some folders leads out. With whole they are all of the project, which many programs go through
+// without being told, also from a folder in it; else only what the words name.
+func (g *ground) closed(args []string, whole bool) bool {
+	var all []string
+	if whole {
+		for _, own := range g.own {
+			if slices.ContainsFunc(g.at, func(at string) bool { return at == own || strings.HasPrefix(at, own+"/") }) {
+				all = append(all, own)
+			}
+		}
+	}
+	for _, a := range args {
+		places, ok := g.find(value(a))
+		if !ok {
+			return false
+		}
+		for _, p := range places {
+			if !slices.ContainsFunc(all, func(in string) bool { return p == in || strings.HasPrefix(p, in+"/") }) {
+				all = append(all, p)
+			}
+		}
+	}
+	return !slices.ContainsFunc(all, func(p string) bool {
+		return !g.tree(p, mostWhole, func(link string) bool {
+			if python.MatchString(path.Base(link)) {
+				if i, err := os.Stat(link); err == nil && i.Mode().IsRegular() {
+					return true
+				}
+			}
+			return g.stay(link)
+		})
+	})
+}
+
+// value is what an option is given with =, or else the word itself.
+func value(word string) string {
+	if _, v, ok := strings.Cut(word, "="); ok && strings.HasPrefix(word, "-") {
+		return v
+	}
+	return word
 }
 
 func isDir(p string) bool {
@@ -198,12 +251,17 @@ func (g *ground) does(name string, args []string, alone bool) bool {
 			}
 		}
 		return ok && len(g.at) <= mostFolders
+	case "gofmt":
+		return g.closed(args, false)
+	case "prettier", "eslint", "ruff", "mypy":
+		return g.closed(args, true)
+	case "go", "cargo": // what builds and tests runs the project's own code anyway
+		return slices.Contains([]string{"build", "test", "check", "tree", "version"}, args[0]) || args[0] == "clippy" && without("--fix")(args) || g.closed(args, true)
+	case "npm", "pnpm", "yarn", "bun", "make":
+		return !slices.ContainsFunc(args, func(a string) bool { return slices.Contains(tidy, a) }) || g.closed(args, true)
 	case "diff": // it follows the links in a folder
 		return args != nil && args[0] == noFollow || !slices.ContainsFunc(args, func(a string) bool {
-			if _, value, ok := strings.Cut(a, "="); ok && strings.HasPrefix(a, "-") {
-				a = value
-			}
-			places, ok := g.find(a)
+			places, ok := g.find(value(a))
 			return !ok || slices.ContainsFunc(places, isDir)
 		})
 	case "cp", "mv":
@@ -225,7 +283,7 @@ func (g *ground) does(name string, args []string, alone bool) bool {
 		g.links = false
 		for _, n := range names {
 			places, ok := g.find(n)
-			if !ok || g.links || slices.ContainsFunc(places, func(p string) bool { return !g.tree(p, func(string) bool { return false }) }) {
+			if !ok || g.links || slices.ContainsFunc(places, func(p string) bool { return !g.tree(p, mostEntries, func(string) bool { return false }) }) {
 				return false
 			}
 		}
@@ -246,7 +304,7 @@ func (g *ground) copies(names []string, to string, deep bool) bool {
 		for _, n := range names {
 			over, ok := g.from(dir, path.Base(n), slices.Contains(g.wild, n))
 			if !ok || deep && slices.ContainsFunc(over, func(p string) bool {
-				return !g.tree(p, func(link string) bool { to, ok := g.lead(link); return ok && g.inside(to) })
+				return !g.tree(p, mostEntries, g.stay)
 			}) {
 				return false
 			}

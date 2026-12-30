@@ -48,7 +48,8 @@ With Auto, `internal/permit` decides in this order:
 
 1. **Rules**, in no time: commands that only look, or that change only the agent's copy
    and its scratch folder, or [the folder for files](files.md), and the usual ones that build and test. What counts is where
-   a path really leads, through links and after `cd`, and not how it is written. Only what is
+   a path really leads, through links and after `cd`, and not how it is written. What formats or
+   checks a project by itself counts only while no link in it leads out; its builds and tests always do. Only what is
    understood completely counts; everything else goes on to the next step.
 2. **A model**: the one for tasks, or else the one that the [provider in use](providers.md#the-provider-in-use) recommends, on its lowest thinking level. It gets the command, the task's title and
    the folders, and answers `low`, or `high` with the reason. This takes one to two seconds and is

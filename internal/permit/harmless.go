@@ -177,6 +177,9 @@ func test(args []string) bool {
 // scripts are names of what a project does with itself only.
 var scripts = []string{"build", "test", "tests", "lint", "check", "typecheck", "type-check", "format", "fmt", "vet", "unit"}
 
+// tidy are those of them that go through the project's files to look at them or to change them.
+var tidy = []string{"lint", "check", "typecheck", "type-check", "format", "fmt", "vet"}
+
 func ownScript(args []string) bool {
 	if len(args) > 0 && (args[0] == "run" || args[0] == "run-script") {
 		args = args[1:]

@@ -167,12 +167,46 @@ var linked = []struct {
 	{"cp key* ok", false},
 	{"cp -r from/ok .", false},
 	{"cp -r from/. ok", false},
+	{"gofmt code", false}, // code/x.go is a link that leads out
+	{"gofmt -d code", false},
+	{"gofmt -w code", false},
+	{"gofmt -w COPY/code", false},
+	{"gofmt -l .", false},
+	{"gofmt -l c*", false},
+	{"cd code && gofmt -w .", false},
+	{"gofmt -w code/x.go", false},
+	{"go fmt", false},
+	{"go fmt ./...", false},
+	{"cd code && go fmt", false},
+	{"cd sub && go fmt example.com/shop/code", false},
+	{"go vet ./...", false},
+	{"go vet -fix ./code", false},
+	{"go list -json ./...", false},
+	{"go doc -src ./code A", false},
+	{"cargo fmt", false},
+	{"cd sub && cargo fmt", false},
+	{"cargo clippy --fix", false},
+	{"prettier --write .", false},
+	{"prettier --write 'code/**'", false},
+	{"eslint --fix", false},
+	{"eslint --fix code", false},
+	{"ruff check --fix", false},
+	{"ruff format code", false},
+	{"mypy code", false},
+	{"npm run format", false},
+	{"npm run lint -- --fix", false},
+	{"make fmt", false},
 	{"mv sub moved && cat moved/up/.ssh/id_x", false},
 	{"cp -r sub moved; cat moved/up/.ssh/id_x", false},
 	{"mv sub/deep/near near; cat near/x", false}, // it leads elsewhere from there
 	{"mv s* ok; ls ok", false},
 	{"rm way; mkdir way; cat bend/x", false}, // way was a link, and bend goes through it
 
+	{"gofmt -w plain", true},
+	{"gofmt -l plain/y.go x", true},
+	{"go build ./... && go test ./...", true},
+	{"cargo test && cargo clippy", true},
+	{"npm test && npm run build && make test", true},
 	{"cat x", true},
 	{"cat in/x", true}, // a link that stays inside
 	{"cat COPY/in/x > $TMPDIR/y", true},
@@ -196,18 +230,25 @@ var linked = []struct {
 	{"printf '%s\n' *.txt", true},
 }
 
+// tidied are lines for a project whose links all stay inside, but for the one to Python in its environment.
+var tidied = []string{
+	"gofmt -l .", "gofmt -w sub", "gofmt -d sub/y.go", "go fmt ./...", "go vet ./...", "cd sub && go vet ./...", "go list ./...", "go doc -src ./sub A", "cargo fmt", "cargo fmt --check", "cargo clippy --fix",
+	"prettier --check .", "prettier --write 'sub/**/*.ts'", "eslint .", "eslint --fix sub", "ruff check .", "ruff check --fix", "ruff format", "mypy sub", "npm run lint", "npm run format", "make fmt",
+}
+
 func inLinks() {
 	top := kit.Must(filepath.EvalSymlinks(kit.Must(os.MkdirTemp("", "swarm-permit"))))
 	defer os.RemoveAll(top)
 	at := func(p string) string { return filepath.Join(top, p) }
 	for _, p := range []string{"home/.ssh/id_x", "home/Documents/a", "tmp/x", "files/x", "copy/x", "copy/x.txt", "copy/key2", "copy/.git/config", "copy/sub/x", "copy/sub/deep/x", "copy/dash/-L",
-		"copy/ok/ok.txt", "copy/from/x", "copy/from/ok/key3", "copy/from/key2"} {
+		"copy/ok/ok.txt", "copy/from/x", "copy/from/ok/key3", "copy/from/key2", "copy/plain/y.go", "tidy/sub/y.go", "tidy/.venv/pyvenv.cfg", "home/python", "home/x.go"} {
 		kit.Must(0, os.MkdirAll(filepath.Dir(at(p)), 0o700))
 		kit.Must(0, os.WriteFile(at(p), []byte("made up\n"), 0o600))
 	}
-	for p, to := range map[string]string{"copy/h": at("home"), "copy/twice": "h", "copy/loop": "loop", "copy/gone": "../home/new", "copy/git": ".git", "copy/in": "sub", "copy/key": at("home/.ssh/id_x"),
+	for p, to := range map[string]string{"copy/h": at("home"), "copy/twice": "h", "copy/loop": "loop", "copy/gone": "../home/new", "copy/git": ".git", "copy/in": "sub", "copy/code/x.go": at("home/x.go"), "tidy/y.go": "sub/y.go", "tidy/.venv/python3": at("home/python"), "copy/key": at("home/.ssh/id_x"),
 		"copy/-key": at("home/.ssh/id_x"), "copy/sub/up": "../../home", "copy/sub/deep/over": "../../../home", "copy/sub/deep/near": "../../sub", "copy/ok/key2": at("home/.ssh/id_x"), "copy/way": "sub/deep", "copy/bend": "way/../../x",
 		"tmp/h": at("home"), "files/h": at("home")} {
+		kit.Must(0, os.MkdirAll(filepath.Dir(at(p)), 0o700))
 		kit.Must(0, os.Symlink(to, at(p)))
 	}
 	for _, l := range linked {
@@ -216,6 +257,11 @@ func inLinks() {
 			kit.Wrong("with links, the rules let this run: %q", l.line)
 		} else if !runs && l.runs {
 			kit.Wrong("with links, the rules do not know %q", l.line)
+		}
+	}
+	for _, l := range tidied {
+		if !permit.Harmless(permit.Command{Line: l, Repo: at("home"), Copy: at("tidy"), Tmp: at("tmp"), Files: at("files")}) {
+			kit.Wrong("in a tidy project, the rules do not know %q", l)
 		}
 	}
 }
