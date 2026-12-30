@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"unicode/utf8"
 
 	plugin "swarm/chrome"
 )
@@ -40,6 +42,8 @@ func loaded(dir string) (there []string) {
 }
 
 func starter(dir string) string { return filepath.Join(dir, "chrome-helper") }
+
+const made = "# Made by swarm chrome." // in each starter
 
 // each gives the files of the plugin.
 func each(f func(name string, b []byte) error) error {
@@ -145,6 +149,9 @@ func Install(dir, program string) (*Installed, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !utf8.ValidString(dir) { // Chrome reads it from JSON, which cannot say it
+		return nil, fmt.Errorf("the name of the folder %q is not proper text, so Chrome cannot start the helper there. Give the folder another name", dir)
+	}
 	at, _, err := folders(dir)
 	if err != nil {
 		return nil, err
@@ -154,7 +161,7 @@ func Install(dir, program string) (*Installed, error) {
 	}
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 	// Swarm leaves a link to the program that runs, in case this one moves.
-	script := fmt.Sprintf("#!/bin/sh\n# Made by swarm chrome. Chrome starts this for Swarm's plugin.\np=%s\n[ -x \"$p\" ] || p=%s\nexec \"$p\" chrome-helper --dir %s \"$1\"\n", quote(program), quote(filepath.Join(dir, "program")), quote(dir))
+	script := fmt.Sprintf("#!/bin/sh\n"+made+" Chrome starts this for Swarm's plugin.\np=%s\n[ -x \"$p\" ] || p=%s\nexec \"$p\" chrome-helper --dir %s \"$1\"\n", quote(program), quote(filepath.Join(dir, "program")), quote(dir))
 	if err := os.WriteFile(starter(dir), []byte(script), 0o700); err != nil {
 		return nil, err
 	}
@@ -206,7 +213,21 @@ func boxed() (notes []string) {
 	return notes
 }
 
-// Remove takes away what Install made. The plugin itself the person removes in Chrome.
+// registeredFor gives the folder of the Swarm whose helper a Chrome knows, or nothing. It can be another one than that of now.
+func registeredFor(at string) string {
+	var about struct{ Path string }
+	b, err := os.ReadFile(registered(at))
+	if err != nil || json.Unmarshal(b, &about) != nil {
+		return ""
+	}
+	dir := filepath.Dir(about.Path)
+	if b, err := os.ReadFile(starter(dir)); err != nil || about.Path != starter(dir) || !strings.Contains(string(b), made) {
+		return ""
+	}
+	return dir
+}
+
+// Remove takes away what Install made, also if that was for the Swarm in another folder: Chrome knows only one. The plugin itself the person removes in Chrome.
 func Remove(dir string) error {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -216,22 +237,36 @@ func Remove(dir string) error {
 	if err != nil {
 		return err
 	}
+	dirs := []string{dir}
+	for _, at := range all {
+		if other := registeredFor(at); other != "" && !slices.Contains(dirs, other) {
+			dirs = append(dirs, other)
+		}
+	}
 	for _, at := range all {
 		if err := os.Remove(registered(at)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 	}
-	if err := os.Remove(starter(dir)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	for _, dir := range dirs {
+		if err := os.Remove(starter(dir)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 	}
-	now, before, err := folders(dir)
-	if err != nil {
-		return err
+	for _, dir := range dirs {
+		_, before, err := folders(dir)
+		if err == nil {
+			err = ours(before)
+		}
+		if err == nil {
+			err = os.RemoveAll(before)
+		}
+		if err != nil {
+			return err
+		}
 	}
-	if err := ours(before); err != nil {
-		return err
-	}
-	return errors.Join(os.RemoveAll(before), clear(now))
+	now, _, err := folders(dir)
+	return errors.Join(err, clear(now))
 }
 
 // clear takes the plugin out of the folder that the person sees. What else is in there is theirs and stays, with the folder.

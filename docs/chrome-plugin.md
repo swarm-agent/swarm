@@ -12,7 +12,10 @@ On the computer where your Chrome is, also if your threads run on a server:
 3. Turn on "Developer mode" at the top right.
 4. Back in the app, click **Show the folder**, and drag the folder `Swarm for Chrome` onto the page in Chrome. Or click "Load unpacked" there, then Home, and choose the folder.
 
-The app says by itself when it is connected. In a terminal, `swarm chrome` does the same as the button, but opens nothing, and says the steps.
+The app says by itself when it is connected. In a terminal, `swarm chrome` does the same as the button, but opens nothing, and says the steps. It is for the Swarm in `~/.swarm`; for another folder it is `swarm chrome --dir FOLDER`.
+
+**More than one Swarm on this computer**, each in a folder of its own: Chrome knows only one helper, so the last click on **Add to Chrome** counts. It is for the Swarm of this PC that the app was started for, also while the app shows a server.
+The Swarm in the other folder then stays at "Not connected", and its threads cannot use your Chrome, until you click the button in an app that was started for that folder. Do all steps again each time: only when the plugin is loaded anew, or Chrome is started again, does it take the new helper.
 
 That is once for each Chrome profile. The plugin connects by itself from then on. Its icon is beside the address bar: click it to see which computers it is connected to, and what is wrong if one is not. If the icon is not there, pin Swarm behind the puzzle piece.
 
@@ -61,7 +64,7 @@ Chrome saves each tab group by itself and shows it as a button in the bookmarks 
 
 ## Removing
 
-Remove Swarm in `chrome://extensions`, and run `swarm chrome off`. That takes away the helper and the plugin's files. What else you put into `Swarm for Chrome` stays, and the folder with it. A folder of that name that is not the plugin's is never changed.
+Remove Swarm in `chrome://extensions`, and run `swarm chrome off`. That takes away the helper and the plugin's files, whichever folder the helper was made for. What else you put into `Swarm for Chrome` stays, and the folder with it. A folder of that name that is not the plugin's is never changed.
 
 ## What it cannot do
 

@@ -1,7 +1,7 @@
 //! The person's Chrome: that a thread asks for it or uses it, ending that, and adding the plugin. The app allows
 //! nothing: only the plugin does. See "Your Chrome" in the README of the app.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -183,9 +183,9 @@ fn switch(t: &Theme) -> Div {
     row().gap(px(8.)).px(px(8.)).py(px(4.)).rounded(t.round(6.)).border_1().border_color(t.accent).child(small(t, "Developer mode").text_color(t.text)).child(knob)
 }
 
-/// Runs the program beside the app. What it says is for a person.
-fn install() -> Result<Installed, String> {
-    let ran = Command::new(program()).args(["chrome", "--json"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
+/// Runs the program beside the app, for the Swarm in this folder. What it says is for a person.
+fn install(dir: &Path) -> Result<Installed, String> {
+    let ran = Command::new(program()).args(["chrome", "--json", "--dir"]).arg(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
     let mut child = ran.map_err(|e| format!("The program swarm could not be started: {e}"))?;
     if !wait(&mut child, MOST) {
         let _ = child.kill();
@@ -299,7 +299,7 @@ impl App {
                 false => panel(&t).children(known.iter().enumerate().map(line)),
             })
             .child(match self.trial {
-                // It would be for the Swarm in the home folder, and stay.
+                // It would stay when the Swarm that it is for is gone.
                 true => small(&t, "It cannot be added while trying things out."),
                 false => row().gap(px(10.)).child(install).child(small(&t, about).flex_1().min_w_0()),
             })
@@ -362,7 +362,9 @@ impl App {
             }
             a.chrome.got = Some(got);
         };
-        self.beside(install, then, cx);
+        // The Swarm of this PC, whatever computer is shown: the helper runs here, and leads to the servers by itself.
+        let dir = self.all.here().read(cx).place.dir.clone();
+        self.beside(move || install(&dir), then, cx);
         cx.notify();
     }
 

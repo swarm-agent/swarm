@@ -404,7 +404,7 @@ In the list, one that asks or waits has the sign of a command that waits for you
 
 **Your Chrome** in the settings is about this PC, whatever computer is chosen below. It says for each computer that answers which Chromes are connected to it, asked every 3 seconds while the settings are open.
 That can also be the Chrome of another PC that uses the same server.
-**Add to Chrome** runs the program `swarm` beside the app with `chrome --json`, copies the address `chrome://extensions` and opens Chrome with an empty tab. Then it shows the three steps that are left to you, each with a small picture of what to look for:
+**Add to Chrome** runs the program `swarm` beside the app with `chrome --json` and the folder of the Swarm on this PC that the app was started for, copies the address `chrome://extensions` and opens Chrome with an empty tab. Then it shows the three steps that are left to you, each with a small picture of what to look for:
 paste the address, turn on "Developer mode", and drag the folder onto the page. **Show the folder** opens the file manager with it chosen. Once a Chrome connects, the steps go and it says so. [Installing](../docs/chrome-plugin.md#installing) has more.
 A `swarm` that is too old, or what went wrong, is said there. With `--try` nothing can be added.
 A server with an older Swarm is left out, and nothing in its threads is about Chrome.
