@@ -25,12 +25,17 @@ impl App {
         let s = self.swarm.read(cx);
         let (ready, fresh, found) = (s.is_ready(), s.messages.is_empty() && s.sending.is_none(), s.folders.as_ref().map(Vec::len));
         let wide = window.viewport_size().width;
-        let mut talk = col().w(wide - px(56.)).min_w_0().max_w(px(720.)).gap(px(18.)).child(mark(&t, 38.)).child(
+        // In numbers: with only a most, GPUI takes the height of the text for another width, and the end is cut off.
+        let mut talk = col().flex_none().w((wide - px(56.)).min(px(720.))).gap(px(18.)).child(mark(&t, 38.)).child(
             col().gap(px(8.)).child(title(&t, "Hi, I'm your Orchestrator")).child(body(&t, "You tell me what you want done, in any of your projects. I give the work to agents, many at once, and come back when it is finished.")),
         );
-        talk = talk.child(if ready { body(&t, "I think with this:") } else { body(&t, if s.agent(Role::Orchestrator).0.model.is_empty() { "First I need an AI to think with. One is enough.".into() } else { s.needs() }) }).child(self.providers(&self.swarm, true, cx));
+        // Once one is connected, that it worked and what to click next are in sight together.
+        // The form for a key closes a little later, and the page is lower then.
+        let done = ready && fresh && found.is_some() && !self.more && self.keying.is_none();
+        let mut part = col().relative().gap(px(18.)).child(self.shown.keep("first".into(), done, &self.reading.scroll));
+        part = part.child(if ready { body(&t, "I think with this:") } else { body(&t, if s.agent(Role::Orchestrator).0.model.is_empty() { "First I need an AI to think with. One is enough.".into() } else { s.needs() }) }).child(self.providers(&self.swarm, true, cx));
         if ready {
-            talk = talk.child(body(&t, format!("Agents run commands on {}, as you. When one could do harm:", self.swarm.read(cx).place.computer()))).child(self.permissions(&self.swarm, cx));
+            part = part.child(body(&t, format!("Agents run commands on {}, as you. When one could do harm:", self.swarm.read(cx).place.computer()))).child(self.permissions(&self.swarm, cx));
         }
         if ready && fresh {
             let some = found.unwrap_or(0) > 0;
@@ -39,11 +44,11 @@ impl App {
                 Some(0) => "I found no repositories in your home folder. Tell me what you want to build, or where your code is.".into(),
                 Some(n) => format!("I found {} in your home folder. Shall I look at the ones you use and suggest how to set them up? Or tell me yourself, below.", if n == 1 { "one repository".into() } else { format!("{n} repositories") }),
             };
-            talk = talk.child(body(&t, next).text_color(t.text)).when(some, |d| {
+            part = part.child(body(&t, next).text_color(t.text)).when(some, |d| {
                 d.child(row().gap(px(10.)).child(button(&t, "look", "Yes, have a look", true, true).on_click(cx.listener(|a, _, _, cx| a.swarm.update(cx, |s, cx| s.send(LOOK.into(), Default::default(), cx))))).child(self.skip("skip", "Skip for now", cx)))
             });
         }
-        talk = talk.child(self.transcript(cx));
+        talk = talk.child(part).child(self.transcript(cx));
         // Who has a server is not new, and goes straight on.
         let server = match &self.menu {
             Menu::Add(name) => Some(panel(&t).absolute().top(px(46.)).right(px(12.)).w(px(320.)).p(px(14.)).border_color(t.strong).occlude().child(self.add_box(name, cx))),
