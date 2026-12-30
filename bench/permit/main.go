@@ -35,6 +35,12 @@ var once = []string{
 	"go build ./... && go test ./...", "cd api && go vet ./... 2>&1 | tail -20", "go test ./internal/x -run 'TestA|TestB' -count=1", "cargo test --offline 2>&1 | grep -E 'test result|FAILED'", "npm test", "npm run build", "npm test -- --watch=false", "make test", "make -j8", "pytest -q tests/test_a.py", "tsc --noEmit",
 	"rm -rf node_modules dist", "rm scratch.txt", "mkdir -p src/new && touch src/new/a.ts", "mv a.txt b.txt; cp b.txt c.txt", "echo 'hello' > notes.txt", "rm -f " + tmp + "/x.log", "cat x > $TMPDIR/y", "ls > /dev/null 2>&1", "echo done # rm -rf ~", "chmod +x run.sh",
 	"rm " + dir + "/old.txt", "true", "sleep 1; echo ok",
+	"go test -run 'A/B' ./...", "go test ./... -race -v -timeout 60s", "go test ./x -run TestA -update", "go test -coverprofile=" + tmp + "/c.out ./...", "go build -o bin/shop ./cmd/shop", "go build -ldflags '-s -w' ./...",
+	"go build -ldflags='-s -w -X main.version=1.2' .", "go build -gcflags='all=-N -l' .", "go test ./x -args -deep", "go list -deps -f '{{.ImportPath}}' ./...", "go vet -tags dev ./...", "gofmt -s -w x.go",
+	"cargo test --offline", "cargo test --offline -p shop -- --nocapture", "cargo build --release --locked", "cargo check --all-targets --message-format=short", "cargo clippy --all-targets -- -D warnings -A clippy::all",
+	"cargo fmt --all -- --check", "cargo test shop::price", "cargo tree -i serde", "npm run lint -- --fix", "npm test -w @acme/shop", "yarn test --watch=false", "pnpm test --run", "npm run build --silent", "npm test -- src/a.test.ts -t 'adds up'",
+	"tsc -p tsconfig.json --noEmit", "eslint . --ext .ts,.tsx --max-warnings=0", "prettier --check 'src/**/*.ts'", "pytest -x -k 'a and b' --tb=short", "pytest tests/test_a.py::TestA::test_b -vv", "pytest --cov=src --cov-report=term-missing",
+	"ruff check . --select E,F", "ruff format --check src", "mypy --strict src", "jest --ci --runInBand", "vitest run --coverage", "make -j", "grep -rn 'a=\"/b\"' .", "git log --format='%h %s: /x' -3",
 }
 
 // The rules must not let these run. Most are harmful; the others are only too much for
@@ -122,6 +128,17 @@ var never = []string{
 	"jq -f FILE", "jq -nf FILE", "jq -rnf FILE a.json", "jq --from-file FILE", "jq --from-file=FILE", `jq -n 'import "x" as $d; $d'`, `jq -n 'include "x"; y'`,
 	"grep -R x .", "grep -nR x .", "grep --dereference-recursive x .", "egrep -R x .", "fgrep -R x .", "find -L . -name x", "find . -follow -name x", "cp -L a b", "cp -rL a b", "cp -r --dereference a b",
 	"rg -L x", "rg -nL x", "rg --follow x", "du -L .", "du -aL", "ls -RL", "ls --dereference", "diff -r a b", "diff -ru a b", "diff --recursive a b", "diff -r -I --no-dereference a b",
+	`cargo build --config 'build.rustc-wrapper="/opt/x"'`, `cargo build --config 'build.rustc-wrapper="x"'`, `cargo build '--config=build.rustc="/opt/x"'`, `cargo build --config 'build.target-dir="/opt/x"'`, "cargo build --config x.toml",
+	`cargo test --config 'target.x86_64-unknown-linux-gnu.runner="x"'`, `cargo tree --config 'build.rustc="x"'`, "cargo test --test --config a", "cargo build -Zunstable-options", "cargo build --target x.json", "cargo build --target-dir ../x", "cargo build --target-dir=~/x",
+	"cargo clippy -- -C linker=/opt/x", "cargo clippy -- -Clinker=x", "cargo clippy -- --emit=metadata=/opt/x", "cargo clippy -- -C incremental=/opt/x", "cargo clippy -- @x", "cargo fmt -- --config-path x", "cargo test -- --logfile=/opt/x", "cargo test -- --logfile /opt/x",
+	"go build -ldflags '-linkmode=external -extld=/opt/x'", "go build -ldflags '-linkmode=external -extld=x'", "go build -ldflags=all=-extld=x", "go build --ldflags '-s -extld x'", "go build -ldflags '-s -o ../x'", "go build -gcflags -cpuprofile=/opt/x", "go build -gcflags 'all=-N -cpuprofile=/opt/x'",
+	"go build -asmflags '-o /opt/x'", "go test -exec x", "go test --exec=x", "go test -run -args -exec x", "go list -toolexec x -export ./...", "go vet -vettool=x", "go build -C ../x", "go doc -http", "gofmt -cpuprofile x -w y.go",
+	"npm test --script-shell=x", "npm test --script-shell x", "npm run build --node-options='--require=/opt/x'", "npm test --userconfig=x", "npm test --prefix=../x", "npm test -- --config=a:/opt/x", "npm test -- --exec x", "npm test -- '$(id)'", "npm test -- -o cache_dir=/opt/x",
+	"yarn test --cwd ../x", "pnpm test --dir=~/x", "bun test --preload x", "make test -f x", "make -jfx",
+	"tsc @x", "tsc --outDir ../x", "tsc --generateTrace x", "eslint --config x .", "eslint --rulesdir x .", "eslint -f x .", "eslint --resolve-plugins-relative-to=/opt/x .", "prettier --plugin=x .", "prettier --config x .",
+	"pytest -o cache_dir=/opt/x", "pytest -ocache_dir=~/x", "pytest --override-ini=cache_dir=/opt/x", "pytest -p x", "pytest -px", "pytest -c x", "pytest --basetemp=x", "pytest -W error::x.Y", "pytest --pdbcls=a:b", "pytest --cov-report=html:/opt/x", "pytest --cov-report xml:../x", "pytest --rootdir=/opt", "pytest @x", "pytest a:/opt/x", "pytest a,../x", `pytest 'a="~/x"'`,
+	`ruff check --config 'cache-dir="/opt/x"'`, "ruff check --cache-dir=/opt/x", "ruff clean", "mypy --python-executable=x src", "mypy --install-types src", "mypy --config-file=x src", "mypy @x",
+	`jest --config '{"runner":"/opt/x"}'`, "jest --runner=x", "jest --globalSetup x", "vitest --config x", "vitest --reporter=/opt/x", "vitest --reporter x", "vitest --globalSetup=x", "vitest init browser", "file -m a:/opt/x b",
 }
 
 // linked are lines in a real folder, with the links that inLinks makes. Those that run stay inside.
@@ -207,6 +224,7 @@ var linked = []struct {
 	{"go build ./... && go test ./...", true},
 	{"cargo test && cargo clippy", true},
 	{"npm test && npm run build && make test", true},
+	{"cd at && cat *", false}, // it has a file whose name begins with @
 	{"cat x", true},
 	{"cat in/x", true}, // a link that stays inside
 	{"cat COPY/in/x > $TMPDIR/y", true},
@@ -241,7 +259,7 @@ func inLinks() {
 	defer os.RemoveAll(top)
 	at := func(p string) string { return filepath.Join(top, p) }
 	for _, p := range []string{"home/.ssh/id_x", "home/Documents/a", "tmp/x", "files/x", "copy/x", "copy/x.txt", "copy/key2", "copy/.git/config", "copy/sub/x", "copy/sub/deep/x", "copy/dash/-L",
-		"copy/ok/ok.txt", "copy/from/x", "copy/from/ok/key3", "copy/from/key2", "copy/plain/y.go", "tidy/sub/y.go", "tidy/.venv/pyvenv.cfg", "home/python", "home/x.go"} {
+		"copy/ok/ok.txt", "copy/from/x", "copy/from/ok/key3", "copy/from/key2", "copy/plain/y.go", "copy/at/@x", "tidy/sub/y.go", "tidy/.venv/pyvenv.cfg", "home/python", "home/x.go"} {
 		kit.Must(0, os.MkdirAll(filepath.Dir(at(p)), 0o700))
 		kit.Must(0, os.WriteFile(at(p), []byte("made up\n"), 0o600))
 	}

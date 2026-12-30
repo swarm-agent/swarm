@@ -180,13 +180,6 @@ var scripts = []string{"build", "test", "tests", "lint", "check", "typecheck", "
 // tidy are those of them that go through the project's files to look at them or to change them.
 var tidy = []string{"lint", "check", "typecheck", "type-check", "format", "fmt", "vet"}
 
-func ownScript(args []string) bool {
-	if len(args) > 0 && (args[0] == "run" || args[0] == "run-script") {
-		args = args[1:]
-	}
-	return first(scripts...)(args)
-}
-
 var known = map[string]func([]string) bool{
 	// These only look, or write what they find.
 	"ls": without("-L", "--dereference"), "cat": always, "head": always, "tail": always, "wc": without("--files0-from"),
@@ -201,7 +194,7 @@ var known = map[string]func([]string) bool{
 		return len(args) > 0 && (args[0] == noFollow || without("-r", "--recursive")(args))
 	},
 	"cmp": always, "comm": always, "stat": always, "du": without("-L", "--dereference", "--files0-from"), "df": always,
-	"file": without("-C", "--compile", "-f", "--files-from"), "basename": always, "dirname": always, "realpath": always, "which": always, "sleep": always, "seq": always,
+	"file": without("-C", "--compile", "-f", "--files-from", "-m", "--magic-file"), "basename": always, "dirname": always, "realpath": always, "which": always, "sleep": always, "seq": always,
 	"true": always, "false": always, "test": test, "[": test, "exit": always, "date": without("-s", "--set"), "sha256sum": without("-c", "--check"), "md5sum": without("-c", "--check"),
 	"nproc": always, "column": always, "tac": always, "rev": always, "paste": always,
 	"find": func(args []string) bool {
@@ -235,14 +228,15 @@ var known = map[string]func([]string) bool{
 	"cp":    without("-t", "--target-directory", "-T", "--no-target-directory", "-L", "--dereference", "-S", "--suffix", "--parents"),
 	"chmod": without("--reference", "-L", "--dereference"), "tee": always,
 	// These build and test the project. What they run is the project's own.
-	"go":    both(first("build", "test", "vet", "fmt", "list", "doc", "version"), without("-exec", "-toolexec", "-overlay", "-vettool")),
-	"gofmt": always,
-	"cargo": first("build", "test", "check", "clippy", "fmt", "tree"),
-	"npm":   ownScript, "pnpm": ownScript, "yarn": ownScript, "bun": ownScript,
-	"tsc": always, "eslint": always, "prettier": always, "pytest": always, "ruff": always, "mypy": always, "jest": always, "vitest": always,
+	"go":    goes,
+	"gofmt": only(`--?[lwdser]`, nil),
+	"cargo": cargo,
+	"npm":   ownScript(npmItself), "pnpm": ownScript(toScript), "yarn": ownScript(toScript), "bun": ownScript(toScript),
+	"tsc": tsc, "eslint": eslint, "prettier": prettier, "pytest": pytest, "ruff": ruff, "mypy": mypy, "jest": jest,
+	"vitest": func(args []string) bool { return !first("init")(args) && vitest(args) }, // that one installs
 	"make": func(args []string) bool {
 		for _, a := range args {
-			if !slices.Contains(scripts, a) && !strings.HasPrefix(a, "-j") {
+			if !slices.Contains(scripts, a) && strings.TrimRight(a, "0123456789") != "-j" {
 				return false
 			}
 		}

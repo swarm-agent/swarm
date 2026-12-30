@@ -153,7 +153,7 @@ func (g *ground) from(at, word string, wild bool) ([]string, bool) {
 					continue
 				}
 				g.hit = true
-				g.dash = g.dash || i == 0 && n[0] == '-'
+				g.dash = g.dash || i == 0 && (n[0] == '-' || n[0] == '@')
 				real := path.Join(p, n)
 				if e.Type()&fs.ModeSymlink != 0 {
 					if real, ok = g.lead(real); !ok {
