@@ -85,6 +85,8 @@ const usage = `swarm runs AI agents in parallel.
 
 Both use the model that is recommended for them. --model and --effort choose another.
 Everything is in ~/.swarm. Use --dir for another folder.
+Options stand right after the command, before a word or a message: swarm autostart --dir FOLDER on.
+Only swarm deliver takes them after its word too. After -- all is the message: swarm do -- "--dir is ignored"
 swarm daemon --notify shows news from automations on the desktop.
 swarm daemon --releases ADDRESS looks for newer releases somewhere else than on GitHub.
 The Orchestrator looks for projects in your home folder; swarm daemon --home changes that.
@@ -114,6 +116,10 @@ func main() {
 	asJSON := f.Bool("json", false, "")
 	if os.Args[1] != "deliver" && os.Args[1] != "hold" { // they have options of their own
 		f.Parse(os.Args[2:])
+		if err := misplaced(f, os.Args[1], os.Args[2:]); err != nil && !strings.HasPrefix(os.Args[1], "-") {
+			fmt.Fprintln(os.Stderr, "swarm:", err)
+			os.Exit(2)
+		}
 	}
 	var err error
 	switch os.Args[1] {

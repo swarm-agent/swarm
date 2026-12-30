@@ -52,6 +52,9 @@ If you have the old Swarm with a window (up to v0.1.59), the installer stops and
     swarm dev on        # stay at the newest commit of the branch dev; see docs/dev.md
     swarm check         # looks for damage, with Swarm stopped
 
+Options stand right after the command, such as `swarm autostart --dir FOLDER on`. After the word or the message they are refused.
+Only `swarm deliver` takes them there too. A message that begins with an option, or has one as a word of its own, needs `--` before it: `swarm do -- "--dir is ignored"`.
+
 ## Build it yourself
 
 This needs Go and Rust. The app is in [`app`](app/README.md):

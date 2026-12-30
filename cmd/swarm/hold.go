@@ -26,7 +26,7 @@ func hold(args []string) error {
 	if err := f.Parse(args); err != nil {
 		return err
 	}
-	if *dir == "" || *socket == "" {
+	if *dir == "" || *socket == "" || f.NArg() > 0 { // options after a word would be ignored
 		return errors.New("only the app starts this")
 	}
 	if len(o.Only) == 0 {
