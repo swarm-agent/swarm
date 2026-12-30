@@ -11,7 +11,8 @@
 #   ~/.local/share/applications/swarm.desktop   the app among the programs, with a picture in ~/.local/share/icons
 #   ~/.bashrc                                   one line, if your shell is bash and does not look into ~/.local/bin yet
 #
-# ~/.swarm, where Swarm keeps everything, is never touched. See docs/releasing.md.
+# ~/.swarm, where Swarm keeps everything, is never touched, and neither are the app's own settings in
+# ~/.config/swarm-app.json. Both stay after --remove, and a new install finds them again. See docs/releasing.md.
 # All of it is in functions and the last line calls them, so half a download of this file does nothing.
 set -eu
 umask 022
@@ -21,6 +22,7 @@ link=$HOME/.local/bin/swarm
 entry=${XDG_DATA_HOME:-$HOME/.local/share}/applications/swarm.desktop
 picture=${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/128x128/apps/swarm-agents.png
 unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/swarm-agents.service
+settings=${XDG_CONFIG_HOME:-$HOME/.config}/swarm-app.json # see app/src/place.rs
 line='export PATH="$HOME/.local/bin:$PATH" # made by the installer of Swarm'
 made='# Made by the installer of Swarm'
 file=swarm-linux-x86_64.tar.gz
@@ -288,7 +290,12 @@ Then run this again."
 		"$lib/swarm" chrome off || stop "the plugin for Chrome could not be taken away. Nothing else was changed."
 	fi
 	take_away
-	say "Swarm is removed. What it kept is still in $HOME/.swarm: delete that folder yourself if you do not want it any more."
+	# Without the app, such as on a server, there are no settings of it.
+	if [ -e "$settings" ]; then
+		say "Swarm is removed. What it kept is still in $HOME/.swarm, and the app's own settings are in $settings. A new install finds both again. If you want nothing left, delete both yourself."
+	else
+		say "Swarm is removed. What it kept is still in $HOME/.swarm, and a new install finds it again. If you want nothing left, delete that folder yourself."
+	fi
 }
 
 main() {

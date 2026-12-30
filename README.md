@@ -28,7 +28,7 @@ Then open **Swarm** among your programs. The first start asks how you want to us
 - **No sudo.** Swarm is installed only for you, in `~/.local`, and keeps everything in `~/.swarm`. The download is checked before it is used.
 - **On a server without a screen** the same command installs only the command `swarm`. `swarm daemon` starts it.
 - **To update**, click **Update** when the app says that a newer Swarm is there, or run the same command again. Your data stays.
-- **To remove it**, run the command below. Your data in `~/.swarm` stays until you delete that folder.
+- **To remove it**, run the command below. Your data in `~/.swarm` and the app's own settings in `~/.config/swarm-app.json` stay, and a new install finds both again. If you want nothing left, delete both.
 
 ```sh
 wget -qO- https://raw.githubusercontent.com/swarm-agent/swarm/main/install.sh | sh -s -- --remove

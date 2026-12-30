@@ -19,6 +19,8 @@ It is for one person, on Ubuntu 24.04 or newer with x86-64, and needs no sudo. O
 - Without a desktop, which is a computer with nothing in `/usr/share/xsessions` and `/usr/share/wayland-sessions`, only `swarm` is installed.
 - Again is an update, beside the button in the app: see [updates.md](updates.md). A Swarm that runs is not ended: it stays the one from before until it starts the next time, and the installer says how to do that at once.
 - `sh -s -- --remove` takes away what is in the table, and nothing in `~/.swarm`. It also ends that Swarm starts with the computer, and takes the helper for Chrome away.
+  The app's own settings stay too, in `~/.config/swarm-app.json`, or in `$XDG_CONFIG_HOME` if that is set. A new install finds both again.
+  At the end it says where they are, for whoever wants nothing left and deletes both. It names the file only if it is there, so not on a server without the app.
 - `sh -s -- --from ADDRESS` takes the files from a copy of the releases: from `ADDRESS/latest/download`. They are checked in the same way.
 - The command uses `wget`, because a fresh Ubuntu desktop has no `curl`.
 
