@@ -103,7 +103,7 @@ undo() {
 }
 
 make() {
-	local name sum line tests release upload want assets text
+	local name sum line tests release upload want assets told other text
 	for name in "$file" "$file.sha256" "$file.tested"; do
 		[ -f "$folder/$name" ] || stop "There is no $folder/$name. Only files that passed every test become a draft."
 	done
@@ -147,8 +147,12 @@ $file.sha256 sha256:${want%% *}"
 	assets=$(api GET "$repo/releases/$id/assets" | jq -r 'sort_by(.name)[] | "\(.name) \(.digest)"')
 	[ "$assets" = "$want" ] || stop "GitHub has other files in the draft than those that were tested: $assets"
 	[ "$(api GET "$repo/git/ref/heads/$branch" | jq -r .object.sha)" = "$commit" ] || stop "The branch $branch is not at the tested commit."
-	release=$(api PATCH "$repo/releases/$id" -d "$(jq -n --arg name "Swarm $version" --arg target_commitish "$branch" '{$name, $target_commitish, draft: true}')")
-	jq -e --arg tag "$tag" --arg branch "$branch" '.draft and .tag_name == $tag and .target_commitish == $branch' <<<"$release" >/dev/null || stop "GitHub made another draft than it was told."
+	# The tag is sent again, so that the draft keeps it with its new name.
+	told=$(jq -n --arg tag_name "$tag" --arg target_commitish "$branch" '{draft: true, $tag_name, $target_commitish}')
+	release=$(api PATCH "$repo/releases/$id" -d "$(jq --arg name "Swarm $version" '. + {$name}' <<<"$told")")
+	other=$(jq -nr --argjson told "$told" 'input as $got | [$told | to_entries[] | select($got[.key] != .value)
+		| "\(.key) was told as \(.value | tojson) and came back as \($got[.key] | tojson)"] | join(", ")' <<<"$release") || stop "GitHub's answer about the draft cannot be read."
+	[ -z "$other" ] || stop "GitHub made another draft than it was told: $other."
 	text=$(jq -er '.html_url | sub("/releases/tag/"; "/releases/edit/")' <<<"$release")
 	trap - EXIT INT TERM HUP
 
