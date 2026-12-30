@@ -73,7 +73,7 @@ func sent() {
 	// What each model takes.
 	for name, p := range Must(w.C.Providers(bg)) {
 		for _, m := range p.Models {
-			if m.Takes == nil || m.Takes.Audio.Can == nil || *m.Takes.Audio.Can {
+			if m.Takes == nil || m.Takes.Audio.Can == nil { // see media.go for which ones do
 				Wrong("%s of %s does not say what it takes: %+v", m.ID, name, m.Takes)
 			} else if t := m.Takes.Picture; t.Can != nil && *t.Can != (len(t.Types) > 0 && t.Most > 0) {
 				Wrong("%s of %s takes pictures of no kind: %+v", m.ID, name, t)
@@ -226,5 +226,5 @@ func sent() {
 	if len(Must(w.C.Shortened(bg, id))) == 0 {
 		Wrong("the conversation was not made shorter")
 	}
-	has("made shorter", text, append(paths, "Pictures and PDFs are no longer in the conversation")...)
+	has("made shorter", text, append(paths, "Pictures, PDFs, sound and videos are no longer in the conversation")...)
 }

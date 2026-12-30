@@ -44,7 +44,8 @@ type Core struct {
 	wdb, r    *sql.DB
 	reads     reads
 	album     *album
-	pdfs      *album // that the person sent, and
+	pdfs      *album // that the person sent, as were
+	media     *album // sound and videos, and
 	pdfTexts  *album // what a service read from them for money
 	shelf     *shelf // see files.go
 	providers provider.Set
@@ -113,7 +114,11 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 	if err != nil {
 		return nil, err
 	}
-	pdfs, err := openAlbum(filepath.Join(dir, "pdfs"), ".pdf", mostPDFsIn)
+	pdfs, err := openAlbum(filepath.Join(dir, "pdfs"), ".pdf", mostFilesIn)
+	if err != nil {
+		return nil, err
+	}
+	media, err := openAlbum(filepath.Join(dir, "media"), mediaEnd, mostFilesIn)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +131,7 @@ func Open(dir string, providers provider.Set, workshop Workshop, desk Desk, tell
 		return nil, err
 	}
 	place, _ := os.Hostname()
-	c := &Core{w: w, wdb: wdb, r: r, album: album, pdfs: pdfs, pdfTexts: texts, providers: providers, workshop: workshop, desk: desk, tell: tell, place: place, ops: make(chan *op, 1024),
+	c := &Core{w: w, wdb: wdb, r: r, album: album, pdfs: pdfs, media: media, pdfTexts: texts, providers: providers, workshop: workshop, desk: desk, tell: tell, place: place, ops: make(chan *op, 1024),
 		quit: make(chan struct{}), written: make(chan struct{}), closed: make(chan struct{}), bell: make(chan struct{}, 1), happened: make(chan struct{}, 1), runs: map[string]*run{}, lanes: map[string]chan struct{}{}, free: make(chan struct{}), asked: map[string]chan struct{}{}, waiting: map[string]chan struct{}{},
 		opened: time.Now(), terminals: map[string]int{}, later: map[string]*Live{}, quiet: map[string]bool{}, Deliver: make(chan struct{}, 1), Free: make(chan struct{}, 1)}
 	if held {

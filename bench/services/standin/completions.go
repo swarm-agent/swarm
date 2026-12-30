@@ -117,6 +117,8 @@ func completions(s *Server, service string, w http.ResponseWriter, r *http.Reque
 				Name string `json:"filename"`
 				Data string `json:"file_data"`
 			}
+			Audio struct{ Data, Format string } `json:"input_audio"`
+			Video struct{ URL string }          `json:"video_url"`
 		}
 		if json.Unmarshal(m.Content, &text) != nil && json.Unmarshal(m.Content, &parts) != nil {
 			s.Wrong("%s: the content of a message is not right: %.80s", service, m.Content)
@@ -150,6 +152,11 @@ func completions(s *Server, service string, w http.ResponseWriter, r *http.Reque
 			case "file":
 				s.pdf(&ask, &to, p.File.Name, p.File.Data)
 				names[Hash(to.PDFs[len(to.PDFs)-1])] = p.File.Name
+			case "input_audio":
+				s.media(&ask, &to, "audio", "audio/"+p.Audio.Format, p.Audio.Data)
+			case "video_url":
+				kind, data, _ := strings.Cut(strings.TrimPrefix(p.Video.URL, "data:"), ";base64,")
+				s.media(&ask, &to, "video", kind, data)
 			default:
 				s.Wrong("%s: a part of a message is a %q", service, p.Type)
 			}
@@ -244,7 +251,8 @@ func completions(s *Server, service string, w http.ResponseWriter, r *http.Reque
 		finish = "content_filter"
 	}
 	read := s.read(ask)
-	used := map[string]any{"usage": map[string]any{"prompt_tokens": read, "completion_tokens": 100, "total_tokens": read + 100, "prompt_tokens_details": map[string]any{"cached_tokens": 600}, "cost": Tokens + PerPDF*float64(pages)}}
+	audio, _, video := ask.heard()
+	used := map[string]any{"usage": map[string]any{"prompt_tokens": read, "completion_tokens": 100, "total_tokens": read + 100, "prompt_tokens_details": map[string]any{"cached_tokens": 600, "audio_tokens": audio, "video_tokens": video}, "cost": Tokens + PerPDF*float64(pages)}}
 	if router { // the end comes twice, and the tokens with the second
 		send(map[string]any{}, finish, nil)
 	}

@@ -43,8 +43,8 @@ func find(seller, model string) (wire.Priced, bool) {
 }
 
 // Takes says what a model gets itself of the files that the person sends. Only the list decides it. count is how the model counts
-// a picture.
-func Takes(seller, model string, count *wire.Pictures) *wire.Takes {
+// a picture, and media is what its provider passes on.
+func Takes(seller, model string, count *wire.Pictures, media provider.Media) *wire.Takes {
 	m, ok := find(seller, model)
 	var picture, pdf wire.Take
 	if ok && !slices.Contains(m.Unknown, wire.KindPicture) {
@@ -62,7 +62,13 @@ func Takes(seller, model string, count *wire.Pictures) *wire.Takes {
 			}
 		}
 	}
-	return provider.Takes(picture, pdf)
+	knows := func(kind string, can bool) *bool {
+		if !ok || slices.Contains(m.Unknown, kind) {
+			return nil
+		}
+		return &can
+	}
+	return &wire.Takes{Picture: picture, PDF: pdf, Audio: media.Takes(wire.KindAudio, knows(wire.KindAudio, m.Audio)), Video: media.Takes(wire.KindVideo, knows(wire.KindVideo, m.Video))}
 }
 
 // PDFText says whether a seller turns a PDF into text for a model, for money.
@@ -117,6 +123,14 @@ func cost(r wire.Rate, u provider.Usage) int64 {
 	pico := func(tokens int64, price float64) int64 { return tokens * int64(math.Round(price*1e6)) }
 	sum := pico(u.Input-u.CacheRead-u.CacheWrite, r.Input) + pico(u.CacheRead, read) +
 		pico(u.CacheWrite-u.CacheWriteLong, write) + pico(u.CacheWriteLong, long) + pico(u.Output, r.Output)
+	// Sound and video are in there as if they were text. What they cost otherwise comes on top.
+	if r.Audio != nil {
+		fresh, kept := *r.Audio, or(r.AudioRead, *r.Audio)
+		sum += pico(u.Audio-u.AudioRead, fresh) - pico(u.Audio-u.AudioRead, r.Input) + pico(u.AudioRead, kept) - pico(u.AudioRead, read)
+	}
+	if r.Video != nil {
+		sum += pico(u.Video, *r.Video) - pico(u.Video, r.Input)
+	}
 	return (sum + 500) / 1000
 }
 

@@ -221,6 +221,7 @@ type Take struct {
 	Most  int64     `json:"most,omitempty"` // bytes of one file
 	Count *Pictures `json:"-"`              // how it counts a picture
 	Page  int64     `json:"-"`              // tokens of one page of a PDF
+	Long  int       `json:"-"`              // seconds of sound that one file, and all of a request together, can have; 0: no such limit
 	Text  bool      `json:"-"`              // it gets a PDF as the text that the service reads from it, for money
 }
 
@@ -273,13 +274,16 @@ type Priced struct {
 	// PDF says that it reads them itself, and PDFText that the seller turns them into text first, for money.
 	PDF     bool `json:"pdf,omitempty"`
 	PDFText bool `json:"pdf_text,omitempty"`
+	// Audio and Video say that it can listen to sound and watch videos.
+	Audio bool `json:"audio,omitempty"`
+	Video bool `json:"video,omitempty"`
 	// Unknown has the kinds of files, such as KindPicture, of which nobody knows whether it takes them.
 	Unknown []string `json:"unknown,omitempty"`
 	Rates   []Rate   `json:"rates"` // the normal one first
 }
 
 // Rate is in dollars for a million tokens. A price that is left out is the same as
-// the one for Input, and for CacheWriteLong the same as for CacheWrite.
+// the one for Input, and for CacheWriteLong the same as for CacheWrite. Without Audio and Video these cost what all other input does.
 type Rate struct {
 	From           string   `json:"from,omitempty"`  // the first day it counts, if it is not there yet
 	Above          int64    `json:"above,omitempty"` // only for requests that read more tokens than this
@@ -287,6 +291,9 @@ type Rate struct {
 	CacheRead      *float64 `json:"cache_read,omitempty"`
 	CacheWrite     *float64 `json:"cache_write,omitempty"`
 	CacheWriteLong *float64 `json:"cache_write_long,omitempty"` // kept for longer than usual: an hour at Anthropic, 12 at OpenAI
+	Audio          *float64 `json:"audio,omitempty"`            // sound that it reads, and
+	AudioRead      *float64 `json:"audio_read,omitempty"`       // from the cache; without it as Audio
+	Video          *float64 `json:"video,omitempty"`            // also from the cache
 	Output         float64  `json:"output"`
 }
 

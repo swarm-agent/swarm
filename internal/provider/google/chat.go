@@ -41,12 +41,22 @@ type object = map[string]any
 
 func text(s string) []object { return []object{{"type": "text", "text": s}} }
 
-// shown is a text with the pictures and PDFs that belong to it.
+// shown is a text with the pictures and files that belong to it.
 func shown(s string, pictures []provider.Picture) []object {
 	parts := text(s)
 	for _, p := range pictures {
 		if p.PDF {
 			parts = append(parts, object{"type": "document", "mime_type": "application/pdf", "data": p.Base64()})
+			continue
+		}
+		if p.Media != "" {
+			kind, _, _ := strings.Cut(p.Media, "/")
+			part := object{"type": kind, "mime_type": plain.Media[seller][p.Media], "data": p.Base64()}
+			if kind == wire.KindVideo {
+				// Else some models look at parts of a longer one by themselves, and count that in another place.
+				part["processing"] = "static"
+			}
+			parts = append(parts, part)
 			continue
 		}
 		parts = append(parts, object{"type": "image", "mime_type": "image/png", "data": p.Base64()})
@@ -145,6 +155,9 @@ func (c *chat) Step(ctx context.Context, news []provider.Message, out provider.O
 			r.Usage.Input += u.Input
 			r.Usage.CacheRead += u.CacheRead
 			r.Usage.Output += u.Output
+			r.Usage.Audio += u.Audio
+			r.Usage.AudioRead += u.AudioRead
+			r.Usage.Video += u.Video
 			r.Used = u.Input + u.Output
 		}
 		if e, ok := err.(*provider.Error); ok && e.Kind == provider.Cut && c.holds > 0 && r.Used >= c.holds*98/100 {

@@ -121,7 +121,8 @@ type Message struct {
 	Results []Result        // what they answered
 	State   json.RawMessage // Reply.State of this step, if this provider made it
 	// Pictures are those that the person sent with the text, which says which they are. They come right after it, and
-	// stay with it wherever it goes. A provider only gets some for a model whose Takes.Picture says so. PDFs are among them, by Takes.PDF.
+	// stay with it wherever it goes. A provider only gets some for a model whose Takes.Picture says so. PDFs, sound and video
+	// are among them, by the others in Takes.
 	Pictures []Picture
 }
 
@@ -146,12 +147,14 @@ type Result struct {
 }
 
 // Picture is one that a tool answered with or that the person sent. A tool only gives the PNG; the core does the rest. It can also
-// be a PDF of the person, which has no width and height.
+// be a PDF, sound or a video of the person, which have no width and height.
 type Picture struct {
 	wire.Picture
-	PNG     []byte // or all of the PDF
+	PNG     []byte // or all of the file
 	PDF     bool
 	Pages   int             // of a PDF; 0 if not known
+	Media   string          // the type of sound or video, such as audio/mpeg; empty for all others
+	Seconds int             // how long that is; 0 if not known
 	Text    bool            // the model gets a PDF as the text that the service reads from it, for money, and
 	Read    json.RawMessage // that is what it read before: see Setup.Reads
 	Name    string          // of the file, if the person sent it
@@ -159,15 +162,21 @@ type Picture struct {
 	Tokens  int64           // that the model counts for it
 }
 
+// IsFile says that it is no picture, but another file of the person.
+func (p Picture) IsFile() bool { return p.PDF || p.Media != "" }
+
 // Base64 is how all services want it.
 func (p Picture) Base64() string { return base64.StdEncoding.EncodeToString(p.PNG) }
 
 // URL has all of it in an address.
 func (p Picture) URL() string {
+	kind := "image/png"
 	if p.PDF {
-		return "data:application/pdf;base64," + p.Base64()
+		kind = "application/pdf"
+	} else if p.Media != "" {
+		kind = p.Media
 	}
-	return "data:image/png;base64," + p.Base64()
+	return "data:" + kind + ";base64," + p.Base64()
 }
 
 type Reply struct {
@@ -201,7 +210,12 @@ type Reply struct {
 // Usage counts tokens. Input holds everything the model read, including what
 // came from a cache and what was put in one. CacheWriteLong is the part of CacheWrite
 // that is kept for longer than usual, which can cost more.
-type Usage struct{ Input, CacheRead, CacheWrite, CacheWriteLong, Output int64 }
+type Usage struct {
+	Input, CacheRead, CacheWrite, CacheWriteLong, Output int64
+	// Audio and Video are parts of Input, and AudioRead of Audio and CacheRead. They can have a price of their own. 0 also if the service
+	// does not say it.
+	Audio, AudioRead, Video int64
+}
 
 // Request is one time a service was asked.
 type Request struct {
@@ -218,18 +232,17 @@ const MostPicture = 20_000_000
 
 var PictureTypes = []string{"image/png", "image/jpeg", "image/webp", "image/gif"}
 
-// MostFiles is how many bytes one PDF can have, and all pictures and PDFs of one request together. As text they are a third more, so
+// MostFiles is how many bytes one PDF, sound or video can have, and all pictures and files of one request together. As text they are a third more, so
 // 4 MB are left for the words of a request with 20 MB, which is what Google surely takes. Claude Code takes about 22 MB as text, and drops
 // what is more without an error.
 const MostFiles = 12_000_000
 
 var PDFTypes = []string{"application/pdf"}
 
-// Takes is what a model takes of which only pictures and PDFs are to be said: Swarm passes on nothing else yet. A kind that is new
-// needs a provider that sends it.
-func Takes(pictures, pdf wire.Take) *wire.Takes {
-	no := false
-	return &wire.Takes{Picture: pictures, PDF: pdf, Audio: wire.Take{Can: &no}, Video: wire.Take{Can: &no}}
+// NoMedia takes sound and video away from what a model takes, if its provider passes on none.
+func NoMedia(t wire.Takes) *wire.Takes {
+	t.Audio, t.Video = Media(nil).Takes(wire.KindAudio, nil), Media(nil).Takes(wire.KindVideo, nil)
+	return &t
 }
 
 // Status and Model are what clients see too. A provider names its models without
@@ -364,7 +377,7 @@ func (s Set) status(ctx context.Context, name string) Status {
 			m.Also[j] = name + "/" + m.Also[j]
 		}
 		if m.Takes == nil { // a client would take it for that of an older Swarm
-			m.Takes = Takes(wire.Take{}, wire.Take{})
+			m.Takes = NoMedia(wire.Takes{})
 		}
 		models[i] = m
 	}

@@ -74,6 +74,7 @@ type Message struct {
 	Thinking   string   // that came back
 	Pictures   []string // of a tool or the person: what Sum gives for each
 	PDFs       []string // of the person: all that is in each
+	Media      []string // the sound and videos of the person: the name of each kind, a colon, and all that is in it
 	Notes      []string // annotations of an answer that came back, by their hash
 }
 
@@ -83,7 +84,8 @@ type Request struct {
 	Messages                     []Message
 	Size                         int64 // tokens; four bytes are one
 	Bytes                        int   // of the pictures, as text
-	PDFBytes                     int   // the same of the PDFs
+	PDFBytes                     int   // the same of the PDFs, and
+	MediaBytes                   int   // of sound and videos
 	Whole                        int64 // bytes of all of it
 	Engine                       string
 	Tools                        []string
@@ -106,7 +108,7 @@ type Server struct {
 	watch            func(r Request)
 	answers          func(r Request) Turn
 	blind            map[string]bool // services that take no pictures after all
-	noPDF            map[string]bool
+	noPDF            map[string]bool // those that take no PDF, sound or video
 	mute             bool
 	paid             int
 	voice            map[string]Voice // see voice.go, as the next ones
@@ -223,7 +225,7 @@ func (s *Server) Blind(services ...string) {
 	}
 }
 
-// NoPDF makes services refuse every request with a PDF, until it is called without one.
+// NoPDF makes services refuse every request with a PDF, sound or a video, until it is called without one.
 func (s *Server) NoPDF(services ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -341,6 +343,51 @@ func (s *Server) pdf(ask *Request, to *Message, name, url string) {
 	ask.PDFBytes += len(data)
 }
 
+// medias are the names that each service has for sound and video, by its documentation: see plain.Media for the pages.
+var medias = map[string][]string{
+	"google": {"audio/wav", "audio/mp3", "audio/aiff", "audio/aac", "audio/ogg", "audio/flac", "audio/mpeg", "audio/m4a", "audio/opus", "audio/webm",
+		"video/mp4", "video/mpeg", "video/mpg", "video/mov", "video/avi", "video/x-flv", "video/webm", "video/wmv", "video/3gpp"},
+	"openai":     {"audio/wav", "audio/mpeg", "audio/mp4", "audio/webm", "audio/ogg"},
+	"openrouter": {"audio/wav", "audio/mp3", "audio/aiff", "audio/aac", "audio/ogg", "audio/flac", "audio/m4a", "video/mp4", "video/mpeg", "video/mov", "video/webm"},
+}
+
+// media notes sound or a video in a message of the person. In a request it counts as 1,000 tokens.
+func (s *Server) media(ask *Request, to *Message, what, kind, data string) {
+	b, err := base64.StdEncoding.DecodeString(data)
+	if err != nil || len(b) == 0 || !strings.HasPrefix(kind, what+"/") || !slices.Contains(medias[ask.Service], kind) {
+		s.Wrong("%s: %s of the kind %q cannot be read", ask.Service, what, kind)
+		return
+	}
+	m := prices.List()[ask.Service].Models[ask.Model]
+	if to.Role != "user" || what == "audio" && !m.Audio || what == "video" && !m.Video {
+		s.Wrong("%s: %s got %s in a message of the role %s", ask.Service, ask.Model, kind, to.Role)
+	}
+	to.Media = append(to.Media, kind+":"+string(b))
+	ask.Size += int64(1000 - len(data)/4)
+	ask.MediaBytes += len(data)
+}
+
+// What a request with sound or a video says that it read of them, of the 1,000 tokens of every request, and how much of the sound was cached.
+const (
+	AudioTokens = 300
+	AudioCached = 100
+	VideoTokens = 200
+)
+
+// heard is how many of the tokens were sound and video.
+func (r Request) heard() (audio, cached, video int) {
+	for _, m := range r.Messages {
+		for _, one := range m.Media {
+			if strings.HasPrefix(one, "audio/") {
+				audio, cached = AudioTokens, AudioCached
+			} else {
+				video = VideoTokens
+			}
+		}
+	}
+	return
+}
+
 // url is picture for one that is in an address.
 func (s *Server) url(ask *Request, to *Message, url string) {
 	kind, data, ok := strings.Cut(strings.TrimPrefix(url, "data:"), ";base64,")
@@ -369,7 +416,7 @@ func (s *Server) Next(r Request) Turn {
 	s.mu.Lock()
 	none := s.noPDF[r.Service]
 	s.mu.Unlock()
-	if none && r.PDFBytes > 0 {
+	if none && r.PDFBytes+r.MediaBytes > 0 {
 		return Turn{Fault: NoPDF}
 	}
 	if holds > 0 && r.Size > holds {

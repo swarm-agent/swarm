@@ -37,7 +37,7 @@ cannot update or read it, or if something is broken that was not before. Damage 
 repairs it. What cannot be compared does not count: a question that the old database has no answer to, such as one about a new column,
 and what cannot be read before either because the file of the database is damaged.
 
-Files, their versions, pictures and PDFs are not copied, as they can be many gigabytes, and not looked for. `swarm check` does look for them, and says all
+Files, their versions, pictures, PDFs, sound and videos are not copied, as they can be many gigabytes, and not looked for. `swarm check` does look for them, and says all
 that is wrong. The new program does this because of the folder it is given, so an older Swarm, which only calls `swarm check`, gets it too.
 
 ## What becomes of the work

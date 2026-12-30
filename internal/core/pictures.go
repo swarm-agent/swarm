@@ -34,7 +34,7 @@ const (
 	besideOne = 60 // tokens of what stands beside a picture
 )
 
-// album has the files of the pictures, and another one those of PDFs. If there are too many, the oldest are removed.
+// album has the files of the pictures, another one those of PDFs, and one those of sound and videos. If there are too many, the oldest are removed.
 type album struct {
 	dir  string
 	end  string // of the names
@@ -190,7 +190,7 @@ func beside(text, word string) string {
 type eyes struct {
 	gone int // pictures up to this message have left
 	left int // the step before which they did
-	pdfEyes
+	fileEyes
 	*sight
 }
 
@@ -201,7 +201,7 @@ type sight struct {
 	how   *wire.Pictures // nil: it takes none from a tool
 	sent  *wire.Pictures // the same for those of the person, and
 	why   string         // why it takes none of these
-	pdf   wire.Take      // of the person
+	gets  *wire.Takes    // the files of the person; nil if nobody knows it
 }
 
 func (c *Core) eyes(ctx context.Context, id string) (e eyes, err error) {
@@ -221,9 +221,7 @@ func (c *Core) see(ctx context.Context, s *sight) {
 		var m provider.Model
 		m, s.known = c.providers.Model(ctx, s.model)
 		s.how = m.Pictures
-		if m.Takes != nil {
-			s.pdf = m.Takes.PDF
-		}
+		s.gets = m.Takes
 		if m.Takes != nil && m.Takes.Picture.Can != nil {
 			if s.sent = m.Takes.Picture.Count; !*m.Takes.Picture.Can {
 				s.why = "this model does not take pictures"
@@ -286,27 +284,31 @@ func (c *Core) fill(list []provider.Message) {
 	}
 }
 
-// crowded says up to which message pictures and PDFs have to leave, because there are too many for one request, or 0. Then
+// crowded says up to which message pictures and files have to leave, because there are too many for one request, or 0. long is how many
+// seconds of sound the model takes, if there is such a limit. Then
 // half of the room is free again: each time that some leave, the service has to read the conversation anew. Those of the newest
 // message stay, as they always fit.
-func crowded(all []provider.Picture) (gone int) {
-	n, shown, size := len(all), 0, 0
+func crowded(all []provider.Picture, long int) (gone int) {
+	n, shown, size, heard := len(all), 0, 0, 0
 	count := func(p provider.Picture, by int) {
-		if size += by * p.Bytes; !p.PDF {
+		if size += by * p.Bytes; !p.IsFile() {
 			shown += by * p.Bytes
+		}
+		if long > 0 && kindOf(p.Media) == wire.KindAudio {
+			heard += by * p.Seconds
 		}
 	}
 	for _, p := range all {
 		count(p, 1)
 	}
-	if n <= mostShown && shown <= mostShownIn && size <= provider.MostFiles {
+	if n <= mostShown && shown <= mostShownIn && size <= provider.MostFiles && heard <= long {
 		return 0
 	}
 	all = slices.Clone(all) // what the person sent while a tool ran stands behind its answer
 	slices.SortStableFunc(all, func(a, b provider.Picture) int { return a.Message - b.Message })
 	last := all[len(all)-1].Message
 	for _, p := range all {
-		if p.Message == last || p.Message != gone && n <= mostShown/2 && shown <= mostShownIn/2 && size <= provider.MostFiles/2 {
+		if p.Message == last || p.Message != gone && n <= mostShown/2 && shown <= mostShownIn/2 && size <= provider.MostFiles/2 && heard <= long/2 {
 			break
 		}
 		gone, n = p.Message, n-1
@@ -324,7 +326,7 @@ func older(all []provider.Picture, news []provider.Message) (gone int) {
 	return
 }
 
-// leave lets the model go on without the pictures and PDFs up to a message. They stay in the database and for clients. With anew
+// leave lets the model go on without the pictures and files up to a message. They stay in the database and for clients. With anew
 // a provider that has its own copy of the conversation lets go of it.
 func (c *Core) leave(id string, h *digest, step, gone int, anew bool, owes bill) error {
 	e := h.eyes
@@ -359,13 +361,19 @@ func isBad(err error) bool {
 	return errors.As(err, &e) && e.Kind == provider.Bad
 }
 
-// noPictures says whether a service refused a request because of the pictures in it, although its model should take them.
-func noPictures(err error) bool {
+// noPictures says whether a service refused a request because of the pictures in it, although its model should take them. seen is
+// all that is in it: words about sound or a video can be about one of these.
+func noPictures(err error, seen []provider.Picture) bool {
 	var e *provider.Error
 	if !isBad(err) || !errors.As(err, &e) {
 		return false
 	}
 	text := strings.ToLower(e.Text)
+	for _, p := range seen {
+		if kind := kindOf(p.Media); p.Media != "" && strings.Contains(text, kind) {
+			return false
+		}
+	}
 	return slices.ContainsFunc([]string{"image", "picture", "vision", "multimodal", "modalit"}, func(w string) bool { return strings.Contains(text, w) })
 }
 
@@ -403,8 +411,8 @@ func checkPictures(dir string, r *sql.DB) (bad []string, err error) {
 			return nil, err
 		}
 		for _, p := range append(picturesOf(calls, n), portraits(sent, n)...) {
-			if p.PDF {
-				continue // see checkPDFs
+			if p.IsFile() {
+				continue // see checkKept
 			}
 			// The oldest are removed, so only one that is there can be wrong.
 			if s, err := os.Stat(filepath.Join(dir, p.ID+".png")); err == nil && s.Size() != int64(p.Bytes) {

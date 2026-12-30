@@ -148,7 +148,7 @@ func (h hello) models() (list []provider.Model) {
 	alias(list, full)
 	for i := range list {
 		list[i].Pictures = pictures
-		list[i].Takes = prices.Takes(seller, strings.TrimPrefix(list[i].Price, seller+"/"), pictures)
+		list[i].Takes = prices.Takes(seller, strings.TrimPrefix(list[i].Price, seller+"/"), pictures, nil)
 	}
 	return
 }

@@ -73,7 +73,7 @@ func (c *chat) hear(news []provider.Message) {
 			}
 			var content any = m.Text
 			if len(m.Pictures) > 0 {
-				content = shown(m.Text, m.Pictures)
+				content = shown(m.Text, m.Pictures, plain.Media[c.Seller])
 				c.keep(m.Pictures)
 			}
 			c.said = append(c.said, map[string]any{"role": "user", "content": content})
@@ -103,7 +103,7 @@ func (c *chat) hear(news []provider.Message) {
 				}
 				var content any = text
 				if len(r.Pictures) > 0 {
-					content = shown(text, r.Pictures)
+					content = shown(text, r.Pictures, nil)
 				}
 				c.said = append(c.said, map[string]any{"role": "tool", "tool_call_id": r.ID, "content": content})
 			}
@@ -111,12 +111,20 @@ func (c *chat) hear(news []provider.Message) {
 	}
 }
 
-// shown is a text with the pictures and PDFs that belong to it.
-func shown(text string, pictures []provider.Picture) []map[string]any {
+// shown is a text with the pictures and files that belong to it. media has the names of a service for sound and video.
+func shown(text string, pictures []provider.Picture, media provider.Media) []map[string]any {
 	parts := []map[string]any{{"type": "text", "text": text}}
 	for _, p := range pictures {
 		if p.PDF {
 			parts = append(parts, map[string]any{"type": "file", "file": map[string]any{"filename": p.Name, "file_data": p.URL()}})
+			continue
+		}
+		if strings.HasPrefix(p.Media, "audio/") {
+			parts = append(parts, map[string]any{"type": "input_audio", "input_audio": map[string]any{"data": p.Base64(), "format": media[p.Media]}})
+			continue
+		}
+		if p.Media != "" {
+			parts = append(parts, map[string]any{"type": "video_url", "video_url": map[string]any{"url": "data:" + media[p.Media] + ";base64," + p.Base64()}})
 			continue
 		}
 		parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": p.URL()}})
@@ -156,7 +164,7 @@ func (c *chat) Step(ctx context.Context, news []provider.Message, out provider.O
 		c.took(a.notes, err)
 		if u := a.usage(); u != (provider.Usage{}) { // also a bad answer was paid for
 			q := provider.Request{Model: c.served(a.model), Usage: u}
-			if pays {
+			if pays || u.Audio+u.Video > 0 { // it does not say how much of the sound came from the cache, which has another price
 				q.Charged = a.charged()
 			}
 			r.Requests = append(r.Requests, q)
@@ -164,6 +172,8 @@ func (c *chat) Step(ctx context.Context, news []provider.Message, out provider.O
 			r.Usage.CacheRead += u.CacheRead
 			r.Usage.CacheWrite += u.CacheWrite
 			r.Usage.Output += u.Output
+			r.Usage.Audio += u.Audio
+			r.Usage.Video += u.Video
 			r.Used = u.Input + u.Output
 		}
 		if e, ok := err.(*provider.Error); ok && e.Kind == provider.Cut && c.holds > 0 && r.Used >= c.holds*98/100 {
@@ -218,6 +228,8 @@ type answer struct {
 		Details struct {
 			Cached  int64 `json:"cached_tokens"`
 			Written int64 `json:"cache_write_tokens"`
+			Audio   int64 `json:"audio_tokens"`
+			Video   int64 `json:"video_tokens"`
 		} `json:"prompt_tokens_details"`
 	}
 }
@@ -348,6 +360,8 @@ func (a *answer) usage() provider.Usage {
 	u := provider.Usage{Input: a.used.Prompt, CacheRead: a.used.Details.Cached, CacheWrite: a.used.Details.Written, Output: a.used.Completion}
 	u.CacheRead = min(u.CacheRead, u.Input)
 	u.CacheWrite = min(u.CacheWrite, u.Input-u.CacheRead)
+	u.Audio = min(a.used.Details.Audio, u.Input)
+	u.Video = min(a.used.Details.Video, u.Input-u.Audio)
 	return u
 }
 

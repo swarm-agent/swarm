@@ -21,7 +21,11 @@ func Pictures(seller, model string) *wire.Pictures {
 
 // Takes is what a model gets itself of the files that the person sends.
 func Takes(seller, model string) *wire.Takes {
-	return prices.Takes(seller, model, count(seller, model))
+	t := prices.Takes(seller, model, count(seller, model), Media[seller])
+	if seller == "openai" && t.Audio.Most > 0 {
+		t.Audio.Long = 20 * 60
+	}
+	return t
 }
 
 // count is how a model counts a picture. It is from the documentation of their makers, read on 2026-12-28. After a

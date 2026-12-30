@@ -206,8 +206,18 @@ func interactions(s *Server, service string, w http.ResponseWriter, r *http.Requ
 		s.gave = append(s.gave, same(gave))
 		s.mu.Unlock()
 	}
+	audio, cached, video := ask.heard()
+	kinds := func(audio, video int) (list []any) {
+		for kind, n := range map[string]int{"audio": audio, "video": video} {
+			if n > 0 {
+				list = append(list, map[string]any{"modality": kind, "tokens": n})
+			}
+		}
+		return append(list, map[string]any{"modality": "text", "tokens": 1})
+	}
 	send("interaction.completed", map[string]any{"interaction": map[string]any{"id": "v1_1", "status": status, "object": "interaction", "model": in.Model,
-		"usage": map[string]any{"total_tokens": s.read(ask) + 100, "total_input_tokens": s.read(ask), "total_cached_tokens": 600, "total_output_tokens": 60, "total_thought_tokens": 40, "total_tool_use_tokens": 0}}})
+		"usage": map[string]any{"total_tokens": s.read(ask) + 100, "total_input_tokens": s.read(ask), "total_cached_tokens": 600, "total_output_tokens": 60, "total_thought_tokens": 40, "total_tool_use_tokens": 0,
+			"input_tokens_by_modality": kinds(audio, video), "cached_tokens_by_modality": kinds(cached, 0)}}})
 	fmt.Fprint(w, "event: done\ndata: [DONE]\n\n")
 }
 
@@ -278,7 +288,7 @@ func (s *Server) steps(ask *Request, input []map[string]any) (list []Message) {
 	return list
 }
 
-// parts notes the pictures of a content.
+// parts notes the pictures and files of a content.
 func (s *Server) parts(ask *Request, to *Message, content any) {
 	parts, _ := content.([]any)
 	for _, p := range parts {
@@ -289,6 +299,12 @@ func (s *Server) parts(ask *Request, to *Message, content any) {
 		} else if p["type"] == "document" {
 			data, _ := p["data"].(string)
 			s.pdf(ask, to, "document", "data:"+kind+";base64,"+data)
+		} else if what, _ := p["type"].(string); what == "audio" || what == "video" {
+			data, _ := p["data"].(string)
+			s.media(ask, to, what, kind, data)
+			if how := p["processing"]; how != nil && (how != "static" || what != "video") {
+				s.Wrong("%s: %s is to be looked at as %v", ask.Service, what, how)
+			}
 		} else if p["type"] != "text" {
 			s.Wrong("%s: a part of a %s is a %q", ask.Service, to.Role, p["type"])
 		}

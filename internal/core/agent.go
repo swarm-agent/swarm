@@ -269,7 +269,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 	}
 	var at int                            // the step that goes on
 	var unkept []string                   // PDFs that were read for money, and that would cost it again
-	var had *map[string]map[string]string // what was refused before this step was made again without PDFs
+	var had *map[string]map[string]string // what was refused before this step was made again without files
 	set.Reads = func(pdf string, as json.RawMessage) {
 		if !c.keepText(pdf, as) {
 			unkept = append(unkept, pdf)
@@ -337,7 +337,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		if failed == nil {
 			seen = append(seen, pictures(news)...)
 		}
-		// goes lets pictures and PDFs leave, and the same step begins again.
+		// goes lets pictures and files leave, and the same step begins again.
 		goes := func(gone int, anew bool, owes bill) error {
 			free := without(seen, news, gone)
 			hangUp()
@@ -347,9 +347,9 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			return c.leave(id, &h, step, gone, anew, owes)
 		}
 		if failed == nil {
-			gone := max(crowded(seen), h.gone)
+			gone := max(crowded(seen, h.sight.takes(wire.KindAudio).Long), h.gone)
 			heavy := false
-			if len(pdfsIn(seen)) > 0 && gone > h.copied {
+			if len(filesIn(seen)) > 0 && gone > h.copied {
 				if heavy, err = c.heavy(ctx, id, h); err != nil {
 					return err
 				}
@@ -415,7 +415,7 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 				state = knowledge{}
 			}
 		}
-		// blind takes PDFs from the model, and the next request goes without them.
+		// blind takes files from the model, and the next request goes without them.
 		blind := func(ids []string, why string, owes bill) error {
 			hangUp()
 			h.refuse(ids, why)
@@ -428,9 +428,9 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		}
 		unkept = nil
 		tooFull := isFull(failed) && older(seen, news) == 0
-		byPicture := noPictures(failed) && len(seen) > len(pdfsIn(seen)) // these go first
-		if ids := refusedPDFs(failed, seen, pictures(news), tooFull); len(ids) > 0 && !byPicture && ctx.Err() == nil {
-			log.Printf("session %s: its model goes on without %d PDFs: %v", id, len(ids), failed)
+		byPicture := noPictures(failed, seen) && len(seen) > len(filesIn(seen)) // these go first
+		if ids := refusedFiles(failed, seen, pictures(news), tooFull); len(ids) > 0 && !byPicture && ctx.Err() == nil {
+			log.Printf("session %s: its model goes on without %d files: %v", id, len(ids), failed)
 			var owes bill
 			c.owe(&owes, s.Session, reply, started)
 			out{&c.hub, l}.Restart()
@@ -463,14 +463,14 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 			}
 			hangUp()
 			out{&c.hub, l}.Restart()
-			h.sight = &sight{model: s.Model, known: true, why: "the service did not take it with this model", pdf: h.pdf}
+			h.sight = &sight{model: s.Model, known: true, why: "the service did not take it with this model", gets: h.gets}
 			continue
 		}
 		if gone := older(seen, news); isFull(failed) && gone > 0 && ctx.Err() == nil {
 			var owes bill
 			c.owe(&owes, s.Session, reply, started)
 			out{&c.hub, l}.Restart()
-			if err := goes(gone, len(pdfsIn(seen)) > 0, owes); err != nil {
+			if err := goes(gone, len(filesIn(seen)) > 0, owes); err != nil {
 				return err
 			}
 			continue

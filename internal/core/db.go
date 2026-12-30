@@ -579,10 +579,10 @@ func Check(dir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	pdfs, err := checkPDFs(filepath.Join(dir, "pdfs"), r)
+	files, err := checkKept(dir, r)
 	if err != nil {
 		return nil, err
 	}
 	kept, err := checkFiles(dir, r)
-	return slices.Concat(bad, more, pdfs, kept), err
+	return slices.Concat(bad, more, files, kept), err
 }

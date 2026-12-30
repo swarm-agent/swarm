@@ -156,6 +156,7 @@ func responses(s *Server, service string, w http.ResponseWriter, r *http.Request
 			URL        string `json:"image_url"`
 			Name       string `json:"filename"`
 			Data       string `json:"file_data"`
+			Audio      string `json:"audio_url"`
 		}
 		if json.Unmarshal(i.Content, &text) != nil && json.Unmarshal(i.Content, &parts) == nil {
 			for _, p := range parts {
@@ -211,6 +212,9 @@ func responses(s *Server, service string, w http.ResponseWriter, r *http.Request
 					s.url(&ask, &to, p.URL)
 				} else if p.Type == "input_file" {
 					s.pdf(&ask, &to, p.Name, p.Data)
+				} else if p.Type == "input_audio" {
+					kind, data, _ := strings.Cut(strings.TrimPrefix(p.Audio, "data:"), ";base64,")
+					s.media(&ask, &to, "audio", kind, data)
 				} else if p.Type != "input_text" {
 					s.Wrong("%s: a part of a message is a %q", service, p.Type)
 				}

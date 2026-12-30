@@ -309,20 +309,23 @@ The person can send files of any kind with a message, to every session:
 - `kind` is `picture`, `pdf`, `audio`, `video` or `other`, by what is in the file, or by its name where that says more. `copy` is `false` if `path` is the original itself.
 - `picture` is how it was when it was sent: a PNG at `GET /v1/pictures/{id}`, upright, and of an animated one the first frame. It is what the model gets and what a client shows, also if the file changes or goes later. It is kept as long as [those of tools](#tools).
 - If a picture has no `picture`, `why` says in English what was in the way, such as that it is broken. Then it went along as a file.
-  A PDF has `why` in the same way, such as if it is broken, larger than `most`, or too much together with the other files of the message. Without `why` Swarm keeps it as it was when it was sent. Whether
-  the model gets it is up to its `takes`: `why` does not say it if the model takes no PDF, or if nobody knows.
+  A PDF, sound and a video have `why` in the same way, such as if one is broken, larger than 12 MB, or too much together with the other files of the message, or if it is of a kind that Swarm passes on to nobody, such as MIDI or
+  Matroska. Without `why` Swarm keeps it as it was when it was sent. Whether the model gets it is up to its `takes`: `why` does not say it if the model does not take the kind or the type, or if nobody knows.
 - A task that a thread starts in answer to the person has the files of that message too.
 
 **What a model gets itself** is in `takes` of each model in `GET /v1/providers`. Ask there, and keep no list of models, kinds or limits:
 
-    "takes": {"picture": {"can": true, "types": ["image/png", "image/jpeg", "image/webp", "image/gif"], "most": 20000000}, "pdf": {"can": true, "types": ["application/pdf"], "most": 12000000}, "audio": {"can": false}, "video": {"can": false}}
+    "takes": {"picture": {"can": true, "types": ["image/png", "image/jpeg", "image/webp", "image/gif"], "most": 20000000}, "pdf": {"can": true, "types": ["application/pdf"], "most": 12000000}, "audio": {"can": true, "types": ["audio/mpeg", "audio/mp3", "audio/wav", …], "most": 12000000}, "video": {"can": false}}
 
-- `can` says that the model takes it by the [price list](providers.md#pictures), and that Swarm can pass it on with this provider. Without `can` nobody knows it, and it counts as no. For now only pictures and PDFs are passed on.
+- `can` says that the model takes it by the [price list](providers.md#pictures), and that Swarm can pass it on with this provider. Without `can` nobody knows it, and it counts as no.
+  Sound goes to models of Google, OpenAI with a key and OpenRouter, and video to those of Google and OpenRouter. A ChatGPT plan, Claude Code and Fireworks get neither.
   A model of OpenRouter that cannot read a PDF itself takes it too: then a service [reads it first, for money](providers.md#pdfs-of-the-person).
-- `types` and `most`, the bytes of one file, are what Swarm takes for it. What does not fit goes along as a file, and is not refused.
+- `types` and `most`, the bytes of one file, are what Swarm takes for it. What does not fit goes along as a file, and is not refused. For sound and video, `types` has those that the provider documents,
+  each with the other names that the same kind goes by: `audio/mp4` is also there as `audio/m4a`, and `video/quicktime` as `video/mov`. `type` of a file in a message is always the first of them.
+  Bare samples such as PCM are left out, because nothing in the file says how fast they are.
 - An older Swarm has no `takes`.
 
-What the agent is told, and how long it sees a picture: [Pictures of the person](providers.md#pictures-of-the-person) and [PDFs of the person](providers.md#pdfs-of-the-person).
+What the agent is told, and how long it sees a picture: [Pictures of the person](providers.md#pictures-of-the-person), [PDFs of the person](providers.md#pdfs-of-the-person) and [sound and videos of the person](providers.md#sound-and-videos-of-the-person).
 
 ## The live stream
 

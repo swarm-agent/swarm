@@ -10,6 +10,7 @@ import (
 
 	"swarm/internal/provider"
 	"swarm/internal/provider/plain"
+	"swarm/wire"
 )
 
 // answer is one stream.
@@ -39,10 +40,31 @@ type usage struct {
 	Cached  int64 `json:"total_cached_tokens"`
 	Output  int64 `json:"total_output_tokens"`
 	Thought int64 `json:"total_thought_tokens"` // not in Output, and paid for like it
+	Kinds   kinds `json:"input_tokens_by_modality"`
+	Kept    kinds `json:"cached_tokens_by_modality"`
+}
+
+// kinds says of what the tokens are.
+type kinds []struct {
+	Modality string
+	Tokens   int64
+}
+
+func (k kinds) of(kind string) (n int64) {
+	for _, m := range k {
+		if strings.EqualFold(m.Modality, kind) {
+			n += m.Tokens
+		}
+	}
+	return
 }
 
 func (u usage) count() provider.Usage {
-	return provider.Usage{Input: u.Input, CacheRead: min(u.Cached, u.Input), Output: u.Output + u.Thought}
+	c := provider.Usage{Input: u.Input, CacheRead: min(u.Cached, u.Input), Output: u.Output + u.Thought}
+	c.Audio = min(u.Kinds.of(wire.KindAudio), c.Input)
+	c.AudioRead = min(u.Kept.of(wire.KindAudio), c.Audio, c.CacheRead)
+	c.Video = min(u.Kinds.of(wire.KindVideo), c.Input-c.Audio)
+	return c
 }
 
 type failure struct {

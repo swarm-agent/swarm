@@ -335,7 +335,6 @@ A message of the person can have [files](api.md#files-in-messages). `internal/co
   asked, or what the words leave of it, and the newest stay first. How many older ones are only in the notes is said.
 - **If a file changed or went**: when a session goes on, Swarm looks at the size and the time of each file that was sent there, and tells the model once, before the next step. The table `strayed` keeps that, so it reads the same after a restart.
   A file on a disk that does not answer in 3 seconds is looked at the next time. What changes in the middle of a turn is said when the next one begins.
-- **Sound and video** are not passed on yet. A new kind needs a provider that sends it, and then its place in `provider.Takes`.
 
 | Provider | How it gets one |
 | --- | --- |
@@ -354,10 +353,10 @@ A PDF goes the same way as a picture of the person, in `provider.Message.Picture
 
 - **Who gets them**: a model whose `Takes.PDF` says so. The price list has `pdf` for one that reads them itself, and `pdf_text` for one of OpenRouter that gets their text. Both come from swarm-models, and no name of a model is in the
   code. Fireworks takes none. For a ChatGPT plan nobody says it, so there it is not known and the PDF goes along as a file.
-- **Which PDFs**: up to 12 MB, and the pictures and PDFs of one message together up to that too. One that does not begin as a PDF or has no end is called broken. The model hears why it does not get one, and so does `why` of the file.
+- **Which PDFs**: up to 12 MB, and all pictures and files of one message that the model gets itself together up to that too. One that does not begin as a PDF or has no end is called broken. The model hears why it does not get one, and so does `why` of the file.
 - **As it was**: Swarm keeps each in `~/.swarm/pdfs`, named by what is in it, so the same one is there once. The newest 1,000 stay, and at most 2 GB. So it is the same after a restart, in a conversation that is told anew, and
   when the original changed or went.
-- **How long**: all pictures and PDFs of a request have at most 12 MB together, which is 16 MB as text. If it is more, the oldest leave until half is free, and never those of the newest message. The limits for pictures count
+- **How long**: all pictures, PDFs, sound and videos of a request have at most 12 MB together, which is 16 MB as text. If it is more, the oldest leave until half is free, and never those of the newest message. The limits for pictures count
   besides. A sentence with the path stays. Google says 20 MB for a request in one place and 100 MB in another, so 4 MB are left for the words. That is not counted: with more words than that a request could still be too large.
 - **Claude Code has its own copy**, and drops what is too much without an error: 16 MiB of PDFs went through, 18 MiB did not. So when its copy could have more than 12 MB, with everything that left here, Swarm tells it the conversation anew
   (`Setup.Anew`). That is read again from the start, for tokens.
@@ -392,9 +391,44 @@ A PDF goes the same way as a picture of the person, in `provider.Message.Picture
 - When Anthropic calls a PDF broken, Claude Code 2.1.358 takes one out itself, and in a conversation with two it took the wrong one first. Swarm knows that by its words, ends the step and makes it again without the new PDF. With other words
   of another version Claude Code would go on by itself.
 
+### Sound and videos of the person
+
+They go the same way as [a PDF](#pdfs-of-the-person): kept as they were when sent, the same after a restart, gone from a conversation with a sentence that has the path, and left out when a service refuses them. `internal/core/media.go` finds out
+what is in a file and how long it is, and `provider.Picture` has them with `Media`.
+
+- **Who gets them**: a model that the price list has with `audio` or `video`, which is from swarm-models, if its provider has a way for it. `plain.Media` has these ways: which types each service takes, and what it calls them. A new provider
+  needs its place there, and has to send them. No name of a model is in the code. A ChatGPT plan takes neither ([page](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)), also where the list says that the model does with a key.
+- **How large**: 12 MB for one, and for all pictures and files of a request together. There is no upload to the service, so a larger one goes along as a file, and `why` says it. For OpenAI also 20 minutes of sound together: that is its limit for one recording, and
+  for all of them it has 64 MiB once they are opened, which is about as much. If the length cannot be read from a file, as in AAC, AIFF and some WebM, that is not counted, and the service may refuse it.
+- **What is broken**: a file that does not begin as what its name says, and an MP4 or MOV without its list, as after a copy that was cut off. The rest is up to the service.
+- **What it counts** before the service says it: 32 tokens for each second of sound and 300 for each of a video, as at Google. Where the length is not known it is guessed from the size, rather too long.
+
+| Provider | Sound | Video |
+| --- | --- | --- |
+| Google | `audio` in the `user_input` ([page](https://aistudio.google.com/docs/audio)): WAV, MP3, M4A, Ogg, FLAC, AAC, AIFF, WebM | `video` ([page](https://aistudio.google.com/docs/video-understanding)): MP4, MPEG, MOV, AVI, FLV, WebM, WMV, 3GPP |
+| OpenAI with a key | `input_audio` with `audio_url` ([page](https://developers.openai.com/api/docs/guides/audio-understanding)): WAV, MP3, M4A, Ogg, WebM | none: only through a tool of its own |
+| OpenRouter | `input_audio` with `data` and `format` ([page](https://openrouter.ai/docs/guides/overview/multimodal/audio)): WAV, MP3, M4A, Ogg, FLAC, AAC, AIFF | `video_url` ([page](https://openrouter.ai/docs/guides/overview/multimodal/videos)): MP4, MPEG, MOV, WebM |
+
+Google gets each video with `processing` `static`, one picture for each second. Else some models look at parts of a longer one by themselves, and Google counts that in a place of its own.
+
+**What it costs.** `prices` counts sound and video apart if the list has `audio`, `audio_read` or `video` for the model, and the service says how many of the tokens they were. Google does. OpenRouter does not say how much of the sound came from the cache, so there
+Swarm shows `usage.cost` of the answer. If an answer has none, the list price counts, with all sound as new.
+
+> [!NOTE]
+> The cost can be wrong where swarm-models has no price of its own for sound or video: then they count as text. That is so for `gpt-6.3-astra` at OpenAI and for nearly all models of Google, of which only `gemini-3.8-flash` and the two for
+> robots have one, the same as for text. OpenAI bills sound with twice the tokens that it takes in the model, and does not say which of the two numbers is in its answer. If it is the smaller one, sound costs twice what Swarm shows.
+
+**Only stand-ins showed this**: `go run ./bench/services media` with each service, with small made-up files that have the right beginning and noise in them. No real model has heard or seen one this way. What is not clear:
+
+- Whether Google takes all of its types in `v1`: its pages have some of the examples for sound and video only with `v1beta`.
+- Which limits OpenRouter has. It says that they, and the types, depend on who runs the model. One that is refused leaves, and the model hears it.
+- With which words the services refuse one.
+- Whether what is read of the length is right for files of every program: the ways for Ogg, WebM and MP3 were only tried with made-up ones.
+
 ## Not there yet
 
-- Sound and video to the model itself, and files in results.
+- Sound and videos over 12 MB to the model itself, which needs an upload to the service, and files in results.
+- Video for OpenAI, which only has it through a tool, and for Fireworks, which does not say whether a file on this computer works.
 - A JPEG reaches the model as a PNG, which has fewer pixels in the same bytes.
 - `read` and messages show no other kinds of pictures, such as HEIC, AVIF or TIFF.
 
@@ -404,7 +438,7 @@ A PDF goes the same way as a picture of the person, in `provider.Message.Picture
 - OpenRouter says itself which models can use tools and which efforts they know. Swarm shows those that are also in the price list. Fireworks does not
   document such a list, so all of the price list are shown, with the efforts from its documentation.
 - The cost is the list price. What OpenRouter really takes can be a little different, because it chooses who runs the model.
-  Only for a request in which it [reads a PDF for money](#pdfs-of-the-person) Swarm shows what the answer says that it took.
+  Only for a request in which it [reads a PDF for money](#pdfs-of-the-person), or that has [sound or a video](#sound-and-videos-of-the-person) in it, Swarm shows what the answer says that it took.
 
 ## Google Gemini
 

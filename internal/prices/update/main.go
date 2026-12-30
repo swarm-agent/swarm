@@ -48,6 +48,8 @@ type model struct {
 	Can        struct {
 		Pictures *bool `json:"supports_image_input"` // null: not known
 		PDF      *bool `json:"supports_pdf_input"`
+		Audio    *bool `json:"supports_audio_input"`
+		Video    *bool `json:"supports_video_input"`
 	} `json:"capabilities"`
 	Pricing struct {
 		Input   *float64 `json:"input_price_per_million_tokens"`
@@ -188,6 +190,17 @@ func read(path string, voice bool) (s wire.Seller, err error) {
 			it.PDF = slices.Contains(m.Modalities.Input, "file")
 			it.PDFText = !it.PDF
 		}
+		for _, k := range []struct {
+			kind string
+			can  *bool
+			to   *bool
+		}{{wire.KindAudio, m.Can.Audio, &it.Audio}, {wire.KindVideo, m.Can.Video, &it.Video}} {
+			if k.can == nil {
+				it.Unknown = append(it.Unknown, k.kind)
+			} else {
+				*k.to = *k.can
+			}
+		}
 		s.Models[id] = it
 	}
 	if len(s.Models) == 0 && s.Hear == nil && s.Speak == nil {
@@ -226,17 +239,17 @@ func (m model) rates() (list []wire.Rate, err error) {
 	return list, nil
 }
 
-// fromLines puts the prices for text together that count at the same time and size.
+// fromLines puts the prices together that count at the same time and size: those for text, and with them those for sound and video.
 // Batches and other speeds are left out.
 func fromLines(lines []line) (list []wire.Rate, err error) {
 	type when struct {
 		from  string
 		above int64
 	}
-	type rate struct{ in, out, read, write, long *float64 }
+	type rate struct{ in, out, read, write, long, audio, audioRead, video *float64 }
 	all := map[when]*rate{}
 	for _, l := range lines {
-		if l.Unit != "million_tokens" || l.If.Tier != "standard" || l.Billable != "text_input" && l.Billable != "text_output" {
+		if l.Unit != "million_tokens" || l.If.Tier != "standard" || !slices.Contains([]string{"text_input", "text_output", "audio_input", "video_input"}, l.Billable) {
 			continue
 		}
 		at := when{l.If.From, l.If.Above}
@@ -248,6 +261,14 @@ func fromLines(lines []line) (list []wire.Rate, err error) {
 		switch {
 		case l.Billable == "text_output":
 			p = &r.out
+		case l.Billable == "audio_input" && (l.If.Cached || l.If.Cache == "read"):
+			p = &r.audioRead
+		case l.Billable != "text_input" && (l.If.Cached || l.If.Cache != ""):
+			continue
+		case l.Billable == "audio_input":
+			p = &r.audio
+		case l.Billable == "video_input":
+			p = &r.video
 		case l.If.Cached || l.If.Cache == "read":
 			p = &r.read
 		case l.If.Cache == "write" && l.If.Minutes > 30:
@@ -265,10 +286,15 @@ func fromLines(lines []line) (list []wire.Rate, err error) {
 		*p = &l.USD
 	}
 	for at, r := range all {
+		if r.in == nil && r.out == nil && r.read == nil && r.write == nil && r.long == nil {
+			continue // only sound or video
+		}
 		if r.in == nil || r.out == nil {
 			return nil, nil // it is sold for more than text
 		}
-		list = append(list, wire.Rate{From: at.from, Above: at.above, Input: *r.in, CacheRead: r.read, CacheWrite: r.write, CacheWriteLong: r.long, Output: *r.out})
+		it := wire.Rate{From: at.from, Above: at.above, Input: *r.in, CacheRead: r.read, CacheWrite: r.write, CacheWriteLong: r.long, Output: *r.out}
+		media(&it, r.audio, r.audioRead, r.video)
+		list = append(list, it)
 	}
 	slices.SortFunc(list, func(a, b wire.Rate) int {
 		if a.From != b.From {
@@ -279,6 +305,19 @@ func fromLines(lines []line) (list []wire.Rate, err error) {
 	return list, nil
 }
 
+// media adds the prices for sound and video, if they are not those of all other input.
+func media(r *wire.Rate, audio, audioRead, video *float64) {
+	if audio != nil && audioRead == nil && *audio == r.Input {
+		audioRead = r.CacheRead
+	}
+	if audio != nil && (*audio != r.Input || audioRead != nil && (r.CacheRead == nil || *audioRead != *r.CacheRead)) {
+		r.Audio, r.AudioRead = audio, audioRead
+	}
+	if video != nil && *video != r.Input {
+		r.Video = video
+	}
+}
+
 // tokenPrices is how OpenRouter gives them: dollars for one token, as text. Its
 // other prices are for long requests, or for some hours of the day.
 type tokenPrices struct {
@@ -286,6 +325,8 @@ type tokenPrices struct {
 	Read               string `json:"input_cache_read"`
 	Write              string `json:"input_cache_write"`
 	WriteLong          string `json:"input_cache_write_1h"`
+	Audio              string
+	AudioRead          string `json:"input_audio_cache"`
 	Above              int64  `json:"min_prompt_tokens"`
 	Overrides          []tokenPrices
 }
@@ -314,6 +355,7 @@ func (p tokenPrices) rates(google bool) (list []wire.Rate, err error) {
 		if w := r.CacheWrite; w != nil && google {
 			*w = math.Round((*w+r.Input)*1e6) / 1e6 // theirs is only for keeping it, on top of reading it
 		}
+		media(&r, million(or(q.Audio, p.Audio)), million(or(q.AudioRead, p.AudioRead)), nil)
 		list = append(list, r)
 	}
 	return list, err
