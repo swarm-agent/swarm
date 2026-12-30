@@ -322,7 +322,7 @@ impl App {
                 "user" => {
                     // No items_end here: the row of the bubble would not be as wide as the chat, and in a narrow one go over its left edge.
                     let to = self.answers_line(m, cx).map(|l| col().gap(px(4.)).child(row().justify_end().child(l.min_w_0())));
-                    let files = sent_files(&t, m).map(|f| row().justify_end().child(f.min_w_0()));
+                    let files = sent_files(&t, m);
                     parts.push((Part::Message(m.n), match to.or(files.is_some().then(|| col().gap(px(6.)))) {
                         Some(d) => d.children(files).when(!m.text.trim().is_empty(), |d| d.child(bubble(&m.text))).into_any_element(),
                         None => bubble(&m.text),

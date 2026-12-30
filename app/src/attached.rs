@@ -498,7 +498,7 @@ impl RenderOnce for Attached {
                 .child(div().text_size(px(13.)).line_height(px(20.)).text_color(t.faint).child(below))
                 .children(why);
             let hand = to.opens();
-            return frame(&t, about, opens.into_iter().collect(), inside).max_w(px(WIDE)).when(self.inside, |d| d.border_color(t.line)).when(hand, |d| d.hover(move |s| s.border_color(t.strong))).child(near).child(leads(t, to));
+            return frame(&t, about, opens.into_iter().collect(), inside).when(self.size.is_some(), |d| d.w_full()).max_w(px(WIDE)).when(self.inside, |d| d.border_color(t.line)).when(hand, |d| d.hover(move |s| s.border_color(t.strong))).child(near).child(leads(t, to));
         };
         let place = match shown {
             Some(p) => picture(&t, p, w, high),
@@ -513,9 +513,11 @@ impl RenderOnce for Attached {
 pub fn sent_files(t: &Theme, m: &Message) -> Option<gpui::Div> {
     let files = m.files.iter().enumerate().filter_map(|(i, f)| {
         let (on, address, outside) = files_of(&f.path)?;
-        Some(Attached::new(t, SharedString::from(format!("sent-{}-{i}", m.n)), on, &f.name, &address).outside(outside).sent(f))
+        let card = Attached::new(t, SharedString::from(format!("sent-{}-{i}", m.n)), on, &f.name, &address).outside(outside).sent(f);
+        Some(row().w_full().justify_end().child(card))
     });
-    (!m.files.is_empty()).then(|| col().items_end().gap(px(6.)).children(files))
+    // All of the width is given here, or a card would be as narrow as its name, and a picture in a narrow chat have room below it.
+    (!m.files.is_empty()).then(|| col().w_full().gap(px(6.)).children(files))
 }
 
 fn picture(t: &Theme, p: Arc<RenderImage>, w: f32, h: f32) -> gpui::Div {
