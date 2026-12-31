@@ -1,6 +1,7 @@
 package standin
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -21,6 +22,17 @@ import (
 
 // NoAnswer is a service that says nothing to a commit without anything new. The documentation leaves that open.
 const NoAnswer = "no answer to an empty commit"
+
+// What comes in place of PCM when voices are made: a whole MP3 file with a tone, or one that nobody can read.
+const (
+	AsMP3     = "mp3"
+	BrokenMP3 = "broken mp3"
+)
+
+// tone440 is 0.6 seconds of 440 Hz, by LAME as ElevenLabs sends it without a wish: 44.1 kHz with 192 kbit.
+//
+//go:embed tone.mp3
+var tone440 []byte
 
 // NoPlan is an account whose plan does not have what is asked for.
 const NoPlan = "no plan"
@@ -75,6 +87,16 @@ func elevenlabs(s *Server, service string, w http.ResponseWriter, r *http.Reques
 		}
 		switch q.Get("next_page_token") {
 		case "":
+			if v.Empty {
+				list := []any{}
+				s.mu.Lock()
+				for _, v := range s.saved {
+					list = append(list, one(v))
+				}
+				s.mu.Unlock()
+				json.NewEncoder(w).Encode(map[string]any{"voices": list, "has_more": false, "total_count": 0, "next_page_token": nil})
+				return
+			}
 			json.NewEncoder(w).Encode(map[string]any{"voices": []any{one(ElevenVoices[0])}, "has_more": true, "total_count": 0, "next_page_token": "page&2"})
 		case "page&2":
 			rest := []any{one(ElevenVoices[1])}
@@ -177,10 +199,17 @@ func elevenMakes(s *Server, service string, v Voice, lacks func(string) string, 
 			s.Wrong("%s: voices are asked for with %s and %+v", service, r.URL.RawQuery, in)
 		}
 		var list []any
+		sound, kind := v.sound(in.Text), "audio/pcm"
+		switch v.Fault {
+		case AsMP3:
+			sound, kind = tone440, "audio/mpeg"
+		case BrokenMP3:
+			sound, kind = []byte("ID3 and nothing that is one"), "audio/mpeg"
+		}
 		s.mu.Lock()
 		for range 3 {
 			s.previews++
-			list = append(list, map[string]any{"generated_voice_id": fmt.Sprintf("made-%d", s.previews), "audio_base_64": v.sound(in.Text), "media_type": "audio/pcm", "duration_secs": 1.5, "language": "en"})
+			list = append(list, map[string]any{"generated_voice_id": fmt.Sprintf("made-%d", s.previews), "audio_base_64": sound, "media_type": kind, "duration_secs": 1.5, "language": "en"})
 		}
 		s.mu.Unlock()
 		json.NewEncoder(w).Encode(map[string]any{"previews": list, "text": in.Text})

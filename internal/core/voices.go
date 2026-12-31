@@ -39,11 +39,17 @@ type MadeVoice struct {
 	Provider    string `json:"provider"`
 	ID          string `json:"id"` // of the service, to save it
 	Description string `json:"description"`
+	MP3         bool   `json:"mp3,omitempty"`   // its file is not a WAV
 	Voice       string `json:"voice,omitempty"` // its ID in the account, once it was saved
 }
 
 // Path is that of what it says, in the folder for files.
-func (m MadeVoice) Path() string { return fmt.Sprintf("voices/voice-%d.wav", m.N) }
+func (m MadeVoice) Path() string {
+	if m.MP3 {
+		return fmt.Sprintf("voices/voice-%d.mp3", m.N)
+	}
+	return fmt.Sprintf("voices/voice-%d.wav", m.N)
+}
 
 func (t *Tx) madeVoices() (k keptVoices, err error) {
 	var text string
@@ -106,7 +112,7 @@ func (c *Core) MakeVoices(ctx context.Context, description, text string) (list [
 		list = nil
 		for _, v := range made {
 			k.Last++
-			list = append(list, MadeVoice{N: k.Last, Provider: name, ID: v.ID, Description: description})
+			list = append(list, MadeVoice{N: k.Last, Provider: name, ID: v.ID, Description: description, MP3: v.Rate == 0})
 		}
 		k.List = append(k.List, list...)
 		return t.keepVoices(k)
@@ -119,8 +125,11 @@ func (c *Core) MakeVoices(ctx context.Context, description, text string) (list [
 	err = by.count(provider.VoiceUsage{Characters: int64(utf8.RuneCountInString(text))})
 	shelf := c.Shelf(c.companion)
 	for i, v := range made {
-		wav := wavOf(v.Sound, v.Rate)
-		_, e := shelf.Save(filepath.Join(shelf.Dir(), list[i].Path()), bytes.NewReader(wav), int64(len(wav)))
+		file := v.Sound
+		if v.Rate > 0 {
+			file = wavOf(v.Sound, v.Rate)
+		}
+		_, e := shelf.Save(filepath.Join(shelf.Dir(), list[i].Path()), bytes.NewReader(file), int64(len(file)))
 		err = errors.Join(err, e)
 	}
 	return list, err

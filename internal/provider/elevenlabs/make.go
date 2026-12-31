@@ -3,12 +3,16 @@ package elevenlabs
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/hajimehoshi/go-mp3"
 
 	"swarm/internal/provider"
 	"swarm/internal/provider/plain"
@@ -55,11 +59,14 @@ func (e ElevenLabs) MakeVoices(ctx context.Context, description, text string) (l
 		return nil, unmade(toMake, err)
 	}
 	for _, p := range out.Previews {
-		if isMP3(p.Sound) {
-			return nil, &provider.Error{Kind: provider.Bad, Text: "ElevenLabs sent the voices as MP3, although Swarm asked for PCM"}
+		v := provider.NewVoice{ID: p.ID, Sound: p.Sound[:len(p.Sound)&^1], Rate: speakRate}
+		if isMP3(p.Sound) { // the page says both; they are paid for, so the person gets them in any case
+			if v.Sound, v.Rate = pcmOf(p.Sound); v.Rate == 0 {
+				v.Sound = p.Sound
+			}
 		}
-		if n := len(p.Sound) &^ 1; p.ID != "" && n > 0 {
-			list = append(list, provider.NewVoice{ID: p.ID, Sound: p.Sound[:n], Rate: speakRate})
+		if v.ID != "" && len(v.Sound) > 0 {
+			list = append(list, v)
 		}
 	}
 	if len(list) == 0 {
@@ -84,11 +91,11 @@ func (e ElevenLabs) SaveVoice(ctx context.Context, id, name, description string)
 	}
 	v = provider.Voice{ID: out.ID, Name: name}
 	e.Change(func(st *provider.Status) bool { // the list of the service can be behind
+		if couldSpeak(*st) { // this is the first
+			st.Speaks = plain.Speaks(seller, func(string) bool { return true })
+		}
 		if !slices.ContainsFunc(st.Voices, func(o provider.Voice) bool { return o.ID == v.ID }) {
 			st.Voices = append(slices.Clone(st.Voices), v)
-		}
-		if len(st.Speaks) == 0 && couldSpeak(*st) {
-			st.Speaks = plain.Speaks(seller, func(string) bool { return true })
 		}
 		return true
 	})
@@ -102,6 +109,29 @@ func couldSpeak(st provider.Status) bool {
 
 func isMP3(b []byte) bool {
 	return bytes.HasPrefix(b, []byte("ID3")) || len(b) > 1 && b[0] == 0xff && (b[1]&0xfe == 0xfa || b[1]&0xfe == 0xf2)
+}
+
+// pcmOf turns an MP3 into sound with one channel. The rate is 0 if it cannot. At 22050 a second the decoder gives a wrong tone,
+// so it is only used with the rates that were tried: that of ElevenLabs without a wish, and the one that Swarm asks for.
+func pcmOf(file []byte) (pcm []byte, rate int) {
+	defer func() {
+		if recover() != nil { // the decoder can stumble over a broken file
+			pcm, rate = nil, 0
+		}
+	}()
+	d, err := mp3.NewDecoder(bytes.NewReader(file))
+	if err != nil || d.SampleRate() != 44100 && d.SampleRate() != speakRate {
+		return nil, 0
+	}
+	both, err := io.ReadAll(d) // always two channels
+	if err != nil || len(both) < 4 {
+		return nil, 0
+	}
+	le := binary.LittleEndian
+	for ; len(both) >= 4; both = both[4:] {
+		pcm = le.AppendUint16(pcm, uint16((int(int16(le.Uint16(both)))+int(int16(le.Uint16(both[2:]))))/2))
+	}
+	return pcm, d.SampleRate()
 }
 
 // unmade tells a person what to do. right is what this most likely needs, if the service does not name another one.

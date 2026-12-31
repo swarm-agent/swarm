@@ -62,7 +62,7 @@ type VoiceMaker interface {
 type NewVoice struct {
 	ID    string // for SaveVoice; the service says how long it is good
 	Sound []byte // as everywhere, with the Rate
-	Rate  int
+	Rate  int    // 0: Sound is a whole MP3 file, because the provider could not turn it into that
 }
 
 // Speaking is one text that is read. One goroutine calls Text and then End, another one Next.

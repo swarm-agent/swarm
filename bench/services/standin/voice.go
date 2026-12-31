@@ -29,6 +29,7 @@ type Voice struct {
 	Late  time.Duration // from a text to its first sound
 	Drawl int           // each letter of what ElevenLabs says in answer to a request sounds so many times as long, with loud and soft words and pauses, see Drawn
 	Tires time.Duration // of a dialogue: it hangs up after this long without a text
+	Empty bool          // the account at ElevenLabs has only voices that were made and saved
 	Lacks string        // rights that the key does not have, as the service calls them
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"unicode/utf8"
 
 	"swarm/internal/tools"
@@ -33,10 +34,14 @@ var voiceTools = []tools.Tool[*bench]{
 					return "", err
 				}
 				text := fmt.Sprintf("Made %d voices, for about %d credits. None is saved yet, and Swarm speaks as before. Show them to the person with these lines, each alone:\n", len(list), utf8.RuneCountInString(in.Text))
+				mp3 := ""
 				for _, m := range list {
+					if m.MP3 {
+						mp3 = "\nThe app cannot play those that end with .mp3. Tell the person that, and that they can hear them by opening them in another program: they are in the folder " + filepath.Join(b.files.Dir(), "voices") + " on this computer. They can be saved like the others.\n"
+					}
 					text += fmt.Sprintf("\n![Voice %d](%s)\n", m.N, m.Path())
 				}
-				return text + "\nThen ask which one they want, or what should be different. One can be saved later too, as long as ElevenLabs keeps it.", nil
+				return text + mp3 + "\nThen ask which one they want, or what should be different. One can be saved later too, as long as ElevenLabs keeps it.", nil
 			case "save":
 				if in.Description+in.Text != "" || in.Number == 0 || in.Name == "" {
 					return "", errors.New("save needs number and name, and nothing else")
