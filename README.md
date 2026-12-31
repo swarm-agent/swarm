@@ -40,7 +40,12 @@ wget -qO- https://raw.githubusercontent.com/swarm-agent/swarm/main/install.sh | 
 If you have the old Swarm with a window (up to v0.1.59), the installer stops and says how to remove that first.
 [Installing and releasing](docs/releasing.md) says what goes where.
 
-## What Swarm counts
+## What leaves your computer
+
+Swarm's makers get at most one empty message, and you can turn it off. GitHub counts downloads. That is the first part below.
+All else goes straight to others, such as the AI service that you connected, and not to Swarm's makers. That is the second part.
+
+### What Swarm counts
 
 Two things: downloads, which GitHub counts, and that somebody got through the first start. Nothing is counted after that.
 
@@ -51,7 +56,40 @@ Two things: downloads, which GitHub counts, and that somebody got through the fi
 - **To turn it off,** click the switch **Count that I finished this setup** on that page. It is on at first. Off, nothing is sent, not even that you turned it off. The app keeps that on your computer, also if you close it before the end.
 - **To turn it off before you see that page,** start the app for the first time with `SWARM_NOT_COUNTED=1 ~/.local/lib/swarm-agents/swarm-app`. The page says nothing of it then and has no switch, and nothing is sent.
 
-Apart from this count, a ready-built Swarm looks for [updates](docs/updates.md) at GitHub every six hours.
+### What goes to services that you use
+
+**To your AI service.** With Claude that is Anthropic, through Claude Code. The others are OpenAI, Google, OpenRouter, Fireworks and, only for voice, ElevenLabs. If you connected several, each gets only what you use it for.
+How long they keep it is up to them. What is known of that stands in the app where you connect them.
+
+- **The work:** with each step of a chat, an agent or an automation, the conversation so far. In it are your words, the files that you add, what agents read, what their commands print, names, folders and notes of your projects, and what Swarm remembers about you.
+- **Checks:** with Auto, a model looks at commands that are not clearly harmless, and at calls of tools of MCP servers, before they run. It gets the command or call, the title of the task and the folders. Most steps in your Chrome are looked at like this too, also with Bypass. [How Auto decides](docs/agents.md#commands).
+- **Learning:** soon after you wrote something, a model reads your messages in all threads and to the companion, also on servers that you connected, and at first your old ones. Those in which Swarm recognises a key are not sent. From time to time a model also puts these notes in order. This is on until you turn it off in the settings, under "What the companion learned by itself". [What it learns](docs/companion.md#what-it-learns-by-itself).
+- **Which service that is:** checks and learning use the model for tasks, or the one that you chose for checks, which can be of another service that you connected.
+- **Long conversations:** a model makes them shorter, those of the companion also [while you are away](docs/providers.md#ahead-of-time).
+- **Is it ready?** When you connect a service, and again and again while Swarm runs, it asks there whether your key or sign-in works and which models and voices there are. If Claude Code is installed, it is started for that too, also before you chose it.
+- **Voice:** the service that hears for you gets the sound while the microphone is on, and the one that speaks gets the text that is read aloud. You choose both in the settings, under **Voice**. Until then Swarm takes one that you connected.
+- **Signing in with ChatGPT** gives OpenAI a random number that stands for this computer. [More on that](docs/providers.md#openai-with-a-key-and-with-a-chatgpt-plan).
+
+**Claude Code** is Anthropic's program, not a part of Swarm. It sends Anthropic usage reports of its own, and puts the email address of your account into each prompt. If you set `DISABLE_TELEMETRY`,
+`DISABLE_ERROR_REPORTING` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` in Swarm's environment or in your own settings of Claude Code, Swarm hands that on to it. It does so only for these three: `DO_NOT_TRACK` alone does not reach it. [Where Swarm looks for them](docs/providers.md#claude-code).
+
+**To GitHub, for updates.** The installer comes from there and loads Swarm from there. A ready-built Swarm asks GitHub at its start and every six hours which release is the newest. If there is a newer one, it loads and tries it at once, before you click **Update**.
+The click only goes over to it. A Swarm that you built yourself does not look. [How updates work](docs/updates.md).
+
+**To sites with libraries and fonts.** A web page that is shown in the app can load from ten of them, and from nowhere else on the internet: cdn.jsdelivr.net, cdnjs.cloudflare.com, unpkg.com, esm.sh, cdn.tailwindcss.com, code.jquery.com, cdn.plot.ly, d3js.org, fonts.googleapis.com and fonts.gstatic.com.
+They get a request only if the page asks for something there, and see what it asks for. A link that you click opens in your browser.
+
+**To wherever commands of agents lead.** They run as you and can use the internet, such as to load packages. With Auto, one that the check finds risky, such as one that sends your code somewhere, waits for your OK. With Bypass none waits.
+
+Whoever is asked for something also sees your IP address and the time, as with every connection.
+
+**Only if you connect it or turn it on:**
+
+- **MCP servers:** one with an address is asked for its tools when Swarm starts, and gets what agents give to its tools. One that is a program runs on your computer, and what it sends is up to it. [More](docs/agents.md#tools-of-mcp-servers).
+- **Other computers:** Swarm stays connected to them through your `ssh`. What you and the companion write there goes there, and what is there comes back, also to the AI service of the companion. [More](docs/companion.md).
+- **Your Chrome:** what agents read there goes to your AI service, and what they type or send goes to the site. The names of sites are looked up as your computer always does it. [Privacy of the plugin](docs/chrome-privacy.md).
+- **Delivering:** Swarm asks the remote that you named what it has, and pushes checked commits there. [More](docs/delivering.md).
+- **Dev mode:** Swarm looks at GitHub every minute, and loads new commits and the libraries to build them. [More](docs/dev.md).
 
 ## In a terminal
 
