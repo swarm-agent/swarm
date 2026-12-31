@@ -373,7 +373,7 @@ func (c *Core) alone(ctx context.Context, ends func(*bond) bool) error {
 		t.happened = true
 		text := "The companion on another computer of the person looked after the threads here until now, and you rested. The person ended that. From now on you do it again: what it began here is yours."
 		if left.Text != "" {
-			text = newsHead + " while you rested, and the other one may not have looked at it:\n\n" + left.Text + newsEnd + newsLook + ifNothing + "\n\n" + text
+			text = newsHead + " while you rested, and the other one may not have looked at it:\n\n" + left.Text + newsEnd + newsLook + "\n\n" + text
 		} else {
 			text += " There is nothing to do because of this."
 		}
@@ -475,7 +475,7 @@ func (c *Core) Tell(ctx context.Context, computer, name string, number int64, n 
 		}
 		text := fmt.Sprintf("This happened in your threads on %s:\n\n%s%s", name, packed(n.Text), newsEnd)
 		if n.Wake {
-			text += newsLook + ifNothing + fmt.Sprintf("\n\nIn this turn you see and do only what is on %s. For anything else the person has to write to you: tell them what you would do. A file there that they should look at you can show them now, with its computer: ![Its name](<%s%s/its path in the folder for files there>), alone in a line.", name, wire.FarFile, name)
+			text += newsLook + fmt.Sprintf("\n\nIn this turn you see and do only what is on %s. For anything else the person has to write to you: tell them what you would do. A file there that they should look at you can show them now, with its computer: ![Its name](<%s%s/its path in the folder for files there>), alone in a line.", name, wire.FarFile, name)
 		} else {
 			text += newsOnly
 		}

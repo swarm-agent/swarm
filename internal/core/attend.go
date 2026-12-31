@@ -253,7 +253,10 @@ func (t *Tx) held(companion sessionRow) (string, error) {
 const (
 	newsHead = "This happened in your threads"
 	newsEnd  = "\n\nThe person did not write this"
-	newsLook = " and may not be here. Look at it as your rules say. End with what they have to know, in a few short sentences. "
+	// What is done comes last: a small model that has looked at the work goes by what it read last here.
+	newsLook = " and may not be here. Look at it as your rules say. How you end depends on how it stands then:\n" +
+		"- You sent a thread on, so the work is not over and you hear of it again. Or it only waits for an answer to a question that the person has already. Or you told them this before. All that is no news to them, also that something is not done yet: answer with only these words, and nothing before or after them: " + Nothing + "\n" +
+		"- Something they asked for is done and you have not told them so yet, it is stuck, or they have to decide or know something. Then tell them, with what came of it, in a few short sentences. They see neither this news nor what you looked at."
 	newsOnly = ", and there is nothing to do about it."
 )
 
@@ -281,7 +284,7 @@ func (t *Tx) tellCompanion() error {
 	}
 	text := newsHead + ":\n\n" + strings.Join(n.texts, "\n\n") + newsEnd
 	if n.wake {
-		text += newsLook + ifNothing
+		text += newsLook
 	} else {
 		text += newsOnly
 	}

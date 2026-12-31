@@ -882,7 +882,7 @@ func (t *Tx) tellBeside(s sessionRow) error {
 		if err != nil {
 			return err
 		}
-		m, err := t.hear(s.ID, update, "", newsHead+" while you work:\n\n"+text+newsEnd+". Go on with what you are at, and deal with this beside it. "+ifNothing, true)
+		m, err := t.hear(s.ID, update, "", newsHead+" while you work:\n\n"+text+newsEnd+". Go on with what you are at, and deal with this beside it. Say nothing about a question that you passed on. If nothing else is left to say, answer with only these words, and nothing before or after them: "+Nothing, true)
 		if err != nil {
 			return err
 		}
