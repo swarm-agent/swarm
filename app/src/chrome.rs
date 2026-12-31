@@ -178,9 +178,8 @@ fn chrome(t: &Theme, page: Div, address: bool) -> Div {
 }
 
 /// As it looks in Chrome, turned on.
-fn switch(t: &Theme) -> Div {
-    let knob = row().w(px(26.)).h(px(15.)).p(px(2.)).justify_end().rounded_full().bg(t.accent).child(div().size(px(11.)).rounded_full().bg(t.on_accent));
-    row().gap(px(8.)).px(px(8.)).py(px(4.)).rounded(t.round(6.)).border_1().border_color(t.accent).child(small(t, "Developer mode").text_color(t.text)).child(knob)
+fn developer_mode(t: &Theme) -> Div {
+    row().gap(px(8.)).px(px(8.)).py(px(4.)).rounded(t.round(6.)).border_1().border_color(t.accent).child(small(t, "Developer mode").text_color(t.text)).child(knob(t, true))
 }
 
 /// Runs the program beside the app, for the Swarm in this folder. What it says is for a person.
@@ -334,7 +333,7 @@ impl App {
                 col().child(words(format!("{first} Press {} and then Enter there. The address is already copied.", if cfg!(target_os = "macos") { "Cmd+V" } else { "Ctrl+V" }))).child(row().child(copy)),
                 chrome(&t, row().size_full().justify_center().child(small(&t, "Extensions")), true),
             ))
-            .child(step(2, col().child(words("Turn on “Developer mode” at the top right of that page.".into())), chrome(&t, row().size_full().items_start().justify_end().p(px(8.)).child(switch(&t)), false)))
+            .child(step(2, col().child(words("Turn on “Developer mode” at the top right of that page.".into())), chrome(&t, row().size_full().items_start().justify_end().p(px(8.)).child(developer_mode(&t)), false)))
             .child(step(
                 3,
                 col().child(words(format!("Drag the folder “{name}” onto that page."))).child(row().child(show)).child(small(&t, format!("Or click “Load unpacked” on the page, then Home, and choose “{name}”."))),

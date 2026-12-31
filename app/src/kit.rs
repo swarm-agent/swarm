@@ -88,6 +88,17 @@ pub fn tick(t: &Theme, on: bool) -> Div {
         .map(|d| if on { d.bg(t.accent).border_color(t.accent).text_color(t.on_accent).child("✓") } else { d.border_color(t.strong) })
 }
 
+/// Something that is on or off, with what it does.
+pub fn switch(t: &Theme, id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> Stateful<Div> {
+    link(t, id, label).flex().items_center().gap(px(8.)).line_height(px(19.)).text_color(t.text).child(knob(t, on))
+}
+
+pub fn knob(t: &Theme, on: bool) -> Div {
+    let dot = div().size(px(11.)).rounded_full();
+    let all = row().flex_none().w(px(26.)).h(px(15.)).px(px(1.)).rounded_full().border_1();
+    if on { all.justify_end().bg(t.accent).border_color(t.accent).child(dot.bg(t.on_accent)) } else { all.border_color(t.strong).child(dot.bg(t.muted)) }
+}
+
 pub fn panel(t: &Theme) -> Div {
     col().bg(t.card).border_1().border_color(t.frame).rounded(t.round(12.))
 }

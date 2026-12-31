@@ -934,7 +934,7 @@ in Swarm's folder. `POST /v1/onboarded` makes that file, sends this one request 
     Connection: close
 
 It has no body, and `Swarm` is the same for everybody. A proxy in the environment is used. After 10 seconds it gives up, and it is never tried again.
-A client says that it is counted before it calls this: see [What Swarm counts](../README.md#what-swarm-counts).
+A client says that it is counted before it calls this, and does not call it if the person turned that off. In the app that is the switch **Count that I finished this setup**, which Swarm hears nothing of: see [What Swarm counts](../README.md#what-swarm-counts).
 
 ## Delivering
 

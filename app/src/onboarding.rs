@@ -18,6 +18,8 @@ use crate::world::UNNAMED;
 const NOT_COUNTED: &str = "SWARM_NOT_COUNTED";
 /// What is said about that before it happens.
 const COUNTED: &str = "Swarm counts downloads, and that somebody finished this setup. Nothing about you is in that, and nothing is counted after it.";
+/// The switch beside it. Off, Swarm is never asked to count, so nothing is sent.
+const COUNT_ME: &str = "Count that I finished this setup";
 
 /// Below this the parts of a page stand below each other.
 const NARROW: f32 = 640.;
@@ -143,7 +145,7 @@ impl App {
 
     /// After the last question.
     fn finish_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_counted(cx) {
+        if self.is_counted(cx) && !self.known.uncounted {
             self.all.here().clone().update(cx, |s, cx| s.count(cx));
         }
         let begins = self.first.begins;
@@ -167,7 +169,7 @@ impl App {
         }
     }
 
-    /// Whether the end of this will be counted. Nothing is counted that was not said before, so this also decides whether that is there.
+    /// Whether the end of this will be counted, unless the person turns that off there. Nothing is counted that was not said before, so this also decides whether that is there.
     fn is_counted(&self, cx: &gpui::App) -> bool {
         let s = self.all.here().read(cx);
         s.counts && s.is_ready()
@@ -359,8 +361,20 @@ impl App {
             .child(small(&t, "You can change it any time, at the box where you write to me."));
         let go = button(&t, "finish", if s.bypass() { "Go on with Bypass" } else { "Go on with Auto" }, true, true).on_click(cx.listener(|a, _, window, cx| a.finish_first(window, cx)));
         // With the button, so that it is in sight however low the window is.
-        let counted = self.is_counted(cx).then(|| small(&t, COUNTED).w(px(all.min(560.))).text_center().text_color(t.muted));
+        let counted = self.is_counted(cx).then(|| self.counted_line(all, cx));
         (page, Some(col().items_center().gap(px(12.)).children(counted).child(go)))
+    }
+
+    /// What is counted, with the switch for it.
+    fn counted_line(&self, all: f32, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let said = |wide: f32| small(&t, COUNTED).flex_none().w(px(wide)).text_color(t.muted);
+        let on = !self.known.uncounted;
+        let switch = switch(&t, "count-me", COUNT_ME, on).on_click(cx.listener(move |a, _, _, cx| {
+            a.known.change(|k| k.uncounted = on);
+            cx.notify();
+        }));
+        if all < NARROW { col().items_center().gap(px(6.)).child(said(all.min(560.)).text_center()).child(switch) } else { row().gap(px(16.)).child(said(430.)).child(switch) }
     }
 
     /// On the page of the companion, for who skipped the first start.

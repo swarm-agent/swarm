@@ -44,11 +44,12 @@ If you have the old Swarm with a window (up to v0.1.59), the installer stops and
 
 Two things: downloads, which GitHub counts, and that somebody got through the first start. Nothing is counted after that.
 
-- **When:** once, when the last page of the first start is left with an AI connected. That page says so above its button. Swarm tries it one time. Without a network it is dropped, and nobody waits for it.
+- **When:** once, when the last page of the first start is left with an AI connected. That page says so above its button, with a switch beside it. Swarm tries it one time. Without a network it is dropped, and nobody waits for it.
 - **What is sent:** an empty `POST` to `https://swarmagent.dev/api/onboarded`. There is nothing in it about you, your computer, your AI or your projects, and no number or cookie that tells one from another. [All of it, byte for byte](docs/api.md#counting-the-first-start).
 - **What the other side still sees:** as with every connection, the site and Cloudflare in front of it see your IP address and the time.
-- **Who sends nothing:** who skips the first start or was set up before, a Swarm that you built yourself, and dev mode.
-- **To switch it off,** start the app for the first time with it switched off: `SWARM_NOT_COUNTED=1 ~/.local/lib/swarm-agents/swarm-app`. The page says nothing of it then, and nothing is sent.
+- **Who sends nothing:** who turns it off, skips the first start or was set up before, a Swarm that you built yourself, and dev mode.
+- **To turn it off,** click the switch **Count that I finished this setup** on that page. It is on at first. Off, nothing is sent, not even that you turned it off. The app keeps that on your computer, also if you close it before the end.
+- **To turn it off before you see that page,** start the app for the first time with `SWARM_NOT_COUNTED=1 ~/.local/lib/swarm-agents/swarm-app`. The page says nothing of it then and has no switch, and nothing is sent.
 
 Apart from this count, a ready-built Swarm looks for [updates](docs/updates.md) at GitHub every six hours.
 

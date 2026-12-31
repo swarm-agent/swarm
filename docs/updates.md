@@ -58,7 +58,7 @@ refuses one that says anything else than `swarm 0.2.1 (release)`:
     go build -trimpath -ldflags "-X swarm/internal/dev.release=0.2.1" -o swarm ./cmd/swarm
 
 A test that goes through the first start of a release sets `SWARM_NOT_COUNTED=1`, or it is [counted](../README.md#what-swarm-counts). To see what is sent, a build can have another address with
-`-X swarm/internal/dev.onboarded=http://127.0.0.1:PORT/api/onboarded`.
+`-X swarm/internal/dev.onboarded=http://127.0.0.1:PORT/api/onboarded`. `go run ./bench/app counted` does that, with the switch on and off, and starts only a Swarm that was built with the address of a stand-in.
 
 The archive has `swarm` and `swarm-app` at its top. The app has to be a new build too, or only Swarm is replaced.
 `LICENSE` and `LICENSES.txt` in it take the place of those beside the programs, if there are some.

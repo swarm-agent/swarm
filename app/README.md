@@ -42,7 +42,7 @@ Meanwhile the button of a folded panel, or its keys, open it over the middle, wh
 - **Provider** has [the providers](#providers-and-models). Once one is connected it goes on by itself. A sign-in or a key that does not work says why, and the others stay there to be tried.
 - **Companion** has the eighteen ready characters and the field for the name, as in the settings. Pip is chosen already, and until you write a name it has that of the character. The name is kept also if you change nothing. A look of your own needs an AI that sees pictures, so the page says that.
 - **Projects** has the Git repositories in your home folder, last used first. Of the first eight, those used in the last 30 days are ticked. Another folder can be named. If there is none, you name one, start something new, or go on without.
-- **Safety** is Auto or Bypass. If [the end is counted](../README.md#what-swarm-counts), that stands there above the button.
+- **Safety** is Auto or Bypass. If [the end is counted](../README.md#what-swarm-counts), that stands there above the button, and beside it the switch **Count that I finished this setup**. It is on at first, and what you choose stays, also if you close the app before the end. Later there is no setting for it.
 
 Closed in the middle, it opens on the same page again. Only who begins with an empty Swarm sees it, and once: not with a server in the list, a project, a thread, or a companion that has a name, a character or was written to. `first_start` in `src/onboarding.rs` decides that.
 
@@ -556,6 +556,7 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app designs     # only choosing a character, with pictures, and bad designs; it takes two minutes
     go run ./bench/app files       # only the page with files, of two computers, with pictures
     go run ./bench/app update      # only going over to a newer release with a click, and back from one that does not start, with pictures
+    go run ./bench/app counted     # only what is sent at the end of the first start, to a stand-in on this computer, with pictures; it takes about two minutes
     go run ./bench/app newcomer    # only the first start of somebody new, with a stand-in for each provider, and a small change, with pictures; it takes about a minute
     go run ./bench/app elevenlabs  # only that ElevenLabs is connected, speaks, and hears what it spoke, with a stand-in, with pictures; it takes 25 seconds
     go run ./bench/app companion   # only the companion, with pictures, also in a light theme

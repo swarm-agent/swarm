@@ -81,6 +81,8 @@ pub struct Known {
     pub step: String,
     /// They skipped it before they saw the choice between Auto and Bypass, so the page of the companion has it.
     pub safety: bool,
+    /// They turned off there that the end of it is counted. It stays, also if they go through it again.
+    pub uncounted: bool,
     /// What they called it there, until Swarm has it.
     pub named: String,
     /// The keys that work from any program, if the person chose others: "request" and "open". Nothing is no key.
