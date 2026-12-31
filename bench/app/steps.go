@@ -149,13 +149,11 @@ var (
 	pauseAll      = image.Pt(width-93, 95)
 	graphite      = image.Pt(420, 149) // the first and the last theme, at the top of the settings
 	sand          = image.Pt(996, 149)
-	signIn        = image.Pt(960, 543)                  // of the first provider in the settings
-	allow         = image.Pt(960, 583)                  // the same button once somebody is signed in
-	talk          = image.Rect(220, 0, 980, height-126) // the first conversation, above the box to write in
-	another       = image.Pt(270, 355)                  // below the provider there that is ready
-	modelOf       = image.Pt(-84, 263)                  // of the Orchestrator, from where the service had its button for a key
-	lowest        = image.Pt(440, 302)                  // the first effort of that, once the list of models was open
-	skipIt        = image.Pt(130, 0)                    // from the main button of the step for the companion
+	keys          = image.Rect(page.Max.X-240, page.Min.Y, page.Max.X, 520) // the buttons for a key in the settings, at the right of those under Voice
+	allow         = image.Pt(0, 40)                                         // from the button of the first provider to where it is once somebody is signed in
+	talk          = image.Rect(220, 0, 980, height-126)                     // the first conversation, above the box to write in
+	another       = image.Pt(270, 355)                                      // below the provider there that is ready
+	skipIt        = image.Pt(130, 0)                                        // from the main button of the step for the companion
 )
 
 const strip = 46 // the width of a folded panel
@@ -336,6 +334,22 @@ func (p *person) lastKey(in image.Rectangle) (at image.Point) {
 			return true
 		}
 		p.wheel("4", 1) // moves it by about 80
+		p.still()
+		return false
+	})
+	return
+}
+
+// firstProvider finds the button of the first provider in the settings, whatever is above it, and leaves room below it.
+func (p *person) firstProvider() (at image.Point) {
+	p.wheel("4", 40)
+	p.still()
+	p.until("the button of the first provider does not come up from the lower edge", func() bool {
+		var there bool
+		if at, there = p.look().highestFill(page, 38); there && at.Y < height/2 {
+			return true
+		}
+		p.wheel("5", 1) // moves it by about 80
 		p.still()
 		return false
 	})
@@ -808,8 +822,10 @@ const service, paged = "openrouter", "chatgpt"
 func (p *person) signsIn() {
 	is := func() wire.Provider { return need(p.C.Providers(bg))[paged] }
 	p.shop.Account.Be(standin.Person{Name: "ada", Lasts: 3600, NoPlan: true})
+	signIn := p.firstProvider()
+	was := p.look()
 	p.click(signIn)
-	p.shows("that it waits for the browser", page, p.before)
+	p.shows("that it waits for the browser", page, was)
 	p.visits(1)
 	if now := is(); !now.Connected || now.Ready {
 		fail("signed in without the use of the plan, but it is %+v", now)
@@ -820,7 +836,7 @@ func (p *person) signsIn() {
 		p.keep(p.all, "signed in without the plan")
 	}
 	p.shop.Account.Be(standin.Person{Name: "ada", Lasts: 3600})
-	p.click(allow)
+	p.click(signIn.Add(allow))
 	p.visits(2)
 	if now := is(); !now.Ready || now.Use == nil {
 		fail("signed in, but it is %+v", now)
@@ -836,7 +852,7 @@ func (p *person) signsIn() {
 // connects pastes a key that is wrong and one that is right, and looks for them everywhere.
 func (p *person) connects() {
 	is := func() wire.Provider { return need(p.C.Providers(bg))[service] }
-	p.paste = p.lastKey(image.Rect(page.Min.X, page.Min.Y, page.Max.X, 520)) // the models below it are in view too
+	p.paste = p.lastKey(keys) // the models below it are in view too
 	was := p.look()
 	p.click(p.paste)
 	p.shows("the field for a key", page, was)
@@ -882,10 +898,15 @@ func (p *person) connects() {
 
 // chooses searches in the models of all providers, takes one with Enter, and then another effort.
 func (p *person) chooses() {
+	p.wheel("5", 2) // the last buttons for a key are above where that of the service was, and its models are in view
 	p.still()
 	now := func() (a wire.Agent) { p.setting("orchestrator", &a); return }
 	was := p.look()
-	p.click(p.paste.Add(modelOf))
+	model, there := was.highestFill(image.Rect(page.Min.X, p.paste.Y, page.Max.X, height), 28)
+	if !there {
+		fail("there is no button for the model of the Orchestrator")
+	}
+	p.click(model)
 	p.shows("the models", page, was)
 	p.until("the end of the list of models, with the effort below it, is not in view", func() bool {
 		return p.look().accents(image.Rect(page.Min.X, 500, page.Max.X, height)) > 500
@@ -899,7 +920,11 @@ func (p *person) chooses() {
 	p.until("the model was not chosen", func() bool { return now().Model == flashModel })
 	p.still()
 	effort := now().Effort
-	p.click(lowest)
+	first, there := p.look().highestFill(image.Rect(page.Min.X+170, page.Min.Y, page.Min.X+450, height), 28) // not the button of a model or a provider
+	if !there {
+		fail("there is no button for an effort")
+	}
+	p.click(first)
 	p.until("the effort was not chosen", func() bool { a := now(); return a.Model == flashModel && a.Effort != effort && a.Effort != "" })
 }
 

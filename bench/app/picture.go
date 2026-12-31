@@ -184,6 +184,18 @@ func (p *picture) quiet(in image.Rectangle) (image.Point, bool) {
 	return p.lowest(in, 38, func(c uint32) bool { return apart(c, fill) < 3 })
 }
 
+// highestFill finds the highest button that is not the main one and at least this high: 38, or 28 for the small ones that choose something.
+func (p *picture) highestFill(in image.Rectangle, high int) (at image.Point, ok bool) {
+	for {
+		now, more := p.lowest(in, high, func(c uint32) bool { return apart(c, fill) < 3 })
+		if !more {
+			return
+		}
+		at, ok = now, true
+		in.Max.Y = at.Y - high/2 // what is above it
+	}
+}
+
 // lowest finds the lowest area of a color that is as wide as a button and at least this high.
 func (p *picture) lowest(in image.Rectangle, high int, has func(uint32) bool) (at image.Point, ok bool) {
 	in = in.Intersect(image.Rect(0, 0, p.w, p.h))
