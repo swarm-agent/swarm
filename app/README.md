@@ -834,7 +834,7 @@ The companion has a body that moves. It is Pip until you choose another characte
   Each picture becomes a field of 64 by 64: how far every place is from the edge of the figure. The edge goes from one to the other and takes the dots along, so there is one figure all the time. In the middle it is a smooth mass without a face.
   For that the light around a figure is never as thick as the figure itself: `avatar.wgsl` ends it at 0.9.
 - `Character::dressed` says when: for another character that the person or the companion put on, and for another body. Not for colors, numbers, eyes or what is being written, not for the first one, and not for what was put on while the app was closed.
-- Graphics that need more than a quarter of the time for a picture of the new one draw it once, and it moves again when it is there. If the turn alone would take them more than 16 ms at that size, it changes at once.
+- Graphics that need more than 8 ms for a picture of the new one draw it once, and it moves again when it is there. If the turn alone would take them more than 16 ms at that size, it changes at once.
   Without a graphics card it always changes at once: Mesa's software graphics took 2 seconds for the first picture of each turn, and the window waited for that. When nothing turns, nothing of this is drawn or kept.
   It is tried on a device of its own first. If that goes wrong, all change at once.
 - `src/character.rs` has everything wear what Swarm keeps, and `src/home/character.rs` is the page. What the person changes shows at once, and goes to Swarm 1.2 seconds after they let go, 3 seconds after they wrote. If it cannot be shown, all stay who they were and the page says why.
@@ -843,8 +843,10 @@ The companion has a body that moves. It is Pip until you choose another characte
 - `cargo run --release --example designs` gives Pip 22 bad designs, such as an endless loop, a binding and what is far too slow. Each was refused with its reason, and Pip stayed. The slowest answer took 2.7 seconds, and the window never waited longer than 29 ms; alone it was 16.
 - With `-- times` it says how long a picture takes. On software graphics with 8 very busy cores that was 0.5 to 1.9 ms at 40 dots and 6 to 26 at 260, with Pip and Oona the slowest.
 - It moves without any view being built again, but the window is put on the screen anew. Its picture is drawn again only when it has changed, not when something else moves.
-- About 30 pictures a second while it does something, 12 when a large one is idle or while nobody speaks, a few for each blink of a small idle one, none asleep, in a hidden window or without a place. The graphics are tried
-  first with a small picture, and get fewer if drawing would take them more than a quarter of the time.
+- With a graphics card a large one, wider than 64, has about 60 pictures a second, also when it is idle or turns into another character: one with each picture of the window, or with every second or third on a screen that has many more.
+  A small one has about 30 while it does something, 12 while nobody speaks, and a few for each blink when it is idle. None has any asleep, in a hidden window or without a place.
+  The graphics are tried first with a small picture. If 60 of a large one would take them more than about 3 eighths of the time, it gets at most 30, and any gets fewer if drawing would take more than about a quarter of the time.
+- Without a graphics card a large one gets about 30 while it does something and 12 when it is idle or nobody speaks, and fewer by the same rule, because Mesa draws the whole window for each.
 - On software graphics with 8 busy cores one picture took 1.4 to 2 ms at 40 px, 5 ms at 112 and 17 to 25 at 260. In a window of 300 by 300 dots an idle one used 6 to 15 % of one core,
   asleep and hidden less than 1 %.
 

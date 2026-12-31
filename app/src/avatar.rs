@@ -14,7 +14,12 @@ use gpui::{App, AvatarHandle, AvatarPicture, Bounds, Context, Corners, Hsla, Pix
 
 use crate::design::{self, Design, Worn};
 
-/// Between two pictures: about 30 in a second while it does something, and 12 while a large one only stands there.
+/// A large one has about 60 pictures in a second, whatever it does, if the graphics are quick enough: one with each picture of
+/// the window, or with every second or third on a screen that has many more. It is not to be so soon after the one before.
+const SMOOTH: Duration = Duration::from_micros(16_667);
+const SOON: Duration = Duration::from_micros(9_500);
+/// Between two pictures of any other: about 30 in a second while it does something, and 12 while a large one only stands there
+/// without a graphics card.
 const FRAME: Duration = Duration::from_millis(33);
 const SLOW: Duration = Duration::from_millis(80);
 /// One that is not larger only blinks while it stands there: each picture puts the whole window on the screen again,
@@ -284,6 +289,8 @@ pub struct Avatar {
     /// The shorter side, in pixels of the window and in dots of the screen.
     side: [f32; 2],
     stepped: Instant,
+    /// When its last picture was due, while it has one with each of the window.
+    due: Instant,
     runs: bool,
     /// It stands still until it blinks.
     rests: bool,
@@ -298,7 +305,7 @@ impl Avatar {
     /// so there is no card to be seen, however large it is: the second value changes nothing any more.
     pub fn new(ground: impl Into<Hsla>, _large: bool) -> Self {
         let now = Instant::now();
-        Self { life: Life::new(), worn: None, turning: None, asked: 0, failed: false, state: State::Idle, agents: 0, heard: 0., said: 0., voice: now, ground: linear_of(ground.into().into()), handle: AvatarHandle::default(), side: [0.; 2], stepped: now, runs: false, rests: false, soft: false, turns: 0 }
+        Self { life: Life::new(), worn: None, turning: None, asked: 0, failed: false, state: State::Idle, agents: 0, heard: 0., said: 0., voice: now, ground: linear_of(ground.into().into()), handle: AvatarHandle::default(), side: [0.; 2], stepped: now, due: now, runs: false, rests: false, soft: false, turns: 0 }
     }
 
     #[allow(dead_code)] // the app uses `put_on`: see character.rs
@@ -457,13 +464,15 @@ impl Avatar {
     fn pace(&mut self) -> Option<Duration> {
         self.worn.as_ref()?;
         let took = self.took();
+        let smooth = !self.soft && self.side[0] > SMALL;
         if let Some(t) = &self.turning {
             let took = self.shift_took().unwrap_or_default() + if t.still { Duration::ZERO } else { took };
-            return Some(FRAME.max(took * SHARE));
+            return Some(if smooth { smoothly(took) } else { FRAME.max(took * SHARE) });
         }
         let arrived = self.life.since > ARRIVED;
         let wait = match self.state {
             State::Asleep if arrived => return None,
+            _ if smooth => return Some(smoothly(took)),
             State::Idle if arrived && self.side[0] <= SMALL && self.life.blink > BLINKS + 0.2 => {
                 self.rests = true;
                 return Some(Duration::from_secs_f32(self.life.blink - BLINKS));
@@ -491,12 +500,21 @@ impl Avatar {
     }
 }
 
+/// How long until the next picture of a large one that takes the graphics so long: as smooth as can be, or as any other.
+fn smoothly(took: Duration) -> Duration {
+    let least = took * SHARE;
+    if least < (SMOOTH + FRAME) / 2 { SMOOTH } else { FRAME.max(least) }
+}
+
 /// With the next picture of the window it moves on. A hidden window has none, so then nothing happens.
 fn next(avatar: WeakEntity<Avatar>, turn: usize, window: &mut Window) {
     window.on_next_frame(move |window, cx: &mut App| {
         let wait = avatar.update(cx, |a, _| {
             if a.turns != turn {
                 return None;
+            }
+            if a.due.elapsed() < SOON {
+                return Some(SMOOTH); // this one of the window is too soon
             }
             a.runs = a.handle.is_painted();
             if a.runs {
@@ -506,9 +524,17 @@ fn next(avatar: WeakEntity<Avatar>, turn: usize, window: &mut Window) {
             // What comes next depends on how it stands now.
             let wait = a.pace().filter(|_| a.runs);
             a.runs = wait.is_some();
+            if wait == Some(SMOOTH) {
+                // One that came late does not hold up the next.
+                let now = Instant::now();
+                a.due = (a.due + SMOOTH).max(now - SMOOTH / 2).min(now);
+            }
             wait
         });
         let Ok(Some(wait)) = wait else { return };
+        if wait == SMOOTH {
+            return next(avatar, turn, window);
+        }
         window
             .spawn(cx, async move |cx| {
                 // The window has a picture every 16 ms or so, and this is to come before one.
