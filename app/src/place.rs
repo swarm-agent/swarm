@@ -74,9 +74,13 @@ pub struct Known {
     pub goals_folded: BTreeMap<String, bool>,
     /// The character that the companion wore last, so that nobody else is there until Swarm answers. Nothing is Pip.
     pub worn: String,
-    /// The last step of the first start, in which the person makes their companion: true from the moment a new person is seen
-    /// until they had it or skipped it, and false for good after that. None if it is not known yet.
+    /// The first start: true from the moment a new person is seen until they got through it or skipped it, and false for good after
+    /// that. None if it is not known yet. It has the name of what was its last step.
     pub companion_step: Option<bool>,
+    /// The page on which they are there.
+    pub step: String,
+    /// They skipped it before they saw the choice between Auto and Bypass, so the page of the companion has it.
+    pub safety: bool,
     /// What they called it there, until Swarm has it.
     pub named: String,
     /// The keys that work from any program, if the person chose others: "request" and "open". Nothing is no key.

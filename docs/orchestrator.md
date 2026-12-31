@@ -41,17 +41,15 @@ It has no shell and changes no file of a project. It writes only in [the folder 
 folder and in their projects, but no hidden files and none whose name says that they
 hold keys, such as `prod.env` or `secrets.yaml`.
 
-## The first start
+## The first projects
 
-While there is no project, its rules also say how to begin: look at what the
+The [first start of the app](../app/README.md) finds the repositories without a model. While there is no project, the
+Orchestrator's rules also say how to begin: look at what the
 repositories are, group what belongs together and call `suggest_projects`. That adds
 nothing. Swarm only checks that every folder is a repository agents can start from and
 that nothing is there twice. A client shows the last such call as cards to accept, and
 adds them with `POST /v1/projects`; the person can also just answer. A changed
 suggestion is a new call with all of it.
-
-After the projects, or without them, the app has one more step: the person [chooses who their companion is](../app/README.md).
-No model is asked for that. It is the last step, and what they do next they can ask the companion for.
 
 ## Tasks
 

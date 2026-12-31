@@ -109,10 +109,13 @@ fn can_name(s: &Swarm) -> bool {
 /// So wide is one of the nine pictures that the companion gets of a design.
 const TRIED: u32 = 256;
 
+/// The person goes on from here.
+pub const NEW: &str = "Help me start something new: ";
+
 /// Three things to begin with that fit these projects. One that ends with a space is for the person to go on with.
 fn first_words(projects: &[&str]) -> [String; 3] {
     match projects {
-        [] => ["What can you do for me?".into(), "Find the repositories that I use, and add them as projects.".into(), "Help me start something new: ".into()],
+        [] => ["What can you do for me?".into(), "Find the repositories that I use, and add them as projects.".into(), NEW.into()],
         [one] => [format!("What is {one}, and what should I do next in it?"), format!("Look for a small mistake in {one}, and put it right."), format!("In {one}, ")],
         [one, two, ..] => [format!("What is {one}, and what should I do next in it?"), "Look at all of my projects. What is not finished?".into(), format!("In {two}, ")],
     }
@@ -658,6 +661,7 @@ impl App {
                     .child(body(&t, "Ask me for anything, in any of your projects. I start the work, keep an eye on it, and tell you when something needs you.").w(wide.min(px(460.))).text_center())
                     .children((s.is_unused() && s.example.is_none() && !s.is_resting()).then(|| self.begins_with(cx).w(wide.min(px(460.))))),
             })
+            .children(self.safety_later(f32::from(wide.min(px(640.))), cx))
     }
 
     /// What the person could say first. A click only puts it into the box, so nothing is said that they did not see.

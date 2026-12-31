@@ -36,9 +36,15 @@ Everything else follows from the three colors. What could not be read on that ba
 Such a fold is never kept: when there is room again, all is as you had it.
 Meanwhile the button of a folded panel, or its keys, open it over the middle, which stays as it is below. The same again, Escape, a click beside it, or opening something from it closes it. Below 512 even the strips leave less than 420.
 
-**The last step of the first start is the companion**, after the projects were added, "Go on without these" or "Skip for now". The eighteen ready characters and the field for the name are those of the settings, with one sentence on what it does. Pip is chosen already, and until you write a name the field has that of the character,
-so one click on **Go on with Pip** is enough. It ends in the conversation with the companion. **Skip for now** leads there too, and keeps what was chosen. A click on a character goes to Swarm at once. The app keeps the name until Swarm has it, so nothing is lost if the app is closed or Swarm does not answer: the step is there again then, with what was chosen.
-Only who begins with an empty Swarm sees it, and once. It does not come with a server in the list, if the companion was written to, or if there is a thread besides "Setting up". A name and a character that were there before the first start keep it away too. `src/onboarding.rs` decides that, in `sees_new` and `set_up`.
+**The first start** asks one thing on each page, and the companion asks it. All it says there is written in the app, so it needs no AI. Its steps are named at the top, **Back** goes one back, and at the end is the conversation with the companion.
+
+- **Start** says what it does. **Skip for now**, here and on the next page, leads straight to the companion. There it says that it cannot answer yet, with the providers and with Auto or Bypass below.
+- **Provider** has [the providers](#providers-and-models). Once one is connected it goes on by itself. A sign-in or a key that does not work says why, and the others stay there to be tried.
+- **Companion** has the eighteen ready characters and the field for the name, as in the settings. Pip is chosen already, and until you write a name it has that of the character. The name is kept also if you change nothing. A look of your own needs an AI that sees pictures, so the page says that.
+- **Projects** has the Git repositories in your home folder, last used first. Of the first eight, those used in the last 30 days are ticked. Another folder can be named. If there is none, you name one, start something new, or go on without.
+- **Safety** is Auto or Bypass. If [the end is counted](../README.md#what-swarm-counts), that stands there above the button.
+
+Closed in the middle, it opens on the same page again. Only who begins with an empty Swarm sees it, and once: not with a server in the list, a project, a thread, or a companion that has a name, a character or was written to. `first_start` in `src/onboarding.rs` decides that.
 
 **The companion** is the small picture above the threads, always, also while they are folded away. A **?** at it says that something waits for you, and a dot that it has news. Under the mouse are its name and one line that says how many of its threads work and how much waits for you, over all computers. That stands below the title of the page, and is gone after a click until the mouse comes back. A click
 opens its conversation, which never ends and is not in the list of threads. While the conversation is open already, a click shows or hides [the threads](#the-left-side). A thread that it
@@ -226,7 +232,7 @@ bottom right are the computers, with what keeps one from being reached.
 - If a provider needs a program there to sign in, the app shows the command for it. Starting with the computer is only for this PC.
 - `--server NAME`, also more than once, shows these servers in place of those that the app knows, for
   this time only. With `--dir` alone they are those in the list of the Swarm in that folder.
-- `~/.config/swarm-app.json` has whose companion you last wrote to, how the window looks, which first messages were read, and whether the companion's step of the first start is still to come, with the name from there until Swarm has it.
+- `~/.config/swarm-app.json` has whose companion you last wrote to, how the window looks, which first messages were read, and whether the first start still goes on (`companion_step`) and on which page (`step`), with the name from there until Swarm has it.
 
 ## Providers and models
 
@@ -320,7 +326,6 @@ A thread, an agent or the companion opens with its newest messages, about 200. T
 As long as there are older ones, the top says so. In a thread that you took over in one of those, the line with **Give it back** is there too. An older Swarm can do all this as well: its messages have numbers without a gap.
 
 - The first ones that are there never begin between a command and its answer, and with the companion never inside a turn, or something that was not for you would be shown.
-- On the first start all is read at once, because the suggested projects can be anywhere in it.
 - The last ones of the companion stay in memory while something else is open.
 
 ## Speaking and hearing
@@ -334,8 +339,7 @@ As long as there are older ones, the top says so. In a thread that you took over
   does not answer, and not when a limit was reached or something else went wrong.
 - If nobody can do it yet, a click says what to do, with a button that leads to the part **Voice** of the settings. There is who hears, who
   speaks, with which voice, a button to try each, and one to connect a provider that could. Each computer has its own.
-- The button says **Connect** only if something is to be connected. If a provider is connected and does not work, such as without credit, it says **Settings**, or
-  **Providers** on the first start, where the list is in the conversation.
+- The button says **Connect** only if something is to be connected. If a provider is connected and does not work, such as without credit, it says **Settings**.
 - What a provider keeps of the sound and the words is up to that provider. What is known about it stands in its line in the list of providers, before anybody connects it.
 - What they cost is the line **Voice** on the page Usage.
 - The app keeps no sound and writes neither sound nor words into a log. On Linux it loads `libasound.so.2` only when somebody wants to speak or
@@ -1016,7 +1020,8 @@ environment for agents that work on Swarm has
 | `src/tail.rs` | when the last words of a request are there, however late the microphone is |
 | `src/pill.rs` | the small sign of that over all programs, which never has the keyboard |
 | `src/home/keys.rs` | the keys in the settings |
-| `src/onboarding.rs` | the first start: a conversation that ends with your projects, and then the companion |
+| `src/onboarding.rs` | the first start, a page for each question |
+| `src/found.rs` | its page with the repositories, and the cards for projects that a thread suggests |
 | `src/providers.rs` | connecting, changing and removing a provider on one computer |
 | `src/shown.rs` | scrolls so that what was opened is in view |
 | `src/signin.rs` | waiting for the browser after a sign-in on a page, of a provider or an MCP server |

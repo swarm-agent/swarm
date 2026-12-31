@@ -144,7 +144,7 @@ impl App {
         let (open, to, choose) = (picker.is_some(), on.clone(), target.clone());
         panel(&t)
             .relative()
-            .child(self.shown.keep(key(on, &format!("models/{}", role.key())), open, self.scrolls()))
+            .child(self.shown.keep(key(on, &format!("models/{}", role.key())), open, &self.scroll))
             .p(px(16.))
             .gap(px(12.))
             .child(

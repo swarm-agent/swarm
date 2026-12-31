@@ -875,6 +875,14 @@ impl Api {
         self.field("/folders", "folders")
     }
 
+    pub fn counts(&self) -> Result<bool, String> {
+        self.field("/onboarded", "counts")
+    }
+
+    pub fn count(&self) -> Result<(), String> {
+        self.call::<Value>("POST", "/onboarded", None).map(|_| ())
+    }
+
     pub fn projects(&self) -> Result<Vec<Project>, String> {
         self.field("/projects", "projects")
     }

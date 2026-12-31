@@ -54,7 +54,7 @@ impl App {
                 .child(self.part("Providers", format!("Who the models come from. This is for {}; one is enough.", s.place.computer()), self.providers(on, false, cx)))
                 .child(self.part("Models", format!("Threads that your companion begins on {} use the Orchestrator\u{2019}s model, and so does the companion there until you choose another one in its box. What runs now keeps its model.", s.place.computer()), self.roles(on, cx)))
                 .child(self.part("Voice", format!("Who hears you and who reads aloud, for threads on {}. The sound goes there, and to that provider. Swarm keeps none of it. What the provider keeps is up to the provider: what is known about that is said above, under Providers.", s.place.computer()), self.voice(on, cx)))
-                .child(self.part("Commands of agents", format!("They run on {}, as you. A change counts at once, also for what waits now.", s.place.computer()), self.permissions(on, cx)))
+                .child(self.part("Commands of agents", format!("They run on {}, as you. A change counts at once, also for what waits now.", s.place.computer()), self.permissions(on, None, cx)))
                 .when(s.example.is_none(), |d| d.child(self.part("MCP servers", format!("An MCP server lets Swarm on {} use another program or service, such as your notes or your calendar.", s.place.computer()), self.mcp_servers(on, cx))))
                 .child(self.part("Projects", "To add or change one, just tell your companion.", self.projects(on, cx)))
                 .child(self.part("What Swarm knows about you", format!("Say \u{201c}remember that…\u{201d} in any thread{0}, and every thread{0} knows it.", self.which(on, cx)), self.memory(on, cx)))

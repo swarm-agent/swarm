@@ -79,7 +79,7 @@ var anywhere = []doing{
 
 var steps = []doing{
 	{"first start", (*person).firstStart},
-	{"a key in the first conversation", (*person).firstKey},
+	{"a key in the first start", (*person).firstKey},
 	{"first project", (*person).firstProject},
 	{"new thread", (*person).newThread},
 	{"copy text", (*person).copies},
@@ -151,9 +151,9 @@ var (
 	sand          = image.Pt(996, 149)
 	keys          = image.Rect(page.Max.X-240, page.Min.Y, page.Max.X, 520) // the buttons for a key in the settings, at the right of those under Voice
 	allow         = image.Pt(0, 40)                                         // from the button of the first provider to where it is once somebody is signed in
-	talk          = image.Rect(220, 0, 980, height-126)                     // the first conversation, above the box to write in
-	another       = image.Pt(270, 355)                                      // below the provider there that is ready
-	skipIt        = image.Pt(130, 0)                                        // from the main button of the step for the companion
+	talk          = image.Rect(220, 0, 980, height-70)                      // the page with the providers, above the button that goes on
+	another       = image.Pt(280, 517)                                      // below the provider that is ready, on the page for it
+	foot          = image.Rect(0, height-80, width, height)                 // of a page of the first start
 )
 
 const strip = 46 // the width of a folded panel
@@ -481,11 +481,17 @@ func (p *person) firstStart() {
 	}
 	p.drawn()
 	p.shows("the first start", window, p.before)
+	if !older {
+		p.press("to begin", window)
+		p.until("the providers have no page", func() bool { return p.asksAbout() == "Provider" })
+	}
 }
 
-// firstKey opens the field for a key at the last service that takes one, far down in the first
-// conversation. The field, its button and what is wrong have to be above the box to write in.
+// firstKey opens the field for a key at the last service that takes one, far down on the page with the
+// providers. The field, its button and what is wrong have to be above the button that goes on.
 func (p *person) firstKey() {
+	p.view.Min.X = 350 // the companion at the left of it moves
+	defer func() { p.view.Min.X = 0 }()
 	p.still()
 	was := p.look()
 	p.click(another)
@@ -508,7 +514,7 @@ func (p *person) firstKey() {
 		fail("what is wrong with the key is not in view while another one is written")
 	}
 	if p.all != "" {
-		p.keep(p.all, "wrong key in the first conversation")
+		p.keep(p.all, "wrong key in the first start")
 	}
 	p.key("Escape")
 	p.until("the form is still open", func() bool { _, there := p.look().button(talk); return !there })
@@ -517,51 +523,53 @@ func (p *person) firstKey() {
 	p.still()
 }
 
+// firstProject goes through the pages that are left, with what is chosen on them.
 func (p *person) firstProject() {
-	talk := image.Rect(0, 0, width/2, height) // without the buttons of the providers
-	first := p.press("to look for repositories", talk)
-	p.until("the Orchestrator suggested no project", func() bool {
-		list := p.sessions()
-		return len(list) == 1 && list[0].Status == wire.Idle && len(p.messages(list[0].ID, "assistant")) == 2
-	})
 	was := p.look()
-	p.press("to add the project", talk, first)
+	if older {
+		p.suggestedProject()
+	} else {
+		p.press("to go on with the provider", foot)
+		p.until("the companion has no page", func() bool { return p.asksAbout() == "Companion" })
+		p.press("to keep the companion", foot)
+		p.until("the projects have no page", func() bool { return p.asksAbout() == "Projects" })
+		p.press("to add the project", foot)
+	}
 	p.until("the project was not added", func() bool {
 		list := need(p.C.Projects(bg))
-		return len(list) == 1 && list[0].Name == "Shop" && len(list[0].Folders) == 1 && list[0].Folders[0] == filepath.Join(p.home, "shop")
+		return len(list) == 1 && strings.EqualFold(list[0].Name, "Shop") && len(list[0].Folders) == 1 && list[0].Folders[0] == filepath.Join(p.home, "shop")
 	})
-	p.skipsCompanion()
 	if !older {
+		p.until("Auto and Bypass have no page", func() bool { return p.asksAbout() == "Safety" })
+		p.press("to go on with Auto", foot)
 		p.until("the first start does not end at the companion", p.companionOpen)
+		var name string
+		if p.setting(wire.CompanionName, &name); name == "" {
+			fail("the companion has no name after the first start")
+		}
 	}
 	for name, part := range map[string]image.Rectangle{"the threads": left, "the agents": right, "the main screen": middle} {
 		p.shows(name, part, was)
 	}
 }
 
-// skipsCompanion goes on without the last step of the first start. An older app, which has no such step, never says that it is to come.
-func (p *person) skipsCompanion() {
-	if !p.companionToCome() {
-		return
-	}
-	var at image.Point
-	same := 0
-	p.until("the step for the companion does not come", func() bool { // its character moves, so the window never rests
-		now, ok := p.look().button(image.Rect(0, height-80, width, height))
-		if same++; !ok || now != at {
-			at, same = now, 0
-		}
-		return same == 5
+// suggestedProject is the first start before 0.2.0, where a model looks for the projects.
+func (p *person) suggestedProject() {
+	talk := image.Rect(0, 0, width/2, height) // without the buttons of the providers
+	first := p.press("to look for repositories", talk)
+	p.until("the Orchestrator suggested no project", func() bool {
+		list := p.sessions()
+		return len(list) == 1 && list[0].Status == wire.Idle && len(p.messages(list[0].ID, "assistant")) == 2
 	})
-	p.click(at.Add(skipIt))
-	p.until("the step for the companion cannot be skipped", func() bool { return !p.companionToCome() })
+	p.press("to add the project", talk, first)
 }
 
-// companionToCome is what the app keeps about the last step of the first start.
-func (p *person) companionToCome() bool {
-	var known struct {
-		Step bool `json:"companion_step"`
-	}
+// companionToCome is what the app keeps while the first start is not over.
+func (p *person) companionToCome() bool { return p.asksAbout() != "" }
+
+// asksAbout is the page of the first start.
+func (p *person) asksAbout() string {
+	var known struct{ Step string }
 	b, _ := os.ReadFile(filepath.Join(p.home, ".config", "swarm-app.json"))
 	json.Unmarshal(b, &known)
 	return known.Step

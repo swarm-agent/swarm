@@ -34,6 +34,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::App;
 use crate::kit::*;
+use crate::state::Role;
 use crate::world::{UNNAMED, dollars};
 pub use beside::Reader;
 pub use computers::Menu;
@@ -76,6 +77,7 @@ impl App {
         let hint = match s.world().session(&s.open) {
             _ if s.example.is_some() => "This is an example. Turn it off to talk to your companion",
             Some(x) if x.is_agent() => "Say something to this agent",
+            Some(x) if x.is_companion() && s.is_up() && !s.providers.is_empty() && !s.is_ready() => "Connect a provider first",
             Some(x) if x.is_companion() => &format!("Say something to {}", s.world().companion_called()),
             Some(_) => "Reply, or ask for more",
             None => "Say something to your companion",
@@ -139,7 +141,8 @@ impl App {
     pub fn connects(&self, cx: &Context<Self>) -> Option<Div> {
         let s = self.swarm.read(cx);
         let lacks = s.is_up() && !s.providers.is_empty() && !s.is_ready() && s.example.is_none();
-        lacks.then(|| col().items_center().gap(px(12.)).child(body(&self.theme, s.needs()).text_center()).child(div().w_full().child(self.providers(&self.swarm, true, cx))))
+        let why = if s.agent(Role::Orchestrator).0.model.is_empty() { "I cannot answer yet, because I need an AI to think with. One is enough.".into() } else { s.needs() };
+        lacks.then(|| col().items_center().gap(px(12.)).child(body(&self.theme, why).text_center()).child(div().w_full().child(self.providers(&self.swarm, true, cx))))
     }
 
     /// The companion, before anything was said to it.

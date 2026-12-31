@@ -25,7 +25,7 @@ On a PC with Ubuntu 24.04 and an Intel or AMD processor (x86-64), open a termina
 wget -qO- https://raw.githubusercontent.com/swarm-agent/swarm/main/install.sh | sh
 ```
 
-Then open **Swarm** among your programs. The first start asks how you want to use AI and where your projects are.
+Then open **Swarm** among your programs. The first start asks four things: which AI to use, who your companion is, which projects you have, and how careful agents shall be.
 
 - **You also need** Git (`sudo apt install git`), and for Claude the program [Claude Code](https://claude.com/claude-code), signed in.
 - **No sudo.** Swarm is installed only for you, in `~/.local`, and keeps everything in `~/.swarm`. The download is checked before it is used.
@@ -39,6 +39,18 @@ wget -qO- https://raw.githubusercontent.com/swarm-agent/swarm/main/install.sh | 
 
 If you have the old Swarm with a window (up to v0.1.59), the installer stops and says how to remove that first.
 [Installing and releasing](docs/releasing.md) says what goes where.
+
+## What Swarm counts
+
+Two things: downloads, which GitHub counts, and that somebody got through the first start. Nothing is counted after that.
+
+- **When:** once, when the last page of the first start is left with an AI connected. That page says so above its button. Swarm tries it one time. Without a network it is dropped, and nobody waits for it.
+- **What is sent:** an empty `POST` to `https://swarmagent.dev/api/onboarded`. There is nothing in it about you, your computer, your AI or your projects, and no number or cookie that tells one from another. [All of it, byte for byte](docs/api.md#counting-the-first-start).
+- **What the other side still sees:** as with every connection, the site and Cloudflare in front of it see your IP address and the time.
+- **Who sends nothing:** who skips the first start or was set up before, a Swarm that you built yourself, and dev mode.
+- **To switch it off,** start the app for the first time with it switched off: `SWARM_NOT_COUNTED=1 ~/.local/lib/swarm-agents/swarm-app`. The page says nothing of it then, and nothing is sent.
+
+Apart from this count, a ready-built Swarm looks for [updates](docs/updates.md) at GitHub every six hours.
 
 ## In a terminal
 

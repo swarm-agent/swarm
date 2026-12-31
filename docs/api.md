@@ -922,6 +922,20 @@ Only a Swarm that was installed ready-built has `release` in the status, while d
 `POST /v1/update` with `{"version": "0.2.1"}` goes over to it, if it is `ready` or `failed`. With `{}` Swarm only looks at once.
 Both are refused for commands of agents. Going over is as in dev mode, and there is no event for a change: ask again.
 
+## Counting the first start
+
+`GET /v1/onboarded` answers `{"counts": true}` if the end of a first start would be counted here now: only by a release, outside dev mode, without `SWARM_NOT_COUNTED` in the environment, and as long as there is no file `onboarded`
+in Swarm's folder. `POST /v1/onboarded` makes that file, sends this one request to `https://swarmagent.dev`, and answers the same without waiting for it. `counts` is then whether it was tried. Commands of agents cannot do that.
+
+    POST /api/onboarded HTTP/1.1
+    Host: swarmagent.dev
+    User-Agent: Swarm
+    Content-Length: 0
+    Connection: close
+
+It has no body, and `Swarm` is the same for everybody. A proxy in the environment is used. After 10 seconds it gives up, and it is never tried again.
+A client says that it is counted before it calls this: see [What Swarm counts](../README.md#what-swarm-counts).
+
 ## Delivering
 
 Swarm [puts checked work on a branch of a remote](delivering.md) if the person turned it on for a project. `GET

@@ -27,6 +27,7 @@ mod files;
 // A part of it only bench/finished uses.
 #[allow(dead_code)]
 mod finished;
+mod found;
 mod given;
 mod growing;
 mod heard;

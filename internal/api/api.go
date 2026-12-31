@@ -37,6 +37,8 @@ type Dev interface {
 	Status() (wire.Dev, *wire.Release)
 	Look()
 	Update(version string) error
+	Counts() bool
+	Count() bool
 }
 
 // Deliverer pushes checked work, see package deliver.
@@ -248,6 +250,8 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	files(c, m, on)
 	browser(c, m, on)
 	toolServers(c, servers, on)
+	on("GET /v1/onboarded", func(r *http.Request) (any, error) { return map[string]bool{"counts": dev.Counts()}, nil })
+	on("POST /v1/onboarded", func(r *http.Request) (any, error) { return map[string]bool{"counts": dev.Count()}, nil })
 	on("GET /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) { return deliver.Get(r.Context(), r.PathValue("ref")) })
 	on("PATCH /v1/projects/{ref}/delivery", func(r *http.Request) (any, error) {
 		var in wire.DeliveryChange
@@ -325,6 +329,8 @@ func whose(r *http.Request) string {
 		return "only the companion of another computer does this"
 	case "browser":
 		return ownBrowser
+	case "onboarded":
+		return "only the person goes through the first start"
 	case "goals":
 		return ownGoals
 	case "questions":

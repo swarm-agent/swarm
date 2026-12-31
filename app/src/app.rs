@@ -18,6 +18,7 @@ use crate::hotkey::Hotkeys;
 use crate::home::{Doing, Above, Finds, Form, Goals, KeyForm, LearnedPage, McpPage, Menu, Page, Picker, Reader, Styling};
 use crate::kit::*;
 use crate::look::Looks;
+use crate::onboarding::{First, Step};
 use crate::asked::Asked;
 use crate::attached::Filed;
 use crate::mode::Mode;
@@ -128,7 +129,9 @@ pub struct App {
     pub doing: Option<Doing>,
     /// The first start is over.
     pub inside: bool,
-    /// All of it but its last step: the companion.
+    /// How far it is.
+    pub first: First,
+    /// It is where the person makes their companion.
     pub making: bool,
     /// A newer build of the app.
     pub update: Update,
@@ -146,7 +149,7 @@ impl App {
         let trial = place.trial;
         let known = if trial { Known { trial, ..Known::default() } } else { Known::read() };
         let soon = place.starts;
-        let swarm = cx.new(|cx| Swarm::new(place, servers.is_empty(), cx));
+        let swarm = cx.new(|cx| Swarm::new(place, cx));
         let theme = Theme::of(&known.look.clone().unwrap_or_default());
         let input = cx.new(|cx| TextInput::new("", theme.input(), cx));
         // When the window closes, this goes before the app quits. When a newer build takes
@@ -176,7 +179,7 @@ impl App {
             }
         })
         .detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, looks: Looks::default(), input, dropped: Dropping::default(), kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, styling: None, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), given: Given::default(), in_sight: InSight::default(), long: Long::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), side: ScrollHandle::new(), old_threads: false, all_done: false, doing: None, inside: false, making: false, update: Update::None, clicks: vec![], trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, looks: Looks::default(), input, dropped: Dropping::default(), kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, styling: None, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), given: Given::default(), in_sight: InSight::default(), long: Long::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), side: ScrollHandle::new(), old_threads: false, all_done: false, doing: None, inside: false, first: First::default(), making: false, update: Update::None, clicks: vec![], trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
         let (ways, changes) = ways.unzip();
@@ -212,7 +215,7 @@ impl App {
         Held::no_more();
         self.requests.close(cx);
         self.keep_character(cx);
-        // What is half written in the last step of the first start.
+        // The name that is half written on the first start.
         if let Some((name, true)) = self.character.fields.as_ref().filter(|_| self.making).map(|f| f.called(cx)) {
             self.known.change(|k| k.named = name.clone());
         }
@@ -231,7 +234,7 @@ impl App {
     pub fn add(&mut self, name: String, cx: &mut Context<Self>) {
         if self.all.find(&name, cx).is_none() {
             let ways = self.ways.clone();
-            self.join(|cx| Swarm::new(Place::server(name, ways), false, cx), cx);
+            self.join(|cx| Swarm::new(Place::server(name, ways), cx), cx);
         }
     }
 
@@ -278,7 +281,7 @@ impl App {
             match told {
                 Told::Sent { .. } | Told::Writes { .. } | Told::News(_) | Told::Stopped(_) | Told::Draw(_) => {}
                 Told::End => a.reading.follow(),
-                Told::Added if !a.inside => a.set_up(cx),
+                Told::Added if !a.inside => a.go_step(Step::Safety, cx),
                 Told::Added => {}
                 // What is typed since stays.
                 Told::Unsent(text, files) => a.may_be_lost(text, files, cx),
@@ -304,7 +307,7 @@ impl App {
             self.set_look(|l| *l = old, cx);
         }
         if !self.inside {
-            if self.is_set_up(cx) { self.set_up(cx) } else { self.sees_new(cx) }
+            self.first_start(cx);
         }
         self.send_name(cx);
         self.meet_companion(cx);
@@ -314,23 +317,6 @@ impl App {
         self.follow_look(cx);
         self.seek_learned(cx);
         cx.notify();
-    }
-
-    /// Whether the first start is over. There is none for who has a server.
-    fn is_set_up(&self, cx: &Context<Self>) -> bool {
-        if !self.all.servers().is_empty() {
-            return self.all.iter().any(|on| on.read(cx).loaded) || self.all.iter().all(|on| on.read(cx).trouble().is_some());
-        }
-        // Who has projects and no open suggestion is not new here, or not any more: projects
-        // can also be added by just saying so.
-        let s = self.swarm.read(cx);
-        let done = !s.world().projects.is_empty() && !s.running && s.cards.iter().all(|c| c.off || c.added);
-        s.loaded && (done || self.look().skipped)
-    }
-
-    /// What moves the providers and the models that are on the screen now.
-    pub fn scrolls(&self) -> &ScrollHandle {
-        if self.inside { &self.scroll } else { &self.reading.scroll }
     }
 
     pub fn look(&self) -> Look {
@@ -359,7 +345,7 @@ impl App {
             self.companion.on(self.theme, cx);
             self.character.on(self.theme, cx);
             self.requests.on(self.theme, cx);
-            let open = [self.keying.as_ref().map(|f| &f.field), self.picking.as_ref().map(|f| &f.field), self.companion.naming.as_ref().map(|f| &f.field), if let Menu::Add(f) = &self.menu { Some(f) } else { None }];
+            let open = [self.folder_field(), self.keying.as_ref().map(|f| &f.field), self.picking.as_ref().map(|f| &f.field), self.companion.naming.as_ref().map(|f| &f.field), if let Menu::Add(f) = &self.menu { Some(f) } else { None }];
             let forms = self.delivering.iter().flat_map(|f| &f.fields).map(|f| &f.2).chain(self.goals.form.iter().flat_map(|f| &f.fields).map(|f| &f.2));
             for field in open.into_iter().flatten().chain(forms).chain(self.styling.iter().flat_map(|s| s.fields())) {
                 field.update(cx, |f, _| f.set_colors(self.theme.input()));
@@ -478,6 +464,7 @@ impl App {
     /// From the first start into the app, to the companion. What works already goes on.
     pub fn enter(&mut self, cx: &mut Context<Self>) {
         (self.keying, self.picking) = (None, None);
+        self.keep_first_name(cx);
         self.settled(cx);
         self.go_to_companion(cx);
         let name = self.swarm.read(cx).world().companion_called();
@@ -490,22 +477,16 @@ impl App {
         if std::mem::take(&mut self.making) {
             self.character.fields = None;
         }
-        self.known.change(|k| k.companion_step = Some(false));
-        self.all.here().update(cx, |s, _| s.first = false);
-    }
-
-    /// Straight into the app, without projects.
-    pub fn skip(&self, id: &'static str, label: &'static str, cx: &Context<Self>) -> impl IntoElement + use<> {
-        link(&self.theme, id, label).on_click(cx.listener(|a, _, _, cx| {
-            a.set_look(|l| l.skipped = true, cx);
-            a.set_up(cx);
-        }))
+        self.first = First::default();
+        self.known.change(|k| (k.companion_step, k.step) = (Some(false), String::new()));
+        // Those were for the first start. A thread has its own.
+        self.all.here().update(cx, |s, _| s.cards.clear());
     }
 
     fn again(&mut self, cx: &mut Context<Self>) {
         self.show_example(false, cx);
-        (self.inside, self.making, self.character.fields) = (false, false, None);
-        self.known.change(|k| (k.companion_step, k.named) = (None, String::new()));
+        (self.inside, self.first, self.making, self.character.fields) = (false, First::default(), false, None);
+        self.known.change(|k| (k.companion_step, k.step, k.safety, k.named) = (None, String::new(), false, String::new()));
         self.reader.page = None;
         (self.keying, self.picking, self.more) = (None, None, false);
         self.reading = Reading::default();
@@ -565,8 +546,7 @@ impl Render for App {
         let screen = match () {
             _ if self.inside => self.home(window, cx).into_any_element(),
             _ if !self.trial && !self.all.iter().any(|on| on.read(cx).loaded) => self.waiting(cx),
-            _ if self.making => self.companion_step(window, cx).into_any_element(),
-            _ => self.onboarding(window, cx).into_any_element(),
+            _ => self.onboarding(window, cx),
         };
         let menu = self.does_menu(window, cx);
         let trial = self.trial.then(|| self.trial_bar(cx).into_any_element());
@@ -588,6 +568,8 @@ impl Render for App {
                     a.close_menu(window, cx);
                 } else if a.keying.is_some() {
                     a.close_key(window, cx);
+                } else if a.first.finding.asks() {
+                    a.close_folder(window, cx);
                 } else if a.styling.is_some() && a.page == Page::Settings {
                     a.close_own(window, cx);
                 } else if a.is_connecting() {

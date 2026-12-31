@@ -62,7 +62,7 @@ impl App {
     pub fn voice(&self, on: &Entity<Swarm>, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let s = on.read(cx);
-        let all = col().relative().gap(px(8.)).child(self.shown.keep(key(on, "voice"), self.talk.wanted, self.scrolls()));
+        let all = col().relative().gap(px(8.)).child(self.shown.keep(key(on, "voice"), self.talk.wanted, &self.scroll));
         if s.example.is_some() {
             return all.child(small(&t, "This is an example, so nobody hears or speaks."));
         }

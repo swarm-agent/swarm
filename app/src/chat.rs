@@ -256,7 +256,6 @@ impl Swarm {
         let open: Vec<Call> = self.messages.iter().rev().find(|m| m.role == "assistant").iter().flat_map(|m| &m.calls).filter(|c| self.answer(&c.id).is_none()).cloned().collect();
         Some(match did(&open, false).pop() {
             Some(line) => line,
-            None if self.first && self.messages.iter().any(|m| m.role == "tools") && self.cards.is_empty() => "Sorting out what belongs together".into(),
             None => "Thinking".into(),
         })
     }

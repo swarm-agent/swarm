@@ -406,8 +406,7 @@ impl App {
         let label = match why.kind.as_str() {
             // One that is connected and does not work is put right there.
             "connect" if !self.swarm.read(cx).providers.values().any(|p| p.connected && !p.ready && !p.can.is_empty()) => Some("Connect"),
-            // On the first start the way leads to the list in the conversation.
-            "connect" | "sign_in" => Some(if self.inside { "Settings" } else { "Providers" }),
+            "connect" | "sign_in" => Some("Settings"),
             "choose" | "refused" => Some("Choose"),
             _ => None,
         };
@@ -420,18 +419,11 @@ impl App {
         Some(row().gap(px(10.)).child(small_words(&t, text).text_color(t.text).flex_1().min_w_0()).children(go).child(done))
     }
 
-    /// Where somebody can be connected and chosen. On the first start the providers are in the
-    /// conversation already.
+    /// Where somebody can be connected and chosen.
     fn voice_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.talk.said = None;
-        if self.inside {
-            self.show(Page::Settings, window, cx);
-            self.talk.wanted = true;
-        } else {
-            self.more = true;
-            self.reading.scroll.set_offset(Default::default());
-            self.reading.turned();
-        }
+        self.show(Page::Settings, window, cx);
+        self.talk.wanted = true;
         cx.notify();
     }
 }

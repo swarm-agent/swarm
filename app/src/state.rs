@@ -37,11 +37,14 @@ pub struct Card {
     pub off: bool,
     #[serde(skip)]
     pub added: bool,
+    /// When Git last did something there, if that is known.
+    #[serde(skip)]
+    pub used: i64,
     #[serde(skip)]
     pub error: String,
 }
 
-/// What the thread is called in which the person sets Swarm up.
+/// What the thread was called in which somebody set Swarm up, when that was a conversation.
 const SETTING_UP: &str = "Setting up";
 
 /// The step that is being written now.
@@ -132,7 +135,7 @@ impl Role {
     }
 }
 
-/// Where a choice goes. Without a thread ID it is for the one that the first start begins.
+/// Where a choice goes.
 #[derive(Clone, PartialEq)]
 pub enum ModelFor {
     Setting(Role),
@@ -281,9 +284,9 @@ pub struct Swarm {
     pub shows_old: bool,
     /// The archive is open, so all that is in it has to be there.
     pub shows_archive: bool,
-    /// The first start is not over: a new thread is about setting up.
-    pub first: bool,
-    /// The thread or agent that is open. Empty while the companion is not known, and on the first start until something is said.
+    /// Whether Swarm would count the end of a first start here, once that was asked.
+    pub counts: bool,
+    /// The thread or agent that is open. Empty while the companion is not known, and on the first start.
     pub open: String,
     /// What was open before an example was shown.
     before: String,
@@ -362,9 +365,8 @@ pub fn now() -> i64 {
 }
 
 impl Swarm {
-    /// `first` is for the first start of all: a new thread is about setting up.
-    pub fn new(place: Place, first: bool, cx: &mut Context<Self>) -> Swarm {
-        let mut s = Swarm { first, ..Swarm::at(place) };
+    pub fn new(place: Place, cx: &mut Context<Self>) -> Swarm {
+        let mut s = Swarm::at(place);
         s.start(cx);
         s
     }
@@ -416,7 +418,7 @@ impl Swarm {
             shows_old: false,
             shows_archive: false,
             status: Default::default(),
-            first: false,
+            counts: false,
             open: String::new(),
             before: String::new(),
             running: false,
@@ -445,7 +447,7 @@ impl Swarm {
     pub fn restart(&mut self, cx: &mut Context<Self>) {
         let old = self.end();
         cx.background_executor().spawn(async move { drop(old) }).detach();
-        *self = Swarm { signed_out: self.signed_out, ..Swarm::new(self.place.clone(), true, cx) };
+        *self = Swarm { signed_out: self.signed_out, ..Swarm::new(self.place.clone(), cx) };
         cx.notify();
     }
 
@@ -684,13 +686,6 @@ impl Swarm {
             s.look_at_agents(cx);
             s.learned_changed(cx);
             s.look_at_mcp(cx);
-            // Setting up was not finished the last time: go on there.
-            if s.first
-                && s.world.projects.is_empty()
-                && let Some(id) = s.world.threads().first().map(|c| c.id.clone())
-            {
-                s.open(&id, cx);
-            }
         });
         self.ask(cx, |api| api.folders(), |s, got, _| s.folders = s.fail(got));
     }
@@ -1432,11 +1427,9 @@ impl Swarm {
         }
         let (open, after) = (self.open.clone(), self.messages.iter().map(|m| m.n).max());
         let (asked, of_companion) = (open.clone(), self.is_companion(&open));
-        // Setting up looks at all that was said.
-        let (whole, end) = (self.first, self.world.session(&open).map(|x| x.messages));
+        let end = self.world.session(&open).map(|x| x.messages);
         let read = move |api: Api| match (after, end) {
             (Some(n), _) => api.messages(&asked, n),
-            (None, _) if whole => api.messages(&asked, 0),
             (None, Some(end)) => api.last_messages(&asked, end, true, of_companion),
             (None, None) => api.last_messages(&asked, api.session(&asked)?.messages, true, of_companion),
         };
@@ -1943,17 +1936,35 @@ impl Swarm {
         std::path::Path::new(path).strip_prefix(&self.home.folder).map_or(path.to_string(), |p| format!("~/{}", p.display()))
     }
 
+    /// The whole path of that.
+    pub fn full(&self, path: &str) -> String {
+        let path = path.trim();
+        let rest = if path == "~" { "" } else { path.strip_prefix("~/").unwrap_or(path) };
+        self.home.folder.join(rest).display().to_string()
+    }
+
+    pub fn put_project(&mut self, p: Project) {
+        self.world.put_project(p);
+    }
+
+    /// Whether the end of the first start would be counted here. If that is not known, it is not.
+    pub fn ask_counts(&mut self, cx: &mut Context<Self>) {
+        self.asked(cx, |api| api.counts(), |s, got, _| s.counts = got.unwrap_or(false)).detach();
+    }
+
+    /// Somebody got through the first start. Swarm tries once to have that counted, and nobody hears what came of it.
+    pub fn count(&mut self, cx: &mut Context<Self>) {
+        self.counts = false;
+        self.asked(cx, |api| api.count(), |_, _, _| {}).detach();
+    }
+
     /// Repositories that are on no card and in no project.
     pub fn left_out(&self) -> Vec<Folder> {
         let used: HashSet<&String> = self.cards.iter().flat_map(|c| &c.folders).chain(self.world.projects.iter().flat_map(|p| &p.folders)).collect();
         self.folders.iter().flatten().filter(|f| !used.contains(&f.path) && !used.contains(&f.name)).cloned().collect()
     }
 
-    pub fn send(&mut self, text: String, how: Manner, cx: &mut Context<Self>) {
-        self.send_to(self.open.clone(), text, how, cx);
-    }
-
-    /// Also to a thread that is not open.
+    /// To a thread, also one that is not open.
     pub fn send_to(&mut self, open: String, text: String, how: Manner, cx: &mut Context<Self>) {
         self.send_with(open, text, vec![], how, cx);
     }
@@ -1973,7 +1984,6 @@ impl Swarm {
             cx.notify();
         }
         self.wrote_in(&open, cx);
-        let title = if self.first { SETTING_UP } else { "" };
         // The same once more, or what became of the one that was in the box again.
         let same = self.unsent.iter().position(|u| u.open == open && u.text == text && are(&u.files, &files));
         let again = same.or_else(|| self.unsent.iter().position(|u| u.open == open && u.told && !u.apart)).map(|i| self.unsent.remove(i));
@@ -1990,7 +2000,7 @@ impl Swarm {
         self.ask(
             cx,
             move |api| {
-                let to = if to.is_empty() { api.new_chat(&same, title)?.id } else { to };
+                let to = if to.is_empty() { api.new_chat(&same, "")?.id } else { to };
                 Ok((to.clone(), api.send(&same, &to, &words, &along, &how)))
             },
             move |s, got, cx| {
@@ -2074,12 +2084,11 @@ impl Swarm {
         cx.notify();
         let cards: Vec<Card> = self.cards.iter().filter(|c| !c.off && !c.added).cloned().collect();
         let home = self.home.folder.clone();
-        let at = home.clone();
+        let cards: Vec<Card> = cards.into_iter().map(|c| Card { folders: c.folders.iter().map(|f| self.full(f)).collect(), ..c }).collect();
         self.ask(
             cx,
             move |api| {
-                let full = |f: &String| f.strip_prefix("~/").map_or(f.clone(), |rest| at.join(rest).display().to_string());
-                Ok(cards.into_iter().map(|c| (api.add_project(&c.name, &c.about, &c.folders.iter().map(full).collect::<Vec<_>>(), &c.nicknames), c.name)).collect::<Vec<_>>())
+                Ok(cards.into_iter().map(|c| (api.add_project(&c.name, &c.about, &c.folders, &c.nicknames), c.name)).collect::<Vec<_>>())
             },
             move |s, got, cx| {
                 s.adding = false;

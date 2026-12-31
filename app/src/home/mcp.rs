@@ -117,8 +117,8 @@ impl App {
         let form = self.mcp.form.as_ref().filter(|f| f.on == *on && f.id.is_none());
         let (add, of) = (on.clone(), key(on, "mcp/new"));
         let below = match form {
-            Some(f) => panel(&t).relative().child(self.shown.keep(of, true, self.scrolls())).px(px(16.)).py(px(13.)).child(self.server_form(f, cx)),
-            None => row().relative().child(self.shown.keep(of, false, self.scrolls())).ml(px(-8.)).child(link(&t, "mcp-add", if list.is_empty() { "Connect a server" } else { "Connect another" }).on_click(cx.listener(move |a, _, window, cx| a.ask_server_form(&add, None, false, window, cx)))),
+            Some(f) => panel(&t).relative().child(self.shown.keep(of, true, &self.scroll)).px(px(16.)).py(px(13.)).child(self.server_form(f, cx)),
+            None => row().relative().child(self.shown.keep(of, false, &self.scroll)).ml(px(-8.)).child(link(&t, "mcp-add", if list.is_empty() { "Connect a server" } else { "Connect another" }).on_click(cx.listener(move |a, _, window, cx| a.ask_server_form(&add, None, false, window, cx)))),
         };
         col()
             .gap(px(8.))
@@ -213,7 +213,7 @@ impl App {
         let what = if x.address.is_empty() { &x.command } else { &x.address };
         col()
             .relative()
-            .child(self.shown.keep(of, form.is_some() || listed || problem.is_some(), self.scrolls()))
+            .child(self.shown.keep(of, form.is_some() || listed || problem.is_some(), &self.scroll))
             .px(px(16.))
             .py(px(12.))
             .gap(px(4.))

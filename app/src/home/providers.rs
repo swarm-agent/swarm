@@ -24,6 +24,11 @@ pub struct KeyForm {
     refused: Option<String>,
 }
 
+/// How the app keeps that the first message of a sign-in was read.
+fn told(s: &Swarm, name: &str) -> String {
+    format!("{}/{name}", s.place.server.as_deref().unwrap_or_default())
+}
+
 impl App {
     /// All of them. On the first start only those that can think, and once one is ready those that still matter.
     pub fn providers(&self, on: &Entity<Swarm>, first: bool, cx: &Context<Self>) -> Div {
@@ -46,7 +51,22 @@ impl App {
                 cx.notify();
             })))
         });
-        col().gap(px(8.)).child(panel(&t).children(list.into_iter().enumerate().map(|(i, (name, p))| self.provider(on, i, name, p, cx).when(i > 0, |d| d.border_t_1().border_color(t.line))))).children(more)
+        let wrong = first && (s.connecting.said.is_some() || self.keying.as_ref().is_some_and(|f| f.refused.is_some()));
+        col().gap(px(8.)).child(panel(&t).children(list.into_iter().enumerate().map(|(i, (name, p))| self.provider(on, i, name, p, cx).when(i > 0, |d| d.border_t_1().border_color(t.line))))).children(more).when(wrong, |d| d.child(small(&t, "You can try again, or take another one.").text_center()))
+    }
+
+    /// The person was told what it means that they signed in there.
+    pub fn knows_use(&mut self, on: &Entity<Swarm>, name: &str, cx: &mut Context<Self>) {
+        let told = told(on.read(cx), name);
+        self.known.change(|k| {
+            if !k.told.contains(&told) {
+                k.told.push(told.clone());
+            }
+        });
+        on.update(cx, |s, cx| {
+            s.connecting.new = None;
+            cx.notify();
+        });
     }
 
     fn provider(&self, on: &Entity<Swarm>, i: usize, name: String, p: Provider, cx: &Context<Self>) -> Div {
@@ -61,7 +81,7 @@ impl App {
         let way = p.way();
         let by_key = p.connect == "key";
         let used = !s.signed_out && s.in_use() == name;
-        let scroll = self.scrolls().clone();
+        let scroll = self.scroll.clone();
 
         // How it is, in words that say what to do.
         let who = if p.account.is_empty() { String::new() } else { format!(" as {}", p.account) };
@@ -144,7 +164,7 @@ impl App {
                 .when(!again.is_empty(), |d| d.child(link(&t, "again", "Open the page again").on_click(cx.listener(move |_, _, _, cx| open_page(&again, cx)))))
                 .child(link(&t, "cancel", "Cancel").on_click(cx.listener(move |_, _, _, cx| stop.update(cx, |s, cx| s.cancel_sign_in(cx)))))
         });
-        let told = format!("{}/{name}", s.place.server.as_deref().unwrap_or_default());
+        let told = told(s, &name);
         let new = (c.new.as_ref() == Some(&name) && p.ready && !self.known.told.contains(&told)).then(|| {
             let on = on.clone();
             let (title, about) = match &p.in_use {
@@ -154,16 +174,9 @@ impl App {
             row()
                 .gap(px(12.))
                 .child(col().flex_1().min_w_0().gap(px(2.)).child(div().text_size(px(15.)).font_weight(FontWeight::BOLD).child(title)).child(small(&t, about).text_color(t.muted)))
-                .child(button(&t, "got-it", "Got it", true, true).on_click(cx.listener(move |a, _, _, cx| {
-                    a.known.change(|k| {
-                        if !k.told.contains(&told) {
-                            k.told.push(told.clone());
-                        }
-                    });
-                    on.update(cx, |s, cx| {
-                        s.connecting.new = None;
-                        cx.notify();
-                    })
+                .child(button(&t, "got-it", "Got it", true, true).on_click(cx.listener({
+                    let name = name.clone();
+                    move |a, _, _, cx| a.knows_use(&on, &name, cx)
                 })))
         });
         let ask = sure.then(|| {
@@ -319,7 +332,7 @@ impl App {
 
     /// A field is gone, and what is typed goes where it went before.
     pub fn give_back_keys(&self, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&if self.inside && self.page != Page::Thread { self.focus.clone() } else { self.input.focus_handle(cx) });
+        window.focus(&if !self.inside || self.page != Page::Thread { self.focus.clone() } else { self.input.focus_handle(cx) });
         cx.notify();
     }
 

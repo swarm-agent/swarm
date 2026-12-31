@@ -210,7 +210,7 @@ impl App {
                 .w(px(side))
                 .text_size(px(16.))
                 .key_context("Composer")
-                .on_action(cx.listener(|a, _: &Send, window, cx| if a.making { a.take_companion(window, cx) } else { a.keep_name_there(window, cx) }))
+                .on_action(cx.listener(|a, _: &Send, window, cx| if a.making { a.take_companion(cx) } else { a.keep_name_there(window, cx) }))
                 .on_mouse_down_out(cx.listener(|a, _, _, cx| if a.making { a.keep_chosen_name(cx) } else { a.leave_name(cx) })),
             None => div().text_center().text_size(px(16.)).text_color(t.text).child(w.companion_name()),
         }
@@ -296,7 +296,7 @@ impl App {
                 .hover(move |s| s.bg(t.hover))
                 .child(self.small_picture(text, 56.))
                 .child(small(&t, name).text_color(if on { t.text } else { t.muted }))
-                .on_click(cx.listener(move |a, _, _, cx| a.choose_character(text.to_string(), None, cx)))
+                .on_click(cx.listener(move |a, _, _, cx| a.choose_ready(text, cx)))
         }))
     }
 

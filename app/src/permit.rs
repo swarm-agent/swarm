@@ -74,15 +74,16 @@ pub fn sentence(text: &str) -> String {
 
 impl App {
     /// The choice between Auto and Bypass, in the first start and in the settings.
-    pub fn permissions(&self, on: &Entity<Swarm>, cx: &Context<Self>) -> Div {
+    pub fn permissions(&self, on: &Entity<Swarm>, wide: Option<f32>, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let now = on.read(cx).bypass();
+        // Side by side they get too narrow to read.
+        let below = wide.is_some_and(|w| w < 480.);
         let one = |id: &'static str, name: &'static str, tag: &'static str, about: &'static str, to: bool| {
             let (swarm, on) = (on.clone(), now == to);
             panel(&t)
                 .id(id)
-                .flex_1()
-                .min_w_0()
+                .map(|d| if below { d.w_full() } else { d.flex_1().min_w_0() })
                 .p(px(16.))
                 .gap(px(6.))
                 .cursor_pointer()
@@ -94,6 +95,7 @@ impl App {
         };
         div()
             .flex()
+            .when(below, |d| d.flex_col())
             .gap(px(10.))
             .child(one("auto", "Auto", "Recommended", AUTO, false))
             .child(one("bypass", "Bypass", "", "Every command just runs. Nothing is checked, and nobody asks you.", true))

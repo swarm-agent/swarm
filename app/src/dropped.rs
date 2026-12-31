@@ -410,8 +410,7 @@ impl App {
             Some(x) if x.is_companion() => s.world().companion_name(),
             Some(x) if x.is_agent() => format!("the agent “{}”", x.name()),
             Some(x) => format!("“{}”", x.name()),
-            None if self.inside => "your companion".into(),
-            None => "your Orchestrator".into(),
+            None => "your companion".into(),
         };
         let to = match self.all.label(&self.swarm, cx) {
             Some(place) => format!("{to} on {place}"),
