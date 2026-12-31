@@ -1,10 +1,10 @@
-//! The left side: the companion, New thread, how it stands and what went on today, and below that what waits for the person.
+//! The left side: the companion, how it stands and what went on today, and below that what waits for the person.
 //! Then the automations, what works and what was done (today.rs), and all threads (list.rs) once "Active today" was clicked: see `list` in state.rs.
 //! At the lower edge are the pages. What is only there at times, such as a computer that does not answer, has a line of its
 //! own as long as it is so.
 
 use gpui::prelude::*;
-use gpui::{Context, Div, ElementId, Entity, FontWeight, SharedString, Stateful, Window, div, font, px};
+use gpui::{Context, Div, ElementId, Entity, FontWeight, SharedString, Stateful, div, font, px};
 
 use super::Page;
 use super::list::part;
@@ -63,7 +63,7 @@ impl App {
         let routines = self.routines(cx);
         let above = n > 0 || !routines.is_empty();
         let head = self.side_head(Side::Threads, row().justify_between().child(self.name()).child(self.companion_icon(cx)), cx);
-        let top = col().flex_none().px(px(8.)).child(self.new_thread_row(cx)).child(self.stand_line(threads.works.len(), threads.active, cx)).children(self.status(&threads, cx)).children(self.away_lines(cx).into_iter().map(|(_, line)| line));
+        let top = col().flex_none().px(px(8.)).child(self.stand_line(threads.works.len(), threads.active, cx)).children(self.status(&threads, cx)).children(self.away_lines(cx).into_iter().map(|(_, line)| line));
         let section = self.automation_lines(&routines, threads.works.len(), cx);
         let working = self.working_now(&threads, &routines, !above, cx);
         let above = above || working.is_some();
@@ -109,16 +109,6 @@ impl App {
     /// So much room a few small words take at the end of a line.
     pub fn takes(&self, text: &str, cx: &Context<Self>) -> f32 {
         f32::from(wide(&self.theme, 12., text, cx)) + GAP
-    }
-
-    fn new_thread_row(&self, cx: &Context<Self>) -> Stateful<Div> {
-        let t = self.theme;
-        let here = self.page == Page::Thread && !self.companion.awaited && self.swarm.read(cx).open.is_empty();
-        self.left_line("new", icon("plus", 15., t.accent))
-            .when(here, |d| d.bg(t.pick))
-            .child(cut(14., "New thread"))
-            .child(small(&t, if cfg!(target_os = "macos") { "⌘N" } else { "Ctrl N" }).text_size(px(12.)).flex_none())
-            .on_click(cx.listener(|a, _, window, cx| a.new_thread(window, cx)))
     }
 
     /// How it stands: how many threads work, of those in which something happened today. A click shows all threads, or hides them.
@@ -331,9 +321,7 @@ impl App {
         let waits: Vec<SharedString> = self.waits(&stand.works, cx).into_iter().map(|w| w.what).collect();
         let troubles: Vec<SharedString> = self.away_lines(cx).into_iter().map(|(what, _)| what).chain(self.paused(cx)).collect();
         let (on, wait) = (works.len(), waits.len());
-        let new = vec!["New thread".into(), if cfg!(target_os = "macos") { "⌘N" } else { "Ctrl N" }.into()];
         d.child(self.companion_icon(cx))
-            .child(self.cell("strip-new", new).child(icon("plus", 16., t.accent)).on_click(cx.listener(|a, _, window: &mut Window, cx| a.new_thread(window, cx))))
             .when(wait > 0, |d| d.child(number("strip-waits", sign(&t, State::Asks), wait, named(waits, if wait == 1 { "1 waits for you".into() } else { format!("{wait} wait for you") }))))
             .when(on > 0, |d| d.child(number("strip-works", sign(&t, State::Working), on, named(works, if on == 1 { "1 works now".into() } else { format!("{on} work now") }))))
             .when(!troubles.is_empty(), |d| d.child(unfold(self.cell("strip-troubles", troubles)).child(sign(&t, State::Failed))))

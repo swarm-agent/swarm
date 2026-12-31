@@ -6,8 +6,8 @@ through one API; the app, the command line and other programs are all clients.
 **This is a new Swarm, written from scratch and still in development.** It shares no code with the
 versions up to v0.1.59, which stay under Releases and in the history of this repository.
 
-You talk to the Orchestrator. It knows your projects, starts agents for what you ask,
-and tells you when they are done.
+You talk to your companion. It knows your projects, begins threads for what you ask, in which agents
+do the work, and tells you when something is done or needs you.
 
 Agents use Claude through the Claude Code program you are signed in to. Each one
 works in its own copy of your repository, and its finished work goes into the branch

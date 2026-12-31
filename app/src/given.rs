@@ -134,7 +134,7 @@ impl App {
     pub fn given(&self, width: Pixels, high: Pixels, cx: &Context<Self>) -> Option<Div> {
         let list = if self.inside { self.commands(cx) } else { vec![] };
         let t = self.theme;
-        let all = self.in_companion(cx) || self.swarm.read(cx).open.is_empty() || self.is_voiced(cx);
+        let all = self.companion_shown(cx) || self.is_voiced(cx);
         let clicked = list.iter().position(|(on, q, _)| self.questions.open.as_ref() == Some(&key(on, &q.id)));
         let shown = clicked.or_else(|| list.first().filter(|(on, q, _)| all || self.is_from_here(on, q, cx)).map(|_| 0));
         let lines = list.iter().enumerate().filter(|(i, _)| Some(*i) != shown).map(|(i, (on, q, r))| {

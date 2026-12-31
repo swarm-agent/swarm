@@ -60,8 +60,6 @@ pub struct Known {
     pub servers: Vec<String>,
     /// Those of them that Swarm's list was given. An older app forgets this: then they are given again, which adds none twice.
     pub given: Vec<String>,
-    /// Where the person wants new threads: a server, or "" for this PC. None if they never said.
-    pub threads: Option<String>,
     /// Whose companion the person last wrote to, by the same names. None if they never did.
     pub companion: Option<String>,
     /// None until something was chosen, here or in Swarm, which kept it before.

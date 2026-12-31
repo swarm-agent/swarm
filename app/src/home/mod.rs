@@ -43,7 +43,7 @@ pub use does::Doing;
 pub use goals::Goals;
 pub use learned::LearnedPage;
 pub use mcp::McpPage;
-pub use models::{APART, NARROW, Picker};
+pub use models::{NARROW, Picker};
 pub use now::Thread;
 pub use own::Styling;
 pub use providers::KeyForm;
@@ -54,7 +54,7 @@ use sides::Side;
 /// What the middle shows.
 #[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
 pub enum Page {
-    /// The open thread or agent, or the place to begin one.
+    /// The conversation with the companion, or the open thread or agent.
     Thread,
     /// Everything that works.
     Now,
@@ -74,19 +74,16 @@ impl App {
         self.look_beside(window, cx);
         let s = self.swarm.read(cx);
         let hint = match s.world().session(&s.open) {
-            _ if s.example.is_some() => "This is an example. Turn it off to talk to your Orchestrator",
+            _ if s.example.is_some() => "This is an example. Turn it off to talk to your companion",
             Some(x) if x.is_agent() => "Say something to this agent",
             Some(x) if x.is_companion() => &format!("Say something to {}", s.world().companion_called()),
             Some(_) => "Reply, or ask for more",
-            None if self.companion.awaited => "Say something to your companion",
-            None => "Say what you want done, in any project",
+            None => "Say something to your companion",
         };
         let hint = self.answer_hint(cx).unwrap_or_else(|| hint.to_string());
         self.input.update(cx, |i, _| i.set_placeholder(hint));
         let cx = &*cx;
         let s = self.swarm.read(cx);
-        // What was just said is shown at once, also where the thread takes a moment to begin.
-        let new = s.open.is_empty() && s.sending.is_none();
         let mut space = window.viewport_size();
         // What scrolls gets its width in numbers: with long text in it, GPUI takes "full" for less.
         space.width = (space.width - px(self.holds(Side::Threads) + self.holds(Side::Agents))).max(px(0.));
@@ -106,14 +103,11 @@ impl App {
             Page::Archive => self.archive_page(cx),
             Page::Files => self.files_page(cx),
             Page::Now => self.now_page(cx),
-            Page::Thread if self.companion.awaited => self.companion_start(space, cx),
-            Page::Thread if new => self.start(space, cx),
-            Page::Thread if s.is_unused() && s.problem.is_empty() => self.companion_start(space, cx),
+            Page::Thread if self.awaits_companion(cx) || s.is_unused() && s.problem.is_empty() => self.companion_start(space, cx),
             Page::Thread => self.thread(space, cx),
         };
-        let plain = self.page == Page::Thread && new;
         let middle = div().flex_1().min_h_0().when(self.page != Page::Thread, |d| d.track_focus(&self.focus)).child(middle);
-        let middle = col().size_full().when(!plain, |d| d.child(self.head(space.width, cx))).child(middle);
+        let middle = col().size_full().child(self.head(space.width, cx)).child(middle);
         let middle = div().flex_1().min_w_0().h_full().relative().child(middle.when(seen > 0., |d| d.opacity(1. - seen)));
         let middle = middle.when(seen > 0., |d| d.child(self.talking(seen, space, cx).absolute().top_0().left_0()));
         self.with_sides(self.takes_drops(middle, cx), cx)
@@ -146,21 +140,6 @@ impl App {
         let s = self.swarm.read(cx);
         let lacks = s.is_up() && !s.providers.is_empty() && !s.is_ready() && s.example.is_none();
         lacks.then(|| col().items_center().gap(px(12.)).child(body(&self.theme, s.needs()).text_center()).child(div().w_full().child(self.providers(&self.swarm, true, cx))))
-    }
-
-    /// Before anything is said.
-    fn start(&self, space: Size<Pixels>, cx: &Context<Self>) -> AnyElement {
-        let t = self.theme;
-        let page = col().w_full().items_center().gap(px(12.)).px(px(28.)).py(px(20.)).child(mark(&t, 42.));
-        let page = match self.connects(cx) {
-            Some(way) => page.child(way.w_full().max_w(px(640.))),
-            None => page.child(title(&t, "Ready").text_size(px(24.))).child(body(&t, self.now_line(cx))).child(div().pt(px(8.)).child(self.project_chips(cx).justify_center())),
-        };
-        col()
-            .size_full()
-            .child(div().id("start").flex_1().min_h(px(TALK)).overflow_y_scroll().track_scroll(&self.scroll).child(col().w(space.width).min_h_full().justify_center().child(page)))
-            .child(self.foot(space, cx))
-            .into_any_element()
     }
 
     /// The companion, before anything was said to it.

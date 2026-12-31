@@ -191,7 +191,6 @@ fn main() {
         cx.text_system().add_fonts(theme::fonts()).expect("add the fonts");
         let field = Some("TextInput");
         cx.bind_keys([
-            KeyBinding::new("secondary-n", app::New, Some("App")),
             KeyBinding::new("secondary-b", app::FoldLeft, Some("App")),
             KeyBinding::new("secondary-alt-b", app::FoldRight, Some("App")),
             KeyBinding::new("secondary-,", app::Settings, Some("App")),

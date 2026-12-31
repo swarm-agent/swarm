@@ -262,20 +262,6 @@ impl App {
         }
     }
 
-    /// A click on it starts a message about a project.
-    pub fn about(&self, d: Stateful<Div>, i: usize, cx: &Context<Self>) -> Stateful<Div> {
-        let name = self.swarm.read(cx).world().projects[i].name.clone();
-        d.on_click(cx.listener(move |a, _, window, cx| a.start_with(&format!("In {name}, "), window, cx)))
-    }
-
-    /// The projects as small buttons that begin a message.
-    pub fn project_chips(&self, cx: &Context<Self>) -> Div {
-        let t = self.theme;
-        let list = &self.swarm.read(cx).world().projects;
-        let chips = list.iter().enumerate().take(8).map(|(i, p)| self.about(chip(&t, ("chip", i), format!("In {}…", p.name)).px(px(12.)).py(px(6.)), i, cx));
-        div().flex().flex_wrap().gap(px(8.)).children(chips)
-    }
-
     /// The box to write in, at the foot of the page.
     pub fn foot(&self, mut space: Size<Pixels>, cx: &Context<Self>) -> Div {
         let (pad, top, gap) = (px(28.), px(4.), px(10.));
@@ -326,17 +312,6 @@ impl App {
             .children(self.talk_trouble(cx))
             .children(self.lost_lines(cx))
             .children(self.given(width, high - taken - px(10.), cx))
-    }
-
-    /// "3 agents are working."
-    pub fn now_line(&self, cx: &Context<Self>) -> String {
-        match (self.all.working(cx), self.swarm.read(cx).world().projects.len()) {
-            (0, 0) => "Tell me what you want to build, or where your code is.".into(),
-            (0, 1) => "Your project is ready.".into(),
-            (0, n) => format!("Your {n} projects are ready."),
-            (1, _) => "One agent is working.".into(),
-            (n, _) => format!("{n} agents are working."),
-        }
     }
 }
 

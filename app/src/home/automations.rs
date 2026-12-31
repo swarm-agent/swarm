@@ -234,9 +234,9 @@ impl App {
         let real = here.example.is_none();
         let (some_paused, some_go) = (!self.all.with_automations(true, cx).is_empty(), !self.all.with_automations(false, cx).is_empty());
         let about = match (all.is_empty(), some_paused && !some_go) {
-            (true, _) => "Nothing runs by itself yet. Say it in any thread, such as \u{201c}every weekday at 7, run the tests of my shop and fix what broke\u{201d}.",
+            (true, _) => "Nothing runs by itself yet. Tell your companion, such as \u{201c}every weekday at 7, run the tests of my shop and fix what broke\u{201d}.",
             (_, true) => "All are paused. Nothing starts by itself.",
-            _ => "To add or change one, just tell the Orchestrator.",
+            _ => "To add or change one, just tell your companion.",
         };
         let top = row().gap(px(12.)).child(small(&t, about).flex_1().min_w_0()).when(real && some_paused, |d| d.child(button(&t, "go-on-all", "Go on", true, true).on_click(cx.listener(|a, _, _, cx| a.pause_all(false, cx)))))
             .when(real && some_go, |d| d.child(button(&t, "pause-all", "Pause all", false, true).on_click(cx.listener(|a, _, _, cx| a.pause_all(true, cx)))));

@@ -14,6 +14,7 @@ use crate::design;
 use crate::home::sides::Side;
 use crate::home::{Page, sign};
 use crate::kit::*;
+use crate::remote::Line;
 use crate::select::{BUBBLE, Kind};
 use crate::spoken::{LINES, WORDS};
 use crate::state::Swarm;
@@ -58,8 +59,6 @@ pub struct Companion {
     awake: Instant,
     /// What was half written when the key opened the companion, by its thread.
     pub drafts: HashMap<String, String>,
-    /// The person opened it, and nothing is known of it yet: its computer has not answered.
-    pub awaited: bool,
     /// The name from the first start is on its way.
     calling: bool,
     /// For bench/app, which cannot see it: the state is written down.
@@ -69,7 +68,7 @@ pub struct Companion {
 impl Companion {
     pub fn new(t: Theme, cx: &mut Context<App>) -> Companion {
         let [small, large, greets] = [(t.panel, false), (t.bg, true), (t.bg, true)].map(|(ground, fades)| cx.new(|_| Avatar::new(ground, fades).is_given()));
-        Companion { naming: None, state: State::Asleep, small, large, greets, worked: false, done: None, goals: (0, Instant::now()), awake: Instant::now(), drafts: HashMap::new(), awaited: false, calling: false, says: std::env::var_os("SWARM_APP_SAYS_KEY").is_some() }
+        Companion { naming: None, state: State::Asleep, small, large, greets, worked: false, done: None, goals: (0, Instant::now()), awake: Instant::now(), drafts: HashMap::new(), calling: false, says: std::env::var_os("SWARM_APP_SAYS_KEY").is_some() }
     }
 
     pub fn avatars(&self) -> [&Entity<Avatar>; 3] {
@@ -139,18 +138,22 @@ impl App {
     }
 
     /// Where the companion is for who never wrote to one.
-    fn first_companion(&self) -> &Entity<Swarm> {
-        self.all.here()
+    fn first_companion(&self, cx: &gpui::App) -> &Entity<Swarm> {
+        let here = self.all.here();
+        let s = here.read(cx);
+        // Where no Swarm ever ran on this PC, each server has a companion of its own.
+        let none = s.line == Line::Off && !s.is_missed();
+        self.all.servers().first().filter(|_| none).unwrap_or(here)
     }
 
     /// The computer whose companion it is: always the same one, whether it answers or not, so that it is one
     /// conversation. If that one rests, it is the one that works in its place.
     pub fn companion_on(&self, cx: &gpui::App) -> &Entity<Swarm> {
-        let on = self.known.companion.as_deref().and_then(|name| self.all.find(name, cx)).unwrap_or_else(|| self.first_companion());
+        let on = self.known.companion.as_deref().and_then(|name| self.all.find(name, cx)).unwrap_or_else(|| self.first_companion(cx));
         let Some(by) = on.read(cx).world().companion().and_then(|x| x.rests_for()) else { return on };
         let works = |o: &&Entity<Swarm>| o.read(cx).world().companion().is_some_and(|x| x.rests_for().is_none());
         let is = |o: &&Entity<Swarm>| works(o) && o.read(cx).world().companion().is_some_and(|x| x.id == by);
-        self.all.iter().find(is).or_else(|| Some(self.first_companion()).filter(works)).unwrap_or(on)
+        self.all.iter().find(is).or_else(|| Some(self.first_companion(cx)).filter(works)).unwrap_or(on)
     }
 
     /// The one that was theirs rests now: the app remembers the one in its place, also for when the first does not answer.
@@ -209,12 +212,10 @@ impl App {
 
     /// Opens the companion that the person wants to see as soon as it is known.
     pub fn meet_companion(&mut self, cx: &mut Context<Self>) {
-        if self.companion.awaited
-            && self.page == Page::Thread
-            && let Some((on, id)) = self.companion(cx)
-        {
+        let on = self.companion_on(cx).clone();
+        if self.awaits_companion(cx) && self.page == Page::Thread && (self.swarm != on || self.companion(cx).is_some()) {
             let was = self.swarm.clone();
-            self.go_to(&on, &id, cx);
+            self.go_to_companion(cx);
             if was != on {
                 let (now, before) = (self.all.there(&on, cx), self.all.there(&was, cx));
                 self.moved_itself(format!("The companion on {now} works in place of the one on {before}, and is here now."), cx);
@@ -383,12 +384,19 @@ impl App {
 
     pub fn open_companion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.companion.awake = Instant::now();
-        if let Some((on, id)) = self.companion(cx) {
-            return self.open(&on, &id, window, cx);
-        }
-        let on = self.companion_on(cx).clone();
-        self.open(&on, "", window, cx);
-        self.companion.awaited = true;
+        self.go_to_companion(cx);
+        self.show(Page::Thread, window, cx);
+    }
+
+    /// This is where the app is whenever nothing else is open.
+    pub fn go_to_companion(&mut self, cx: &mut Context<Self>) {
+        let (on, id) = self.companion(cx).unwrap_or_else(|| (self.companion_on(cx).clone(), String::new()));
+        self.go_to(&on, &id, cx);
+    }
+
+    /// Nothing is known of the companion yet, such as while its computer has not answered. Its place is there all the same.
+    pub fn awaits_companion(&self, cx: &gpui::App) -> bool {
+        self.inside && self.swarm.read(cx).open.is_empty()
     }
 
     /// A click on its icon. While its conversation is there already, that shows or hides the threads.
@@ -404,8 +412,8 @@ impl App {
     }
 
     /// Its conversation is in the middle, also while nothing is known of it yet.
-    fn companion_shown(&self, cx: &gpui::App) -> bool {
-        self.in_companion(cx) || self.companion.awaited && self.page == Page::Thread
+    pub fn companion_shown(&self, cx: &gpui::App) -> bool {
+        self.in_companion(cx) || self.awaits_companion(cx) && self.page == Page::Thread
     }
 
     /// From any program: its conversation, in voice mode if somebody hears and speaks. What is half written stays with
@@ -413,14 +421,14 @@ impl App {
     pub fn call_companion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stop_listening(cx);
         let s = self.swarm.read(cx);
-        if !s.world().session(&s.open).is_some_and(|x| x.is_companion()) && !self.box_is_free(cx) {
+        if !self.awaits_companion(cx) && !s.world().session(&s.open).is_some_and(|x| x.is_companion()) && !self.box_is_free(cx) {
             let of = key(&self.swarm, &s.open);
             self.leave_files(of.clone());
             let text = self.input.update(cx, |i, cx| i.take_text(cx));
             self.companion.drafts.insert(of, text);
         }
         self.open_companion(window, cx);
-        if self.companion.awaited {
+        if self.awaits_companion(cx) {
             return;
         }
         if self.swarm.read(cx).voices.is_some() {
@@ -613,7 +621,7 @@ impl App {
     pub fn companion_rests(&self, cx: &Context<Self>) -> Option<Div> {
         let t = self.theme;
         let s = self.swarm.read(cx);
-        if self.companion.awaited && s.loaded && s.is_up() {
+        if self.awaits_companion(cx) && s.loaded && s.is_up() {
             return Some(row().child(small_words(&t, "Swarm there knows no companion yet. It needs a newer one.")));
         }
         let x = s.world().session(&s.open).filter(|x| x.is_companion())?;

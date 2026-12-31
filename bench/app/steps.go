@@ -137,7 +137,7 @@ var (
 	stopIt        = image.Pt(right.Min.X-72, height-49) // at the end of the box, while something works
 	agent         = image.Pt(right.Min.X+110, 112)      // the first agent at the right
 	agentRow      = image.Rect(right.Min.X+10, agent.Y-16, width-10, agent.Y+16)
-	toThreads     = image.Pt(80, 97)         // the line that shows all threads or hides them
+	toThreads     = image.Pt(80, 67)         // the line that shows all threads or hides them
 	toAutomations = image.Pt(140, height-48) // the names at the lower edge, as the next two
 	toUsage       = image.Pt(23, height-20)
 	toSettings    = image.Pt(140, height-20)
@@ -231,7 +231,7 @@ func (p *person) threads(all bool) {
 	}
 	p.click(toThreads)
 	p.until(fmt.Sprint("a click on the line at the left does not do this: all threads are there ", all), func() bool { return p.looks().List == all })
-	p.still()
+	p.stillBut(middle) // the companion can be there, who always moves before anything is said
 }
 
 // inThreads is the first line of the open list. What works, what waits for the person and what automations run in is above it.
@@ -334,23 +334,29 @@ func (p *person) wheel(way string, times int) {
 	p.xdo("mousemove", "600", "400", "click", "--repeat", fmt.Sprint(times), "--delay", "10", way, "mousemove", fmt.Sprint(width/2), "2")
 }
 
-// say writes into the box of a new thread and gives the thread, once it has answered.
+// opensNewest clicks the first line of the open list, where the thread stands in which something happened last.
+func (p *person) opensNewest() {
+	p.threads(true)
+	p.stillBut(middle)
+	at := p.inThreads()
+	p.click(at)
+	p.until("a click did not open the thread at the left", func() bool {
+		s := p.look()
+		return !p.companionOpen() && apart(s.at(12, at.Y), s.at(3, at.Y)) > 15
+	})
+}
+
+// say writes the first message of a new thread and gives the thread, once it has answered. The app begins none, so
+// another client makes it, and the person opens it at the left.
 func (p *person) say(text string) (chat wire.Session) {
-	old := map[string]bool{}
-	for _, s := range p.sessions() {
-		old[s.ID] = true
-	}
-	p.key("ctrl+n")
+	chat = need(p.C.Create(bg, wire.NewSession{Kind: wire.Chat}))
+	p.opensNewest()
 	p.click(box)
 	p.write(text)
 	p.key("Return")
-	p.until("no new thread has answered", func() bool {
-		for _, s := range p.sessions() {
-			if s.Kind == wire.Chat && !old[s.ID] {
-				chat = s
-			}
-		}
-		return chat.ID != "" && chat.Status != wire.Running && chat.Messages > 1
+	p.until("the thread has not answered", func() bool {
+		chat = need(p.C.Session(bg, chat.ID))
+		return chat.Status != wire.Running && chat.Messages > 1
 	})
 	if chat.Status != wire.Idle || chat.Error != "" {
 		fail("the thread is %s: %s", chat.Status, chat.Error)
@@ -469,6 +475,7 @@ func (p *person) firstProject() {
 		return len(list) == 1 && list[0].Name == "Shop" && len(list[0].Folders) == 1 && list[0].Folders[0] == filepath.Join(p.home, "shop")
 	})
 	p.skipsCompanion()
+	p.until("the first start does not end at the companion", p.companionOpen)
 	for name, part := range map[string]image.Rectangle{"the threads": left, "the agents": right, "the main screen": middle} {
 		p.shows(name, part, was)
 	}
@@ -613,8 +620,8 @@ func (p *person) asks() {
 // wholeCard looks at what the left says while a command waits, at its usual width. A line that is cut goes on until
 // less than a letter fits before its end, or before the button beside it.
 func (p *person) wholeCard() {
-	const gap = 30                                                                           // more than a letter, the 8 before the button and the 7 in it
-	first, waits, from, to := image.Rect(0, 88, 0, 106), image.Rect(0, 142, 0, 160), 36, 233 // how much works is between them
+	const gap = 30                                                                          // more than a letter, the 8 before the button and the 7 in it
+	first, waits, from, to := image.Rect(0, 58, 0, 76), image.Rect(0, 112, 0, 130), 36, 233 // how much works is between them
 	p.until("the left does not say that something waits", func() bool { return p.look().accents(image.Rect(16, waits.Min.Y, from-6, waits.Max.Y)) > 60 })
 	s := p.look()
 	// free is the widest room without ink in a line, from its first word to the end.

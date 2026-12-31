@@ -147,7 +147,7 @@ impl App {
         let gaps = GAP * shares.len().saturating_sub(1) as f32 + if more > 0 { px(19.) + GAP } else { px(0.) };
         let taken = heights.iter().zip(&shares).fold(gaps, |sum, (h, most)| sum + (h.fixed + h.text).min(*most));
         // Each of these lists opens over what is above the box, or can.
-        let covered = self.doing.is_some() || self.picking.is_some() || matches!(self.menu, Menu::Where | Menu::Commands(_));
+        let covered = self.doing.is_some() || self.picking.is_some() || matches!(self.menu, Menu::Commands(_));
         let list = col()
             .gap(GAP)
             .children(all.into_iter().zip(texts).zip(heights).zip(shares).enumerate().filter_map(|(i, ((((on, x), (command, marks, hidden)), h), most))| {

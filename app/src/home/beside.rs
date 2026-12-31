@@ -129,9 +129,9 @@ impl App {
         }
     }
 
-    /// What a file is shown beside now. The companion that nobody spoke with yet is no conversation, but has a place too.
+    /// What a file is shown beside now.
     fn beside_what(&self, cx: &gpui::App) -> String {
-        key(&self.swarm, if self.companion.awaited { "companion" } else { &self.swarm.read(cx).open })
+        key(&self.swarm, &self.swarm.read(cx).open)
     }
 
     /// The file that is shown beside what is open, and the computer that has it: of a question that can be another one.

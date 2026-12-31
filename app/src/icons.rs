@@ -5,8 +5,7 @@ use std::borrow::Cow;
 use gpui::prelude::*;
 use gpui::{AssetSource, Hsla, SharedString, Svg, px, svg};
 
-const ALL: [(&str, &str); 13] = [
-    ("plus", r#"<path d="M8 3.2v9.6M3.2 8h9.6"/>"#),
+const ALL: [(&str, &str); 12] = [
     ("closed", r#"<path d="M6.2 4.2 10 8l-3.8 3.8"/>"#),
     ("open", r#"<path d="M4.2 6.2 8 10l3.8-3.8"/>"#),
     ("now", r#"<path d="M1.5 8.5h2.8l2.2-5.3 3 9.6 2.1-4.3h2.9"/>"#),

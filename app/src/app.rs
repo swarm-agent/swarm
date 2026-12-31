@@ -41,7 +41,7 @@ use crate::release::Click;
 use crate::update::Update;
 use crate::voice::Room;
 
-actions!(app, [Send, Speak, New, FoldLeft, FoldRight, Settings, Back]);
+actions!(app, [Send, Speak, FoldLeft, FoldRight, Settings, Back]);
 
 pub struct App {
     pub all: Computers,
@@ -308,7 +308,6 @@ impl App {
         }
         self.send_name(cx);
         self.meet_companion(cx);
-        self.aim(cx);
         self.voice_changed(on, cx);
         self.request_changed(on, cx);
         self.character_changed(cx);
@@ -327,15 +326,6 @@ impl App {
         let s = self.swarm.read(cx);
         let done = !s.world().projects.is_empty() && !s.running && s.cards.iter().all(|c| c.off || c.added);
         s.loaded && (done || self.look().skipped)
-    }
-
-    /// A new thread goes to the best computer there is now. Once something is written it stays
-    /// where it is: nobody should send a message to another one than the box said.
-    fn aim(&mut self, cx: &mut Context<Self>) {
-        let s = self.swarm.read(cx);
-        if self.inside && self.mode.is_none() && !self.companion.awaited && s.open.is_empty() && s.sending.is_none() && self.box_is_free(cx) {
-            self.swarm = self.all.best(self.known.threads.as_deref(), cx).clone();
-        }
     }
 
     /// What moves the providers and the models that are on the screen now.
@@ -401,7 +391,7 @@ impl App {
         self.swarm.update(cx, |s, cx| s.send_with(s.open.clone(), text, files, how, cx));
     }
 
-    /// Opens a thread or an agent of a computer; nothing for a new thread there.
+    /// Opens a thread or an agent of a computer.
     pub fn open(&mut self, on: &Entity<Swarm>, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.go_to(on, id, cx);
         self.show(Page::Thread, window, cx);
@@ -409,7 +399,6 @@ impl App {
 
     pub fn go_to(&mut self, on: &Entity<Swarm>, id: &str, cx: &mut Context<Self>) {
         self.left_talk(Page::Thread, cx);
-        self.companion.awaited = false;
         if self.swarm != *on {
             self.swarm.update(cx, |s, cx| s.leave(cx));
             self.swarm = on.clone();
@@ -418,11 +407,6 @@ impl App {
         self.take_draft(cx);
         self.box_moved(cx);
         self.voice_moved(cx);
-    }
-
-    pub fn new_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let on = self.all.best(self.known.threads.as_deref(), cx).clone();
-        self.open(&on, "", window, cx);
     }
 
     /// Puts the beginning of a message in the box.
@@ -466,6 +450,7 @@ impl App {
             window.focus(&self.focus);
         }
         self.voice_moved(cx);
+        self.meet_companion(cx);
         cx.notify();
     }
 
@@ -490,21 +475,13 @@ impl App {
         }
     }
 
-    /// From the first start into the app. If agents work already it stays with them; if
-    /// not, everything is ready for the first thing to do.
+    /// From the first start into the app, to the companion. What works already goes on.
     pub fn enter(&mut self, cx: &mut Context<Self>) {
         (self.keying, self.picking) = (None, None);
         self.settled(cx);
-        let moved = self.swarm.update(cx, |s, cx| {
-            let had = !s.open.is_empty();
-            if s.world().agents(|a| a.chat == s.open).is_empty() {
-                s.open("", cx);
-            }
-            had && s.open.is_empty()
-        });
-        if moved {
-            self.moved_itself("Swarm is set up, and this is a new thread.".into(), cx);
-        }
+        self.go_to_companion(cx);
+        let name = self.swarm.read(cx).world().companion_called();
+        self.moved_itself(format!("Swarm is set up, and this is your conversation with {name}."), cx);
         cx.notify();
     }
 
@@ -552,6 +529,9 @@ impl App {
         for (name, world) in worlds {
             self.join(|_| Swarm::made_up(Place::server(name.into(), None), world), cx);
         }
+        if self.awaits_companion(cx) {
+            self.go_to_companion(cx);
+        }
     }
 
     /// Only with --try.
@@ -594,11 +574,6 @@ impl Render for App {
             .size_full()
             .relative()
             .key_context("App")
-            .on_action(cx.listener(|a, _: &New, window, cx| {
-                if a.inside {
-                    a.new_thread(window, cx);
-                }
-            }))
             .on_action(cx.listener(|a, _: &FoldLeft, _, cx| a.fold_side(Side::Threads, cx)))
             .on_action(cx.listener(|a, _: &FoldRight, _, cx| a.fold_side(Side::Agents, cx)))
             .on_action(cx.listener(|a, _: &Settings, window, cx| {

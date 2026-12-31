@@ -23,8 +23,6 @@ pub const BELOW: f32 = 170.;
 
 /// In a box narrower than this the model has a line of its own, with Auto or Bypass, above the microphone and Send.
 pub const NARROW: f32 = 360.;
-/// In one narrower than this the computer of a new thread has one, so that the model keeps its room.
-pub const APART: f32 = 560.;
 
 /// The open list.
 pub struct Picker {
@@ -127,7 +125,7 @@ impl App {
         let s = on.read(cx);
         let (now, about) = s.agent(role);
         let (name, what, n) = match role {
-            Role::Orchestrator => ("Orchestrator", "Talks to you and hands out the work", 0),
+            Role::Orchestrator => ("Orchestrator", "Leads a thread and hands out the work", 0),
             Role::Agents => ("Agents", "Do the work", 1),
         };
         let target = ModelFor::Setting(role);

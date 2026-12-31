@@ -452,7 +452,9 @@ impl App {
         }
         let on = self.all.find(to.on.as_deref().unwrap_or(""), cx).unwrap_or(self.all.here()).clone();
         let moved = old.is_none_or(|o| (&o.on, &o.open) != (&to.on, &to.open));
-        if moved && (on != self.swarm || on.read(cx).open != to.open) {
+        if moved && self.inside && to.open.is_empty() {
+            self.go_to_companion(cx);
+        } else if moved && (on != self.swarm || on.read(cx).open != to.open) {
             self.go_to(&on, &to.open, cx);
         }
         if old.is_none_or(|o| o.page != to.page) {
@@ -471,6 +473,10 @@ impl App {
                     i.set_cursor(to.cursor, cx);
                 }
             });
+        }
+        // An older app had it in the box of a new thread, which is no more.
+        if old.is_none() && self.inside && to.open.is_empty() {
+            self.moved_itself(format!("This is the conversation with {}.", self.swarm.read(cx).world().companion_called()), cx);
         }
         cx.notify();
     }

@@ -15,9 +15,12 @@ Swarm with its agents, and removes its folder from `swarm-try` in the temporary 
 
 The panels beside the middle, threads and agents, each have a button in their head that folds
 them away (also Ctrl B and Ctrl Alt B). Pull the edge of one to make it wider, and pull its
-head to put it on the other side. The settings have five themes to choose from, and you can make your own. Ctrl N
-begins a thread, Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd instead of
+head to put it on the other side. The settings have five themes to choose from, and you can make your own.
+Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd instead of
 Ctrl. How the window looks is the same for all computers.
+
+**The app is for talking to your companion.** It opens on its conversation, and goes there whenever nothing else is open: after the first start, and when the computer of the open thread was removed. Nobody begins a thread by hand here: the companion does, for what you ask, and so do automations, the [API](../docs/api.md) and the command line.
+All threads stand [at the left](#the-left-side), also those from before, and can be opened, read and written in. If something is in the box when the app goes to the companion by itself, it stays there, a line says so, and Enter counts again after a second.
 
 **The companion changes the look too**, such as after "make me a warm dark green theme", and you see it at once. For that theme, font and your own themes are kept by the Swarm whose companion you talk to, and every app that is connected to it shows the same: see [How the app looks](../docs/api.md#how-the-app-looks).
 The first app hands over what it has, so an update changes nothing. Where the panels are and how wide stays in the app. While that Swarm is off or older, all works as before, and what you changed meanwhile goes there once it answers. A theme that only this app has is added to those that are there.
@@ -34,7 +37,7 @@ Such a fold is never kept: when there is room again, all is as you had it.
 Meanwhile the button of a folded panel, or its keys, open it over the middle, which stays as it is below. The same again, Escape, a click beside it, or opening something from it closes it. Below 512 even the strips leave less than 420.
 
 **The last step of the first start is the companion**, after the projects were added, "Go on without these" or "Skip for now". The eighteen ready characters and the field for the name are those of the settings, with one sentence on what it does. Pip is chosen already, and until you write a name the field has that of the character,
-so one click on **Go on with Pip** is enough. It ends in the conversation with the companion. **Skip for now** leads to a new thread, and keeps what was chosen. A click on a character goes to Swarm at once. The app keeps the name until Swarm has it, so nothing is lost if the app is closed or Swarm does not answer: the step is there again then, with what was chosen.
+so one click on **Go on with Pip** is enough. It ends in the conversation with the companion. **Skip for now** leads there too, and keeps what was chosen. A click on a character goes to Swarm at once. The app keeps the name until Swarm has it, so nothing is lost if the app is closed or Swarm does not answer: the step is there again then, with what was chosen.
 Only who begins with an empty Swarm sees it, and once. It does not come with a server in the list, if the companion was written to, or if there is a thread besides "Setting up". A name and a character that were there before the first start keep it away too. `src/onboarding.rs` decides that, in `sees_new` and `set_up`.
 
 **The companion** is the small picture above the threads, always, also while they are folded away. A **?** at it says that something waits for you, and a dot that it has news. Under the mouse are its name and one line that says how many of its threads work and how much waits for you, over all computers. That stands below the title of the page, and is gone after a click until the mouse comes back. A click
@@ -46,9 +49,9 @@ Swarm keeps the name, so every client has it, and the companion knows it: "you a
 
 **Before anything was said** its page says what it can do, with three lines to begin with that fit your projects. A click only puts the line into the box, after what you wrote there, and Enter sends it. If nobody can think there yet, the page says so, with the providers to connect.
 
-**It is one conversation.** The app keeps whose companion you last wrote to, and until you did it is the one of this PC. The picture, the key and voice mode all go to that one. If that one [rests](../docs/companion.md#joining-and-taking-off), because another one works in its place, they go to that one from then on. No connection that comes or goes changes it, and neither does
-where new threads go. If its computer does not answer, its line under the mouse and its conversation say so, and what was said is there as far as this window had it open; no other companion takes its place. If nothing is known of it yet, it opens as soon as its computer answers.
-If you remove that server from the list, it is the one of this PC again. The conversation of any other companion opens with **Its companion**, after a right click on the line of its computer at the bottom right. If it rests, a line in place of the box says who works there, with **Let this one work again**. Without a Swarm on this PC, **Start** above the box starts one. The first choice is `first_companion` in `src/companion.rs` alone.
+**It is one conversation.** The app keeps whose companion you last wrote to, and until you did it is the one of this PC. The picture, the key and voice mode all go to that one. If that one [rests](../docs/companion.md#joining-and-taking-off), because another one works in its place, they go to that one from then on. No connection that comes or goes changes it.
+If its computer does not answer, its line under the mouse and its conversation say so, and what was said is there as far as this window had it open; no other companion takes its place. If nothing is known of it yet, it opens as soon as its computer answers.
+If you remove that server from the list, it is the one of this PC again. The conversation of any other companion opens with **Its companion**, after a right click on the line of its computer at the bottom right. If it rests, a line in place of the box says who works there, with **Let this one work again**. Where no Swarm ever ran on this PC, it is the one of the first server in the list until you start one here. The first choice is `first_companion` in `src/companion.rs` alone.
 
 In **3 threads working** in that line a thread counts if its Orchestrator or one of its agents works. Only those count that a companion began and that you did not take over, on all computers, each once. While it thinks itself, **Thinking** stands before that.
 
@@ -66,7 +69,7 @@ write to it. If that or something else holds it back, the reason stands above it
 With more than one computer, the one it runs on stands right at these buttons: beside them below the reason, or above them where the middle is narrow. A name that is too long loses its middle, and all of the address is under the mouse.
 
 **Questions** stand above the box to write in: from which thread, what is asked, and two choices. With more than one computer, the one that asks stands right above the choices. A click on one is the answer, and the question is gone on every computer and in every window.
-They are there in the thread that asks, in the conversation of the companion and where a new thread begins, from all computers. In any other thread each is one line, and a click on it opens it there. Its computer is at the end of that line, or under the mouse where the middle is narrow. With more than one, the others are always lines above the one with its choices.
+They are there in the thread that asks, and in the conversation of the companion, from all computers. In any other thread each is one line, and a click on it opens it there. Its computer is at the end of that line, or under the mouse where the middle is narrow. With more than one, the others are always lines above the one with its choices.
 **What there is to look at** before you answer stands between the question and its choices, [as in an answer](#answers) but smaller: a picture as a picture, any other file as a card. One click opens it [at the right](#files-beside-a-chat) and answers nothing: the question stays, and you can answer beside the file. That also goes where the companion passed the question on, and for a question of another computer, which has its files.
 With several files they scroll, and the choices stay below them. In a very small window all of the question scrolls too. A file that is not there any more or cannot be read says so on its card, and you can answer all the same.
 A thread that asks has a **?** in the list and is never among the older ones.
@@ -141,7 +144,7 @@ While it is compacted, **Compacting…** stands there. After that a line across 
 
 It is over all computers. Without a click and without the mouse it shows, from top to bottom:
 
-- The companion, only as its icon, and **New thread**.
+- The companion, only as its icon.
 - **Active today**, such as **2 of 9**: in 2 threads something works now, of the 9 in which something happened today. Agents that work without a thread count too. A right click has **Stop all**.
   Below it are how many agents work at this moment and what today cost, at list price. A click on that opens **Running now**.
 - Each computer that does not answer.
@@ -178,7 +181,7 @@ All runs of an automation are in its thread, each with the time when it began, a
 **Archive** in the menu of a thread puts it there, and stops and deletes nothing. The thread is then not in the list, also if it is pinned, except while something in it works, waits for you, or has work that cannot go in yet.
 When you write in it or to one of its agents, it is unarchived. The Swarm of the thread keeps it like a pin, as the setting `archived:<thread ID>`, so it cannot be changed while that Swarm does not answer.
 
-**Folded away** the strip has the companion, a new thread, how much waits for you, how many work, a **!** if a computer does not answer or automations are paused, files and settings. Under the mouse is what it is about.
+**Folded away** the strip has the companion, how much waits for you, how many work, a **!** if a computer does not answer or automations are paused, files and settings. Under the mouse is what it is about.
 
 ## Swarm on this PC
 
@@ -205,9 +208,7 @@ bottom right are the computers, with what keeps one from being reached.
   sees a key or password. Because it cannot answer questions either, `ssh NAME` has to work in a
   terminal without any. Swarm has to run there, with its folder at `~/.swarm`.
 - **Remove**, after a right click on a server, takes it out of this list. Nothing changes on the server.
-- A new thread goes to a server that answers, and if there is none to this PC. The box to write in says
-  where, and lets you choose; the app keeps to that while the computer can be reached. Once
-  something is written, only you change where it goes.
+- On which computer a thread works is up to the companion: tell it if you want one on a server.
 - **Swarm on this PC holds the connections and the list of servers**, and the app reaches them through it: see [companion.md](../docs/companion.md). So they stay when the app closes, and another client
   sees the same list. If no Swarm [runs here](#swarm-on-this-pc), or an older one, the app starts the program `swarm` beside it only for that, and it ends with the app, also when that is killed. When Swarm here starts, ends or is
   updated, servers are away for a second or two, or for about 6 if it does not come back. Voice mode with a server is interrupted then.
@@ -225,7 +226,7 @@ bottom right are the computers, with what keeps one from being reached.
 - If a provider needs a program there to sign in, the app shows the command for it. Starting with the computer is only for this PC.
 - `--server NAME`, also more than once, shows these servers in place of those that the app knows, for
   this time only. With `--dir` alone they are those in the list of the Swarm in that folder.
-- `~/.config/swarm-app.json` has where new threads go, whose companion you last wrote to, how the window looks, which first messages were read, and whether the companion's step of the first start is still to come, with the name from there until Swarm has it.
+- `~/.config/swarm-app.json` has whose companion you last wrote to, how the window looks, which first messages were read, and whether the companion's step of the first start is still to come, with the name from there until Swarm has it.
 
 ## Providers and models
 
@@ -248,16 +249,16 @@ name of one belongs into its code.
   is ready has **Use this one**, which stands out right after it was connected. It sets the recommended models of that provider for the Orchestrator, the
   agents and the checks of commands, in place of those that were chosen by hand. While the one in use is not ready, the app says so and offers the others.
 - What opens in the list of providers or models, and what goes wrong there, scrolls into view with its buttons.
-- **Models**: the Orchestrator and the agents each have a model and how hard it thinks, from all providers that are ready. The list can be
+- **Models**: the Orchestrator and the agents each have a model and how hard it thinks, from all providers that are ready. Each thread that the companion begins on that computer uses the one of the Orchestrator, and so does the companion there until you choose another one in its box. The list can be
   searched, also by maker or provider; Enter takes the first one. The provider of the chosen model comes first, then the one in use. Of each provider six are shown until you ask for all, and the
   chosen model is always in sight when the list opens. Prices
   are only there for providers with a key. If the provider of a chosen model is not ready any more, the settings say so.
 - **The same list opens from the box to write in**, whose lower line shows one model and how hard it thinks: that of the open thread, on the computer that the words go to. Escape or a click
   outside closes it, and what was typed is still there. At the top of the list stand both models of a thread, and a click on one shows the list for that one. **Orchestrator** is the model of the open thread: another one counts from its next step
-  on, and for new threads too. **Agents** is what agents get that start from now on; while nobody chose one, that follows the thread. In an open agent, **Agent**
+  on, and for threads that begin later too. **Agents** is what agents get that start from now on; while nobody chose one, that follows the thread. In an open agent, **Agent**
   changes only that one, also while it works or waits for a plan. If the model cannot work now, its button says **Not ready**. If only that for agents cannot, the lower line
   also says **Agents not ready**, and a click there leads right to their list. If Swarm refuses a
-  change, nothing is changed, and the reason stands above the box. In a narrow box the model has a line of its own, and in a less narrow one the computer of a new thread has one.
+  change, nothing is changed, and the reason stands above the box. In a narrow box the model has a line of its own.
 - **Auto or Bypass** is the button on the right of the model, in red while Bypass is on. A click shows what [both](../docs/agents.md#commands) mean, for which computer, and how much waits for
   your OK and would run at once with Bypass; a click on one takes it. It is the same setting as in the settings: one for all threads and agents of the computer that the open thread is on.
   While that computer does not answer, it cannot be changed. If Swarm refuses it, the reason stands above the box.
@@ -423,7 +424,7 @@ that is, and where it works if that is somewhere else. Instead of a time it show
 - **Next** with a time once work went in, and how many pieces wait. The time moves when more goes in.
 - **Held up** when the run cannot begin, such as after the last run of the day, and why. The work is kept.
 
-New ones are made by asking for them in a thread, or by asking the companion, which has a thread make them. Then the page says so:
+New ones are made by asking the companion, which has a thread make them, or by asking in a thread. If it was the companion, the page says so:
 **Made through** it for you, when, and from which words of yours. A click on the automation shows long ones in full. The thread has a line that says the same.
 It is so with the last change that was made through the companion, too.
 
@@ -1027,7 +1028,7 @@ environment for agents that work on Swarm has
 | `src/given.rs` | the commands that an AI gives you to run, above the box: the block, and the click that runs one |
 | `src/terminal.rs` | which terminal program this PC has, and opening it with such a command. It knows no window |
 | `src/home` | the main screen: threads on the left, the open one in the middle, its agents on the right; automations, usage and settings |
-| `src/home/computers.rs` | the list of computers, adding and removing a server, and where a new thread goes |
+| `src/home/computers.rs` | the list of computers, adding and removing a server |
 | `src/home/providers.rs` | the list of providers, and the field for a key |
 | `src/mcp.rs`, `src/home/mcp.rs` | the MCP servers of one computer: the list and what the person does with one, and its part of the settings with the form |
 | `src/home/models.rs` | choosing a model and its effort, with a search: in the settings, and from the box to write in |

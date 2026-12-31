@@ -98,15 +98,6 @@ impl Computers {
         (on != self.here() && self.is_mixed(cx)).then(|| self.name(on, cx))
     }
 
-    /// Where a new thread goes: where the person wants it, if that one answers, then to a
-    /// server, then to this PC.
-    pub fn best(&self, wanted: Option<&str>, cx: &App) -> &Entity<Swarm> {
-        let wanted = wanted.and_then(|name| self.find(name, cx));
-        let all: Vec<_> = self.servers().iter().chain([self.here()]).collect();
-        let first = |good: fn(&Swarm) -> bool| all.iter().copied().find(|on| good(on.read(cx)));
-        wanted.filter(|on| on.read(cx).is_up()).or_else(|| first(|s| s.is_up() && s.is_ready())).or_else(|| first(Swarm::is_up)).or(wanted).unwrap_or(all[0])
-    }
-
     fn worlds<'a>(&'a self, cx: &'a App) -> impl Iterator<Item = (&'a Entity<Swarm>, &'a World)> {
         self.all.iter().map(|on| (on, on.read(cx).world()))
     }

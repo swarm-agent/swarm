@@ -7,7 +7,7 @@ use crate::app::App;
 use crate::computers::key;
 use crate::attached::sent_files;
 use crate::dropped::tile;
-use crate::home::{APART, NARROW};
+use crate::home::NARROW;
 use crate::kit::*;
 use crate::leads;
 use crate::questions::Goes;
@@ -491,14 +491,8 @@ impl App {
         let narrow = width < px(NARROW);
         // Then voice mode is beside the text, and the model keeps its room.
         let small = width < px(400.);
-        let apart = width < px(APART);
-        let computer = self.goes_to(if apart { width - px(18.) } else { (width * 0.27).min(px(220.)) }, cx);
         let models = self.model_buttons(width, cx);
-        let (above, beside) = match (narrow, apart) {
-            (true, _) => (Some(models.children(computer)), None),
-            (false, true) => (computer, Some(models)),
-            _ => (None, Some(row().flex_1().min_w_0().gap(px(6.)).child(models).children(computer))),
-        };
+        let (above, beside) = if narrow { (Some(models), None) } else { (None, Some(models)) };
         let foot = row()
             .min_w_0()
             .gap(px(6.))

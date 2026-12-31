@@ -140,7 +140,7 @@ impl App {
 
     /// Whether a question is shown with its choices in the open conversation: one from here, and where all threads come together each.
     fn belongs(&self, on: &Entity<Swarm>, q: &Question, cx: &gpui::App) -> bool {
-        self.in_companion(cx) || self.swarm.read(cx).open.is_empty() || self.is_from_here(on, q, cx)
+        self.companion_shown(cx) || self.is_from_here(on, q, cx)
     }
 
     /// The person wrote a message here and answered nothing. So the questions are out of the way, and the box is for messages until
@@ -148,7 +148,7 @@ impl App {
     pub fn wrote_message(&mut self, cx: &mut Context<Self>) {
         let here = self.conversation(cx);
         (self.questions.aim, self.questions.clicked) = (None, false);
-        if self.is_voiced(cx) || self.swarm.read(cx).open.is_empty() {
+        if self.is_voiced(cx) {
             return;
         }
         self.questions.open = None;

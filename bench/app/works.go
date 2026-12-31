@@ -62,6 +62,7 @@ func (p *person) comesBack() {
 	if got := p.git("show", "main:hours.txt"); got != "9 to 5" {
 		fail("the work that came in is %q", got)
 	}
+	p.until("the app does not open on the companion", p.companionOpen)
 	p.shows("the threads after a new start", left, empty)
 	p.shows("the main screen after a new start", window, empty)
 }

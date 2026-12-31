@@ -132,7 +132,7 @@ impl Role {
     }
 }
 
-/// Where a choice goes. An empty thread ID means the next new thread.
+/// Where a choice goes. Without a thread ID it is for the one that the first start begins.
 #[derive(Clone, PartialEq)]
 pub enum ModelFor {
     Setting(Role),
@@ -283,7 +283,7 @@ pub struct Swarm {
     pub shows_archive: bool,
     /// The first start is not over: a new thread is about setting up.
     pub first: bool,
-    /// The thread or agent that is open. Empty for a new thread.
+    /// The thread or agent that is open. Empty while the companion is not known, and on the first start until something is said.
     pub open: String,
     /// What was open before an example was shown.
     before: String,
@@ -695,9 +695,15 @@ impl Swarm {
         self.ask(cx, |api| api.folders(), |s, got, _| s.folders = s.fail(got));
     }
 
-    /// Opens a thread or an agent; nothing for a new thread.
+    /// Opens a thread or an agent. Nothing is open while the companion is not known, and on the first start.
     pub fn open(&mut self, id: &str, cx: &mut Context<Self>) {
         self.go_to(id, cx);
+        if let Some(x) = self.world.companion().filter(|x| x.id == id) {
+            // The first message of a thread that never began: nothing leads back to that.
+            for u in self.unsent.iter_mut().filter(|u| u.open.is_empty()) {
+                (u.open, u.after) = (id.to_string(), x.messages);
+            }
+        }
         for u in self.unsent.iter_mut().filter(|u| u.open == id && !u.told) {
             u.told = true;
             cx.emit(Told::Unsent(u.text.clone(), u.files.clone()));
@@ -2011,12 +2017,15 @@ impl Swarm {
                     if waits {
                         (s.sending, s.running, s.problem) = (None, false, e);
                     }
-                    // Who went on to something else gets it back there, when they return.
-                    let told = s.open == to;
+                    // Who went on to something else gets it back there, when they return. Nothing leads back to a thread that
+                    // never began, so then it waits with the companion.
+                    let lost = s.world.companion().filter(|_| to.is_empty() && !s.open.is_empty()).map(|x| (x.id.clone(), x.messages));
+                    let (back, after) = lost.unwrap_or((to.clone(), after));
+                    let told = s.open == back;
                     if told {
                         cx.emit(Told::Unsent(text.clone(), files.clone()));
                     }
-                    s.unsent.push(Unsent { open: to.clone(), after, text, files, key, told, apart: false });
+                    s.unsent.push(Unsent { open: back, after, text, files, key, told, apart: false });
                 }
                 cx.emit(Told::Sent { from: open, to, n });
                 if waits {

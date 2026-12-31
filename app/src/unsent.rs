@@ -39,8 +39,8 @@ impl App {
             _ if s.example.is_some() => "this is an example".into(),
             Line::Off => format!("Swarm was not running on {there}"),
             Line::Lost(_) => format!("{there} did not answer"),
-            _ if !s.is_up() || self.companion.awaited && !s.loaded => format!("{there} was not connected yet"),
-            _ if self.companion.awaited => format!("Swarm on {there} knows no companion yet"),
+            _ if !s.is_up() || self.awaits_companion(cx) && !s.loaded => format!("{there} was not connected yet"),
+            _ if self.awaits_companion(cx) => format!("Swarm on {there} knows no companion yet"),
             _ if s.is_resting() => "this companion rests".into(),
             _ if s.changing_model => "the model was just being changed".into(),
             _ if s.sending.is_some() => "your message before it was still on its way".into(),
@@ -114,7 +114,7 @@ impl App {
     pub fn lost_lines(&self, cx: &Context<Self>) -> Vec<Div> {
         let t = self.theme;
         let s = self.swarm.read(cx);
-        let can = s.can_send() && s.sending.is_none();
+        let can = s.can_send() && s.sending.is_none() && !self.awaits_companion(cx);
         let line = |(i, (text, files)): (usize, (&str, &[Dropped]))| {
             let (words, files) = (text.to_string(), files.to_vec());
             let text = if text.is_empty() { names(files.iter().map(|f| f.name.as_str())) } else { format!("“{text}”") };

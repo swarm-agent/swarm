@@ -51,7 +51,6 @@ const LETTERS: usize = 80;
 
 pub struct Mode {
     pub on: Entity<Swarm>,
-    /// Empty for a new thread, until something is said in it.
     id: String,
     turns: Turns,
     /// What the microphone knows of the loudspeaker, and whether the person wants to say something over it.
@@ -805,7 +804,7 @@ impl App {
             loop {
                 cx.background_executor().timer(BEAT).await;
                 let go_on = this.update(cx, |a, cx| {
-                    let Some(m) = a.mode.as_mut().filter(|m| of.as_ref().is_some_and(|(on, id)| m.on == *on && (id.is_empty() || m.id == *id))) else { return false };
+                    let Some(m) = a.mode.as_mut().filter(|m| of.as_ref().is_some_and(|(on, id)| m.on == *on && m.id == *id)) else { return false };
                     let phase = m.turns.phase;
                     // Who talks over Swarm sees that they are heard.
                     let theirs = phase == Phase::Speaking && m.is_talked_over();
@@ -1081,15 +1080,8 @@ impl App {
                 self.turn(cx, |t, now| t.answer(*step, text, *whole, now))
             }
             Told::News(text) => m.news.push_back(aloud(text).collect::<Vec<_>>().join(" ")),
-            Told::Sent { from, to, n } if m.sending && *from == m.id => {
+            Told::Sent { from, n, .. } if m.sending && *from == m.id => {
                 m.sending = false;
-                if m.id != *to {
-                    m.id = to.clone();
-                    on.update(cx, |s, cx| {
-                        s.voice_in(to, 0);
-                        s.read_voiced(cx);
-                    });
-                }
                 match n {
                     Some((n, step)) => {
                         m.sent = *n;
@@ -1124,7 +1116,7 @@ impl App {
         let late = late && !m.before.is_empty();
         let busy = m.sending || !s.voiced_rests(m.sent);
         let failed = s.world().session(&m.id).map(|x| x.problem()).filter(|p| !p.is_empty() && !busy && m.turns.is_busy());
-        let waits: Vec<(String, Option<String>)> = s.world().asking().into_iter().filter(|x| [&x.chat, &x.id].contains(&&m.id) && !m.id.is_empty()).filter_map(|x| Some((x.asks.as_ref()?.call.clone(), (x.id != m.id).then(|| x.name())))).filter(|(call, _)| m.asks.insert(call.clone())).collect();
+        let waits: Vec<(String, Option<String>)> = s.world().asking().into_iter().filter(|x| [&x.chat, &x.id].contains(&&m.id)).filter_map(|x| Some((x.asks.as_ref()?.call.clone(), (x.id != m.id).then(|| x.name())))).filter(|(call, _)| m.asks.insert(call.clone())).collect();
         self.turn(cx, |t, now| t.busy(busy, now));
         if late {
             self.show_voice(cx);
@@ -1143,10 +1135,6 @@ impl App {
     pub fn voice_moved(&mut self, cx: &mut Context<Self>) {
         let here = self.is_voiced(cx);
         let Some(m) = self.mode.as_mut().filter(|m| m.here != here) else { return };
-        if !here && m.id.is_empty() && !m.sending {
-            // Nothing was said in the new thread, so nothing leads back to it.
-            return self.leave_voice(cx);
-        }
         m.here = here;
         if here {
             let (sure, guess) = std::mem::take(&mut m.away);
@@ -1174,7 +1162,7 @@ impl App {
     /// In the bar of a thread of the Orchestrator.
     pub fn voice_button(&self, size: f32, cx: &Context<Self>) -> Option<Stateful<Div>> {
         let (t, s) = (self.theme, self.swarm.read(cx));
-        if !self.inside || s.example.is_some() || s.world().session(&s.open).is_some_and(|x| x.is_agent()) {
+        if !self.inside || s.open.is_empty() || s.example.is_some() || s.world().session(&s.open).is_some_and(|x| x.is_agent()) {
             return None;
         }
         let on = self.is_voiced(cx);
@@ -1288,7 +1276,7 @@ impl App {
         let t = self.theme;
         let m = self.mode.as_ref().filter(|_| !self.is_voiced(cx))?;
         let (sign, word, _) = self.whose_turn(m, true);
-        let name = m.on.read(cx).world().session(&m.id).map_or("New thread".into(), |x| x.name());
+        let name = m.on.read(cx).world().session(&m.id).map_or(String::new(), |x| x.name());
         let words = match &m.why {
             Some(why) => crate::permit::sentence(&why.text),
             None => join(&m.away.0, &m.away.1),

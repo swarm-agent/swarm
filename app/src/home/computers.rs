@@ -1,8 +1,7 @@
-//! The computers in short: how each one is, adding a server and taking it out again, and where
-//! a new thread goes.
+//! The computers in short: how each one is, adding a server and taking it out again.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, Entity, Focusable, FontWeight, Stateful, Window, deferred, div, px};
+use gpui::{AnyElement, Context, Div, Entity, Focusable, FontWeight, Stateful, Window, div, px};
 
 use super::does::{Does, Offer};
 use super::parts::{Tip, heading};
@@ -18,8 +17,6 @@ use crate::text_input::TextInput;
 pub enum Menu {
     #[default]
     Closed,
-    /// Where a new thread goes.
-    Where,
     /// Auto or Bypass, for this computer.
     Commands(Entity<Swarm>),
     /// The box for the name of a new server.
@@ -198,52 +195,10 @@ impl App {
         let way = on.update(cx, |s, _| s.end());
         cx.background_executor().spawn(async move { drop(way) }).detach();
         if self.swarm == *on {
-            let next = self.all.best(self.known.threads.as_deref(), cx).clone();
-            self.go_to(&next, "", cx);
-            self.moved_itself(format!("{} is not in the list any more, and this is a new thread on {}.", on.read(cx).place.short(), self.all.there(&next, cx)), cx);
+            self.go_to_companion(cx);
+            let (name, there) = (self.swarm.read(cx).world().companion_called(), self.all.there(&self.swarm, cx));
+            self.moved_itself(format!("{} is not in the list any more, and this is the conversation with {name} on {there}.", on.read(cx).place.short()), cx);
         }
         cx.notify();
-    }
-
-    /// In the box to write in: which computer a new thread goes to.
-    pub fn goes_to(&self, width: gpui::Pixels, cx: &Context<Self>) -> Option<Div> {
-        let t = self.theme;
-        let s = self.swarm.read(cx);
-        if self.all.servers().is_empty() || self.companion.awaited || !s.open.is_empty() || s.sending.is_some() {
-            return None;
-        }
-        let open = self.menu == Menu::Where;
-        let chosen = link(&t, "where", format!("on {}  ▾", self.all.there(&self.swarm, cx))).max_w(width).truncate().when(!open, |d| {
-            // While it is open, a click anywhere closes it.
-            d.on_click(cx.listener(|a, _, _, cx| {
-                a.menu = Menu::Where;
-                cx.notify();
-            }))
-        });
-        let list = || {
-            panel(&t).absolute().bottom(px(34.)).right_0().w(px(230.)).p(px(5.)).border_color(t.strong).font_family(t.font()).text_color(t.text).occlude().on_mouse_down_out(cx.listener(|a, _, window, cx| a.close_menu(window, cx))).children(self.all.iter().enumerate().map(|(i, on)| {
-                let (up, to) = (on.read(cx).is_up(), on.clone());
-                row()
-                    .id(("goes-to", i))
-                    .px(px(10.))
-                    .py(px(6.))
-                    .gap(px(10.))
-                    .rounded(t.round(8.))
-                    .child(cut(14., self.all.name(on, cx)))
-                    .when(*on == self.swarm, |d| d.child(div().text_size(px(13.)).text_color(t.accent).child("✓")))
-                    .map(|d| match up {
-                        true => d.cursor_pointer().hover(move |s| s.bg(t.hover)).on_click(cx.listener(move |a, _, window, cx| a.send_to(&to, window, cx))),
-                        false => d.text_color(t.faint).child(small(&t, "not reachable")),
-                    })
-            }))
-        };
-        Some(div().flex_none().relative().py(px(5.)).child(chosen).when(open, |d| d.child(deferred(list()))))
-    }
-
-    /// New threads go there from now on. What is written already stays in the box.
-    fn send_to(&mut self, on: &Entity<Swarm>, window: &mut Window, cx: &mut Context<Self>) {
-        let name = on.read(cx).place.server.clone().unwrap_or_default();
-        self.known.change(|k| k.threads = Some(name.clone()));
-        self.open(on, "", window, cx);
     }
 }
