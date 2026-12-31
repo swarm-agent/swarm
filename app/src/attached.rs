@@ -18,6 +18,7 @@ use crate::kit::*;
 use crate::leads::{Kept, To, files_of};
 use crate::opening::known;
 use crate::picture::{self, Picture};
+use crate::played::{self, How};
 use crate::select::{leads, words};
 use crate::sent::{self, Shot};
 use crate::state::Swarm;
@@ -44,6 +45,8 @@ pub enum Filed {
     Changed(File),
     /// The person wants to see it beside what is open.
     Open(Arc<File>),
+    /// They want to hear it, or no more if it plays.
+    Play(Arc<File>),
     /// Something may have been missed.
     Again,
 }
@@ -158,7 +161,7 @@ impl Held {
                     cx.notify();
                 }
             }
-            Filed::Open(_) => {}
+            Filed::Open(_) | Filed::Play(_) => {}
             Filed::Again => h.look(cx),
         })
         .detach();
@@ -429,12 +432,18 @@ impl RenderOnce for Attached {
         let (t, (most_wide, most_high)) = (self.theme, self.most);
         // Another file at the same place, such as after a new attempt, is another card.
         let id = ElementId::from((self.id, SharedString::from(format!("{}-{}", self.on.entity_id(), self.address))));
-        let held = window.use_keyed_state(id, cx, |_, cx| Held::new(self.on, self.address.clone(), self.shot, cx));
+        let held = window.use_keyed_state(id.clone(), cx, |_, cx| Held::new(self.on, self.address.clone(), self.shot, cx));
         held.update(cx, |h, cx| h.free(window, cx));
         let h = held.read(cx);
         let outside = self.outside && h.file.is_none() && h.places.is_empty();
         let (trouble, to) = if outside { (h.unopened.read(cx).clone(), To::Unseen(self.address.clone(), h.unopened.downgrade())) } else { (h.trouble(cx), h.to()) };
         let path = h.file.as_ref().map_or(self.address.clone(), |f| f.path.clone().into());
+        let sounds = h.file.as_ref().is_some_and(|f| matches!(played::how(&h.on, f, cx), How::Reading | How::Plays(..)));
+        // One that plays keeps its button, whatever becomes of the file.
+        if !outside && played::is_sound(&path) && (trouble.is_none() || sounds) {
+            let name = words(self.name).after(self.apart, "").quoted(self.quoted);
+            return played::card(&t, (id, SharedString::from("play")).into(), &h.on, h.file.as_ref(), name, to, most_wide, cx);
+        }
         let is_picture = h.shot.is_some() || matches!(kind(&path), Kind::Picture | Kind::Drawing);
         // The kept one is there also without the file, and then the reason stands below it.
         let (trouble, note) = if h.shot.is_none() {

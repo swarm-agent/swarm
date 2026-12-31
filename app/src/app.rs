@@ -257,8 +257,10 @@ impl App {
         })
         .detach();
         cx.subscribe(on, |a, on, e: &Filed, cx| {
-            if let Filed::Open(f) = e {
-                a.show_file(&on, f, cx);
+            match e {
+                Filed::Open(f) => a.show_file(&on, f, cx),
+                Filed::Play(f) => a.play(&on, f, cx),
+                _ => {}
             }
         })
         .detach();

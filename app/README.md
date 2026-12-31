@@ -289,6 +289,8 @@ The settings have the [MCP servers](../docs/api.md#mcp-servers) of the chosen co
 - **A file from [the folder for files](../docs/files.md)** is shown where `![Logo ideas](site/logo-ideas.html)` stands alone in a line, with its path in that folder or all of its path, and `<` and `>` around one with spaces. A picture is seen as a picture, at most 420 wide and 300 high, with its name below.
   Any other is a card with its kind, its size and its name. One click opens it at the right, beside the conversation, also if another thread made it. So does a link to it, `[the plan](plans/shop.md)`, and its path is under the mouse. The Swarm of the conversation is asked for it, also on a server.
   A file that was not found, was deleted, is too large, or whose computer does not answer says so on its card, and one that changes is shown as it is now. A picture is read once it comes near to what is in sight, kept small, and freed a minute after it is far from that, or when something else is open.
+- **A sound** from that folder, a WAV with 16 bits, one channel and at most 48 kHz, has a button on its card that plays and stops it right there, and how far it is. Starting one stops the other, none begins by itself, and Escape stops it too. So does opening something else.
+  What reads aloud and the microphone in the box end when one is played, and the other way round. A WAV of another kind, a broken one, or a PC without sound says so on the card. Any other sound is a card as above. Voice mode [waits for it](#voice-mode).
 - **A path that leads out of that folder**, `![Bakery page](/home/me/index.html)`, has a card too, with its name and all of its path. On this PC a click opens it as a link to it does, with the same rules, and if it is not there the card says so then.
   Nothing of it is looked up, read or shown before the click, and the card claims nothing: what an AI wrote must not become a way to look at private files. Where such a link leads nowhere, such as in a conversation on a server or for `../index.html`, the card only says that it is not in the folder for files.
   What is no file, such as `#top`, or names a computer that nobody knows, is only its name.
@@ -360,6 +362,8 @@ you leave it, with Escape while nothing is read aloud. It can only be on in one 
   waits until 4 seconds are left. While the length is not known, and with an older Swarm, the app guesses 11 letters a second.
 - **What is not said** is not among the words: for code, tables and links a small line says that there is more in the thread. A command that waits, with its buttons, and
   what is wrong are above the words.
+- **[Sounds](#answers) that an answer shows** stand above the words with their buttons, until you have said three other things. While one plays, voice mode pauses with the microphone off, and goes on by itself afterwards.
+  The microphone comes back as much later as it is late, or 1.5 seconds if that is not known, and 0.5 more for the room and what still waits in the loudspeaker, so that nothing of the sound is taken for your words. Space goes on at once: it stops the sound, with the same wait for the microphone.
 - **Begin to type**, and the box is back at once with what was heard. Enter sends it, and the words return. They do too when the box is empty again.
 - It draws about 30 times a second while something moves, and not at all in silence or in a hidden window. The rest of the window is not built again for that.
 - It goes round by itself. At the bottom it says whose turn it is: **Listening**, **Thinking**, **Speaking** or **Paused**. While the box is there, that is in a line at its top.
@@ -554,6 +558,7 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app chats       # only that the companion stays one chat, and chats with 2,500 messages, with pictures
     go run ./bench/app asks        # only questions that are asked aloud, of two computers; it takes a minute
     go run ./bench/app designs     # only choosing a character, with pictures, and bad designs; it takes two minutes
+    go run ./bench/app sounds      # only sounds in the conversation, also in voice mode, with pictures; it takes a minute
     go run ./bench/app files       # only the page with files, of two computers, with pictures
     go run ./bench/app update      # only going over to a newer release with a click, and back from one that does not start, with pictures
     go run ./bench/app counted     # only what is sent at the end of the first start, to a stand-in on this computer, with pictures; it takes about two minutes
@@ -591,6 +596,7 @@ time of each step says what took long.
 - In another window nobody speaks, and Swarm hears its own voice out of a loudspeaker that is overdriven. Who hears there does not listen to the sound: it gives the words that a real one made of Swarm's voice, some of them wrong, right after Swarm
   began and after it stopped for them. None of them may be sent. When that goes on it does not listen any more while it speaks. With headphones words stop it of which nothing is left at the end: it stays quiet, and Space has the rest read from where it was.
 - `go run ./bench/app asks` has questions of this computer and of a server while voice mode is on: one that comes while an answer is read, a choice, own words, something else, one that is answered before it is said, an offer, and a "yes" while a command waits. It is not among the windows of the whole run.
+- `go run ./bench/app sounds` has the companion show WAV files: they are played, stopped and compared by what comes out of the loudspeaker, one is broken, one is missing, and once there is no loudspeaker. In voice mode the microphone hears them 780 milliseconds late, and none may become a message, but what is said after them has to. It is not among the windows of the whole run.
 - `go run ./bench/app files` has a thread, an agent and nobody known change files here, and 1,100 files on a server. The programs that show files are scripts that note what they get: the file here, a copy that can only be read of an old version and of a file on the server, the folder, and a script and a `.desktop` file as text, neither of which may run. It is not among the windows of the whole run.
 - In a window of its own nobody says anything for 30 seconds while an agent works, and after that until voice mode pauses: `SWARM_APP_FORGOTTEN` lets it do that after 40 seconds in place of 5 minutes.
 - Another window talks with a Swarm that is far away: 0.2 seconds for each way, and a whole way there and back for a new connection, as with `ssh`. The service and the model take as long as
@@ -1025,6 +1031,7 @@ environment for agents that work on Swarm has
 | `src/home/keys.rs` | the keys in the settings |
 | `src/onboarding.rs` | the first start, a page for each question |
 | `src/found.rs` | its page with the repositories, and the cards for projects that a thread suggests |
+| `src/played.rs` | a sound from the folder for files: reading the WAV, its card with the button, and playing it |
 | `src/providers.rs` | connecting, changing and removing a provider on one computer |
 | `src/shown.rs` | scrolls so that what was opened is in view |
 | `src/signin.rs` | waiting for the browser after a sign-in on a page, of a provider or an MCP server |

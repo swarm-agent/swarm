@@ -193,7 +193,7 @@ impl App {
             return self.request_note("Voice mode is on", "It hears you already, without a key.".into(), cx);
         }
         let old = self.requests.now.take();
-        let resumes = old.as_ref().is_some_and(|r| r.resumes) || self.mode.as_ref().is_some_and(|m| !m.is_paused());
+        let resumes = old.as_ref().is_some_and(|r| r.resumes) || self.mode.as_ref().is_some_and(|m| !m.is_paused() || m.waits_for_sound());
         let thought = old.as_ref().is_some_and(|r| r.phase() == Some(Phase::Thinking));
         // Who presses it again before the last words were there says more.
         let before = old.as_ref().filter(|r| r.ear.is_some()).map(Request::words).unwrap_or_default();
@@ -204,7 +204,7 @@ impl App {
         });
         let quieted = self.requests.note.take().is_some() || old.is_some();
         let sounded = old.is_some() || resumes || self.talk.sounds();
-        let silent = self.requests.over.map(|at| at.elapsed()).filter(|d| *d < Duration::from_millis(LATEST as u64));
+        let silent = self.requests.over.max(self.talk.played_at).map(|at| at.elapsed()).filter(|d| *d < Duration::from_millis(LATEST as u64));
         let echoes = if sounded { Some(Duration::ZERO) } else { silent };
         drop(old);
         self.stop_listening(cx);

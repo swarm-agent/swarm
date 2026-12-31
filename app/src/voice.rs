@@ -527,6 +527,11 @@ impl Speaking {
     pub fn level(&self) -> f32 {
         self.1.way().level()
     }
+
+    /// So many seconds were heard, of so many that are there.
+    pub fn passed(&self) -> (f32, f32) {
+        self.1.way().passed()
+    }
 }
 
 impl Drop for Speaking {
@@ -553,6 +558,46 @@ pub fn speak(on: Vec<Api>, text: Receiver<String>, room: Option<Room>, tell: Unb
         own.hang_up();
     });
     Speaking(call, shared)
+}
+
+/// Plays a sound that is there as a whole, with its rate, once it was read. No Swarm is asked for it.
+pub fn play_all(read: impl FnOnce() -> Result<(u32, Vec<i16>), String> + Send + 'static, tell: UnboundedSender<Spoke>) -> Speaking {
+    let call = Arc::new(Call::default());
+    let own = call.clone();
+    let shared = Arc::new(Shared::default());
+    let far = shared.clone();
+    thread::spawn(move || {
+        let end = read().and_then(|(rate, sound)| play_sound(rate, &sound, &own, &far, &tell));
+        let _ = tell.unbounded_send(Spoke::Ended(end.map_err(Trouble::from)));
+        own.hang_up();
+    });
+    Speaking(call, shared)
+}
+
+fn play_sound(rate: u32, sound: &[i16], call: &Call, far: &Shared, tell: &UnboundedSender<Spoke>) -> Result<(), String> {
+    let _alone = SOUNDS.lock().unwrap_or_else(PoisonError::into_inner);
+    if call.is_over() {
+        return Ok(());
+    }
+    let mut speaker = Speaker::open(rate)?;
+    let mut way = far.way();
+    way.begin(rate);
+    way.came(sound, None, |part| level(loud(part)));
+    way.is_over();
+    drop(way);
+    let _ = tell.unbounded_send(Spoke::Begun);
+    let mut wrote = 0;
+    // Short pieces, so that it is quiet at once when somebody stops it.
+    for piece in sound.chunks((rate / 100) as usize) {
+        if call.is_over() {
+            return Ok(());
+        }
+        speaker.write(piece)?;
+        wrote += piece.len() as u64;
+        far.way().wrote(wrote, speaker.waits());
+    }
+    speaker.finish();
+    Ok(())
 }
 
 /// The text as far as it is there, and where it goes.

@@ -53,6 +53,7 @@ mod permit;
 mod picture;
 mod pill;
 mod place;
+mod played;
 mod providers;
 mod questions;
 mod reading;

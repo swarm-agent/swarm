@@ -96,6 +96,12 @@ impl Course {
         (self.wrote, self.played) = (wrote, Some((Instant::now(), wrote.saturating_sub(waits))));
     }
 
+    /// Seconds that were heard, and seconds of all that came.
+    pub fn passed(&self) -> (f32, f32) {
+        let rate = self.rate.max(1) as f32;
+        (self.at().unwrap_or(0) as f32 / rate, self.came as f32 / rate)
+    }
+
     /// The sample that is heard now.
     fn at(&self) -> Option<u64> {
         let (when, played) = self.played?;

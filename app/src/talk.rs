@@ -4,10 +4,10 @@
 
 use std::collections::VecDeque;
 use std::sync::mpsc::channel;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures::StreamExt;
-use futures::channel::mpsc::unbounded;
+use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui::prelude::*;
 use gpui::{Context, Div, ElementId, Entity, Focusable, Hsla, Stateful, Window, div, px};
 
@@ -54,6 +54,8 @@ struct Mouth {
     speaking: Speaking,
     /// There is sound already.
     sounds: bool,
+    /// It is a file, see played.rs.
+    file: bool,
 }
 
 #[derive(Default)]
@@ -62,6 +64,8 @@ pub struct Talk {
     n: usize,
     ear: Option<Ear>,
     mouth: Option<Mouth>,
+    /// When a file was heard last.
+    pub played_at: Option<Instant>,
     /// What went wrong, or is to be known.
     said: Option<Trouble>,
     /// In the settings: the words that stay, and the guess.
@@ -79,6 +83,11 @@ impl Talk {
         self.mouth.as_ref().is_some_and(|m| m.what == what)
     }
 
+    /// The same, also before the first sound.
+    pub fn is_speaking(&self) -> bool {
+        self.mouth.is_some()
+    }
+
     /// Something is read aloud now.
     pub fn sounds(&self) -> bool {
         self.mouth.as_ref().is_some_and(|m| m.sounds)
@@ -87,6 +96,11 @@ impl Talk {
     /// How loud the person and what is read aloud are now, from 0 to 1.
     pub fn loud(&self) -> (f32, f32) {
         (self.ear.as_ref().map_or(0., |e| e.hearing.level()), self.mouth.as_ref().map_or(0., |m| m.speaking.level()))
+    }
+
+    /// How far the file is that plays now, and how long it is.
+    pub fn played(&self) -> Option<(f32, f32)> {
+        self.mouth.as_ref().filter(|m| m.file && m.sounds).map(|m| m.speaking.passed())
     }
 
     pub fn trouble(&self) -> Option<String> {
@@ -229,13 +243,14 @@ impl App {
         .detach();
     }
 
-    /// The avatar moves with what is read aloud.
+    /// The avatar moves with what is read aloud, and the card of a file says how far it is.
     fn show_loud(&self, n: usize, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(MOMENT).await;
                 let go_on = this.update(cx, |a, cx| {
                     a.show_companion(cx);
+                    a.show_played(cx);
                     a.talk.mouth.as_ref().is_some_and(|m| m.n == n)
                 });
                 if !go_on.unwrap_or(false) {
@@ -268,7 +283,10 @@ impl App {
     }
 
     pub fn stop_speaking(&mut self, cx: &mut Context<Self>) {
-        if self.talk.mouth.take().is_some() {
+        if let Some(m) = self.talk.mouth.take() {
+            if m.file {
+                self.played(cx);
+            }
             cx.notify();
         }
     }
@@ -307,11 +325,16 @@ impl App {
         let on = only.map_or_else(|| self.who_can(cx), |on| on.read(cx).api().into_iter().collect());
         let (pieces, text_) = channel();
         let _ = pieces.send(aloud(text).collect::<Vec<_>>().join("\n"));
+        self.talk.said = None;
+        self.sounds_now(what, false, |tell| voice::speak(on, text_, None, tell), cx);
+    }
+
+    /// This is heard now, until it ends or somebody stops it.
+    pub fn sounds_now(&mut self, what: String, file: bool, begin: impl FnOnce(UnboundedSender<Spoke>) -> Speaking, cx: &mut Context<Self>) {
         let (tell, mut news) = unbounded();
         self.talk.n += 1;
         let n = self.talk.n;
-        self.talk.said = None;
-        self.talk.mouth = Some(Mouth { n, what, speaking: voice::speak(on, text_, None, tell), sounds: false });
+        self.talk.mouth = Some(Mouth { n, what, speaking: begin(tell), sounds: false, file });
         cx.spawn(async move |this, cx| {
             while let Some(x) = news.next().await {
                 let go_on = this.update(cx, |a, cx| {
@@ -323,8 +346,11 @@ impl App {
                         }
                         Spoke::Ended(how) => {
                             a.talk.mouth = None;
-                            if let Err(why) = how {
-                                a.went_wrong(why, cx);
+                            match how {
+                                Err(why) if file => a.not_played(why, cx),
+                                Err(why) => a.went_wrong(why, cx),
+                                Ok(()) if file => a.played(cx),
+                                Ok(()) => {}
                             }
                         }
                     }

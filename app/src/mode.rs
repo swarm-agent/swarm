@@ -45,6 +45,10 @@ const PAUSED: Duration = Duration::from_millis(200);
 const SILENCE: Duration = Duration::from_millis(1500);
 /// While somebody thinks for longer than this, a question can be asked.
 const LONG: Duration = Duration::from_secs(10);
+/// A microphone that is this late, or as late as is known, can still hear the end of a file that was played. And so much longer what
+/// waits on the way to the loudspeaker is heard, and the room.
+const LATE: Duration = Duration::from_millis(1500);
+const ROOM: Duration = Duration::from_millis(500);
 /// So many words say where an answer was cut off, and in a language without spaces so many letters.
 const LAST: usize = 8;
 const LETTERS: usize = 80;
@@ -100,6 +104,10 @@ pub struct Mode {
     news: VecDeque<String>,
     /// Why it pauses.
     why: Option<Trouble>,
+    /// It only pauses while a file plays, and goes on by itself then.
+    for_sound: bool,
+    /// The microphone goes on when nothing of that can be heard any more. The number is that of the last one who waits for it.
+    opens: Option<usize>,
     /// The person writes, so the box is there and not the words.
     typing: bool,
     /// What the person said last, what Swarm says, how far that was heard, and what was said before.
@@ -131,6 +139,10 @@ impl Mode {
 
     pub fn is_paused(&self) -> bool {
         self.turns.phase == Phase::Paused
+    }
+
+    pub fn waits_for_sound(&self) -> bool {
+        self.for_sound
     }
 
     /// This answer was read aloud already, and all before it.
@@ -382,7 +394,7 @@ impl App {
         // Swarm's last words can still be on their way, and its echo is where it was.
         let (room, over) = self.left.take().unwrap_or_else(|| (Arc::new(Mutex::new(Ears::new())), Over::default()));
         room.lock().unwrap_or_else(PoisonError::into_inner).again();
-        self.mode = Some(Mode { on: on.clone(), id, turns, judge, asked_n: 0, pause: vec![], pause_words: String::new(), n: self.talk.next(), says: 0, room, over, stopped: false, sounds: false, unheard: false, ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, stop: false, stopping: false, skip: String::new(), cut_at: None, cut_sent: None, asks: HashSet::new(), news: VecDeque::new(), why: None, typing: false, asked: String::new(), asked_before: String::new(), saying: String::new(), heard: 0, before, more: HashMap::new() });
+        self.mode = Some(Mode { on: on.clone(), id, turns, judge, asked_n: 0, pause: vec![], pause_words: String::new(), n: self.talk.next(), says: 0, room, over, stopped: false, sounds: false, unheard: false, ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, stop: false, stopping: false, skip: String::new(), cut_at: None, cut_sent: None, asks: HashSet::new(), news: VecDeque::new(), why: None, for_sound: false, opens: None, typing: false, asked: String::new(), asked_before: String::new(), saying: String::new(), heard: 0, before, more: HashMap::new() });
         self.asked.begin(Instant::now());
         self.spoken.update(cx, |s, _| s.begin());
         // Whoever leaves sees all that was said.
@@ -427,13 +439,39 @@ impl App {
 
     /// The person wants to speak now, or goes on after a pause.
     pub fn press_voice(&mut self, cx: &mut Context<Self>) {
+        self.stop_speaking(cx);
         self.asked.pressed();
         self.turn(cx, |t, now| t.press(now));
     }
 
     /// The microphone or the loudspeaker is for something else now.
     pub fn pause_voice(&mut self, cx: &mut Context<Self>) {
+        if let Some(m) = &mut self.mode {
+            m.for_sound = false;
+        }
         self.turn(cx, |t, now| t.pause(now));
+    }
+
+    /// A file is played now. Nothing of it may be taken for words, so the microphone is off meanwhile.
+    pub fn wait_for_sound(&mut self, cx: &mut Context<Self>) {
+        let goes_on = self.mode.as_ref().is_some_and(|m| m.for_sound || !m.is_paused());
+        self.pause_voice(cx);
+        if let Some(m) = &mut self.mode {
+            m.for_sound = goes_on;
+        }
+    }
+
+    /// It ended, or somebody stopped it. What comes in its place, such as another file, says so first.
+    pub fn sound_is_over(&mut self, cx: &mut Context<Self>) {
+        self.talk.played_at = Some(Instant::now());
+        let app = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let _ = app.update(cx, |a, cx| {
+                if !a.talk.is_speaking() && a.mode.as_ref().is_some_and(|m| m.for_sound) {
+                    a.press_voice(cx);
+                }
+            });
+        });
     }
 
     fn fail_voice(&mut self, why: Trouble, cx: &mut Context<Self>) {
@@ -452,7 +490,7 @@ impl App {
         let to = what(&mut m.turns, Instant::now());
         let why = m.why.is_some();
         if m.turns.phase != Phase::Paused {
-            m.why = None;
+            (m.why, m.for_sound) = (None, false);
         }
         // The clock asks often, and most of the time nothing is different.
         let new = !to.is_empty() || was != (m.turns.phase, m.turns.is_held()) || why != m.why.is_some();
@@ -476,7 +514,7 @@ impl App {
                 Do::Listen => self.open_ear(cx),
                 Do::Deaf => {
                     m.rate = m.ear.take().and_then(|e| e.rate()).or(m.rate);
-                    m.hears = false;
+                    (m.hears, m.opens) = (false, None);
                     self.input.update(cx, |i, cx| i.end_hearing(cx));
                 }
                 Do::Over => {
@@ -538,7 +576,25 @@ impl App {
     }
 
     fn open_ear(&mut self, cx: &mut Context<Self>) {
+        self.stop_speaking(cx);
         let n = self.talk.next();
+        let Some(m) = &mut self.mode else { return };
+        let late = m.ears().known_late().unwrap_or(LATE) + ROOM;
+        let wait = self.talk.played_at.map_or(Duration::ZERO, |at| late.saturating_sub(at.elapsed()));
+        m.opens = (!wait.is_zero()).then_some(n);
+        if m.opens.is_some() {
+            m.hears = false;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |a, cx| {
+                    if a.mode.as_ref().is_some_and(|m| m.opens == Some(n)) {
+                        a.open_ear(cx);
+                    }
+                });
+            })
+            .detach();
+            return;
+        }
         let Some(on) = self.mode.as_ref().map(|m| self.who_can_from(&m.on, cx)) else { return };
         let Some(m) = &mut self.mode else { return };
         let (tell, mut news) = unbounded();
@@ -750,7 +806,7 @@ impl App {
 
     /// Something is above the words.
     pub fn is_crowded(&self, cx: &Context<Self>) -> bool {
-        !self.all.asking(cx).is_empty() || self.voice_trouble(cx).is_some() || self.talk.trouble().is_some() || self.kept.is_some() || !self.swarm.read(cx).model_problem.is_empty()
+        !self.all.asking(cx).is_empty() || self.has_sounds(cx) || self.voice_trouble(cx).is_some() || self.talk.trouble().is_some() || self.kept.is_some() || !self.swarm.read(cx).model_problem.is_empty()
     }
 
     /// Says what is to be seen of the talk.
@@ -1188,7 +1244,7 @@ impl App {
             Phase::Listening => (bars(&t, &m.loud).into_any_element(), "Listening", if m.turns.has_rest() { if empty { "Space reads the rest" } else { "A click reads the rest" } } else if m.turns.is_held() { "Enter sends it" } else { "A pause sends what you say" }),
             Phase::Thinking => (busy(&t, "voice-thinks"), "Thinking", "Just go on if there is more"),
             Phase::Speaking => (wave(t.accent).into_any_element(), "Speaking", if !m.turns.is_alone() { "Talk over it to cut in" } else if empty { "Space to speak yourself" } else { "Escape to speak yourself" }),
-            Phase::Paused => (div().flex_none().size(px(9.)).rounded(px(2.)).bg(t.muted).into_any_element(), "Paused", if empty { "Space goes on" } else { "Enter sends it, a click goes on" }),
+            Phase::Paused => (div().flex_none().size(px(9.)).rounded(px(2.)).bg(t.muted).into_any_element(), "Paused", if m.for_sound { "It goes on after the sound" } else if empty { "Space goes on" } else { "Enter sends it, a click goes on" }),
         }
     }
 
@@ -1209,6 +1265,7 @@ impl App {
             Phase::Thinking => ("Thinking", &["Just go on if there is more", "[Esc] leaves"]),
             Phase::Speaking if m.turns.is_alone() => ("Speaking", &["[Space] or [Esc] to cut in"]),
             Phase::Speaking => ("Speaking", &["Talk over it to cut in", "[Esc] stops it"]),
+            Phase::Paused if m.for_sound => ("Paused", &["It goes on after the sound", "[Esc] stops it"]),
             Phase::Paused if empty => ("Paused", &["[Space] goes on", "[Esc] leaves"]),
             Phase::Paused => ("Paused", &["[Enter] sends it", "A click goes on", "[Esc] leaves"]),
         };
@@ -1231,7 +1288,7 @@ impl App {
                 let width = (wide - px(56.)).max(px(0.)).min(px(COMPOSER_MAX));
                 let (top, bottom) = (px(64.), px(WORDS + 124.));
                 let above = div().id("voice-above").absolute().top(top).left_0().w_full().bottom(bottom).overflow_y_scroll();
-                d.children(self.companion_large(cx)).child(above.child(row().justify_center().px(px(28.)).child(self.known_first(width, space.height - top - bottom, cx).children(self.kept_line())))).child(keys)
+                d.children(self.companion_large(cx)).child(above.child(row().justify_center().px(px(28.)).child(self.known_first(width, space.height - top - bottom, cx).children(self.kept_line()).when(self.has_sounds(cx), |d| d.child(self.sounds_above(f32::from(width), cx)))))).child(keys)
             })
     }
 

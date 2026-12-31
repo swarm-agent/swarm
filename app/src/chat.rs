@@ -277,8 +277,7 @@ impl App {
         let s = self.swarm.read(cx);
         let mut parts: Vec<(Part, AnyElement)> = vec![];
         leads::begin(s.place.server.is_none(), &self.swarm, &s.files.folder);
-        // Only what the companion of this PC says can name a file on another computer.
-        let others = if self.swarm == *self.all.here() && s.world().session(&s.open).is_some_and(|x| x.is_companion()) { self.all.called(cx) } else { vec![] };
+        let others = self.others(cx);
         let select = &self.reading.select;
         let written = |l: &Live| {
             select.written(Part::Text(l.step), l.text.trim());
@@ -438,6 +437,12 @@ impl App {
         let on = self.swarm.clone();
         let older = begins.map(|_| Box::new(move |cx: &mut gpui::App| on.update(cx, |s, cx| s.read_older(cx))) as Older);
         self.reads(&self.focus, |a| &a.reading, cx).child(self.reading.show(parts, self.focus.clone(), older))
+    }
+
+    /// Only what the companion of this PC says can name a file on another computer.
+    pub fn others(&self, cx: &gpui::App) -> Vec<leads::Far> {
+        let s = self.swarm.read(cx);
+        if self.swarm == *self.all.here() && s.world().session(&s.open).is_some_and(|x| x.is_companion()) { self.all.called(cx) } else { vec![] }
     }
 
     /// Around text that somebody reads. After a click there it has the keys, to copy. Writing goes on in the box.
