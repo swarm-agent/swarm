@@ -91,7 +91,7 @@ func split(line string, vars map[string]string) (parts []part, ok bool) {
 				switch {
 				case line[i] == '`' || strings.HasPrefix(line[i:], "$\\\n"):
 					return nil, false
-				case line[i] == '$' && i+1 < len(line) && (isName(line[i+1]) || strings.IndexByte("{(?@*#!$-", line[i+1]) >= 0):
+				case line[i] == '$' && i+1 < len(line) && strings.IndexByte(dollar, line[i+1]) < 0:
 					to, ok := value(i)
 					if !ok {
 						return nil, false
@@ -179,6 +179,9 @@ func split(line string, vars map[string]string) (parts []part, ok bool) {
 	}
 	return parts, endPart()
 }
+
+// dollar are the characters before which a $ in double quotes is only text.
+const dollar = "\" \t\n%&')+,./:;<=>\\]^|}~"
 
 func isName(c byte) bool {
 	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
