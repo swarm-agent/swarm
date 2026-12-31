@@ -24,12 +24,17 @@ func Harmless(c Command) bool {
 	if !ok {
 		return false
 	}
+	alone := len(parts) == 1
+	catch := !alone && catches(parts)
 	for _, p := range parts {
 		g.wild = p.wild
 		for _, f := range p.files {
 			if f != "/dev/null" && !g.stays(f, false) {
 				return false
 			}
+		}
+		if catch && g.makes(p) {
+			return false
 		}
 		if len(p.words) == 0 {
 			continue
@@ -39,7 +44,7 @@ func Harmless(c Command) bool {
 		if !ok || !know(args) {
 			return false
 		}
-		if (name == "printf" || name == "jq") && g.chosen(args) {
+		if g.chosen(name, args, alone) {
 			return false
 		}
 		if name == "echo" || name == "printf" {
@@ -50,7 +55,7 @@ func Harmless(c Command) bool {
 				return false
 			}
 		}
-		if !g.does(name, args, len(parts) == 1) {
+		if !g.does(name, args, alone) {
 			return false
 		}
 	}
@@ -98,17 +103,30 @@ func (g *ground) stays(word string, option bool) bool {
 	return ok
 }
 
-// chosen says that a wildcard puts the name of some file where a program is told what to do.
-func (g *ground) chosen(args []string) bool {
-	for _, a := range args {
-		if !strings.HasPrefix(a, "-") {
-			g.hit = false
-			_, ok := g.find(a)
-			return slices.Contains(g.wild, a) && (!ok || g.hit)
+// chosen says that a wildcard puts the name of some file where a program is told what to do. Only a part that is alone in
+// its line can have one there, if it fits nothing.
+func (g *ground) chosen(name string, args []string, alone bool) bool {
+	wild := func(a string) bool { return slices.Contains(g.wild, a) }
+	switch name {
+	case "test", "[", "npm", "pnpm", "yarn", "bun":
+		return !alone && slices.ContainsFunc(args, wild)
+	case "printf", "jq":
+		for i, a := range args {
+			if !strings.HasPrefix(a, "-") {
+				g.hit = false
+				_, ok := g.find(a)
+				return wild(a) && (!alone || !ok || g.hit)
+			}
+			if name == "jq" && !alone && !plainJq.MatchString(a) { // the next word can be its value
+				return slices.ContainsFunc(args[i:], wild)
+			}
 		}
 	}
 	return false
 }
+
+// plainJq are options of jq that take no value.
+var plainJq = regexp.MustCompile(`^-[acCejMnrsS]+$`)
 
 var word = regexp.MustCompile(`[A-Za-z0-9_.-]+`)
 

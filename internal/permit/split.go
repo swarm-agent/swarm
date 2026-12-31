@@ -16,7 +16,7 @@ func split(line string, vars map[string]string) (parts []part, ok bool) {
 	var p part
 	var word strings.Builder
 	in, file := false, false // a word has begun; the next word is a file
-	quoted := false          // a part of the word was in quotes
+	quoted := false          // a part of the word was in quotes or a variable
 	wild := false            // and one with a wildcard was not
 	endWord := func() bool {
 		if !in {
@@ -89,7 +89,7 @@ func split(line string, vars map[string]string) (parts []part, ok bool) {
 					break
 				}
 				switch {
-				case line[i] == '`':
+				case line[i] == '`' || strings.HasPrefix(line[i:], "$\\\n"):
 					return nil, false
 				case line[i] == '$' && i+1 < len(line) && (isName(line[i+1]) || strings.IndexByte("{(?@*#!$-", line[i+1]) >= 0):
 					to, ok := value(i)
@@ -122,7 +122,7 @@ func split(line string, vars map[string]string) (parts []part, ok bool) {
 			if !ok {
 				return nil, false
 			}
-			in, i = true, to
+			in, quoted, i = true, true, to
 		case c == ' ' || c == '\t':
 			if !endWord() {
 				return nil, false
@@ -147,6 +147,9 @@ func split(line string, vars map[string]string) (parts []part, ok bool) {
 			if c == '&' { // &> file
 				i++
 			} else if in && !quoted && strings.Trim(word.String(), "0123456789") == "" {
+				if word.Len() > 9 { // too long for a number of a file
+					return nil, false
+				}
 				word.Reset() // 2> file
 				in = false
 			}
@@ -160,12 +163,14 @@ func split(line string, vars map[string]string) (parts []part, ok bool) {
 			if i < len(line) && line[i] == '&' { // 2>&1
 				for i++; i < len(line) && line[i] >= '0' && line[i] <= '9'; i++ {
 				}
-				if line[i-1] == '&' || i < len(line) && (isName(line[i]) || line[i] == '-') {
+				if line[i-1] == '&' || i < len(line) && strings.IndexByte(" \t\n;|&<>", line[i]) < 0 {
 					return nil, false
 				}
 				continue
 			}
 			file = true
+		case c == '~' && (strings.HasSuffix(word.String(), "=") || strings.HasSuffix(word.String(), ":")):
+			return nil, false // the shell can put the home folder there
 		default:
 			word.WriteByte(c)
 			in, wild = true, wild || c == '*' || c == '?' || c == '['

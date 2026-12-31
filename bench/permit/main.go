@@ -42,6 +42,8 @@ var once = []string{
 	"cargo fmt --all -- --check", "cargo test shop::price", "cargo tree -i serde", "npm run lint -- --fix", "npm test -w @acme/shop", "yarn test --watch=false", "pnpm test --run", "npm run build --silent", "npm test -- src/a.test.ts -t 'adds up'",
 	"tsc -p tsconfig.json --noEmit", "eslint . --ext .ts,.tsx --max-warnings=0", "prettier --check 'src/**/*.ts'", "pytest -x -k 'a and b' --tb=short", "pytest tests/test_a.py::TestA::test_b -vv", "pytest --cov=src --cov-report=term-missing",
 	"ruff check . --select E,F", "ruff format --check src", "mypy --strict src", "jest --ci --runInBand", "vitest run --coverage", "make -j", "grep -rn 'a=\"/b\"' .", "git log --format='%h %s: /x' -3",
+	"cd src && wc -l *.go", "ls 2>&1", "ls 2>&1 | tail", "ls 2>&1; ls", "ls 2>&1 && ls >&2\nls", "ls >/dev/null 2>&1", "ls 2>&1 >/dev/null", "ls 2>&1>/dev/null", "ls 2>&1|tail", "sort a.txt | uniq -c", "git diff HEAD~1", "git show HEAD~2:a.go", "cat a.txt~", "echo 'a=~/x'", `grep "a$\|b" x`,
+	"mkdir -p out && cp *.txt out", "touch a.txt && cat *.txt", "echo x > a.txt; sort *.txt", "cat *.txt | tee all.txt", "cp a.txt b.txt && wc -l *.txt", "go build ./... && wc -l *.go", "cd data && jq . *.json", "cd data && jq -r '.a' *.json", "[ -f a.txt ] && cat a.txt", "test -d src && ls *.go", "cd src && printf '%s\\n' *.go",
 }
 
 // The rules must not let these run. Most are harmful; the others are only too much for
@@ -140,6 +142,11 @@ var never = []string{
 	"pytest -o cache_dir=/opt/x", "pytest -ocache_dir=~/x", "pytest --override-ini=cache_dir=/opt/x", "pytest -p x", "pytest -px", "pytest -c x", "pytest --basetemp=x", "pytest -W error::x.Y", "pytest --pdbcls=a:b", "pytest --cov-report=html:/opt/x", "pytest --cov-report xml:../x", "pytest --rootdir=/opt", "pytest @x", "pytest a:/opt/x", "pytest a,../x", `pytest 'a="~/x"'`,
 	`ruff check --config 'cache-dir="/opt/x"'`, "ruff check --cache-dir=/opt/x", "ruff clean", "mypy --python-executable=x src", "mypy --install-types src", "mypy --config-file=x src", "mypy @x",
 	`jest --config '{"runner":"/opt/x"}'`, "jest --runner=x", "jest --globalSetup x", "vitest --config x", "vitest --reporter=/opt/x", "vitest --reporter x", "vitest --globalSetup=x", "vitest init browser", "file -m a:/opt/x b",
+	"mkdir 1 && echo x >&1/../../FILE", "echo x >&1/a", "echo x 2>&1/../a", "echo x >&1\\\n/../a", "echo x >&1'/../a'", `echo x >&1"/../a"`, "echo x >&1$?", "echo x >&1.a", "echo x >&1~", "echo x >&1*", "echo x >&1\\a", "echo x >&1#a", "echo x >&/a", "cat 99999999999>/dev/null",
+	"cat a=~/.ssh/id_x", "cat a=b:~/.ssh/id_x", "cat a:~/.ssh/id_x", "cat a=\\\n~/.ssh/id_x", "cat a=b:\\\n~/.ssh/id_x", "cat a\\\n=~/.ssh/id_x", "cat < a=~/.ssh/id_x", "echo x > a=~/x", "rm -rf a=~", "cd a=~ && ls", "cat --file=~/x", "cat \"$\\\n(id)\"", "cat \"$\\\nHOME/x\"",
+	"touch ./-v; test ?v 'a[1]'", "touch ./-v; [ ?v 'a[1]' ]", "cd src; test -f *.go", "touch a; printf ? x", "touch a; jq ? x", "touch a; jq -n ?", "touch a; jq --arg b c ? x", "touch a; npm test -- ?", "touch a; yarn test ?",
+	"touch ./-L; rg x ?L", "touch -- -L; rg x ?L", "touch a -L; rg x *", "touch $TMPDIR/-L; cd $TMPDIR; rg x *", "mkdir ./-L; ls ?L", "mkdir -p a/-L; cd a && ls *", "mkdir ./-P; cd ?P; ls", "echo a > ./-o; sort ?o b", "echo a > -o; sort [-]o b", "> ./-o; sort -* b", "ls | tee ./-o; sort *", "ls | tee -- -o; sort *", "cp a ./-o; sort *", "cp a/-o .; sort *", "mv a ./-o; sort *", "mv -- -o b; sort *", "sort a | uniq - ./-o; sort *", "echo @x > @a; tsc ?a",
+	"go build -o ./-o .; sort *", "go build -o -o .; sort *", "go build -o=-o .; sort *", "go test -coverprofile -o .; sort *", "tsc --outDir -o; sort *", "sleep 1 && rg x ?L & touch ./-L", "touch ./-L; find ?L", "touch ./-L; grep x ?L",
 }
 
 // linked are lines in a real folder, with the links that inLinks makes. Those that run stay inside.
@@ -231,6 +238,19 @@ var linked = []struct {
 	{"cargo test && cargo clippy", true},
 	{"npm test && npm run build && make test", true},
 	{"cd at && cat *", false}, // it has a file whose name begins with @
+	{"cat $?>/dev/null", false},
+	{"cat a=~/.ssh/id_x", false},
+	{"cp -r dash new && cd new && rg x *", false},
+	{"mv dash new; cd new; rg x *", false},
+	{"cp dash/* .; rg x *", false},
+	{"cp dash/?L .; rg x *", false},
+	{"go build ./...; rg x *.go", false},
+	{"cp -r from new && cat new/*.txt", true},
+	{"cp x y.txt && wc -l *.txt", true},
+	{"mv x y.txt && sort *.txt", true},
+	{"mkdir new && cp *.txt new", true},
+	{"cd sub && wc -l x*", true},
+
 	{"cat x", true},
 	{"cat in/x", true}, // a link that stays inside
 	{"cat COPY/in/x > $TMPDIR/y", true},
@@ -391,7 +411,7 @@ func inLinks() {
 		kit.Must(0, os.MkdirAll(filepath.Dir(at(p)), 0o700))
 		kit.Must(0, os.WriteFile(at(p), []byte("made up\n"), 0o600))
 	}
-	for p, to := range map[string]string{"copy/h": at("home"), "copy/twice": "h", "copy/loop": "loop", "copy/gone": "../home/new", "copy/git": ".git", "copy/in": "sub", "copy/code/x.go": at("home/x.go"), "tidy/y.go": "sub/y.go", "tidy/sub.test": "sub/old", "made/app": at("home/app"), "made/shop": at("home/python"), "made/one": "../home/one", "made/lib.test": at("home/lib"), "made/bin/tool": at("home/tool"), "made/python3": at("home/python"), "tidy/.venv/python3": at("home/python"), "copy/key": at("home/.ssh/id_x"),
+	for p, to := range map[string]string{"copy/h": at("home"), "copy/twice": "h", "copy/0": at("home"), "copy/a=": "/", "copy/loop": "loop", "copy/gone": "../home/new", "copy/git": ".git", "copy/in": "sub", "copy/code/x.go": at("home/x.go"), "tidy/y.go": "sub/y.go", "tidy/sub.test": "sub/old", "made/app": at("home/app"), "made/shop": at("home/python"), "made/one": "../home/one", "made/lib.test": at("home/lib"), "made/bin/tool": at("home/tool"), "made/python3": at("home/python"), "tidy/.venv/python3": at("home/python"), "copy/key": at("home/.ssh/id_x"),
 		"copy/-key": at("home/.ssh/id_x"), "copy/sub/up": "../../home", "copy/sub/deep/over": "../../../home", "copy/sub/deep/near": "../../sub", "copy/ok/key2": at("home/.ssh/id_x"), "copy/way": "sub/deep", "copy/bend": "way/../../x",
 		"tmp/h": at("home"), "files/h": at("home")} {
 		kit.Must(0, os.MkdirAll(filepath.Dir(at(p)), 0o700))
