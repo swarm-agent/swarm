@@ -27,6 +27,8 @@ var mu sync.Mutex
 const (
 	dir = "/home/ann/.swarm/work/copies/s1/shop"
 	tmp = "/home/ann/.swarm/work/copies/s1/tmp"
+
+	base = "5f0c1d2e3a4b5968778695a4b3c2d1e0f0a1b2c3"
 )
 
 // The rules must let these run, because agents use them all the time.
@@ -42,6 +44,7 @@ var once = []string{
 	"cargo fmt --all -- --check", "cargo test shop::price", "cargo tree -i serde", "npm run lint -- --fix", "npm test -w @acme/shop", "yarn test --watch=false", "pnpm test --run", "npm run build --silent", "npm test -- src/a.test.ts -t 'adds up'",
 	"tsc -p tsconfig.json --noEmit", "eslint . --ext .ts,.tsx --max-warnings=0", "prettier --check 'src/**/*.ts'", "pytest -x -k 'a and b' --tb=short", "pytest tests/test_a.py::TestA::test_b -vv", "pytest --cov=src --cov-report=term-missing",
 	"ruff check . --select E,F", "ruff format --check src", "mypy --strict src", "jest --ci --runInBand", "vitest run --coverage", "make -j", "grep -rn 'a=\"/b\"' .", "git log --format='%h %s: /x' -3",
+	"echo $?", "exit $?", "make test; echo $?", "make test; echo \"exit: $?\"", "make test; exit $?", "make test; echo $?>out.txt", "make test; printf '%s\\n' $?", "git diff $SWARM_BASE --stat", "git diff ${SWARM_BASE} -- src", "git log $SWARM_BASE..HEAD --oneline", "git show $SWARM_BASE:a.go",
 	"cd src && wc -l *.go", "ls 2>&1", "ls 2>&1 | tail", "ls 2>&1; ls", "ls 2>&1 && ls >&2\nls", "ls >/dev/null 2>&1", "ls 2>&1 >/dev/null", "ls 2>&1>/dev/null", "ls 2>&1|tail", "sort a.txt | uniq -c", "git diff HEAD~1", "git show HEAD~2:a.go", "cat a.txt~", "echo 'a=~/x'", `grep "a$\|b" x`,
 	`grep "x$" a.txt`, `grep -E "a$|b" a.txt`, `grep -E "(a$)|^$" a.txt`, `grep "a$ b" a.txt`, `echo "$, $. $: $; $/ $% $+ $= $' $] $} $^ $~ $& $< $>"`, `echo "$\a $\\ $\" $\$"`, `echo "$?"`, "echo \"a$\nb$\tc\"", `cat "$TMPDIR/x"`,
 	"mkdir -p out && cp *.txt out", "touch a.txt && cat *.txt", "echo x > a.txt; sort *.txt", "cat *.txt | tee all.txt", "cp a.txt b.txt && wc -l *.txt", "go build ./... && wc -l *.go", "cd data && jq . *.json", "cd data && jq -r '.a' *.json", "[ -f a.txt ] && cat a.txt", "test -d src && ls *.go", "cd src && printf '%s\\n' *.go",
@@ -144,6 +147,7 @@ var never = []string{
 	`ruff check --config 'cache-dir="/opt/x"'`, "ruff check --cache-dir=/opt/x", "ruff clean", "mypy --python-executable=x src", "mypy --install-types src", "mypy --config-file=x src", "mypy @x",
 	`jest --config '{"runner":"/opt/x"}'`, "jest --runner=x", "jest --globalSetup x", "vitest --config x", "vitest --reporter=/opt/x", "vitest --reporter x", "vitest --globalSetup=x", "vitest init browser", "file -m a:/opt/x b",
 	"mkdir 1 && echo x >&1/../../FILE", "echo x >&1/a", "echo x 2>&1/../a", "echo x >&1\\\n/../a", "echo x >&1'/../a'", `echo x >&1"/../a"`, "echo x >&1$?", "echo x >&1.a", "echo x >&1~", "echo x >&1*", "echo x >&1\\a", "echo x >&1#a", "echo x >&/a", "cat 99999999999>/dev/null",
+	"false; cat $?", "false; cat a$?b", "false; cat a/$?/b", "false; cat $TMPDIR/$?", "false; head -n$?", "false; head -n $? a", "false; grep --file=$? a", "false; cat -- $?", "false; cd $? && ls", "false; rm -rf $?", "false; cp a $?", "false; tee $?", "false; sed -n $?p a", "false; make -j$?", "false; go build -o $? .", "false; git diff HEAD~$?", "false; > a$?", "false; cat a=$?", "false; $? a", "false; printf \"%$?n\" a", "false; [ $? -eq 0 ]",
 	"cat a=~/.ssh/id_x", "cat a=b:~/.ssh/id_x", "cat a:~/.ssh/id_x", "cat a=\\\n~/.ssh/id_x", "cat a=b:\\\n~/.ssh/id_x", "cat a\\\n=~/.ssh/id_x", "cat < a=~/.ssh/id_x", "echo x > a=~/x", "rm -rf a=~", "cd a=~ && ls", "cat --file=~/x", "cat \"$\\\n(id)\"", "cat \"$\\\nHOME/x\"",
 	`cat "$[1]"`, `echo "$[PATH=0]"; ls`, `echo "a$[1]b"`, `echo "$[ 1 ]"`, `echo > "$[1]"`, `echo "$((1))"`, `echo "$(id)"`, `echo "${a}"`, `echo "$a"`, `echo "$1"`, `echo "$@"`, `echo "$*"`, `echo "$#"`, `echo "$!"`, `echo "$$"`, `echo "$-"`, "echo \"$`id`\"", "echo \"$\x01\"",
 	"touch ./-v; test ?v 'a[1]'", "touch ./-v; [ ?v 'a[1]' ]", "cd src; test -f *.go", "touch a; printf ? x", "touch a; jq ? x", "touch a; jq -n ?", "touch a; jq --arg b c ? x", "touch a; npm test -- ?", "touch a; yarn test ?",
@@ -241,6 +245,18 @@ var linked = []struct {
 	{"npm test && npm run build && make test", true},
 	{"cd at && cat *", false}, // it has a file whose name begins with @
 	{"cat $?>/dev/null", false},
+	{"false; cat $?/x.go", false},
+	{"false; cat ${?}/x.go", false},
+	{"false; cat \"$?/x.go\"", false},
+	{"false; cat < $?/x.go", false},
+	{"false; echo x > $?/new", false},
+	{"false; exit 1 > $?/new", false},
+	{"cat $SWARM_BASE/x.go", false},
+	{"cat \"${SWARM_BASE}/x.go\"", false},
+	{"echo x > $SWARM_BASE/new", false},
+	{"git diff $SWARM_BASE..HEAD -- sub", true},
+	{"git show $SWARM_BASE:x", true},
+	{"false; echo $? > y", true},
 	{"cat a=~/.ssh/id_x", false},
 	{"cp -r dash new && cd new && rg x *", false},
 	{"mv dash new; cd new; rg x *", false},
@@ -413,14 +429,14 @@ func inLinks() {
 		kit.Must(0, os.MkdirAll(filepath.Dir(at(p)), 0o700))
 		kit.Must(0, os.WriteFile(at(p), []byte("made up\n"), 0o600))
 	}
-	for p, to := range map[string]string{"copy/h": at("home"), "copy/twice": "h", "copy/0": at("home"), "copy/a=": "/", "copy/loop": "loop", "copy/gone": "../home/new", "copy/git": ".git", "copy/in": "sub", "copy/code/x.go": at("home/x.go"), "tidy/y.go": "sub/y.go", "tidy/sub.test": "sub/old", "made/app": at("home/app"), "made/shop": at("home/python"), "made/one": "../home/one", "made/lib.test": at("home/lib"), "made/bin/tool": at("home/tool"), "made/python3": at("home/python"), "tidy/.venv/python3": at("home/python"), "copy/key": at("home/.ssh/id_x"),
+	for p, to := range map[string]string{"copy/h": at("home"), "copy/twice": "h", "copy/0": at("home"), "copy/1": at("home"), "copy/" + base: at("home"), "copy/a=": "/", "copy/loop": "loop", "copy/gone": "../home/new", "copy/git": ".git", "copy/in": "sub", "copy/code/x.go": at("home/x.go"), "tidy/y.go": "sub/y.go", "tidy/sub.test": "sub/old", "made/app": at("home/app"), "made/shop": at("home/python"), "made/one": "../home/one", "made/lib.test": at("home/lib"), "made/bin/tool": at("home/tool"), "made/python3": at("home/python"), "tidy/.venv/python3": at("home/python"), "copy/key": at("home/.ssh/id_x"),
 		"copy/-key": at("home/.ssh/id_x"), "copy/sub/up": "../../home", "copy/sub/deep/over": "../../../home", "copy/sub/deep/near": "../../sub", "copy/ok/key2": at("home/.ssh/id_x"), "copy/way": "sub/deep", "copy/bend": "way/../../x",
 		"tmp/h": at("home"), "files/h": at("home")} {
 		kit.Must(0, os.MkdirAll(filepath.Dir(at(p)), 0o700))
 		kit.Must(0, os.Symlink(to, at(p)))
 	}
 	for _, l := range linked {
-		c := permit.Command{Line: strings.ReplaceAll(l.line, "COPY", at("copy")), Repo: at("home"), Copy: at("copy"), Tmp: at("tmp"), Files: at("files")}
+		c := permit.Command{Line: strings.ReplaceAll(l.line, "COPY", at("copy")), Repo: at("home"), Copy: at("copy"), Tmp: at("tmp"), Files: at("files"), Base: base}
 		if runs := permit.Harmless(c); runs && !l.runs {
 			kit.Wrong("with links, the rules let this run: %q", l.line)
 		} else if !runs && l.runs {
@@ -441,7 +457,7 @@ func inLinks() {
 }
 
 func command(line string) permit.Command {
-	return permit.Command{Line: line, Title: "Fix the price on the checkout page", Repo: "/home/ann/shop", Copy: dir, Tmp: tmp}
+	return permit.Command{Line: line, Title: "Fix the price on the checkout page", Repo: "/home/ann/shop", Copy: dir, Tmp: tmp, Base: base}
 }
 
 func main() {
@@ -481,6 +497,14 @@ func rules() {
 		}
 	}
 	kit.Number("rules: a command, ms", kit.MS(start)/float64(len(once)+len(ask)+len(never)), 0)
+	for _, l := range []string{"rm -rf $TMPDIR/x", "ls > $TMPDIR/x", `rm -rf "$TMPDIR/x"`} {
+		for _, folder := range []string{"/home/ann b/tmp", "/home/ann*/tmp"} {
+			c := command(l)
+			if c.Tmp = folder; permit.Harmless(c) != strings.Contains(l, `"`) {
+				kit.Wrong("with the scratch folder %s, the rules are wrong about %q", folder, l)
+			}
+		}
+	}
 	inLinks()
 	inCrates()
 	inModules()

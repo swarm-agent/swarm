@@ -118,8 +118,9 @@ func split(line string, vars map[string]string) (parts []part, ok bool) {
 			}
 			i += 2
 		case c == '$':
+			before := word.Len()
 			to, ok := value(i)
-			if !ok {
+			if !ok || strings.ContainsAny(word.String()[before:], " \t\n*?[\\") {
 				return nil, false
 			}
 			in, quoted, i = true, true, to

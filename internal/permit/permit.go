@@ -14,6 +14,7 @@ type Command struct {
 	Copy  string // the agent's own folder, where the line starts
 	Tmp   string // the agent's folder for scratch files
 	Files string // the folder for files that agents and chats make, where every version is kept; $SWARM_FILES
+	Base  string // the commit that the copy began from; $SWARM_BASE
 
 	// Apart are the lines in Line that each get a shell of their own, if there is more than one.
 	Apart []string

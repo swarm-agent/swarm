@@ -56,6 +56,13 @@ var leading = []struct{ line, hears string }{
 	{"rm -rf $(cat list)", `cannot tell where "$(...)" leads`},
 	{"rm -rf \"$OLD\"", "HOME/x.go"}, // it could be any of the links
 
+	{"./gen; cat $?/old-notes", `cannot tell where "$?/old-notes" leads`},
+	{"./gen; cat \"h/$?\"", `"HOME"`},
+	{"./gen $SWARM_BASE/old-notes", "HOME/old-notes"},
+
+	{"./gen; echo $?", ""},
+	{"./gen; [ $? -eq 0 ] && echo ok", ""},
+	{"./gen; rc=$?; echo done; exit $rc", ""},
 	{"rm -rf in/old-notes && ./gen", ""},
 	{"cd in && ./gen x.txt", ""},
 	{"for f in src/*.txt; do node --check \"$f\"; done", ""},
@@ -98,11 +105,11 @@ func place() (c permit.Command, home string, clean func()) {
 		kit.Must(0, os.WriteFile(at(p), []byte("made up\n"), 0o600))
 	}
 	home = at("home/ann")
-	for p, to := range map[string]string{"h": home, "in": "src", "src/up": "../../home/ann", "gone": home + "/new", "key": home + "/.ssh/id_x", "loop": "loop", "code/x.go": home + "/x.go", "crate/target": home + "/built", ".venv/bin/python3": home + "/python"} {
+	for p, to := range map[string]string{"h": home, base: home, "in": "src", "src/up": "../../home/ann", "gone": home + "/new", "key": home + "/.ssh/id_x", "loop": "loop", "code/x.go": home + "/x.go", "crate/target": home + "/built", ".venv/bin/python3": home + "/python"} {
 		kit.Must(0, os.MkdirAll(filepath.Dir(at("copy/"+p)), 0o700))
 		kit.Must(0, os.Symlink(to, at("copy/"+p)))
 	}
-	return permit.Command{Title: "Clean up the notes", Repo: at("home/ann/shop"), Copy: at("copy"), Tmp: at("tmp"), Files: at("files")}, home, func() { os.RemoveAll(top) }
+	return permit.Command{Title: "Clean up the notes", Repo: at("home/ann/shop"), Copy: at("copy"), Tmp: at("tmp"), Files: at("files"), Base: base}, home, func() { os.RemoveAll(top) }
 }
 
 func relink(c permit.Command, name, to string) {

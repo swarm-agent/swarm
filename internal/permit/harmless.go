@@ -16,7 +16,7 @@ func Harmless(c Command) bool {
 	if c.Call != nil {
 		return false
 	}
-	parts, ok := split(c.Line, map[string]string{"SWARM_BASE": "HEAD", "TMPDIR": c.Tmp, "SWARM_FILES": c.Files, "?": "0"})
+	parts, ok := split(c.Line, map[string]string{"SWARM_BASE": c.Base, "TMPDIR": c.Tmp, "SWARM_FILES": c.Files, "?": "/../"})
 	if !ok || len(parts) == 0 {
 		return false
 	}
@@ -47,7 +47,7 @@ func Harmless(c Command) bool {
 		if g.chosen(name, args, alone) {
 			return false
 		}
-		if name == "echo" || name == "printf" {
+		if name == "echo" || name == "printf" || name == "exit" {
 			continue // its words are no paths
 		}
 		for _, a := range args {

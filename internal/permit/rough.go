@@ -45,7 +45,7 @@ func rough(line string, deep int) (pieces []piece) {
 	var owners []int  // the pieces that they are for
 	endWord := func() {
 		if in {
-			p.words = append(p.words, term{word.String(), wild})
+			p.words = append(p.words, term{word.String(), wild && word.String() != "["})
 			word.Reset()
 			in, wild = false, false
 		}
@@ -114,7 +114,10 @@ func rough(line string, deep int) (pieces []piece) {
 			}
 			put(open + rest[:n] + shut)
 			i += n
-		case c == '$' && rest != "" && strings.IndexByte("?!$#", rest[0]) >= 0: // numbers
+		case c == '$' && strings.HasPrefix(rest, "?"):
+			put(open + "?" + shut)
+			i++
+		case c == '$' && rest != "" && strings.IndexByte("!$#", rest[0]) >= 0: // numbers
 			put("0")
 			i++
 		case c == '$' && rest != "" && strings.IndexByte("@*'", rest[0]) >= 0:

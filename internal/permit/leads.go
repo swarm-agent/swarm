@@ -247,7 +247,7 @@ func (s *sight) values(w term, deep int) []term {
 	case "SWARM_FILES":
 		all = []term{{text: s.c.Files}}
 	case "SWARM_BASE":
-		all = []term{{text: "HEAD"}}
+		all = []term{{text: s.c.Base}}
 	}
 	if more := s.vars[name]; name != "" && deep < mostDeep {
 		for _, v := range more {

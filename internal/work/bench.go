@@ -71,7 +71,7 @@ func (b *bench) Judged(ctx context.Context, call provider.Call) (permit.Command,
 }
 
 func (b *bench) judged(line string) permit.Command {
-	return permit.Command{Line: line, Title: b.title, Repo: b.copy.Repo.Root, Copy: b.copy.Dir, Tmp: b.copy.Tmp, Files: b.job.Files.Dir()}
+	return permit.Command{Line: line, Title: b.title, Repo: b.copy.Repo.Root, Copy: b.copy.Dir, Tmp: b.copy.Tmp, Files: b.job.Files.Dir(), Base: b.copy.Base}
 }
 
 func (b *bench) Run(ctx context.Context, call provider.Call, led string) provider.Result {
@@ -279,12 +279,13 @@ func (b *bench) shell(ctx context.Context, line, led string, limit time.Duration
 	b.cmu.Unlock()
 	in, cancel := context.WithTimeoutCause(ctx, limit, errTime)
 	defer cancel()
-	env := []string{"TMPDIR=" + b.copy.Tmp, "NO_COLOR=1", "PAGER=cat", "GIT_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "DEBIAN_FRONTEND=noninteractive", "SWARM_BASE=" + b.copy.Base, "SWARM_FILES=" + b.job.Files.Dir()}
+	env := []string{"NO_COLOR=1", "PAGER=cat", "GIT_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "DEBIAN_FRONTEND=noninteractive"}
 	if b.env != nil {
 		for k, v := range b.env.Variables {
 			env = append(env, k+"="+v)
 		}
 	}
+	env = append(env, "TMPDIR="+b.copy.Tmp, "SWARM_BASE="+b.copy.Base, "SWARM_FILES="+b.job.Files.Dir())
 	// Git in a command runs no program that the settings of a repository name for watching files, and takes a folder
 	// for a bare repository only if the command names it with --git-dir or GIT_DIR.
 	env = append(env, "GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=safe.bareRepository", "GIT_CONFIG_VALUE_0=explicit", "GIT_CONFIG_KEY_1=core.fsmonitor", "GIT_CONFIG_VALUE_1=false")
