@@ -144,11 +144,11 @@ func ruled() {
 	defer w.end()
 	at := func(n string) string { return filepath.Join(w.home, n) }
 	// Each agent has a folder of its own, as what one changed is there for the next.
-	for _, n := range []string{"now", "later", "restart", "bypass", "both", "setup", "row"} {
+	for _, n := range []string{"now", "later", "restart", "bypass", "both", "setup", "row", "killed", "judged", "card"} {
 		put(at(n+"/x/a.txt"), "made up\n")
 		put(filepath.Join(w.repo, n, "x", "a.txt"), "made up\n")
 	}
-	put(filepath.Join(w.repo, "Makefile"), "test:\n\t@echo tested\nbuild:\n\t@rm -rf both; ln -s "+at("both")+" both\n")
+	put(filepath.Join(w.repo, "Makefile"), "test:\n\t@echo tested\nbuild:\n\t@rm -rf both; ln -s "+at("both")+" both\nunit:\n\t@echo x >> count.txt\n")
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "folders")
 	env := w.environments()
@@ -230,20 +230,72 @@ func ruled() {
 
 	// The setup alone waits for room, and the agent changes something meanwhile.
 	others := make([]string, max(8, 4*runtime.NumCPU())) // as many as can run at once
-	Each(len(others), func(i int) {
-		others[i] = w.agent(fmt.Sprint("Other ", i))
-		w.send(others[i], heavy("touch $TMPDIR/runs; sleep 200", 300))
-	})
-	until("commands that take all the room", 60*time.Second, func() bool {
-		return !slices.ContainsFunc(others, func(id string) bool { return !there(filepath.Join(w.tmp(id), "runs")) })
-	})
+	fill := func() {
+		Each(len(others), func(i int) {
+			others[i] = w.agent(fmt.Sprint("Other ", i))
+			w.send(others[i], heavy("touch $TMPDIR/runs; sleep 200", 300))
+		})
+		until("commands that take all the room", 60*time.Second, func() bool {
+			return !slices.ContainsFunc(others, func(id string) bool { return !there(filepath.Join(w.tmp(id), "runs")) })
+		})
+	}
+	free := func() { Each(len(others), func(i int) { Must(w.C.Stop(bg, others[i])) }) }
+	fill()
 	env("setup", "make test; rm -rf setup/x # RISKY")
 	id = w.task("setup", "setup", bash("ls"), bash("sleep 1"), bash("rm -rf setup; ln -s "+at("setup")+" setup"), bash("go version"))
 	w.answer(id, 3, 30*time.Second)
-	for _, o := range others {
-		Must(w.C.Stop(bg, o))
-	}
+	free()
 	refuse("setup", id)
+
+	// Then the next command that was judged comes, also one that was judged while the setup still waited.
+	alone := func(n string, steps ...[]provider.Call) string {
+		env(n, "make test; rm -rf "+n+"/x # RISKY")
+		return w.task(n, n, append([][]provider.Call{bash("ls"), bash("sleep 1"), bash("rm -rf " + n + "; ln -s " + at(n) + " " + n)}, steps...)...)
+	}
+	named := func(n string, id string) {
+		if a := w.asks(id); !strings.Contains(a.Command, "rm -rf "+n+"/x") || !strings.Contains(a.Command, "sh -c") {
+			Wrong("%s: the card does not name the setup and the command: %+v", n, a)
+		}
+	}
+	fill()
+	killed := alone("killed", heavy("echo hi", 60), use("wait", in{"command": 1}), heavy("echo hi", 60))
+	env("once", "make unit")
+	once := w.task("once", "once", bash("ls"), heavy("echo count $(wc -l < count.txt)", 60), use("wait", in{"command": 1}), use("wait", in{"command": 1}))
+	has("killed", w.answer(killed, 4, 40*time.Second).Text, "your command 1", "itself waits for room")
+	has("once", w.answer(once, 2, 40*time.Second).Text, "your command 1", "itself waits for room")
+	w.End(syscall.SIGKILL)
+	w.Start()
+	named("killed", killed)
+	has("killed", refuse("killed", killed), again)
+	w.done(once, 0) // unasked, or it would wait here
+	heard = ""
+	for _, m := range Must(w.C.Messages(bg, once, 0, 100)) {
+		if m.Role == "tools" || m.Role == wire.Update {
+			heard += m.Text + "\n"
+		}
+	}
+	has("an ordinary setup that waited when Swarm was killed", heard, "has ended:)\ncount 1\n")
+
+	fill()
+	Must(0, w.C.Set(bg, "checks", map[string]string{"model": "script/judge=RISKY&wait=6000"}))
+	judged, card := alone("judged", heavy("echo hi", 60)), alone("card", bash("sh -c 'echo hi' # RISKY"))
+	w.answer(judged, 3, 40*time.Second)
+	w.answer(card, 3, 40*time.Second)
+	free()
+	named("judged", judged)
+	refuse("judged", judged)
+	if a := w.asks(card); !strings.Contains(a.Command, "rm -rf card/x") { // only the command: that is not enough
+		Must(w.C.Answer(bg, card, a.Call, true))
+		until("another card", 30*time.Second, func() bool {
+			s := Must(w.C.Session(bg, card))
+			return s.Status != wire.Running || s.Asks != nil && s.Asks.Call != a.Call
+		})
+	} else {
+		Wrong("card: the first one already names the setup, so this shows nothing: %+v", a)
+	}
+	named("card", card)
+	refuse("card", card)
+	Must(0, w.C.Set(bg, "checks", map[string]string{"model": "script/judge=RISKY"}))
 
 	// With Bypass nobody looks.
 	Must(0, w.C.Set(bg, wire.Permissions, wire.Bypass))

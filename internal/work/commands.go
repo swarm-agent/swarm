@@ -80,6 +80,7 @@ type open struct {
 	Held  bool   // the person allowed it for the files as they are
 	Led   string // as in command
 	Set   string
+	Setup string // what Set is the mark of
 }
 
 // news is what the agent has to hear.
@@ -93,7 +94,7 @@ type command struct {
 	n      int // 0 as long as the agent waits for it
 	line   string
 	led    string // the mark that it got when it was judged; empty if nobody has to look again
-	set    string // the same of the setup, if that begins with it
+	set    string // the same of the setup, if it begins with that or waits for it
 	ctx    context.Context
 	stop   context.CancelCauseFunc
 	ended  chan struct{}
@@ -110,6 +111,7 @@ type command struct {
 }
 
 type setup struct {
+	led  string // the mark that it got when it was judged
 	done chan struct{}
 	err  error // it could not even be tried
 
@@ -139,6 +141,11 @@ func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (
 		return "", b.stays()
 	}
 	c := &command{line: line, led: b.led}
+	if !light && b.led != "" && b.saw.Apart == nil && b.setup == nil && !b.isSetUp() { // the setup would begin with it, and was not judged with it
+		b.astray = true
+		b.cmu.Unlock()
+		return "", errAstray
+	}
 	if b.led == permit.Ruled {
 		c.set = b.led
 	} else if b.led != "" && b.saw.Line != line { // the setup was judged with it, and begins first
@@ -176,6 +183,9 @@ func (b *bench) launch(ctx context.Context, c *command, light bool, limit time.D
 		b.held = c
 	}
 	s := b.setup
+	if s != nil {
+		c.set = s.led // so it is looked at also if it begins only in the next Swarm
+	}
 	b.list = append(b.list, c)
 	b.run.Add(1)
 	go func() {
@@ -221,6 +231,10 @@ func (b *bench) Resume(ctx context.Context, said func(text string) ([]provider.C
 	for _, o := range b.keep.Open {
 		if limits[o.N] == 0 {
 			b.keep.News = append(b.keep.News, o.cut(nil))
+			continue
+		}
+		if o.Led != "" && b.setup == nil && !b.isSetUp() && (o.Set == "" || o.Setup != b.env.Setup) { // as in Command
+			b.keep.News = append(b.keep.News, o.ended(errAstray.Error()))
 			continue
 		}
 		stay = append(stay, o)
@@ -391,7 +405,7 @@ func (b *bench) letGo(c *command, what string) string {
 		how = "has not begun: it waits for " + what + ". It begins by itself, and only then its time counts"
 	}
 	b.keep.Last++
-	b.keep.Open = append(b.keep.Open, open{N: b.keep.Last, Line: c.line, Begun: c.begun, Held: b.held == c, Led: c.led, Set: c.set})
+	b.keep.Open = append(b.keep.Open, open{N: b.keep.Last, Line: c.line, Begun: c.begun, Held: b.held == c, Led: c.led, Set: c.set, Setup: b.setupText()})
 	if b.write() != nil { // then the agent stays with it, and this is tried again
 		b.keep.Last--
 		b.keep.Open = b.keep.Open[:len(b.keep.Open)-1]
@@ -450,7 +464,7 @@ func (b *bench) over(c *command) {
 		text = "(no output)"
 	}
 	b.keep.Open = slices.DeleteFunc(b.keep.Open, func(o open) bool { return o.N == c.n })
-	b.keep.News = append(b.keep.News, news{Text: fmt.Sprintf("(your command %d, %s, has ended:)\n%s", c.n, short(c.line), text)})
+	b.keep.News = append(b.keep.News, open{N: c.n, Line: c.line}.ended(text))
 	b.write()
 }
 
@@ -650,7 +664,7 @@ func (b *bench) begin(ctx context.Context, led string) { // cmu is held
 	if b.setup != nil || b.isSetUp() {
 		return
 	}
-	s := &setup{done: make(chan struct{})}
+	s := &setup{led: led, done: make(chan struct{})}
 	ctx = b.live(ctx)
 	b.setup = s
 	b.run.Add(1)
@@ -709,6 +723,13 @@ func (b *bench) setUp(ctx context.Context, s *setup, led string) error {
 
 // setupMark is a file beside what the agent works with, gone with the copy.
 func (b *bench) setupMark() string { return b.copy.Tmp + ".setup" }
+
+func (b *bench) setupText() string {
+	if b.env == nil {
+		return ""
+	}
+	return b.env.Setup
+}
 
 func (b *bench) isSetUp() bool {
 	if b.env == nil || b.env.Setup == "" || b.keep.Setup == b.env.Setup {
@@ -810,6 +831,10 @@ func (o open) cut(why error) news {
 		how = "while it ran, so it is not known how far it got. Look before you do it again"
 	}
 	return news{Text: fmt.Sprintf("(your command %d, %s, %s, %s)", o.N, short(o.Line), by, how)}
+}
+
+func (o open) ended(text string) news {
+	return news{Text: fmt.Sprintf("(your command %d, %s, has ended:)\n%s", o.N, short(o.Line), text)}
 }
 
 // heard notes that the last answer is saved, with the news in it.
