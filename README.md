@@ -70,7 +70,7 @@ How long they keep it is up to them. What is known of that stands in the app whe
 - **Voice:** the service that hears for you gets the sound while the microphone is on, and the one that speaks gets the text that is read aloud. You choose both in the settings, under **Voice**. Until then Swarm takes one that you connected.
 - **Signing in with ChatGPT** gives OpenAI a random number that stands for this computer. [More on that](docs/providers.md#openai-with-a-key-and-with-a-chatgpt-plan).
 
-**Claude Code** is Anthropic's program, not a part of Swarm. It sends Anthropic usage reports of its own, and puts the email address of your account into each prompt. If you set `DISABLE_TELEMETRY`,
+**Claude Code** is Anthropic's program, not a part of Swarm. It sends reports of its own: on usage to Anthropic and to logging services of other companies, and in some cases on errors to an error tracking service of another company, as [Anthropic says](https://code.claude.com/docs/en/data-usage#telemetry-services). It also puts the email address of your account into each prompt. If you set `DISABLE_TELEMETRY`,
 `DISABLE_ERROR_REPORTING` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` in Swarm's environment or in your own settings of Claude Code, Swarm hands that on to it. It does so only for these three: `DO_NOT_TRACK` alone does not reach it. [Where Swarm looks for them](docs/providers.md#claude-code).
 
 **To GitHub, for updates.** The installer comes from there and loads Swarm from there. A ready-built Swarm asks GitHub at its start and every six hours which release is the newest. If there is a newer one, it loads and tries it at once, before you click **Update**.
