@@ -414,6 +414,7 @@ type Event struct {
 	Goal        *Goal        `json:"goal,omitempty"`
 	Question    *Question    `json:"question,omitempty"`
 	Design      *Design      `json:"design,omitempty"` // the companion wears it now
+	Look        *Look        `json:"look,omitempty"`   // how the app looks now
 	File        *File        `json:"file,omitempty"`   // it has a new version or other tags
 	Counts      *Counts      `json:"counts,omitempty"`
 	Learned     bool         `json:"learned,omitempty"` // what the companion learned has changed: only that, as events go to everybody

@@ -244,6 +244,7 @@ func Handler(c *core.Core, pc Computer, commit string, changed bool, dev Dev, de
 	questions(c, m, on, byAgent)
 	afar(c, on)
 	designs(c, on)
+	look(c, on)
 	files(c, m, on)
 	browser(c, m, on)
 	toolServers(c, servers, on)
@@ -332,6 +333,8 @@ func whose(r *http.Request) string {
 		return ownLearned
 	case "designs":
 		return "only the person chooses the character of the companion"
+	case "look":
+		return "only the person chooses how the app looks"
 	case "drawings":
 		return ownDrawings
 	case "attached":

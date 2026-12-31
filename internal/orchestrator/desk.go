@@ -160,6 +160,13 @@ func (b *bench) borrowed(ctx context.Context, call provider.Call) error {
 			return errors.New("nothing was called: the person did not begin this turn, and nothing else is a reason to use a tool of an MCP server. Tell them what you would do, or ask with ask: their answer lets you")
 		}
 		would = "go to the MCP server"
+	case call.Name == "appearance":
+		if theirs, _, err := b.core.Begun(ctx, false); err != nil {
+			return err
+		} else if !theirs {
+			return errors.New("the look stays as it is: the person did not begin this turn, and nothing else is a reason to change it")
+		}
+		return nil
 	case call.Name == "remember":
 		if theirs, _, err := b.core.Begun(ctx, false); err != nil {
 			return err

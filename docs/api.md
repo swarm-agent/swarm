@@ -15,6 +15,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `GET /v1/learned`, `GET /v1/learned/did`, `GET /v1/learned/kept`, `PATCH`, `DELETE /v1/learned/{id}` | what the companion learned about the person by itself, and how the person puts that right or has it forgotten; see [What it learned](#what-it-learned) |
 | `GET /v1/files`, `GET /v1/files/{id}`, `GET /v1/files/{id}/versions/{n}` | the files of agents and chats, with tags and every earlier version; see [Files](#files) |
 | `GET /v1/designs`, `POST /v1/designs` `{text}` or `{id}` | the character of the companion and the last ones before it; see [Its character](#its-character) |
+| `GET /v1/look`, `PUT /v1/look` `{theme, font, own}` | how the app looks: theme, font and the person's own themes; see [How the app looks](#how-the-app-looks) |
 | `GET /v1/sessions?limit=100` | sessions without the companion, last changed first, at most 1,000, and `seq`, the number to follow from. For the next page give the `updated` and `id` of the last one as `before` and `before_id`, and keep the `seq` of the first page |
 | `GET /v1/sessions/awake` | all sessions without the companion that work, or whose finished work cannot go in yet, however old they are: one that waits for an OK can be older than the 1,000 of the list |
 | `GET /v1/threads?since=0` | all `sessions` of the kind `chat` that changed since that time, without a limit, and in `older` only the IDs of all the others. Without `since` it is all of them. Chats that were runs of an automation are left out |
@@ -377,6 +378,7 @@ Each `data` line is one update. Apply `text` first, then `events`.
   - `question`: the question as it is now, after each change of it; see [Questions](#questions). Commands of agents do not get it.
   - `file`: a file as it is now, after each new version and each change of its tags; see [Files](#files).
   - `design`: the companion wears this character now; see [Its character](#its-character).
+  - `look`: how the app looks now, all of it; see [How the app looks](#how-the-app-looks).
   - `learned`: `true` when what the companion learned has changed, and never what it is: get `GET /v1/learned` again.
   - `mcp`: `true` when an MCP server has changed, or how one is, and never what: get `GET /v1/mcp` again; see [MCP servers](#mcp-servers).
   - `counts`: how many work and wait now, whenever that changes; see [The companion](#the-companion).
@@ -763,6 +765,27 @@ A design with the name of Pip or of one that is kept, but another text, is refus
 - Draw it beside what is on the screen. The person has asked for nothing at this client, so show nothing of it.
 
 Commands of agents can neither follow with `draws=true` nor answer. Nothing but the companion itself can ask for a drawing.
+
+### How the app looks
+
+Theme and font are kept here, so that the companion can change them and every client shows the same.
+
+    GET /v1/look
+    {"seq": 812, "look": {"theme": "t…", "font": "", "own": [{"id": "t…", "name": "Moss", "bg": "#14201a", "text": "#e6ede4", "accent": "#d9a441"}]}}
+
+- `theme` is the ID of a ready theme, `graphite`, `ink`, `dusk`, `paper` or `sand`, or of one in `own`. `font` is `lato`, `jetbrains`, or empty for that of the theme.
+- `look` is `null` as long as nothing is kept. That is not the same as the usual look: hand over what the client had before with `PUT`, also if it is the usual one. If it is not `null`, show what is there.
+- `PUT` takes all of the look, without `seq`, and replaces it, `own` too: a theme that is not in it is deleted. The answer is the look as it is kept, with colors in small letters. Of two clients at once the later one counts.
+- Refused, with nothing changed: more than 20 themes in `own`, a name that has not 1 to 24 letters or holds a key, a color that is not `#rrggbb`, an `id` that is empty, longer than 64 bytes, there twice or that of a ready theme, and a `theme` that is not there.
+- Each change is an event `look` with all of it. Follow from the `seq`. What is there already changes nothing and gives no event.
+- Swarm does not look whether colors can be read. The client corrects them when it shows them, and leaves the look as it is kept.
+
+The companion does it with its tool `appearance`, and only in a turn that the person began: it shows the look, puts on a theme or a font, makes and changes themes in `own`, and goes back.
+Swarm keeps the last 20 looks for that, also those that a client replaced, so send a color when the person lets go of it and not on the way. Going back also gives a changed theme its colors from before. It deletes none:
+what was made since stays in `own`, and a theme that was in the look before and deleted since is there again. If one of these would be too many for the 20, it stays deleted, or going back is refused if it was the one that was on.
+
+It is not in `GET /v1/settings`. An older Swarm on the same folder leaves it as it is, and shows it there as the setting `appearance`. A Swarm from before has no `/v1/look` and answers 404: then the client keeps the look itself.
+The look of the app is that of the Swarm whose companion the person talks to. Commands of agents and the companion of another computer can read it, but not change it.
 
 ## Files
 

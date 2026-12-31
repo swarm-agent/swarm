@@ -185,6 +185,9 @@ func (c *Core) Settings(ctx context.Context) ([]wire.Setting, error) {
 	defer c.mu.Unlock()
 	list := []wire.Setting{}
 	for _, k := range slices.Sorted(maps.Keys(c.set)) {
+		if k == appearance {
+			continue // see look.go
+		}
 		list = append(list, wire.Setting{Key: k, Value: json.RawMessage(c.set[k])})
 	}
 	return list, ctx.Err()
