@@ -1,11 +1,10 @@
 //! The small parts that all screens are made of.
 
 use std::ops::Range;
-use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{Animation, AnimationExt, AnyElement, App, canvas, Corners, Div, ElementId, FontWeight, HighlightStyle, Pixels, RenderImage, SharedString, Stateful, UnderlineStyle, Window, div, font, pulsating_between, px};
+use gpui::{Animation, AnimationExt, AnyElement, App, canvas, Div, ElementId, FontWeight, HighlightStyle, Pixels, SharedString, Stateful, UnderlineStyle, div, font, pulsating_between, px};
 
 use crate::attached::Attached;
 use crate::block::{Copy, changes, frame};
@@ -14,6 +13,7 @@ use crate::select::{Kind, Words, words};
 use crate::table::table;
 use crate::written::{Block, blocks, link as link_at, point};
 
+pub use crate::logo::mark;
 pub use crate::theme::{MONO, Theme};
 
 pub fn row() -> Div {
@@ -304,34 +304,6 @@ pub fn ago(at: i64) -> String {
         1440..86400 => count((min / 1440) as usize, "day") + " ago",
         _ => count((min / 43200) as usize, "month") + " ago",
     }
-}
-
-macro_rules! logo {
-    ($($size:literal)*) => {
-        const LOGO: [(f32, [[&[u8]; 2]; 2]); [$($size),*].len()] = [$(($size as f32, [
-            [include_bytes!(concat!("logo/mark-", $size, "-dark.png")), include_bytes!(concat!("logo/mark-", $size, "-dark-2x.png"))],
-            [include_bytes!(concat!("logo/mark-", $size, "-light.png")), include_bytes!(concat!("logo/mark-", $size, "-light-2x.png"))],
-        ])),*];
-    };
-}
-logo!(20 38 42);
-
-/// Swarm's logo, in one of the sizes of `LOGO`. It is a picture, because of a drawing GPUI takes only the shape, and this has many colors.
-pub fn mark(t: &Theme, size: f32) -> impl IntoElement + use<> {
-    let light = !t.is_dark();
-    let paint = move |place, _, window: &mut Window, _: &mut App| {
-        if let Some(picture) = logo(size, light, window.scale_factor() > 1.) {
-            window.paint_image(place, Corners::default(), picture, 0, false).ok();
-        }
-    };
-    canvas(|_, _, _| (), paint).flex_none().size(px(size))
-}
-
-fn logo(size: f32, light: bool, dense: bool) -> Option<Arc<RenderImage>> {
-    static READ: [[[OnceLock<Option<Arc<RenderImage>>>; 2]; 2]; LOGO.len()] = [const { [const { [const { OnceLock::new() }; 2] }; 2] }; LOGO.len()];
-    let n = LOGO.iter().position(|(s, _)| *s == size)?;
-    let read = || crate::picture::read(LOGO[n].1[light as usize][dense as usize]).ok().map(|p| p.image);
-    READ[n][light as usize][dense as usize].get_or_init(read).clone()
 }
 
 /// How wide `cut` has to be to show all of a text.

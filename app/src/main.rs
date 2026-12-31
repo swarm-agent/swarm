@@ -37,6 +37,7 @@ mod icons;
 mod kit;
 mod leads;
 mod learned;
+mod logo;
 mod louder;
 mod mcp;
 mod mode;
