@@ -40,7 +40,7 @@ func (s *Service) Failure(status int, h http.Header, body []byte) *provider.Erro
 	}
 	e := &provider.Error{Kind: provider.Bad, Until: until(h), Text: s.Name + " refused the request" + why}
 	paying := func() {
-		e.Kind, e.Until, e.Text = provider.SignIn, time.Time{}, s.Name+" wants to be paid first"+why
+		e.Kind, e.Until, e.Text = provider.SignIn, time.Time{}, s.Name+unpaid+why
 	}
 	switch {
 	// These come first: with X-Should-Retry they would look like a conversation that is too long.
@@ -83,6 +83,11 @@ const notAllowed = " does not allow this with your account"
 
 // NotAllowed says whether a failure is about what the account may do. Signing in again does not help then.
 func NotAllowed(text string) bool { return strings.Contains(text, notAllowed) }
+
+const unpaid = " wants to be paid first"
+
+// Unpaid says whether a failure is about money or credits that are missing.
+func Unpaid(text string) bool { return strings.Contains(text, unpaid) }
 
 const lacksRight = "does not have the right"
 

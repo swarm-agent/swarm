@@ -167,6 +167,13 @@ func (b *bench) borrowed(ctx context.Context, call provider.Call) error {
 			return errors.New("the look stays as it is: the person did not begin this turn, and nothing else is a reason to change it")
 		}
 		return nil
+	case call.Name == "voice":
+		if theirs, _, err := b.core.Begun(ctx, false); err != nil {
+			return err
+		} else if !theirs {
+			return errors.New("no voice was made or saved: the person did not begin this turn. It costs them credits, and nothing else is a reason for it")
+		}
+		would = "go to the service that makes voices"
 	case call.Name == "remember":
 		if theirs, _, err := b.core.Begun(ctx, false); err != nil {
 			return err

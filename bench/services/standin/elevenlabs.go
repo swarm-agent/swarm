@@ -16,12 +16,16 @@ import (
 
 // ElevenLabs, by https://elevenlabs.io/docs/api-reference/speech-to-text/v-1-speech-to-text-realtime,
 // /text-to-dialogue/ttd-websocket, /text-to-speech/stream, /voices/search and /docs/eleven-api/resources/errors.
-// Its rights have the names that the API gives them.
+// Its rights have the names that the API gives them. Which right the two requests below /text-to-voice want is not documented:
+// voice_generation and voices_write are what their names say.
 
 // NoAnswer is a service that says nothing to a commit without anything new. The documentation leaves that open.
 const NoAnswer = "no answer to an empty commit"
 
-// ElevenVoices are on two pages.
+// NoPlan is an account whose plan does not have what is asked for.
+const NoPlan = "no plan"
+
+// ElevenVoices are on two pages, and then the voices that were made and saved.
 var ElevenVoices = []provider.Voice{{ID: "voice-one", Name: "One", About: "female, middle aged, irish"}, {ID: "voice-two", Name: "Two"}}
 
 func elevenlabs(s *Server, service string, w http.ResponseWriter, r *http.Request) {
@@ -73,10 +77,20 @@ func elevenlabs(s *Server, service string, w http.ResponseWriter, r *http.Reques
 		case "":
 			json.NewEncoder(w).Encode(map[string]any{"voices": []any{one(ElevenVoices[0])}, "has_more": true, "total_count": 0, "next_page_token": "page&2"})
 		case "page&2":
-			json.NewEncoder(w).Encode(map[string]any{"voices": []any{one(ElevenVoices[1])}, "has_more": false, "total_count": 0, "next_page_token": nil})
+			rest := []any{one(ElevenVoices[1])}
+			s.mu.Lock()
+			for _, v := range s.saved {
+				rest = append(rest, one(v))
+			}
+			s.mu.Unlock()
+			json.NewEncoder(w).Encode(map[string]any{"voices": rest, "has_more": false, "total_count": 0, "next_page_token": nil})
 		default:
 			s.Wrong("%s: there is no such page of voices", service)
 		}
+		return
+	}
+	if r.Method == "POST" && (r.URL.Path == "/v1/text-to-voice/design" || r.URL.Path == "/v1/text-to-voice") {
+		elevenMakes(s, service, v, lacks, fail, w, r)
 		return
 	}
 	voice, stream = strings.CutSuffix(voice, "/stream")
@@ -125,6 +139,63 @@ func elevenlabs(s *Server, service string, w http.ResponseWriter, r *http.Reques
 			Hang()
 		}
 	}
+}
+
+// elevenMakes makes three voices from words, or saves one of them.
+func elevenMakes(s *Server, service string, v Voice, lacks func(string) string, fail func(int, string, string, string), w http.ResponseWriter, r *http.Request) {
+	makes := strings.HasSuffix(r.URL.Path, "/design")
+	right := "voices_write"
+	if makes {
+		right = "voice_generation"
+	}
+	switch why := lacks(right); {
+	case why != "":
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(401) // as people report it
+		json.NewEncoder(w).Encode(map[string]any{"detail": map[string]any{"type": "authentication_error", "code": "unauthorized", "message": why, "status": "missing_permissions"}})
+		return
+	case v.Fault == script.Unpaid:
+		fail(402, "payment_required", "insufficient_credits", "Your account does not have enough credits for this operation.")
+		return
+	case v.Fault == NoPlan:
+		fail(403, "authorization_error", "subscription_required", "A paid subscription is required to access this feature.")
+		return
+	}
+	var in struct {
+		Model       string `json:"model_id"`
+		Description string `json:"voice_description"`
+		Name        string `json:"voice_name"`
+		ID          string `json:"generated_voice_id"`
+		Text        string
+	}
+	letters := func(t string, least int) bool { n := utf8.RuneCountInString(t); return n >= least && n <= 1000 }
+	if !s.body(service, r, &in) || !letters(in.Description, 20) {
+		s.Wrong("%s: a request for a voice has not all it needs", service)
+	}
+	if makes {
+		if in.Model != "eleven_ttv_v4" || !letters(in.Text, 100) || r.URL.Query().Get("output_format") != "pcm_24000" {
+			s.Wrong("%s: voices are asked for with %s and %+v", service, r.URL.RawQuery, in)
+		}
+		var list []any
+		s.mu.Lock()
+		for range 3 {
+			s.previews++
+			list = append(list, map[string]any{"generated_voice_id": fmt.Sprintf("made-%d", s.previews), "audio_base_64": v.sound(in.Text), "media_type": "audio/pcm", "duration_secs": 1.5, "language": "en"})
+		}
+		s.mu.Unlock()
+		json.NewEncoder(w).Encode(map[string]any{"previews": list, "text": in.Text})
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int
+	if fmt.Sscanf(in.ID, "made-%d", &n); n < 1 || n > s.previews || in.Name == "" {
+		fail(404, "not_found", "voice_not_found", "The specified voice ID does not exist.")
+		return
+	}
+	saved := provider.Voice{ID: "saved-" + in.ID, Name: in.Name}
+	s.saved = append(s.saved, saved)
+	json.NewEncoder(w).Encode(map[string]any{"voice_id": saved.ID, "name": saved.Name, "category": "generated"})
 }
 
 // elevenLine is a socket whose first word can be an error, and which then ends.

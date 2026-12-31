@@ -4,7 +4,7 @@
 // real ones with a stand-in that speaks their protocol.
 //
 //	go run ./bench/voice          every part, about two minutes
-//	go run ./bench/voice words    one part: choice, rights, words, turns, longer, sound, faults, silence, cost, time or openai
+//	go run ./bench/voice words    one part: choice, rights, words, turns, longer, sound, faults, silence, cost, time, openai or made
 package main
 
 import (
@@ -48,7 +48,7 @@ var (
 
 func main() {
 	Main("voice", Part{Name: "choice", Run: choice}, Part{Name: "rights", Run: rights}, Part{Name: "words", Run: words}, Part{Name: "turns", Run: turns}, Part{Name: "longer", Run: longer}, Part{Name: "sound", Run: sound}, Part{Name: "faults", Run: faults},
-		Part{Name: "silence", Run: silence}, Part{Name: "cost", Run: cost}, Part{Name: "time", Run: times}, Part{Name: "openai", Run: openai})
+		Part{Name: "silence", Run: silence}, Part{Name: "cost", Run: cost}, Part{Name: "time", Run: times}, Part{Name: "openai", Run: openai}, Part{Name: "made", Run: made})
 }
 
 type world struct {

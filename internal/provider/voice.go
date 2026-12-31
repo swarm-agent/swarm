@@ -50,6 +50,21 @@ type Speaker interface {
 	Speak(ctx context.Context, model, voice string) (Speaking, error)
 }
 
+// VoiceMaker is a Speaker that makes new voices from words. That costs the person something, and nothing of it is tried again.
+type VoiceMaker interface {
+	// MakeVoices makes a few that fit a description, and has each say the text. They are not in the account yet.
+	MakeVoices(ctx context.Context, description, text string) ([]NewVoice, error)
+	// SaveVoice puts one of them into the account, under a name. From then on it is in Status.Voices.
+	SaveVoice(ctx context.Context, id, name, description string) (Voice, error)
+}
+
+// NewVoice is one that was made, with what it says.
+type NewVoice struct {
+	ID    string // for SaveVoice; the service says how long it is good
+	Sound []byte // as everywhere, with the Rate
+	Rate  int
+}
+
 // Speaking is one text that is read. One goroutine calls Text and then End, another one Next.
 // When ctx ends, all of them return at once.
 type Speaking interface {

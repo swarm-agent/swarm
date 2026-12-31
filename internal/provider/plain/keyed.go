@@ -96,6 +96,16 @@ func (k *Keyed) note(key string, can provider.Status, err error) {
 	k.status = k.about(k.status)
 }
 
+// Change puts something into the status that the provider itself has just changed at the service. If f gives false, nobody
+// knows how it is there now, and the next Status asks.
+func (k *Keyed) Change(f func(s *provider.Status) bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if !f(&k.status) {
+		k.checked = time.Time{}
+	}
+}
+
 func (k *Keyed) about(s provider.Status) provider.Status {
 	s.Name, s.About, s.KeyPage, s.Connect, s.VoiceOnly = k.Name, k.About, k.KeyPage, wire.Key, k.VoiceOnly
 	s.Recommended = maps.Clone(prices.List()[k.Seller].Recommended)

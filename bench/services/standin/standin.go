@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"swarm/internal/prices"
+	"swarm/internal/provider"
 )
 
 // Turn is one answer of a model, in no protocol.
@@ -117,8 +118,10 @@ type Server struct {
 	texts            []string
 	finalAt, askedAt time.Time
 	sounds           map[string][]*[]byte
-	warm             map[string]bool // the connections that were opened before they were needed
-	ready            int             // requests that came over one of them
+	warm             map[string]bool  // the connections that were opened before they were needed
+	previews         int              // voices that ElevenLabs made from words
+	saved            []provider.Voice // those of them that are in the account
+	ready            int              // requests that came over one of them
 }
 
 // places are the services; a new protocol adds its own.

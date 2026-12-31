@@ -2,6 +2,7 @@
 // It follows the documentation as it was on 2026-12-26, under https://elevenlabs.io/docs:
 // /api-reference/speech-to-text/v-1-speech-to-text-realtime, /api-reference/text-to-dialogue/ttd-websocket,
 // /api-reference/text-to-speech/stream, /api-reference/voices/search and /eleven-api/resources/errors.
+// Making a voice, in make.go, is by /api-reference/text-to-voice/design and /create as they were on 2026-12-31.
 package elevenlabs
 
 import (
@@ -44,7 +45,7 @@ func New(key *keys.Key, base string) ElevenLabs {
 			Sign: func(h http.Header, secret string) { h.Set("xi-api-key", secret) }},
 		Key: key, Seller: seller, KeyPage: keyPage, VoiceOnly: true,
 		About: "Listens and reads aloud, paid for each use. You need a key from elevenlabs.io. If you limit it, allow it these rights: " +
-			toHear + ", " + toSpeak + " and " + seesVoices + ". ElevenLabs keeps what you say and what it reads aloud, in the history of your account.",
+			toHear + ", " + toSpeak + " and " + seesVoices + ". Only for a new voice that the companion has made for you, add " + toMake + " and set Voices to Write. ElevenLabs keeps what you say and what it reads aloud, in the history of your account. A voice that you save stays there until you delete it.",
 		Check: check,
 	})}
 }

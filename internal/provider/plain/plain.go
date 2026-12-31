@@ -160,7 +160,16 @@ func inner(err error) error {
 
 // Get asks for something small, such as the models.
 func (s *Service) Get(ctx context.Context, path string, into any) error {
-	res, _, err := s.send(ctx, "GET", path, nil, nil)
+	return s.whole(ctx, "GET", path, nil, into)
+}
+
+// Post has something made, once, and reads the whole answer.
+func (s *Service) Post(ctx context.Context, path string, body, into any) error {
+	return s.whole(ctx, "POST", path, body, into)
+}
+
+func (s *Service) whole(ctx context.Context, method, path string, body, into any) error {
+	res, _, err := s.send(ctx, method, path, nil, body)
 	if err != nil {
 		return err
 	}

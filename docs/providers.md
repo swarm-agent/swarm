@@ -578,6 +578,24 @@ Not documented, so it can be different:
 - How long one connection may hear (`session_time_limit_exceeded`). Hearing then ends with an error; Swarm opens no second one. It also ends if a client sends no sound for 15 seconds, not even silence.
 - How long a text one dialogue takes with `eleven_v4_turbo`, and whether the first voice of the list stays the same.
 
+### A new voice
+
+`provider.VoiceMaker` makes voices from words; ElevenLabs is the only one that has it. [companion.md](companion.md#its-voice) has what a person sees, `internal/provider/elevenlabs/make.go` the requests, and `internal/core/voices.go` the rest. It follows the documentation as it was on 2026-12-31.
+
+- **Making** is one [`POST /v1/text-to-voice/design`](https://elevenlabs.io/docs/api-reference/text-to-voice/design) with `eleven_ttv_v4`, a description of 20 to 1000 letters and a text of 100 to 1000, as PCM with 24 kHz. Three voices come back. Swarm writes them as WAV with 16 bit and one channel.
+- **Saving** is one [`POST /v1/text-to-voice`](https://elevenlabs.io/docs/api-reference/text-to-voice/create) with the ID, a name and the description. The voice is put into the list at once, and into the setting `speak`. A name that the account already has is refused before that, so a second try after a lost answer makes no second voice.
+- **What it costs.** ElevenLabs charges [by the letters of the sample text, once for all three](https://elevenlabs.io/docs/help-center/product/voices/voice-design/how-much-does-voice-design-cost). The companion is told to keep that near 150, so a round is about 150 credits. For saving no charge is documented, but it takes one of the
+  [places for voices](https://elevenlabs.io/docs/help-center/account/general/how-many-voice-slots-do-i-get-per-tier-and-how-can-i-increase-it) of the plan: 3 with Free, 10 with Starter, 30 with Creator. The usage in Swarm has the letters, without a price. Nothing is tried again by itself.
+- **The key** also needs Voice Generation, and Voices set to Write in place of Read. Swarm does not look for them when it checks a key: one without them hears and speaks as before, and the person reads what is missing when they ask for a voice.
+- **Which voices were made** is one row of the settings, `made_voices`, that clients do not get.
+
+Not documented, so it can be different:
+
+- Which right each of the two requests wants. The [list of rights](https://elevenlabs.io/docs/api-reference/service-accounts/api-keys/create) has `voice_generation` and `voices_write`, and Swarm goes by these names. If the service names one of them in its error, the person reads that one.
+- How long a voice that was made can still be saved.
+- Whether the sound really comes as PCM. The page offers it, and also calls the answer MP3. Swarm refuses MP3 with a sentence that says so.
+- Whether a free plan can do it with a key. ElevenLabs says that [use with a key is not included in free plans](https://elevenlabs.io/docs/help-center/technical/how-much-does-it-cost-to-use-the-api).
+
 ## Claude Code
 
 - It runs on the person's own sign-in. `Paid` is `plan` for a sign-in with a subscription,

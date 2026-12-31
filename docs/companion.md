@@ -146,6 +146,16 @@ A model does it for the diary and for what the companion keeps, and you have not
 
 Its name stands as the tag on its threads on every computer. The PC tells the server when it joins and at once after a change, or as soon as the server answers again. So a client that is only on the server shows it too: it is `lead.name` in the session of the companion that rests there. That one keeps its own name for its own conversation, and its threads have it again after taking off. What the companion looks like is not sent: an app shows the character of the companion that you talk to.
 
+## Its voice
+
+Tell the companion what its voice should be like, such as "warmer, a bit playful". Its tool `voice` has ElevenLabs make a few from a description, and shows each as a sound file from the [folder for files](files.md), `voices/voice-1.wav` and so on. The one that you pick is saved in your account
+at ElevenLabs under a name, and Swarm speaks with it from then on, also if another provider spoke before. [What that needs and costs](providers.md#a-new-voice).
+
+- **Only when you ask.** It costs credits of your account, so Swarm refuses it in a turn that you did not begin. What the companion [learned by itself](#what-it-learns-by-itself) is refused in the description if it stands there word for word.
+- **No real people.** Its rules forbid a voice that is to sound like one. That is a rule and no wall: Swarm cannot tell it from the words. It has no way to copy a voice from a recording.
+- **Later is fine too.** Swarm keeps which voices were made, the last 30, so one can be saved after a restart, as long as ElevenLabs still has it.
+- **It deletes and changes nothing** in your account. To remove a voice, go to [My Voices](https://elevenlabs.io/app/voice-lab). To speak with another one, choose it in the settings, under Voice.
+
 ## Who speaks
 
 - What you do in the app arrives as yours. What the companion does has a mark on each request, set by the connection and not by the companion. With it the server allows only looking and what is below `/v1/afar`. So it cannot answer a waiting command, speak as you, or change settings, permissions, keys or delivering. In the history it has the role `companion`, and the Orchestrator there is told that it is not you.

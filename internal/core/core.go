@@ -816,6 +816,8 @@ func (c *Core) checkSetting(ctx context.Context, s wire.Setting) error {
 	switch s.Key {
 	case appearance:
 		return refuse("the setting %q is changed with PUT /v1/look", s.Key)
+	case madeVoices:
+		return refuse("the setting %q is only for Swarm itself", s.Key)
 	case remembered:
 		var list []string
 		if err := into(&list); err != nil {

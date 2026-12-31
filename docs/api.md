@@ -223,7 +223,7 @@ or a model in the settings. It costs nothing.
 
 **Who does it** are the settings `hear` `{provider, model}` and `speak` `{provider, model, voice}`. Without a `model` it is the recommended one, and
 without a `voice` the provider chooses. Without a `provider`, or with `{}`, Swarm takes the first connected one that has a recommended model, and writes it into the setting.
-After that only the person changes it, as with the [provider in use](providers.md#the-provider-in-use). What there is to choose from is in `GET /v1/providers`:
+After that only the person changes it, also by having the companion [make a voice](companion.md#its-voice), as with the [provider in use](providers.md#the-provider-in-use). What there is to choose from is in `GET /v1/providers`:
 
 - `can`: `hear`, `speak` or both, also while it is not connected. So this says which ones to offer when nobody can yet.
 - `hears` and `speaks`: the models, each with `id`, `name`, `price` and maybe `recommended`. `voices` have `id`, `name` and maybe `about`. They are
