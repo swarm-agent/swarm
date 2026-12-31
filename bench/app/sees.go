@@ -126,19 +126,14 @@ func (p *person) sendsFiles() {
 	if len(used) > 0 {
 		fail("the model used tools before it answered, so nothing shows that it saw what is in the files: %s. It said %.300q", strings.Join(used, "; "), said)
 	}
-	numbers := strings.Map(func(r rune) rune {
-		if r < '0' || r > '9' {
-			return -1
-		}
-		return r
-	}, said)
+	numbers := numbersIn(said)
 	who := "the model"
 	if !p.seller.real {
 		who = "the stand-in for the model"
 	}
 	var unseen []string
 	for _, f := range sent {
-		if !strings.Contains(numbers, f.number) {
+		if !slices.Contains(numbers, f.number) {
 			unseen = append(unseen, fmt.Sprintf("%s with %s in it", f.kind, f.number))
 			continue
 		}
@@ -159,6 +154,38 @@ func (p *person) sendsFiles() {
 		fmt.Printf("  %s: the step with the files: %+v, %.4f dollars\n", p.seller.name, s.Tokens, float64(cost)/1e9)
 	}
 	p.spent()
+}
+
+var (
+	listNumber  = regexp.MustCompile(`(?m)^\s*[12]\.`)
+	digitsOrNot = regexp.MustCompile(`[0-9]+|[^0-9]+`)
+	thousands   = regexp.MustCompile(`^[.,'’ \x{a0}\x{2009}\x{202f}]$`)
+	hangs       = regexp.MustCompile(`^[.,'’]$`)
+)
+
+// numbersIn gives the numbers that stand in an answer, each without its separators for thousands. One that hangs together with fewer or
+// more digits than a whole number has, as in 29543.1, is left out.
+func numbersIn(said string) (whole []string) {
+	// Every second part is a number.
+	parts := digitsOrNot.FindAllString(" "+listNumber.ReplaceAllString(said, " ")+" ", -1)
+	var all, before []string // the numbers, and what stands before each
+	for i := 1; i < len(parts); i += 2 {
+		n, by := parts[i], parts[i+1]
+		before = append(before, parts[i-1])
+		for thousands.MatchString(by) && parts[i+1] == by && len(parts[i]) <= 3 && i+2 < len(parts) && len(parts[i+2]) == 3 {
+			i += 2
+			n += parts[i]
+		}
+		all = append(all, n)
+	}
+	for i, n := range all {
+		if i > 0 && hangs.MatchString(before[i]) && len(all[i-1]) != digits ||
+			i+1 < len(all) && hangs.MatchString(before[i+1]) && len(all[i+1]) != digits {
+			continue
+		}
+		whole = append(whole, n)
+	}
+	return
 }
 
 // takes is what Swarm says that the chosen model gets itself, and what the price list has about it.
