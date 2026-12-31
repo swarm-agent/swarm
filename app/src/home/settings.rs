@@ -208,6 +208,6 @@ impl App {
         col()
             .gap(px(16.))
             .child(div().flex().flex_wrap().gap(px(14.)).children(tiles))
-            .child(col().gap(px(8.)).child(self.own_line(cx)).children(self.own_form(cx)).child(self.font_line(cx)).child(place(Side::Threads, "Threads")).child(place(Side::Agents, "Agents")).child(small(&t, "You can also pull a panel by its head to the other side, and pull its edge to make it wider.")))
+            .child(col().gap(px(8.)).child(self.own_line(cx)).children(self.own_form(cx)).child(self.font_line(cx)).children(self.look_refused().map(|why| small(&t, why).text_color(t.err))).child(place(Side::Threads, "Threads")).child(place(Side::Agents, "Agents")).child(small(&t, "You can also pull a panel by its head to the other side, and pull its edge to make it wider.")))
     }
 }

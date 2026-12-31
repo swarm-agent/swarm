@@ -785,6 +785,7 @@ Swarm keeps the last 20 looks for that, also those that a client replaced, so se
 what was made since stays in `own`, and a theme that was in the look before and deleted since is there again. If one of these would be too many for the 20, it stays deleted, or going back is refused if it was the one that was on.
 
 It is not in `GET /v1/settings`. An older Swarm on the same folder leaves it as it is, and shows it there as the setting `appearance`. A Swarm from before has no `/v1/look` and answers 404: then the client keeps the look itself.
+The app keeps a copy, and what Swarm had when both were last the same. It sends only what the person changed since then, on top of what is there now, so that two apps never answer each other: `app/src/look.rs`.
 The look of the app is that of the Swarm whose companion the person talks to. Commands of agents and the companion of another computer can read it, but not change it.
 
 ## Files

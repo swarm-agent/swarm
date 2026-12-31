@@ -5,7 +5,7 @@ use gpui::{Context, Div, Entity, Focusable, Window, div, px, rgb};
 
 use crate::app::{App, Send};
 use crate::kit::*;
-use crate::state::{Look, OWN, OWN_NAME, Own};
+use crate::state::{Look, OWN, OWN_NAME, Own, now};
 use crate::text_input::TextInput;
 use crate::theme::{hex, to_hex};
 
@@ -106,11 +106,11 @@ impl App {
     /// It begins with the colors that are there now.
     fn new_own(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (look, t) = (self.look(), self.theme);
-        let free = |is: &dyn Fn(&Own, usize) -> bool| (1..).find(|n| !look.own.iter().any(|o| is(o, *n))).unwrap_or(1);
-        let id = format!("own-{}", free(&|o, n| o.id == format!("own-{n}")));
         let called = |n| if n == 1 { "My theme".to_string() } else { format!("My theme {n}") };
-        let name = called(free(&|o, n| o.name == called(n)));
+        let id = format!("own-{}", now()); // no other app may give the same
+        let name = (1..).map(called).find(|n| !look.own.iter().any(|o| o.name == *n)).unwrap_or_default();
         let [bg, text, accent] = [t.bg, t.text, t.accent].map(to_hex);
+        self.hold_look(cx);
         self.set_look(
             |l| {
                 l.theme = id.clone();
@@ -154,6 +154,7 @@ impl App {
             }
         }
         if form.id == now.id && new != now {
+            self.hold_look(cx);
             self.set_look(|l| l.own.iter_mut().filter(|o| o.id == new.id).for_each(|o| *o = new.clone()), cx);
         } else {
             cx.notify();

@@ -17,6 +17,7 @@ use crate::home::sides::{Pull, Side};
 use crate::hotkey::Hotkeys;
 use crate::home::{Doing, Above, Finds, Form, Goals, KeyForm, LearnedPage, McpPage, Menu, Page, Picker, Reader, Styling};
 use crate::kit::*;
+use crate::look::Looks;
 use crate::asked::Asked;
 use crate::attached::Filed;
 use crate::mode::Mode;
@@ -57,6 +58,7 @@ pub struct App {
     pub tab: Option<Entity<Swarm>>,
     pub menu: Menu,
     pub theme: Theme,
+    pub looks: Looks,
     pub input: Entity<TextInput>,
     /// The files that go with it.
     pub dropped: Dropping,
@@ -174,7 +176,7 @@ impl App {
             }
         })
         .detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, dropped: Dropping::default(), kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, styling: None, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), given: Given::default(), in_sight: InSight::default(), long: Long::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), side: ScrollHandle::new(), old_threads: false, all_done: false, doing: None, inside: false, making: false, update: Update::None, clicks: vec![], trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, looks: Looks::default(), input, dropped: Dropping::default(), kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, styling: None, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), given: Given::default(), in_sight: InSight::default(), long: Long::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), side: ScrollHandle::new(), old_threads: false, all_done: false, doing: None, inside: false, making: false, update: Update::None, clicks: vec![], trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
         let (ways, changes) = ways.unzip();
@@ -310,6 +312,7 @@ impl App {
         self.voice_changed(on, cx);
         self.request_changed(on, cx);
         self.character_changed(cx);
+        self.follow_look(cx);
         self.seek_learned(cx);
         cx.notify();
     }
@@ -349,8 +352,14 @@ impl App {
         change(&mut look);
         let look = look.fits();
         self.known.change(|k| k.look = Some(look.clone()));
+        self.show_look(cx);
+        self.follow_look(cx);
+    }
+
+    /// The look is another one.
+    pub fn show_look(&mut self, cx: &mut Context<Self>) {
         self.fill_own(cx);
-        let theme = Theme::of(&look);
+        let theme = Theme::of(&self.look());
         if theme != self.theme {
             self.theme = theme;
             self.input.update(cx, |i, _| i.set_colors(self.theme.input()));

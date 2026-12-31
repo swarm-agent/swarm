@@ -16,6 +16,7 @@ use crate::dropped::{Dropped, are};
 use crate::home::sides::{Panel, Side};
 use crate::here::{Found, Look as Seek};
 use crate::learned::Learning;
+use crate::look::{KeptStyle, Style};
 use crate::mcp::Connected;
 use crate::place::Place;
 use crate::providers::Connecting;
@@ -52,7 +53,7 @@ pub struct Live {
 }
 
 /// A theme that the person made. Its colors are "#rrggbb", and all others follow from them, see theme.rs.
-#[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Own {
     pub id: String,
@@ -66,7 +67,7 @@ pub struct Own {
 pub const OWN: usize = 20;
 pub const OWN_NAME: usize = 24;
 
-/// How the window looks. The app keeps it, so it is the same whatever computer is open.
+/// How the window looks. The app keeps it, so it is the same whatever computer is open. The first three Swarm keeps too, see look.rs.
 #[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Look {
@@ -104,7 +105,6 @@ impl Look {
             o.name = o.name.trim().chars().take(OWN_NAME).collect();
             !o.id.is_empty() && !o.name.is_empty() && [&o.bg, &o.text, &o.accent].iter().all(|c| hex(c).is_some())
         });
-        self.own.truncate(OWN);
         Look { slim: 0., ..self }
     }
 
@@ -242,6 +242,9 @@ pub struct Swarm {
     /// The person's answers to questions, by the ID of the question, until Swarm has them.
     pub answers: BTreeMap<String, Answer>,
     pub design_problem: Option<String>,
+    /// How the app looks, as Swarm keeps it; an older one has none. And why it did not take one.
+    pub look: Option<KeptStyle>,
+    pub look_problem: Option<String>,
     /// What the companion learned about the person by itself.
     pub learning: Learning,
     /// The MCP servers that the person connected.
@@ -390,6 +393,8 @@ impl Swarm {
             designs: None,
             answers: BTreeMap::new(),
             design_problem: None,
+            look: None,
+            look_problem: None,
             model_problem: String::new(),
             changing_model: false,
             providers: Default::default(),
@@ -662,13 +667,14 @@ impl Swarm {
 
     fn load(&mut self, cx: &mut Context<Self>) {
         self.ask(cx, |api| api.all(), |s, got, cx| {
-            let Some(All { sessions, seq, projects, settings, automations, now, goals, questions, designs }) = s.fail(got) else { return };
+            let Some(All { sessions, seq, projects, settings, automations, now, goals, questions, designs, look }) = s.fail(got) else { return };
             s.settings.extend(settings.into_iter().map(|x| (x.key, x.value)));
             (s.world.projects, s.world.automations, s.world.sessions) = (projects, automations, sessions);
             s.companion(now, cx);
             s.world.goals = goals;
             s.world.questions = questions;
             s.designs = designs;
+            s.look = look;
             s.look_for_threads(cx);
             s.look_for_old(cx);
             s.world.sort_automations();
@@ -870,7 +876,7 @@ impl Swarm {
     }
 
     fn reload(&mut self, got: Result<All, String>, cx: &mut Context<Self>) {
-        let Some(All { sessions, projects, settings, automations, now, goals, questions, designs, .. }) = self.fail(got) else { return };
+        let Some(All { sessions, projects, settings, automations, now, goals, questions, designs, look, .. }) = self.fail(got) else { return };
         // What went wrong while the way was lost is over.
         self.problem.clear();
         self.refused.clear();
@@ -891,6 +897,9 @@ impl Swarm {
         self.world.questions = questions;
         if designs.is_some() {
             self.designs = designs;
+        }
+        if look.is_some() {
+            self.look = look;
         }
         self.look_for_threads(cx);
         self.look_for_old(cx);
@@ -1065,6 +1074,9 @@ impl Swarm {
             }
             if let (Some(d), Some(all)) = (e.design, &mut self.designs) {
                 all.put_on(d);
+            }
+            if let Some(l) = e.look {
+                self.look_is(KeptStyle { seq: e.seq, look: Some(l) });
             }
             if let Some(c) = e.counts {
                 self.world.counts = c;
@@ -1285,6 +1297,25 @@ impl Swarm {
                 }
             }
             Err(why) => s.design_problem = Some(why),
+        })
+    }
+
+    /// The answer to a request can come after the news of a later one.
+    fn look_is(&mut self, l: KeptStyle) {
+        if self.look.as_ref().is_none_or(|now| now.seq <= l.seq) {
+            self.look = Some(l);
+        }
+    }
+
+    /// How the app looks, for every client. It is done when Swarm has answered.
+    pub fn keep_look(&mut self, look: Style, cx: &mut Context<Self>) -> Task<()> {
+        self.look_problem = Some(CUT.into()); // until there is an answer
+        self.asked(cx, move |api| api.keep_look(&look), |s, got, _| match got {
+            Ok(l) => {
+                s.look_is(l);
+                s.look_problem = None;
+            }
+            Err(why) => s.look_problem = Some(why),
         })
     }
 

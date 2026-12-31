@@ -19,7 +19,11 @@ head to put it on the other side. The settings have five themes to choose from, 
 begins a thread, Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd instead of
 Ctrl. How the window looks is the same for all computers.
 
-**A theme of your own** comes from **New theme** in the settings, under "Look". It begins with the colors that are there now. It has a name of 1 to 24 letters and three colors, for the background, the text and what stands out: click one, or write it as `#2f6fe0`. Each change is seen at once, so there is nothing to save.
+**The companion changes the look too**, such as after "make me a warm dark green theme", and you see it at once. For that theme, font and your own themes are kept by the Swarm whose companion you talk to, and every app that is connected to it shows the same: see [How the app looks](../docs/api.md#how-the-app-looks).
+The first app hands over what it has, so an update changes nothing. Where the panels are and how wide stays in the app. While that Swarm is off or older, all works as before, and what you changed meanwhile goes there once it answers. A theme that only this app has is added to those that are there.
+If there are more than the 20 that Swarm takes, the others stay in this app. If Swarm does not take a look, the settings say why.
+
+**A theme of your own** comes from **New theme** in the settings, under "Look". It begins with the colors that are there now. It has a name of 1 to 24 letters and three colors, for the background, the text and what stands out: click one, or write it as `#2f6fe0`. Each change is seen at once, so there is nothing to save. The companion and other apps have it 2 seconds after the last one.
 It stands beside the five. While it is on, **Change** and **Delete** are there too. After Delete, Graphite is on. There can be 20.
 Everything else follows from the three colors. What could not be read on that background is made lighter or darker as far as needed, and so is a background on which neither white nor black is clear. The file keeps the colors as you chose them.
 
@@ -1035,6 +1039,7 @@ environment for agents that work on Swarm has
 | `src/home/today.rs` | what works now, what today cost and what was done, at the left |
 | `src/home/list.rs` | which threads there are and which of them work, the open list of them, and the archive |
 | `src/icons.rs` | the small pictures on buttons |
+| `src/look.rs` | theme, font and own themes as Swarm keeps them: following what is changed there, and sending what the person changes here |
 | `src/logo.rs` | the logo in the colors of a theme: they follow from its areas and its accent, so any theme has a fitting one |
 | `src/logo` | the shape, the light and the depth of the logo in each size that `mark` in `src/logo.rs` draws, also for dense screens (`-2x`). Their blue is not seen in the app |
 | `src/home/goals.rs` | the goals of all computers above the conversation of the companion, and the form for one |

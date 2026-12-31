@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::look::Style;
 use crate::remote::Ways;
 use crate::state::Look;
 
@@ -65,6 +66,8 @@ pub struct Known {
     pub companion: Option<String>,
     /// None until something was chosen, here or in Swarm, which kept it before.
     pub look: Option<Look>,
+    /// What Swarm had of it when both were last the same. None if they never were. See look.rs.
+    pub look_there: Option<Style>,
     /// The sign-ins whose first message was read: the server, or nothing for this PC, and the provider.
     pub told: Vec<String>,
     /// Up to which message the person saw what the companion says, by the server, or nothing for this PC.

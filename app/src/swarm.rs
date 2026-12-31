@@ -16,6 +16,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::chrome::Browser;
+use crate::look::{KeptStyle, Style};
 use crate::sent::Takes;
 
 #[derive(Clone, Default, Deserialize)]
@@ -604,6 +605,7 @@ pub struct Event {
     pub goal: Option<Goal>,
     pub question: Option<Question>,
     pub design: Option<Design>,
+    pub look: Option<Style>,
     pub gone: Option<Gone>,
     pub counts: Option<Counts>,
     pub setting: Option<Setting>,
@@ -684,6 +686,7 @@ pub struct All {
     pub goals: Option<Vec<Goal>>,
     pub questions: Option<Vec<Question>>,
     pub designs: Option<Designs>,
+    pub look: Option<KeptStyle>,
 }
 
 #[derive(Deserialize)]
@@ -913,7 +916,7 @@ impl Api {
         let awake: Vec<Session> = self.field("/sessions/awake", "sessions").unwrap_or_default();
         let more: Vec<_> = awake.into_iter().filter(|x| sessions.iter().all(|s| s.id != x.id)).collect();
         sessions.extend(more);
-        Ok(All { sessions, seq, projects: self.projects()?, settings: self.settings()?, automations: self.automations()?, now: self.now().ok(), goals: self.goals().ok(), questions: self.questions()?, designs: self.designs().ok() })
+        Ok(All { sessions, seq, projects: self.projects()?, settings: self.settings()?, automations: self.automations()?, now: self.now().ok(), goals: self.goals().ok(), questions: self.questions()?, designs: self.designs().ok(), look: self.look().ok() })
     }
 
     /// The threads that changed since then, and the IDs of the older ones. An older Swarm does not know this.
@@ -960,6 +963,16 @@ impl Api {
 
     pub fn designs(&self) -> Result<Designs, String> {
         self.call("GET", "/designs", None)
+    }
+
+    pub fn look(&self) -> Result<KeptStyle, String> {
+        self.call("GET", "/look", None)
+    }
+
+    /// Asks for it again, as only that says with which event it goes.
+    pub fn keep_look(&self, look: &Style) -> Result<KeptStyle, String> {
+        self.call::<Value>("PUT", "/look", Some(json!(look)))?;
+        self.look()
     }
 
     /// With `text` or the `id` of one from before.
