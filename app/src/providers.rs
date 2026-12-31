@@ -89,6 +89,11 @@ impl Swarm {
         !self.signed_out && if lead.is_empty() { self.providers.values().any(|p| p.ready && !p.voice_only) } else { self.provider_of(&lead).is_some_and(|p| p.ready) }
     }
 
+    /// None is connected, also none that cannot be used now.
+    pub fn has_no_ai(&self) -> bool {
+        self.signed_out || !self.providers.values().any(|p| (p.ready || p.connected) && !p.voice_only)
+    }
+
     /// What to say above the list while nothing can begin.
     pub fn needs(&self) -> String {
         let on = self.place.computer();

@@ -47,9 +47,14 @@ impl App {
             _ if self.voice_waits(cx) => "voice mode was not done with what came before it".into(),
             _ if s.can_send() => return None,
             _ if s.providers.is_empty() => format!("{there} had not said yet which models it has"),
+            _ if s.has_no_ai() => self.no_ai(cx),
             _ => format!("its model could not be used on {there}"),
         };
         Some(why)
+    }
+
+    fn no_ai(&self, cx: &Context<Self>) -> String {
+        format!("an AI has to be connected on {} first", self.all.there(&self.swarm, cx))
     }
 
     /// Whether what is in the box can go now. If not, the person is told.
@@ -62,7 +67,8 @@ impl App {
             return false; // the box says what they are now
         }
         let Some(why) = self.why_not(cx) else { return true };
-        self.keep(format!("Not sent: {why}. It is still in the box, and Enter sends it."), None, cx);
+        let then = if why == self.no_ai(cx) { " once that is done" } else { "" };
+        self.keep(format!("Not sent: {why}. It is still in the box, and Enter sends it{then}."), None, cx);
         false
     }
 

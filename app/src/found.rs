@@ -74,7 +74,9 @@ impl Swarm {
     /// Makes a project of a folder that the person named. Gives why it did not work, and nothing if it did.
     fn take_folder(&mut self, path: &str, cx: &mut Context<Self>) -> oneshot::Receiver<Option<String>> {
         let (tell, told) = oneshot::channel();
+        let written = path.trim_end_matches('/').to_string();
         let path = self.full(path);
+        let whole = path.trim_end_matches('/').to_string();
         let name = self.free_name(&path);
         self.adding = true;
         self.asked(cx, move |api| api.add_project(&name, "", &[path], &[]), move |s, got, _| {
@@ -87,6 +89,8 @@ impl Swarm {
                     s.put_project(p);
                     None
                 }
+                // With the path as the person wrote it.
+                Err(why) if !whole.is_empty() => Some(why.replace(&whole, &written)),
                 Err(why) => Some(why),
             });
         })

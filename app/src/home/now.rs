@@ -36,9 +36,9 @@ impl Thread {
     /// The Orchestrator sleeps while its agents work: it wakes up when one has ended.
     pub fn lead(&self) -> &'static str {
         match () {
-            _ if self.leads => "Orchestrator working",
-            _ if self.runs() > 0 => "Orchestrator asleep",
-            _ => "Orchestrator done",
+            _ if self.leads => "Thread working",
+            _ if self.runs() > 0 => "Thread waits for agents",
+            _ => "Thread done",
         }
     }
 

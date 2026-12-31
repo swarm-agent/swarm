@@ -1669,7 +1669,7 @@ impl Swarm {
         let pair = self.providers.values().find_map(|p| {
             p.recommended.get(Role::Orchestrator.key()).is_some_and(|best| self.same_agent(best, &lead)).then(|| p.recommended.get(Role::Agents.key())).flatten()
         });
-        pair.map_or((lead, "Same as the Orchestrator"), |work| (work.clone(), "Recommended"))
+        pair.map_or((lead, "Same as for threads"), |work| (work.clone(), "Recommended"))
     }
 
     pub fn composer_model(&self) -> ModelFor {

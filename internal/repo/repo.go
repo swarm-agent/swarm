@@ -17,10 +17,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // Repo is a repository of the person.
@@ -34,11 +36,26 @@ func Find(ctx context.Context, path string) (Repo, error) {
 	if !filepath.IsAbs(path) {
 		return Repo{}, fmt.Errorf("%q has to be a full path", path)
 	}
-	if _, err := os.Stat(path); err != nil {
+	if at, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return Repo{}, fmt.Errorf("there is no folder %s", path)
+	} else if errors.Is(err, fs.ErrPermission) {
+		return Repo{}, forbidden(path)
+	} else if err != nil {
 		return Repo{}, err
+	} else if !at.IsDir() {
+		return Repo{}, fmt.Errorf("the path %s leads to a file, not to a folder", path)
 	}
 	out, err := git(ctx, path, nil, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
+	if errors.Is(err, exec.ErrNotFound) {
+		return Repo{}, errors.New("Git is not installed on this computer, and agents need it")
+	}
 	if err != nil {
+		switch why := err.Error(); {
+		case strings.Contains(why, "not a git repository (or any"):
+			return Repo{}, fmt.Errorf("the folder %s is not in a Git repository", path)
+		case strings.Contains(why, "Permission denied"):
+			return Repo{}, forbidden(path)
+		}
 		return Repo{}, fmt.Errorf("%s is not in a Git repository that agents can work in: %w", path, err)
 	}
 	top, common, _ := strings.Cut(strings.TrimSpace(out), "\n")
@@ -47,6 +64,10 @@ func Find(ctx context.Context, path string) (Repo, error) {
 		return Repo{}, fmt.Errorf("agents cannot work in %s: it is too much of the computer", r.Root)
 	}
 	return r, nil
+}
+
+func forbidden(path string) error {
+	return fmt.Errorf("Swarm is not allowed to read the folder %s", path)
 }
 
 // Head is the commit that new work starts from.

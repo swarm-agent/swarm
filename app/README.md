@@ -59,7 +59,7 @@ Swarm keeps the name, so every client has it, and the companion knows it: "you a
 If its computer does not answer, its line under the mouse and its conversation say so, and what was said is there as far as this window had it open; no other companion takes its place. If nothing is known of it yet, it opens as soon as its computer answers.
 If you remove that server from the list, it is the one of this PC again. The conversation of any other companion opens with **Its companion**, after a right click on the line of its computer at the bottom right. If it rests, a line in place of the box says who works there, with **Let this one work again**. Where no Swarm ever ran on this PC, it is the one of the first server in the list until you start one here. The first choice is `first_companion` in `src/companion.rs` alone.
 
-In **3 threads working** in that line a thread counts if its Orchestrator or one of its agents works. Only those count that a companion began and that you did not take over, on all computers, each once. While it thinks itself, **Thinking** stands before that.
+In **3 threads working** in that line a thread counts if it or one of its agents works. Only those count that a companion began and that you did not take over, on all computers, each once. While it thinks itself, **Thinking** stands before that.
 
 Pip shows how it is: he listens, thinks and speaks with it, works while something works, waves when something waits for you, is
 glad for a moment when all has ended well, and has trouble if it failed or its Swarm does not answer. After 5 minutes in which nothing happens, or after a stop, he sleeps.
@@ -83,7 +83,7 @@ A thread that asks has a **?** in the list and is never among the older ones.
 The box says at its top what it does. In the thread that asks, what you write is the answer, until you click **Write a message instead**. Everywhere else it is a message, until you click **Answer in your own words**. The first letter decides: a question that comes while you write changes nothing.
 If the question is over before you send your answer, your words stay and are a message from then on, never the answer to another question: the box says so, and why. Enter in the first second after that sends nothing, as you can still have meant the answer. If an answer does not arrive or comes too late, that is said with your words.
 **After a message** the questions there are out of the way: each is one line, with "Waits for you" if somebody cannot go on without it, and a click opens it again. How many are open stands above them. An answer brings the next one with its choices, and so does a new question. In voice mode they stay as they are. This is kept until the app closes; then they are all shown again.
-**A question that goes away without your answer** leaves a short line where it was: it was taken back and why, or the Orchestrator or the companion answered it and what. **OK** or your next message there puts the line away, and a day does too. While a computer does not answer, a line says how many questions are still open there.
+**A question that goes away without your answer** leaves a short line where it was: it was taken back and why, or the thread or the companion answered it and what. **OK** or your next message there puts the line away, and a day does too. While a computer does not answer, a line says how many questions are still open there.
 The second click of a double click answers nothing, or it would be for the next question.
 
 **A command for you** is one that an AI cannot run itself, because it needs you at a terminal, such as with `sudo` or for a sign-in. It is a block of its own, right above the questions and in the same places: from which thread, why, and all of the command. A long one scrolls. The computer it runs on stands beside the buttons, or right above them where the middle is narrow, and while it runs in the line that says so. A name that is too long loses its middle, and all of it is under the mouse. What nobody could see in it stands there in red, such as `<U+3164>`, `<tab>` or `·` for a space at the end of a line.
@@ -252,15 +252,15 @@ name of one belongs into its code.
 - The app asks again how the providers are when the settings open, every two seconds while none is ready, and for ten minutes after it sent
   somebody to a page or a program.
 - **In use** marks the provider that new work goes to. Swarm says which one it is, and only the person changes it: each other one that
-  is ready has **Use this one**, which stands out right after it was connected. It sets the recommended models of that provider for the Orchestrator, the
+  is ready has **Use this one**, which stands out right after it was connected. It sets the recommended models of that provider for threads, the
   agents and the checks of commands, in place of those that were chosen by hand. While the one in use is not ready, the app says so and offers the others.
 - What opens in the list of providers or models, and what goes wrong there, scrolls into view with its buttons.
-- **Models**: the Orchestrator and the agents each have a model and how hard it thinks, from all providers that are ready. Each thread that the companion begins on that computer uses the one of the Orchestrator, and so does the companion there until you choose another one in its box. The list can be
+- **Models**: threads and agents each have a model and how hard it thinks, from all providers that are ready. Each thread that the companion begins on that computer uses the one for threads, and so does the companion there until you choose another one in its box. The list can be
   searched, also by maker or provider; Enter takes the first one. The provider of the chosen model comes first, then the one in use. Of each provider six are shown until you ask for all, and the
   chosen model is always in sight when the list opens. Prices
   are only there for providers with a key. If the provider of a chosen model is not ready any more, the settings say so.
 - **The same list opens from the box to write in**, whose lower line shows one model and how hard it thinks: that of the open thread, on the computer that the words go to. Escape or a click
-  outside closes it, and what was typed is still there. At the top of the list stand both models of a thread, and a click on one shows the list for that one. **Orchestrator** is the model of the open thread: another one counts from its next step
+  outside closes it, and what was typed is still there. At the top of the list stand both models of a thread, and a click on one shows the list for that one. **Thread** is the model of the open thread: another one counts from its next step
   on, and for threads that begin later too. **Agents** is what agents get that start from now on; while nobody chose one, that follows the thread. In an open agent, **Agent**
   changes only that one, also while it works or waits for a plan. If the model cannot work now, its button says **Not ready**. If only that for agents cannot, the lower line
   also says **Agents not ready**, and a click there leads right to their list. If Swarm refuses a

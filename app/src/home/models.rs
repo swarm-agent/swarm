@@ -125,7 +125,7 @@ impl App {
         let s = on.read(cx);
         let (now, about) = s.agent(role);
         let (name, what, n) = match role {
-            Role::Orchestrator => ("Orchestrator", "Leads a thread and hands out the work", 0),
+            Role::Orchestrator => ("Threads", "Plan the work and hand it out to agents", 0),
             Role::Agents => ("Agents", "Do the work", 1),
         };
         let target = ModelFor::Setting(role);
@@ -191,7 +191,7 @@ impl App {
         }
         let lost = |target| s.model_label(target).1;
         let warn = lost(&next) && !lost(&target);
-        first(self.model_button("Orchestrator", target, false, cx)).when(warn, |d| d.child(one(self.model_button("Agents", next, false, cx))))
+        first(self.model_button("Thread", target, false, cx)).when(warn, |d| d.child(one(self.model_button("Agents", next, false, cx))))
     }
 
     fn model_button(&self, role: impl Into<SharedString>, target: ModelFor, show_role: bool, cx: &Context<Self>) -> Stateful<Div> {
@@ -300,7 +300,7 @@ impl App {
                     false => d.cursor_pointer().hover(move |s| s.bg(t.hover)).on_click(cx.listener(move |a, _, window, cx| a.ask_model(&on, target.clone(), window, cx))),
                 })
         };
-        let both = [one("Orchestrator", lead), one("Agents", ModelFor::NextAgents(s.open.clone()))];
+        let both = [one("Thread", lead), one("Agents", ModelFor::NextAgents(s.open.clone()))];
         Some(if width < px(NARROW) { col().gap(px(6.)).children(both) } else { row().gap(px(8.)).children(both.map(|d| d.flex_1())) }.flex_none())
     }
 

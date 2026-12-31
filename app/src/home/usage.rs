@@ -63,7 +63,7 @@ impl App {
                 }
             }
         }
-        list.extend([("Orchestrator".to_string(), leads), ("Removed projects".to_string(), removed), ("Voice".to_string(), voice)]);
+        list.extend([("Threads and companion".to_string(), leads), ("Removed projects".to_string(), removed), ("Voice".to_string(), voice)]);
         list
     }
 }

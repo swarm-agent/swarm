@@ -93,7 +93,7 @@ impl Question {
     fn over(&self) -> String {
         match &self.answer {
             Some(a) if a.by == "person" => format!("You answered it: “{}”.", a.text),
-            Some(a) => format!("The {} answered it: “{}”.", if a.by == "orchestrator" { "Orchestrator" } else { "companion" }, a.text),
+            Some(a) => format!("The {} answered it: “{}”.", if a.by == "orchestrator" { "thread" } else { "companion" }, a.text),
             None if !self.why.is_empty() => format!("It was taken back: {}.", self.why.trim_end_matches('.')),
             None => "It was taken back by who asked, who gave no reason.".into(),
         }
@@ -582,7 +582,7 @@ impl App {
     /// Above a message that is the answer to a question: which one, and whose answer, if it is not the person's.
     pub fn answers_line(&self, m: &Message, cx: &Context<Self>) -> Option<Div> {
         let q = self.swarm.read(cx).world().question(&m.answers)?;
-        let by = if q.answer.as_ref().is_some_and(|a| a.by == "orchestrator") { "The Orchestrator's answer to" } else { "Answer to" };
+        let by = if q.answer.as_ref().is_some_and(|a| a.by == "orchestrator") { "The thread's answer to" } else { "Answer to" };
         Some(small_words(&self.theme, format!("{by}: {}", q.text)).max_w(px(460.)))
     }
 }
