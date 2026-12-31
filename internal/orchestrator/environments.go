@@ -110,5 +110,5 @@ func (b *bench) env(ctx context.Context, e wire.Environment) (string, error) {
 	for _, k := range slices.Sorted(maps.Keys(e.Variables)) {
 		vars = append(vars, k+"="+e.Variables[k])
 	}
-	return s + bullets("Variables", vars), nil
+	return s + bullets("Variables", vars) + bullets("Commands do not get these variables", core.Unset(e)), nil
 }

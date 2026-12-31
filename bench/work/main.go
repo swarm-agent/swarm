@@ -14,7 +14,7 @@
 // when an agent starts this on a computer with 8, it counts 6, and the limit is 54 s.
 //
 //	go run ./bench/work          every part, about five minutes
-//	go run ./bench/work auto     one part: files, place, auto, links, service, limits, slow,
+//	go run ./bench/work auto     one part: files, place, auto, links, variables, service, limits, slow,
 //	                             waiting, beside, crash, killed, torn, odd or many
 package main
 
@@ -48,6 +48,7 @@ func main() {
 		Part{Name: "place", Run: place},
 		Part{Name: "auto", Run: auto},
 		Part{Name: "links", Run: links},
+		Part{Name: "variables", Run: variables},
 		Part{Name: "person", Run: person},
 		Part{Name: "service", Run: service},
 		Part{Name: "limits", Run: limits},

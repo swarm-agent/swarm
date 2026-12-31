@@ -282,7 +282,9 @@ func (b *bench) shell(ctx context.Context, line, led string, limit time.Duration
 	env := []string{"NO_COLOR=1", "PAGER=cat", "GIT_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "DEBIAN_FRONTEND=noninteractive"}
 	if b.env != nil {
 		for k, v := range b.env.Variables {
-			env = append(env, k+"="+v)
+			if permit.Variable(k, v) == "" {
+				env = append(env, k+"="+v)
+			}
 		}
 	}
 	env = append(env, "TMPDIR="+b.copy.Tmp, "SWARM_BASE="+b.copy.Base, "SWARM_FILES="+b.job.Files.Dir())

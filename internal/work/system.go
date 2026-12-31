@@ -57,6 +57,9 @@ Your own copy of it is the folder %[2]s. Paths are relative to it. Nobody else c
 		if e.Check != "" {
 			fmt.Fprintf(&b, "This shows whether the setup works:\n%s\n", e.Check)
 		}
+		if len(job.Unset) > 0 {
+			fmt.Fprintf(&b, "Your commands and the setup run without these variables of it: %s. Say so in your report, so that the person can change the environment.\n", strings.Join(job.Unset, "; "))
+		}
 		b.WriteString("If the setup is wrong, find out what works and put the right one in your report.\n")
 	}
 	if job.Lost != "" {

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"swarm/internal/keys"
+	"swarm/internal/permit"
 	"swarm/wire"
 )
 
@@ -421,8 +422,28 @@ func (c *Core) DeleteProject(ctx context.Context, ref string) (p wire.Project, h
 
 var variable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// reserved are variables that Swarm sets itself, or that could lead a command elsewhere.
-var reserved = []string{"PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "TMPDIR", "SWARM_BASE", "SWARM_COMMANDS", "SWARM_COMMAND", "LD_PRELOAD"}
+// checkVariables looks at those that are set now. What an environment had before stays in it: see Unset.
+func checkVariables(set map[string]string) error {
+	for _, k := range slices.Sorted(maps.Keys(set)) {
+		if !variable.MatchString(k) {
+			return refuse("the variable %q cannot be set", k)
+		}
+		if why := permit.Variable(k, set[k]); why != "" {
+			return refuse("the variable %q %s", k, why)
+		}
+	}
+	return nil
+}
+
+// Unset says which variables of an environment its commands do not get, and why.
+func Unset(e wire.Environment) (list []string) {
+	for _, k := range slices.Sorted(maps.Keys(e.Variables)) {
+		if why := permit.Variable(k, e.Variables[k]); why != "" {
+			list = append(list, k+" "+why)
+		}
+	}
+	return list
+}
 
 func (t *Tx) saveEnvironment(e wire.Environment) (wire.Environment, error) {
 	var err error
@@ -447,9 +468,6 @@ func (t *Tx) saveEnvironment(e wire.Environment) (wire.Environment, error) {
 	}
 	texts := []string{e.Name, e.About, e.Setup, e.Check, e.Server}
 	for k, v := range e.Variables {
-		if !variable.MatchString(k) || slices.Contains(reserved, strings.ToUpper(k)) || strings.HasPrefix(k, "GIT_") {
-			return e, refuse("the variable %q cannot be set", k)
-		}
 		if err := short("the variable "+k, v, 2000); err != nil {
 			return e, err
 		}
@@ -508,6 +526,9 @@ func (t *Tx) link(e *wire.Environment, more, less []string) error {
 
 // CreateEnvironment makes an environment. Its projects can be given by name.
 func (c *Core) CreateEnvironment(ctx context.Context, e wire.Environment) (wire.Environment, error) {
+	if err := checkVariables(e.Variables); err != nil {
+		return e, err
+	}
 	err := c.write(ctx, nil, func(t *Tx) (err error) {
 		n := e
 		n.ID, n.Projects, n.Created = newID("e"), []string{}, t.now
@@ -525,6 +546,9 @@ func (c *Core) CreateEnvironment(ctx context.Context, e wire.Environment) (wire.
 // UpdateEnvironment changes an environment. All of the change is done, or none.
 // Tasks that already have it keep what they were made with.
 func (c *Core) UpdateEnvironment(ctx context.Context, ref string, ch wire.EnvironmentChange) (e wire.Environment, err error) {
+	if err := checkVariables(ch.SetVariables); err != nil {
+		return e, err
+	}
 	err = c.write(ctx, nil, func(t *Tx) error {
 		all, err := t.environments()
 		if err != nil {

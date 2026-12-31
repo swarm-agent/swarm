@@ -117,7 +117,9 @@ whenever it looks at files that an agent can change.
 In the commands of an agent and in the setup of an environment, Git gets two settings from Swarm, which go before those of the person and of
 a repository: `core.fsmonitor=false`, and `safe.bareRepository=explicit`. So Git does not take a folder for a bare repository just because
 the command is in it. A command that means one names it: `git --git-dir=FOLDER log`, or with `GIT_DIR`. Cloning one, fetching from it and
-pushing to it need nothing more. An environment cannot set variables that begin with `GIT_`.
+pushing to it need nothing more. An environment cannot set variables that begin with `GIT_`,
+nor the settings of the shell, the system and the tools that are in [variables.go](../internal/permit/variables.go), of which those that projects
+need, such as `GOFLAGS`, take their everyday values.
 
 ## Tools of MCP servers
 

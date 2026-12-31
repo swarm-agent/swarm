@@ -392,7 +392,7 @@ func (c *Core) about(ctx context.Context, s sessionRow) (Job, error) {
 		case e.Server != "":
 			j.Lost = "The environment that you were given, " + e.Name + ", is on another computer now."
 		default:
-			j.Environment = &e
+			j.Environment, j.Unset = &e, Unset(e)
 		}
 	}
 	delivered, err := c.Deliveries(ctx)
