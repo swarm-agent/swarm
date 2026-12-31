@@ -495,8 +495,11 @@ func (p *person) inList(i int) (at image.Point) {
 	p.threads(true)
 	list := image.Rect(16, toThreads.Y+35, 30, height-100)
 	p.until(fmt.Sprintf("the list has less than %d lines", i+1), func() bool {
-		s, lines, free := p.look(), []int{}, 9
-		for y := list.Max.Y; y > list.Min.Y; y-- {
+		s, lines, free, end := p.look(), []int{}, 9, list.Min.Y
+		for end < list.Max.Y && s.at(4, end) == s.at(4, list.Min.Y) { // what is said below the list, such as that there is a release, has an edge above it
+			end++
+		}
+		for y := end; y > list.Min.Y; y-- {
 			if s.ink(image.Rect(list.Min.X, y, list.Max.X, y+1)) == 0 {
 				free++
 				continue

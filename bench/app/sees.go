@@ -39,7 +39,7 @@ const (
 	letterY = 13 // of the font
 )
 
-// sendsFiles pastes a small picture and a small PDF into the box of a new thread, as after a copy in a file manager. In each stands a
+// sendsFiles pastes a small picture and a small PDF into the box of the companion, as after a copy in a file manager. In each stands a
 // number that is new in every run and nowhere else, so whoever says it has seen what is in the file. A model that used a tool first can
 // have it from there, so that counts as not seen. A kind that the model does not take is not sent, and the report says so.
 func (p *person) sendsFiles() {
@@ -76,12 +76,9 @@ func (p *person) sendsFiles() {
 		return
 	}
 
-	old := map[string]bool{}
-	for _, s := range p.sessions() {
-		old[s.ID] = true
-	}
-	p.key("ctrl+n")
+	p.until("the companion is not open", p.companionOpen)
 	p.still()
+	id := p.companionID()
 	bar := p.abovePlan(p.composer())
 	p.click(image.Pt(box.X, bar.Min.Y+28)) // the words, not the buttons below them
 	above := func() bool { return p.look().at(bar.Min.X+4, bar.Min.Y-10) == card }
@@ -97,19 +94,26 @@ func (p *person) sendsFiles() {
 	p.write(whichNumbers)
 	p.key("Return")
 
-	var chat wire.Session
+	// From the message with the files on, up to the answer without a tool. The companion can still hear of the thread before meanwhile.
+	var since []wire.Message
 	p.untilSeller(oneAnswer, "the files got no answer", func() bool {
-		for _, s := range p.sessions() {
-			if s.Kind == wire.Chat && !old[s.ID] {
-				chat = s
-			}
+		if need(p.C.Session(bg, id)).Status != wire.Idle {
+			return false
 		}
-		return chat.ID != "" && chat.Status == wire.Idle && chat.Messages > 1
+		since = need(p.C.Messages(bg, id, 0, 1000))
+		i := slices.IndexFunc(since, func(m wire.Message) bool { return m.Role == "user" && m.Text == whichNumbers })
+		if i < 0 {
+			return false
+		}
+		since = since[i:]
+		i = slices.IndexFunc(since, func(m wire.Message) bool { return m.Role == "assistant" && len(m.Calls) == 0 })
+		since = since[:i+1]
+		return i > 0
 	})
-	p.untilSeller(oneAnswer, "the companion did not end after it heard of the thread", func() bool { return need(p.C.Status(bg)).Running == 0 })
+	p.untilSeller(oneAnswer, "something still works after the answer", func() bool { return need(p.C.Status(bg)).Running == 0 })
 	var got []wire.Sent
 	said, used := "", []string{}
-	for _, m := range need(p.C.Messages(bg, chat.ID, 0, 1000)) {
+	for _, m := range since {
 		got = append(got, m.Files...)
 		if m.Role == "assistant" {
 			said = m.Text
@@ -146,7 +150,10 @@ func (p *person) sendsFiles() {
 	if len(unseen) > 0 {
 		fail("the model did not see the %s. It said %.300q", strings.Join(unseen, ", nor the "), said)
 	}
-	for _, s := range need(p.C.Steps(bg, chat.ID, 0, 100)) {
+	for _, s := range need(p.C.Steps(bg, id, 0, 100)) {
+		if s.N < 1 || s.N < since[1].Step || s.N > since[len(since)-1].Step {
+			continue
+		}
 		var cost int64
 		if s.Cost != nil {
 			cost = *s.Cost

@@ -236,7 +236,12 @@ func (p *person) threads(all bool) {
 
 // inThreads is the first line of the open list. What works, what waits for the person and what automations run in is above it.
 func (p *person) inThreads() image.Point {
-	above, last := map[string]bool{}, -1
+	return p.inList(len(p.listed()) - 1)
+}
+
+// listed are the threads of the open list from the first line to the last, without those that are pinned, which stand higher.
+func (p *person) listed() (list []wire.Session) {
+	above := map[string]bool{}
 	for _, s := range p.sessions() {
 		if s.Status == wire.Running && s.Asks == nil {
 			above[cmp.Or(s.Chat, s.ID)] = true
@@ -247,12 +252,20 @@ func (p *person) inThreads() image.Point {
 	for _, a := range need(p.C.Automations(bg)) {
 		above[a.Chat] = true
 	}
-	for _, s := range p.sessions() {
-		if s.Kind == wire.Chat && !above[s.ID] {
-			last++
+	var settings []wire.Setting
+	need(0, p.C.Settings(bg, &settings))
+	for _, s := range settings {
+		if _, on := s.Mark(); on {
+			above[strings.TrimPrefix(strings.TrimPrefix(s.Key, wire.Pinned), wire.Archived)] = true
 		}
 	}
-	return p.inList(last)
+	for _, s := range p.sessions() {
+		if s.Kind == wire.Chat && !above[s.ID] {
+			list = append(list, s)
+		}
+	}
+	slices.SortStableFunc(list, func(a, b wire.Session) int { return cmp.Compare(b.Updated, a.Updated) })
+	return
 }
 
 // sides waits until the panels reach this far into the window.
@@ -338,7 +351,10 @@ func (p *person) wheel(way string, times int) {
 func (p *person) opensNewest() {
 	p.threads(true)
 	p.stillBut(middle)
-	at := p.inThreads()
+	p.opensLine(p.inThreads())
+}
+
+func (p *person) opensLine(at image.Point) {
 	p.click(at)
 	p.until("a click did not open the thread at the left", func() bool {
 		s := p.look()
@@ -475,7 +491,9 @@ func (p *person) firstProject() {
 		return len(list) == 1 && list[0].Name == "Shop" && len(list[0].Folders) == 1 && list[0].Folders[0] == filepath.Join(p.home, "shop")
 	})
 	p.skipsCompanion()
-	p.until("the first start does not end at the companion", p.companionOpen)
+	if !older {
+		p.until("the first start does not end at the companion", p.companionOpen)
+	}
 	for name, part := range map[string]image.Rectangle{"the threads": left, "the agents": right, "the main screen": middle} {
 		p.shows(name, part, was)
 	}

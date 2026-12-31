@@ -34,9 +34,9 @@ import (
 var updating = []doing{
 	{"first start of 0.2.0", (*person).firstStart},
 	{"first project", (*person).firstProject},
-	{"new thread", (*person).newThread},
 	{"an agent's work goes into the project", (*person).task},
 	{"what a real person has", (*person).lives},
+	{"a thread of their own", (*person).ownThread},
 	{"change a setting", (*person).changesSetting},
 	{"no release, a broken download, no network", nothingComes("0.2.0", "0.2.1")},
 	{"one click goes over while an agent works", goesOver("0.2.0", "0.2.1")},
@@ -59,6 +59,26 @@ type releases struct {
 }
 
 var shelf *releases
+
+// older says that the app in the window is one from before 0.2.0. Its first start does not end at the companion, and it has a
+// line New thread at the left, above that of all threads.
+var older bool
+
+const newThreadLine = 30
+
+// shows tells the steps which app is in the window now. From 0.2.0 on it has to be as the present one is.
+func shows(version string) {
+	if is := after020(version); is == older {
+		older = !is
+		toThreads.Y += map[bool]int{true: newThreadLine, false: -newThreadLine}[older]
+	}
+}
+
+func after020(version string) bool {
+	var a, b, c int
+	Must(fmt.Sscanf(version, "%d.%d.%d", &a, &b, &c))
+	return a > 0 || b >= 2
+}
 
 func (r *releases) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	r.mu.Lock()
@@ -216,15 +236,16 @@ func (r *run) packed(what string, folders []string) {
 	list := []doing{
 		{"first start of " + first, (*person).firstStart},
 		{"first project", (*person).firstProject},
-		{"new thread", (*person).newThread},
 		{"an agent's work goes into the project", (*person).task},
 		{"what a real person has", (*person).lives},
+		{"a thread of their own", (*person).ownThread},
 		{"change a setting", (*person).changesSetting},
 	}
 	switch {
 	case what == "over" && len(folders) == 2:
 		runs = shelf.takes(r.dir, folders[1])
-		list = append(list, doing{"one click goes over while an agent works", goesOver(first, runs)})
+		list = append(list, doing{"one click goes over while an agent works", goesOver(first, runs)},
+			doing{"after a new start all is there", startsAgain(runs)})
 	case what == "back" && len(folders) == 1:
 		shelf.builds(r.dir, next, 1, false)
 		list = append(list, doing{"a release that does not start", comesBackFrom(first, next)})
@@ -241,6 +262,7 @@ func (r *run) packed(what string, folders []string) {
 // installed puts a version in one folder, and starts it there.
 func (r *run) installed(name, version string, steps []doing, pictures string) {
 	Bin = r.dir + "/bin/swarm"
+	shows(version)
 	r.goesWith(name, steps, pictures, func(p *person) {
 		p.install(version)
 		need(0, os.MkdirAll(p.swarm, 0o700))
@@ -311,6 +333,7 @@ type had struct {
 	learns             bool // the setting that was changed
 	database, pid      int
 	lived              string // see kit.Lived
+	look               look   // what the app keeps by itself
 }
 
 // has looks at it, with what was said in that thread.
@@ -321,7 +344,7 @@ func (p *person) has(thread string) (h had) {
 	h.messages = strings.Join(append(p.messages(thread, "user"), p.messages(thread, "assistant")...), "\n")
 	learns := true // as long as nobody has changed it, it is not in the list
 	p.setting(wire.Learning, &learns)
-	h.lived = need(shelf.lived.Now())
+	h.lived, h.look = need(shelf.lived.Now()), p.looks()
 	h.learns, h.pid = learns, need(p.C.Status(bg)).PID
 	h.database = databaseIn(p.swarm)
 	return
@@ -480,13 +503,89 @@ func (p *person) comesIn(chat wire.Session, file string) {
 	}
 }
 
-// allThere sees that all is there as it was, and that a new thread gets an answer.
+// ownThread is what the person looks for later. An older app begins it as people did there, with Ctrl N.
+func (p *person) ownThread() {
+	if !older {
+		p.newThread()
+		return
+	}
+	const text = "What does my shop do?"
+	had := map[string]bool{}
+	for _, s := range p.sessions() {
+		had[s.ID] = true
+	}
+	p.set("orchestrator", plays(answer))
+	p.key("ctrl+n")
+	p.click(box)
+	p.write(text)
+	p.key("Return")
+	var chat wire.Session
+	p.until("no new thread has answered", func() bool {
+		for _, s := range p.sessions() {
+			if s.Kind == wire.Chat && !had[s.ID] {
+				chat = s
+			}
+		}
+		return chat.ID != "" && chat.Status == wire.Idle && chat.Messages > 1
+	})
+	if asked, said := p.messages(chat.ID, "user"), p.messages(chat.ID, "assistant"); !slices.Equal(asked, []string{text}) || !slices.Equal(said, []string{answer}) {
+		fail("%q was written, and Swarm got %q and answered %q", text, asked, said)
+	}
+	p.still()
+	p.shows("the answer", reply, p.before)
+	p.thread = chat.ID
+}
+
+// findsAgain opens a thread from before at the left, copies the beginning of the answer that the window shows, and sends that
+// there. So Swarm says whether it was the right thread, whether it can be read, and whether it goes on.
+func (p *person) findsAgain(thread string) {
+	p.threads(true)
+	p.stillBut(middle)
+	list := p.listed()
+	i := slices.IndexFunc(list, func(s wire.Session) bool { return s.ID == thread })
+	if i < 0 {
+		fail("the thread from before is not in the list: %+v", list)
+	}
+	p.opensLine(p.inList(len(list) - 1 - i))
+	p.still()
+	p.modelPicture("a thread from before")
+	p.before, p.thread = p.look(), thread
+	p.copies()
+}
+
+// startsAgain closes the app and opens it, as on the next day.
+func startsAgain(version string) func(*person) {
+	return func(p *person) {
+		before := p.has(p.thread)
+		if log := p.log("app.log"); strings.Contains(log, "panicked") {
+			fail("the app's log has a panic: %s", last(log))
+		}
+		closesNew(version)(p)
+		p.until("the window is still on the screen", func() bool { return p.look().ink(window) == 0 })
+		empty := p.look()
+		p.open()
+		p.until("the app does not open on the companion", p.companionOpen)
+		p.shows("the threads after a new start", left, empty)
+		p.shows("the conversation with the companion after a new start", middle, empty)
+		p.stillBut(middle)
+		if len(p.running("swarm-app", version)) != 1 {
+			fail("the app that was opened is not %s", version)
+		}
+		if now := p.has(before.thread); now != before {
+			fail("before the new start there was %+v, and now %+v", before, now)
+		}
+		p.findsAgain(before.thread)
+	}
+}
+
+// allThere sees that all is there as it was, that a thread from before goes on, and that a new one gets an answer.
 func (p *person) allThere(before had, database int) {
 	now := p.has(before.thread)
 	before.pid, now.pid, before.database = 0, 0, database
 	if now != before {
 		fail("before there was %+v, and now %+v", before, now)
 	}
+	p.findsAgain(before.thread)
 	p.set("orchestrator", plays(answer))
 	p.say("Are you still there?")
 }
@@ -547,6 +646,7 @@ func (p *person) goesTo(now, version, file string) {
 	p.long("the new app did not open by the same click, or the old one is still there", func() bool {
 		return len(p.running("swarm-app", version)) == 1 && len(p.running("swarm-app", now)) == 0
 	})
+	shows(version)
 	if pid := need(p.C.Status(bg)).PID; pid != before.pid {
 		fail("Swarm was process %d and is %d", before.pid, pid)
 	}

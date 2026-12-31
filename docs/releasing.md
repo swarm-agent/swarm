@@ -123,8 +123,8 @@ Such a run ends with 0 if the chosen tests passed. It never says that a release 
 - **What the cost rests on**: the prices in `internal/prices/list.json`, and the way with a stand-in, which takes 11 requests with 90,000 tokens in them together, at 4 bytes for one.
   The first number is for that and 2,500 tokens of answers. A real model takes more steps, so the second is for 230,000 and 12,000, which is a guess. Nothing is taken off for what is cached.
   At OpenRouter it can be some cents if somebody dearer than in the list answers. Each run prints its real tokens and what they cost by the list.
-- **The picture and the PDF** are in that: one request of about 10,000 tokens with both files, nearly all of it what every thread begins with, and one of the same size in which the companion hears what the thread before did.
-  That adds about 0.7 cents at Google, 0.3 at OpenAI and Fireworks, and 0.2 at OpenRouter: there a service reads the one page of the PDF for this model, at $2 for 1,000 pages.
+- **The picture and the PDF** are in that: one request of about 10,000 tokens to the companion with both files, nearly all of it what every conversation begins with.
+  That adds at most 0.7 cents at Google, 0.3 at OpenAI and Fireworks, and 0.2 at OpenRouter: there a service reads the one page of the PDF for this model, at $2 for 1,000 pages.
 - A key file has only the key, and only you can read it (`chmod 600`). Do not write a key into the command: it would stay in the history of the shell.
 - The program takes the keys out of its environment at once and gives each only to the test of its provider. Swarm keeps it in the test's own folder, which is removed
   afterwards, also after a failure. It is hidden on the screen, and taken out of what the tests print.
@@ -134,7 +134,7 @@ Such a run ends with 0 if the chosen tests passed. It never says that a release 
 
 #### A picture and a PDF
 
-At the end somebody pastes both into the box of a new thread, as after a copy in a file manager, and asks which number is in each. The number is new in every run and stands only in the file: not in its name, its path or the message.
+At the end somebody pastes both into the box of the companion, whose conversation is open since the first start, as after a copy in a file manager, and asks which number is in each. The number is new in every run and stands only in the file: not in its name, its path or the message.
 
 - It passes only if the answer has the numbers, and if the model used no tool before it. After a tool it could have them from the file on the disk, so then the test fails and names the tool, also if the numbers are right.
 - A kind that the chosen model does not take by the price list is not sent. The test says NOT SENT and not seen, and does not fail for it. Now that is only the PDF at Fireworks, and the one for ChatGPT, where nobody knows whether the plan takes it.
@@ -142,8 +142,8 @@ At the end somebody pastes both into the box of a new thread, as after a copy in
 
 ### The key for ElevenLabs
 
-One test connects ElevenLabs in the settings, has an answer read aloud, plays that sound into the microphone, and looks at the words
-that arrive. Its word is `elevenlabs`, and its secret `SWARM_RELEASE_ELEVENLABS_KEY`. What is said above about keys, NOT RUN and pictures holds for it too.
+One test connects ElevenLabs in the settings, has an answer in a thread read aloud, plays that sound into the microphone at the companion, and looks at the words
+that arrive there. Its word is `elevenlabs`, and its secret `SWARM_RELEASE_ELEVENLABS_KEY`. What is said above about keys, NOT RUN and pictures holds for it too.
 
 - Of the 24 words three quarters have to arrive, in their order, because a real service can hear a word differently. Signs and capital letters do not count.
   No other service is asked: a script plays the model.

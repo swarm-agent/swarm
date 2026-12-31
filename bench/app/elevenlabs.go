@@ -146,8 +146,8 @@ func (p *person) connectsEleven() {
 	if is.Connected {
 		fail("before anybody connected ElevenLabs it is %+v", is)
 	}
-	p.key("ctrl+n")
-	p.still()
+	p.until("the companion is not open", p.companionOpen)
+	p.stillBut(middle)
 	p.clickMic()
 	bar, was := p.composer(), p.look()
 	p.press("to connect somebody who hears", image.Rect(bar.Min.X, bar.Min.Y-70, bar.Max.X, bar.Min.Y-4))
@@ -200,14 +200,13 @@ func (p *person) elevenSpeaks() {
 	echo(p.eleven.sound, pcm, 100)
 }
 
-// elevenHears plays that sound into the microphone, and sends what is then in the box to the script.
+// elevenHears plays that sound into the microphone at the companion, and sends what is then in the box to the script.
 func (p *person) elevenHears() {
-	p.key("ctrl+n")
-	p.still()
-	old := map[string]bool{}
-	for _, s := range p.sessions() {
-		old[s.ID] = true
-	}
+	p.click(center(companionIcon))
+	p.until("a click did not open the companion", p.companionOpen)
+	p.stillBut(middle)
+	id := p.companionID()
+	old := len(p.messages(id, "user"))
 	p.clickMic()
 	p.micIs(true)
 	time.Sleep(time.Second) // the connection
@@ -216,15 +215,13 @@ func (p *person) elevenHears() {
 	p.modelPicture("listens")
 	p.clickMic()
 	p.micIs(false)
-	p.still()
+	p.stillBut(middle)
 	p.modelPicture("heard")
 	p.key("Return")
 	heard := ""
 	p.until("no word that was spoken arrived", func() bool {
-		for _, s := range p.sessions() {
-			if got := p.messages(s.ID, "user"); !old[s.ID] && len(got) > 0 {
-				heard = got[0]
-			}
+		if got := p.messages(id, "user"); len(got) > old {
+			heard = got[old]
 		}
 		return heard != ""
 	})

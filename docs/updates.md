@@ -62,4 +62,5 @@ The archive has `swarm` and `swarm-app` at its top. The app has to be a new buil
 
 `go run ./bench/app update` goes through all of it with releases that lie on this computer, also with one that does not start,
 and with a file whose old version is gone from the disk. What the person has before, and has to have afterwards, is in `bench/kit/lived.go`, for any test.
+After each update a thread from before is opened at the left, read and written in.
 The code is `internal/dev/release.go`.
