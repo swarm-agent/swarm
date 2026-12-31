@@ -158,17 +158,24 @@ func (p *person) sendsFiles() {
 
 var (
 	listNumber  = regexp.MustCompile(`(?m)^\s*[12]\.`)
+	spelled     = regexp.MustCompile(`\b[0-9](?: [0-9])+\b`)
 	digitsOrNot = regexp.MustCompile(`[0-9]+|[^0-9]+`)
 	thousands   = regexp.MustCompile(`^[.,'’ \x{a0}\x{2009}\x{202f}]$`)
 	hangs       = regexp.MustCompile(`^[.,'’]$`)
 )
 
 // numbersIn gives the numbers that stand in an answer, each without its separators for thousands. One that hangs together with fewer or
-// more digits than a whole number has, as in 29543.1, is left out.
+// more digits than a whole number has, as in 29543.1, is left out. Single digits with a space between each, as in 2 9 5 4 3, are one number
+// if there are as many as it has.
 func numbersIn(said string) (whole []string) {
-	// Every second part is a number.
-	parts := digitsOrNot.FindAllString(" "+listNumber.ReplaceAllString(said, " ")+" ", -1)
-	var all, before []string // the numbers, and what stands before each
+	said = spelled.ReplaceAllStringFunc(listNumber.ReplaceAllString(said, " "), func(single string) string {
+		if n := strings.ReplaceAll(single, " ", ""); len(n) == digits {
+			return n
+		}
+		return single
+	})
+	parts := digitsOrNot.FindAllString(" "+said+" ", -1) // every second one is a number
+	var all, before []string                             // the numbers, and what stands before each
 	for i := 1; i < len(parts); i += 2 {
 		n, by := parts[i], parts[i+1]
 		before = append(before, parts[i-1])
