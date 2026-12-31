@@ -94,11 +94,10 @@ func (p *person) fromAnywhere() {
 	p.key("Escape")
 	p.say("What does the key open?")
 	chat := need(p.C.Companion(bg)).Session
-	p.key("ctrl+n")
 	away := func() {}
 	presses := 0
 	press := func(what string, away func()) {
-		p.key("ctrl+n")
+		p.opensNewest() // that thread, and not the companion
 		c := p.other()
 		defer c.Close()
 		away()
@@ -124,6 +123,7 @@ func (p *person) fromAnywhere() {
 	press("on another workspace", func() { p.i3("workspace 2") })
 	p.i3("move container to workspace 1, workspace 1")
 	press("hidden", func() { p.i3(`[class="^swarm$"] move scratchpad`) })
+	p.i3(`[class="^swarm$"] move position 0 0`)
 	p.key("Caps_Lock")
 	press("with Caps Lock", away)
 	p.key("Num_Lock")
@@ -131,7 +131,6 @@ func (p *person) fromAnywhere() {
 	p.key("Caps_Lock")
 	press("with Num Lock", away)
 	p.key("Num_Lock")
-	p.i3(`[class="^swarm$"] move position 0 0`)
 
 	was := p.woken()
 	time.Sleep(time.Second)

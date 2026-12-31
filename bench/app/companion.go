@@ -83,7 +83,9 @@ func (p *person) companion() {
 	id := p.companionID()
 	p.until("Pip is not at the left", func() bool { return p.look().blues(pip) > 60 })
 	threads := len(p.sessions())
-	p.click(center(companionIcon))
+	if !p.companionOpen() { // or a click shows or hides the threads
+		p.click(center(companionIcon))
+	}
 	p.until("a click did not open the companion", p.companionOpen)
 	p.until("Pip is not there before anything was said", func() bool { return p.look().blues(middle) > 1000 })
 	p.modelPicture("companion, nothing said yet")
@@ -254,7 +256,7 @@ func (p *person) wholePath() {
 	p.as("what does not matter is in the conversation", middle, was)
 
 	// Out of sight what it says has a mark, and that goes with a look.
-	p.key("ctrl+n")
+	p.opensNewest()
 	p.still()
 	if p.look().accents(companionNews) > 0 {
 		fail("the companion has the mark for something new, and had nothing to report")
@@ -316,7 +318,7 @@ func (p *person) talksToCompanion() {
 	p.hears(standin.Voice{Words: "how are things wait stop", Drawl: drawl})
 	p.human.Store(true)
 	defer p.human.Store(false)
-	p.key("ctrl+n")
+	half := p.fresh().ID
 	p.write("half a thought")
 	p.still()
 	time.Sleep(time.Second) // the app hears of the voices with the settings
@@ -370,11 +372,9 @@ func (p *person) talksToCompanion() {
 	p.until("the companion is not in sight after voice mode", p.companionOpen)
 	p.until("the companion goes on after voice mode", func() bool { return need(p.C.Session(bg, id)).Status != wire.Running })
 	before := len(p.messages(p.thread, "user"))
-	p.key("ctrl+n") // there is what was half written
+	p.opensThread(half) // there is what was half written
 	p.key("Return")
-	p.until("what was half written is not in its thread again", func() bool {
-		return slices.ContainsFunc(p.sessions(), func(s wire.Session) bool { return slices.Contains(p.messages(s.ID, "user"), "half a thought") })
-	})
+	p.until("what was half written is not in its thread again", func() bool { return slices.Contains(p.messages(half, "user"), "half a thought") })
 	if len(p.messages(p.thread, "user")) != before {
 		fail("what was half written went to another thread")
 	}

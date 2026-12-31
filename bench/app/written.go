@@ -114,7 +114,7 @@ func (p *person) linksAndTables() {
 	var model struct{ Model string }
 	p.setting("orchestrator", &model)
 	need(0, p.C.Set(bg, "orchestrator", map[string]string{"model": model.Model + "&hold=2500"}))
-	p.key("ctrl+n")
+	p.fresh()
 	p.click(box)
 	p.write("Write slowly")
 	p.still()

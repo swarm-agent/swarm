@@ -198,7 +198,7 @@ func (p *person) key(k string) { p.xdo("key", k) }
 
 // click leaves the mouse at the top, where nothing lights up under it.
 func (p *person) click(at image.Point) {
-	p.xdo("mousemove", fmt.Sprint(at.X), fmt.Sprint(at.Y), "sleep", "0.05", "click", "1", "sleep", "0.05", "mousemove", fmt.Sprint(width/2), "2")
+	p.xdo("mousemove", fmt.Sprint(at.X), fmt.Sprint(at.Y), "sleep", "0.05", "click", "1", "sleep", "0.05", "mousemove", fmt.Sprint(min(width, p.view.Dx())/2), "2")
 }
 
 // pull holds the button down on the way, and then leaves the mouse at the top too.

@@ -39,8 +39,9 @@ func (p *picture) isTalk(bar image.Rectangle) bool {
 
 // dot is the color in the middle of the dot.
 func (p *picture) dot(view image.Rectangle) uint32 {
-	wide := float64(view.Dx() - left.Dx() - right.Dx())
-	return p.at(left.Dx()+int(math.Round(wide*0.84))+16, view.Max.Y-soundLine)
+	l, r := panels(view.Dx())
+	wide := float64(view.Dx() - l - r)
+	return p.at(l+int(math.Round(wide*0.84))+16, view.Max.Y-soundLine)
 }
 
 func (p *person) isThread() {
@@ -73,6 +74,7 @@ func letters(wide int) float64 { return math.Round(min(50, max(26, float64(wide)
 
 // wordsAt finds the words, line by line. A lit one has the full color.
 func (p *person) wordsAt(s *picture, tone [4]uint32, color uint32) (list []word) {
+	l, r := panels(p.view.Dx())
 	size := letters(p.view.Dx())
 	high := size * 1.16
 	for line := 4; line >= 1; line-- {
@@ -80,7 +82,7 @@ func (p *person) wordsAt(s *picture, tone [4]uint32, color uint32) (list []word)
 		y0, y1 := int(from), int(from+high)
 		var now *word
 		gap := 0
-		for x := left.Dx() + 5; x < p.view.Dx()-right.Dx()-5; x++ {
+		for x := l + 5; x < p.view.Dx()-r-5; x++ {
 			ink, lit, most := false, false, 0
 			for y := y0; y < y1; y++ {
 				c := s.at(x, y)
@@ -111,10 +113,11 @@ func (p *person) wordsAt(s *picture, tone [4]uint32, color uint32) (list []word)
 // slides says whether the lines are on their way to other places, as they are for a moment when one more comes. Then what
 // wordsAt takes for a line has parts of two. Where they rest, nothing is on the edge between two.
 func (p *person) slides(s *picture, tone [4]uint32) bool {
+	l, r := panels(p.view.Dx())
 	high := letters(p.view.Dx()) * 1.16
 	for line := range 5 {
 		y := int(float64(p.view.Max.Y-lastLine) - high*float64(line))
-		for x := left.Dx() + 5; x < p.view.Dx()-right.Dx()-5; x++ {
+		for x := l + 5; x < p.view.Dx()-r-5; x++ {
 			if apart(s.at(x, y), tone[0]) > 40 {
 				return true
 			}
@@ -159,7 +162,7 @@ func (p *person) looksLikeWords() {
 
 	thinking := thinks(3 * time.Second)
 	answers(thinking)
-	p.key("ctrl+n")
+	chat := p.fresh().ID
 	p.still()
 	asks(standin.Voice{})
 	p.click(p.voiceButton())
@@ -183,8 +186,8 @@ func (p *person) looksLikeWords() {
 		return guessed && len(list) == 8
 	})
 	p.modelPicture("words, the person speaks")
-	p.until("no thread was begun", func() bool { return need(p.C.Status(bg)).Running > 0 })
-	chat := p.sessions()[0].ID
+	p.said(chat, 0)
+	p.until("the thread does not work on what was said", func() bool { return need(p.C.Status(bg)).Running > 0 })
 	time.Sleep(600 * time.Millisecond)
 	Number("voice mode thinks, % of a core", p.uses(2*time.Second), 0)
 	p.modelPicture("words, thinking")
@@ -437,8 +440,9 @@ func (p *person) looksRight(s *picture, state, theme string, color uint32) {
 	if len(list) == 0 {
 		fail("%s, %s: there are no words", theme, state)
 	}
-	wide := float64(p.view.Dx() - left.Dx() - right.Dx())
-	from := float64(left.Dx()) + min(90, max(22, wide*0.08))
+	l, r := panels(p.view.Dx())
+	wide := float64(p.view.Dx() - l - r)
+	from := float64(l) + min(90, max(22, wide*0.08))
 	first := list[0].at.Min.X
 	for _, w := range list {
 		first = min(first, w.at.Min.X)
@@ -451,7 +455,7 @@ func (p *person) looksRight(s *picture, state, theme string, color uint32) {
 	}
 	// The newest sound is right before the dot, and all of it in the middle of its line.
 	line := p.view.Max.Y - soundLine
-	x := left.Dx() + int(wide*0.84)
+	x := l + int(wide*0.84)
 	high := 46
 	if wide < 300 {
 		high = 36 // the hints are close below
@@ -466,7 +470,7 @@ func (p *person) looksRight(s *picture, state, theme string, color uint32) {
 	if low <= top || math.Abs(float64(top+low)/2-float64(line)) > 1.5 {
 		fail("%s, %s: the sound is from %d to %d, not around %d", theme, state, top, low, line)
 	}
-	if s.ink(image.Rect(left.Max.X+20, p.view.Max.Y-44, right.Min.X-20, p.view.Max.Y-18)) < 200 {
+	if s.ink(image.Rect(l+20, p.view.Max.Y-44, p.view.Dx()-r-20, p.view.Max.Y-18)) < 200 {
 		fail("%s, %s: nothing says what one can do", theme, state)
 	}
 }
@@ -531,15 +535,14 @@ func thinksOf(says string) wire.Agent {
 	return a
 }
 
-// isNarrow is a window 760 wide with both sides open.
+// isNarrow is a window 760 wide, where the agents are folded away.
 func (p *person) isNarrow(chat string, asks func(standin.Voice)) {
 	p.key("Escape")
 	p.isThread()
 	p.tile(760)
 	asks(standin.Voice{})
-	bar := p.composer()
 	p.modelPicture("words 760 wide, before")
-	p.click(image.Pt(bar.Max.X-23, bar.Min.Y+5)) // beside the text there, which takes two lines
+	p.click(p.voiceButton())
 	p.listens()
 	n := p.count(chat)
 	p.words <- 8

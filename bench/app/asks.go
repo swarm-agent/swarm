@@ -72,20 +72,21 @@ func (p *person) answersAloud(box *client.Client) {
 	p.git("commit", "-q", "--allow-empty", "-m", "first")
 	need(p.C.CreateProject(bg, wire.Project{Name: "Shop", Folders: []string{p.home + "/shop"}}))
 	need(0, os.MkdirAll(filepath.Join(p.home, ".config"), 0o700))
-	need(0, os.WriteFile(filepath.Join(p.home, ".config", "swarm-app.json"), []byte(`{"servers": ["`+named+`"], "threads": ""}`), 0o600))
+	need(0, os.WriteFile(filepath.Join(p.home, ".config", "swarm-app.json"), []byte(`{"servers": ["`+named+`"]}`), 0o600))
 	p.human.Store(true) // the app asks whether it was a voice
 	p.echo.Store(20)    // and the microphone hears the loudspeaker
 	p.begins()
 	p.until("the app did not connect to the server", func() bool { return need(box.Status(bg)).Clients > 0 })
-	p.key("ctrl+n")
+	chat := need(p.C.Create(bg, wire.NewSession{Kind: wire.Chat})).ID
+	p.threads(true)
+	p.stillBut(middle)
+	p.opensLine(p.inList(2)) // above the other one here and that of the server
 	p.still()
 	p.hears(standin.Voice{Words: "hello there a new one use last year's seeds yes tell me about tea no yes"})
 	p.click(p.voiceButton())
 	p.listens()
-	old := len(p.sessions())
 	p.words <- 2
-	p.until("no thread was begun", func() bool { return len(p.sessions()) > old })
-	chat := p.sessions()[slices.IndexFunc(p.sessions(), func(s wire.Session) bool { return s.ID != shop && s.Kind == wire.Chat })].ID
+	p.said(chat, 0)
 
 	// It waits until the answer that is read is over.
 	p.speaksNow()

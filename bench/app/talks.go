@@ -201,18 +201,17 @@ func (p *person) greets() (chat string) {
 	p.set(wire.Hear, wire.VoiceSetting{Provider: voice})
 	p.set(wire.Speak, wire.VoiceSetting{Provider: voice, Model: voiceTalk})
 	p.set("orchestrator", plays("Good."))
-	p.key("ctrl+n")
+	chat = p.fresh().ID
 	p.still()
 	p.hears(standin.Voice{Words: "hello there", Drawl: drawl})
 	p.click(p.voiceButton())
 	p.listens()
-	old := len(p.sessions())
 	p.words <- 2
-	p.until("no thread was begun", func() bool { return len(p.sessions()) > old })
+	p.said(chat, 0)
 	p.until("the first answer was not said", func() bool { return p.played.loud() > 0 })
 	time.Sleep(2 * time.Second) // until then Escape only cuts it off
 	p.listens()
-	return p.sessions()[0].ID
+	return
 }
 
 // rounds speaks, waits and hears the answer, some times, and measures what Swarm adds.
@@ -232,8 +231,7 @@ func (p *person) rounds() (chat string) {
 		}
 		return nil
 	})
-	p.key("ctrl+n")
-	old := p.sessions()
+	chat = p.fresh().ID
 	p.hears(standin.Voice{Words: "what is new today uh-huh"})
 	p.click(p.voiceButton())
 	var say float64
@@ -253,14 +251,6 @@ func (p *person) rounds() (chat string) {
 		if i == 0 {
 			time.Sleep(600 * time.Millisecond)
 			p.modelPicture("voice mode listens")
-			p.until("no thread was begun", func() bool {
-				for _, s := range p.sessions() {
-					if !slices.ContainsFunc(old, func(o wire.Session) bool { return o.ID == s.ID }) {
-						chat = s.ID
-					}
-				}
-				return chat != ""
-			})
 		}
 		m := p.said(chat, n)
 		want := []string{"what is new today", "and then more", "and then more please"}[i]
@@ -837,7 +827,7 @@ func (p *person) interrupts(words string, syllables int, after, later time.Durat
 	p.set(wire.Hear, wire.VoiceSetting{Provider: voice})
 	p.set(wire.Speak, wire.VoiceSetting{Provider: voice, Model: voiceTalk})
 	p.set("orchestrator", plays(long))
-	p.key("ctrl+n")
+	chat := p.fresh().ID
 	p.still()
 	says := make(chan standin.Piece)
 	p.hears(standin.Voice{Says: says, Drawl: drawl})
@@ -850,12 +840,10 @@ func (p *person) interrupts(words string, syllables int, after, later time.Durat
 	}
 	p.click(p.voiceButton())
 	p.listens()
-	old, was := len(p.sessions()), p.played.loud()
+	was := p.played.loud()
 	p.words <- 3
 	time.Sleep(micLate + 1500*time.Millisecond)
 	hears("tell me more")
-	p.until("no thread was begun", func() bool { return len(p.sessions()) > old })
-	chat := p.sessions()[0].ID
 	n := p.said(chat, 0).N
 	p.until("the first answer was not said", func() bool { return p.played.loud() > was })
 	time.Sleep(after)

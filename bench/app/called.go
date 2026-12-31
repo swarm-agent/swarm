@@ -58,8 +58,7 @@ func (p *person) callsIt() {
 	}
 
 	// One click only opens, at once.
-	p.key("ctrl+n")
-	p.until("the companion is still open", func() bool { return !p.companionOpen() })
+	p.opensNewest()
 	p.still()
 	began := time.Now()
 	p.click(center(companionIcon))
@@ -129,7 +128,7 @@ func (p *person) callsIt() {
 	p.still()
 	p.modelPicture("name, the longest one")
 	p.resize(900, 600)
-	if !p.look().tagIn(image.Rect(headLine.Min.X, headLine.Min.Y, 900-right.Dx(), headLine.Max.Y)) {
+	if !p.look().tagIn(image.Rect(headLine.Min.X, headLine.Min.Y, 900-strip, headLine.Max.Y)) {
 		fail("the tag is not at the top of a small window")
 	}
 	p.modelPicture("name, the longest one, small")

@@ -329,7 +329,7 @@ func (p *person) speaks() {
 	costs := p.bottom(page)
 	p.set("orchestrator", plays(written))
 
-	p.key("ctrl+n")
+	chat := p.fresh().ID
 	p.click(box)
 	p.write("Please now")
 	p.still()
@@ -378,14 +378,13 @@ func (p *person) speaks() {
 	p.still()
 	was = p.look()
 	p.key("Escape")
-	p.changes("the thread after Escape", middle, was) // a new one is empty
+	p.changes("the thread after Escape", middle, was) // it is empty
 
 	// Into the middle of what is written.
 	for range len(" now") {
 		p.key("Left")
 	}
 	p.still()
-	before := len(p.sessions())
 	p.clickMic()
 	p.micIs(true)
 	bars := image.Rect(bar.Min.X, bar.Min.Y-30, bar.Min.X+160, bar.Min.Y+6)
@@ -405,25 +404,20 @@ func (p *person) speaks() {
 	time.Sleep(300 * time.Millisecond) // the pipe is full of silence, so it does not keep the next word
 	p.words <- 1                       // nobody hears this
 	time.Sleep(300 * time.Millisecond)
-	if n := len(p.sessions()); n != before {
+	if p.count(chat) != 0 {
 		fail("something was sent by itself")
 	}
 	for range len(" " + heard) {
 		p.key("BackSpace")
 	}
 	p.key("Return")
-	var chat string
 	p.until("what was typed and spoken did not arrive", func() bool {
-		for _, s := range p.sessions() {
-			if got := p.messages(s.ID, "user"); len(got) == 1 && strings.HasPrefix(got[0], "Please") {
-				if chat = s.ID; got[0] != "Please turn on the light, now" {
-					fail("Swarm got %q", got[0])
-				}
-				return s.Status == wire.Idle && s.Messages > 1
-			}
-		}
-		return false
+		s := need(p.C.Session(bg, chat))
+		return s.Status == wire.Idle && s.Messages > 1
 	})
+	if got := p.messages(chat, "user"); len(got) != 1 || got[0] != "Please turn on the light, now" {
+		fail("Swarm got %q", got)
+	}
 	filepath.WalkDir(p.dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() {
 			return nil

@@ -197,7 +197,7 @@ func (p *person) begins() {
 	p.drawn()
 	p.until("the threads are not there", func() bool { l, _ := p.look().sides(); return l == left.Dx() })
 	time.Sleep(time.Second) // until it knows who can answer
-	p.still()
+	p.stillBut(middle)      // the companion is there, who always moves before anything is said
 }
 
 func (p *person) quits() {
@@ -221,7 +221,9 @@ func (p *person) oneCompanion(here *Swarm, s *server) {
 		need(0, os.WriteFile(filepath.Join(p.home, ".config", "swarm-app.json"), []byte(text), 0o600))
 	}
 	opens := func(when string) {
-		p.click(center(companionIcon))
+		if !p.companionOpen() { // as it is after a start: then a click shows or hides the threads
+			p.click(center(companionIcon))
+		}
 		p.until("a click did not open the companion "+when, p.companionOpen)
 	}
 	arrives := func(text string) {
@@ -238,10 +240,7 @@ func (p *person) oneCompanion(here *Swarm, s *server) {
 		})
 		p.still()
 	}
-	leaves := func() {
-		p.key("ctrl+n")
-		p.until("the companion is still open", func() bool { return !p.companionOpen() })
-	}
+	leaves := func() { p.opensLine(p.inList(0)) }
 
 	// What happened to the person: they wrote before the server was connected, and again after it was.
 	knows(`{"servers": ["` + named + `"]}`)
@@ -270,13 +269,12 @@ func (p *person) oneCompanion(here *Swarm, s *server) {
 	opens("after the server went and came")
 	arrives("and once more")
 
-	// New threads go to this computer, and then to the server.
-	for _, to := range []string{"", named} {
-		leaves()
-		p.newThreadsGo(to)
+	// The person was in a thread of this computer, and then in one of the server.
+	for i, on := range []string{"THIS PC", "THE SERVER"} {
+		p.opensLine(p.inList(i))
 		p.key("ctrl+alt+space")
 		p.until("the key did not open the companion", p.companionOpen)
-		arrives("new threads go to " + strings.ToUpper(to) + " now")
+		arrives("I was in a thread of " + on)
 	}
 
 	// Its computer does not answer: what is known is there, and no other one opens.
@@ -315,7 +313,7 @@ func (p *person) oneCompanion(here *Swarm, s *server) {
 
 	// Whoever wrote to that of the server last goes on with the one that works in its place. Enter before the server is
 	// there sends nothing and says so, also after the app went over. Then it goes to the one that is on the screen, once.
-	knows(`{"servers": ["` + named + `"], "companion": "` + named + `", "threads": ""}`)
+	knows(`{"servers": ["` + named + `"], "companion": "` + named + `"}`)
 	s.goes()
 	p.begins()
 	opens("that is on a server which is away")
@@ -349,26 +347,6 @@ func (p *person) oneCompanion(here *Swarm, s *server) {
 	p.quits()
 	knows(`{"servers": ["` + named + `"]}`)
 	p.begins()
-}
-
-// newThreadsGo chooses where new threads go, "" for this computer.
-func (p *person) newThreadsGo(to string) {
-	bar := p.composer()
-	at := image.Pt(bar.Min.X+365, bar.Max.Y-29) // "on this PC"
-	p.still()
-	p.click(at)
-	p.still()
-	p.modelPicture("where new threads go")
-	row := 44 // the server is the lower one of two
-	if to == "" {
-		row = 78
-	}
-	p.click(at.Sub(image.Pt(0, row)))
-	p.until("new threads do not go to "+to, func() bool {
-		var known struct{ Threads *string }
-		need(0, json.Unmarshal(need(os.ReadFile(filepath.Join(p.home, ".config", "swarm-app.json"))), &known))
-		return known.Threads != nil && *known.Threads == to
-	})
 }
 
 // opensLink clicks the highest or lowest link in the conversation, which has to be this one.
@@ -451,18 +429,19 @@ func (p *person) longChats(thread string) {
 	at, _ = p.look().rightAccent()
 	p.click(at)
 	p.until("a thread that was taken over long ago was not given back", func() bool { return need(p.C.Session(bg, thread)).Lead.Taken == 0 })
+	id := p.companionID()
+	p.until("the companion did not hear that the thread is its own again", func() bool {
+		return strings.Contains(got(p.C, id, wire.Update), "gave it back") && got(p.C, id, "assistant") == heyHere && need(p.C.Status(bg)).Running == 0
+	})
 
 	// The companion in voice mode, and its thread after that.
-	id := p.companionID()
 	need(p.C.SetKey(bg, voice, p.good))
 	p.set(wire.Hear, wire.VoiceSetting{Provider: voice})
 	p.set(wire.Speak, wire.VoiceSetting{Provider: voice, Model: voiceTalk})
 	need(p.C.SetModel(bg, id, plays("[The last answer]("+newest+")")))
 	p.hears(standin.Voice{Words: "how are things", Drawl: drawl})
 	time.Sleep(time.Second) // the app hears of the voices with the settings
-	p.key("ctrl+n")
-	p.still()
-	p.key("ctrl+alt+space")
+	p.key("ctrl+alt+space") // from the thread, which is still open
 	p.listens()
 	n := need(p.C.Session(bg, id)).Messages
 	p.stillBut(bigPip) // while he listens he never stands quite still

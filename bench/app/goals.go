@@ -161,7 +161,9 @@ func (p *person) quietCompanion() {
 	p.rest()
 	p.acts(nil, "Nothing to report.")
 	p.set("orchestrator", plays("Here is a tea."))
-	p.click(center(companionIcon))
+	if !p.companionOpen() { // or a click shows or hides the threads
+		p.click(center(companionIcon))
+	}
 	p.until("a click did not open the companion", p.companionOpen)
 	if p.count(p.companionID()) == 0 { // or Pip is large there, and moves
 		p.asksCompanion("How are things?", "Nothing to report.")
@@ -269,8 +271,7 @@ func (p *person) keepsFolded(id string) {
 	p.closes()
 	p.open()
 	p.drawn()
-	p.click(center(companionIcon))
-	p.until("a click did not open the companion", p.companionOpen)
+	p.until("the app does not open on the companion", p.companionOpen)
 	p.until("the line does not say what waits after a restart", says)
 	folded("after a restart of the app")
 	p.foldsGoals(false)

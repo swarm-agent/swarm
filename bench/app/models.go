@@ -20,13 +20,27 @@ const narrow = 360 // from app/src/home/models.rs: in a box less wide the model 
 
 // The box is centered between the panels. Its width stops at 720, as in app/src/chat.rs.
 func (p *person) composer() image.Rectangle {
-	w := min(p.view.Dx()-left.Dx()-right.Dx()-56, 720)
-	x := left.Dx() + (p.view.Dx()-left.Dx()-right.Dx()-w)/2
+	l, r := panels(p.view.Dx())
+	w := min(p.view.Dx()-l-r-56, 720)
+	x := l + (p.view.Dx()-l-r-w)/2
 	high := 92
 	if w < narrow {
 		high += 36 // the line for the model
 	}
 	return image.Rect(x, p.view.Max.Y-20-high, x+w, p.view.Max.Y-20)
+}
+
+// panels is how much the threads and the agents take of a window so wide. Where the middle would be less than 420 wide the
+// agents fold by themselves, and then the threads, as in app/src/home/sides.rs.
+func panels(wide int) (threads, agents int) {
+	threads, agents = left.Dx(), right.Dx()
+	if wide-threads-agents < 420 {
+		agents = strip
+	}
+	if wide-threads-agents < 420 {
+		threads = strip
+	}
+	return
 }
 
 func (p *person) leadButton() image.Point {
@@ -193,32 +207,32 @@ func (p *person) takeModel(bar image.Rectangle, words string, before ...func()) 
 	p.shutModels(bar)
 }
 
-// narrowBar looks whether the model can be read and clicked in a small window between both sides,
+// narrowBar looks whether the model can be read and clicked in a small window, so wide,
 // and that of the agents in its list.
-func (p *person) narrowBar() {
-	p.tile(760)
-	p.modelPicture("composer at 760 wide")
+func (p *person) narrowBar(wide int) {
+	p.tile(wide)
+	p.modelPicture(fmt.Sprintf("composer at %d wide", wide))
 	bar, at := p.composer(), p.leadButton()
 	button := image.Rect(at.X-20, at.Y-14, at.X+20, at.Y+14)
 	p.readable("the model of the thread", image.Rect(at.X-26, at.Y-9, bar.Max.X-24, at.Y+9))
 	p.click(at)
-	p.until("the button does not open its list at 760 wide", func() bool { return p.look().back(button) == picked })
+	p.until(fmt.Sprintf("the button does not open its list at %d wide", wide), func() bool { return p.look().back(button) == picked })
 	p.showsWhose(bar, false)
 	p.still()
-	p.modelPicture("composer at 760 wide, the list for the thread")
+	p.modelPicture(fmt.Sprintf("composer at %d wide, the list for the thread", wide))
 	lead, agents := p.whose(bar)
 	for name, r := range map[string]image.Rectangle{"the model of the thread in the list": lead, "the model of agents in the list": agents} {
 		p.readable(name, image.Rect(r.Min.X, r.Max.Y-21, r.Max.X, r.Max.Y-2))
 	}
 	p.otherModels(bar)
 	p.still()
-	p.modelPicture("composer at 760 wide, the list for agents")
+	p.modelPicture(fmt.Sprintf("composer at %d wide, the list for agents", wide))
 	if p.look().back(button) != picked {
 		fail("the button does not show that its list is open, for agents")
 	}
 	p.click(at) // closes it, also from there
 	p.shutModels(bar)
-	p.until("the button is still lit at 760 wide", func() bool { return p.look().back(button) != picked })
+	p.until(fmt.Sprintf("the button is still lit at %d wide", wide), func() bool { return p.look().back(button) != picked })
 }
 
 // readable looks how wide the words in a line are.
@@ -232,7 +246,7 @@ func (p *person) readable(name string, line image.Rectangle) {
 		}
 	}
 	if last-first < 80 { // "…" and the arrow are 25
-		fail("%s has only %d dots at 760 wide", name, last-first)
+		fail("%s has only %d dots at %d wide", name, last-first, p.view.Dx())
 	}
 }
 
@@ -319,7 +333,7 @@ func (p *person) boxGrows() {
 		fail("the empty box is %d higher at 900 wide", h-one)
 	}
 	p.modelPicture("composer empty at 900 wide")
-	p.write("These words need more than the one line that there is in a narrow window, and also more than two")
+	p.write("These words need more than the one line that there is in a narrow window, and also more than two, now that the agents fold away by themselves there and leave more room for the box to write in")
 	// Before the words are drawn nothing moves either.
 	p.until("the box does not grow with its text", func() bool { return high() > one })
 	if h := high(); h < one+40 || (h-one)%20 != 0 {
@@ -331,18 +345,20 @@ func (p *person) boxGrows() {
 	p.resize(width, height)
 }
 
-// composerModels uses the bar before a thread starts and after it has replied. It also
+// composerModels uses the bar before anything is said in a thread and after it has replied. It also
 // checks the two dismissal paths with an unsent draft, and the popup in four sizes.
 func (p *person) composerModels() {
-	p.key("ctrl+n")
+	first := p.fresh()
 	p.set("tasks", wire.Agent{})
 	bar := p.composer()
 	p.openModels(bar, p.leadButton())
 	p.takeModel(bar, scriptWords)
-	p.until("the new-thread model did not become the default", func() bool { return p.modelSetting("orchestrator").Model == scriptModel })
+	p.until("the model of a thread in which nothing was said is not its own and the default", func() bool {
+		return p.sessionModel(first.ID).Model == scriptModel && p.modelSetting("orchestrator").Model == scriptModel
+	})
 	chat := p.say("A thread with a model of its own")
 	if chat.Model != scriptModel {
-		fail("the new thread got %s", chat.Model)
+		fail("the next thread got %s", chat.Model)
 	}
 	p.still()
 	p.openModels(bar, p.leadButton())
@@ -423,7 +439,8 @@ func (p *person) composerModels() {
 			p.shutModels(bar)
 		}
 	}
-	p.narrowBar()
+	p.narrowBar(760)
+	p.narrowBar(500) // there the model has a line of its own
 	p.resize(width, height)
 	p.write(" and its keys") // no click back into the box
 	p.key("Return")

@@ -33,7 +33,7 @@ func (p *person) requests() {
 	p.set("orchestrator", plays("I begin with the garden."))
 	chat := need(p.C.Companion(bg)).Session.ID
 	model := func(says string) { need(p.C.SetModel(bg, chat, plays(says))) }
-	p.key("ctrl+n")
+	p.fresh()
 	c := p.other()
 	defer c.Close()
 
@@ -172,7 +172,9 @@ func (p *person) requests() {
 
 	// Voice mode in another thread pauses for it, and goes on.
 	p.until("the app is not in front again", p.inFront)
-	p.key("ctrl+n")
+	if p.companionOpen() {
+		fail("the requests left the thread that was open")
+	}
 	p.click(p.voiceButton())
 	p.listens()
 	c = p.other()

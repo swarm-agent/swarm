@@ -362,11 +362,37 @@ func (p *person) opensLine(at image.Point) {
 	})
 }
 
-// say writes the first message of a new thread and gives the thread, once it has answered. The app begins none, so
-// another client makes it, and the person opens it at the left.
-func (p *person) say(text string) (chat wire.Session) {
+// opensThread clicks the line of this one in the open list.
+func (p *person) opensThread(id string) {
+	p.threads(true)
+	p.stillBut(middle)
+	list := p.listed()
+	i := slices.IndexFunc(list, func(s wire.Session) bool { return s.ID == id })
+	if i < 0 {
+		fail("the thread %s is not in the list", id)
+	}
+	p.opensLine(p.inList(len(list) - 1 - i))
+}
+
+// roomFor is how many threads the open list has at most, so that all of its lines are in sight.
+const roomFor = 12
+
+// fresh is a thread in which nothing was said yet, and it is open. The app begins none, so another client makes it, and
+// the person opens it at the left.
+func (p *person) fresh() (chat wire.Session) {
+	if list := p.listed(); len(list) >= roomFor {
+		for _, s := range list[roomFor-1:] {
+			p.set("archived:"+s.ID, true)
+		}
+	}
 	chat = need(p.C.Create(bg, wire.NewSession{Kind: wire.Chat}))
 	p.opensNewest()
+	return
+}
+
+// say writes the first message of a new thread and gives the thread, once it has answered.
+func (p *person) say(text string) (chat wire.Session) {
+	chat = p.fresh()
 	p.click(box)
 	p.write(text)
 	p.key("Return")

@@ -152,17 +152,12 @@ func (p *person) talksFar() (chat string) {
 	p.open()
 	p.drawn()
 	p.sides("the threads of a Swarm far away", left.Dx(), right.Dx())
+	chat = p.fresh().ID
 	p.still()
-	p.key("ctrl+n")
 	p.click(p.voiceButton())
 	p.listens()
 	p.speak(4)
-	p.until("no thread was begun", func() bool {
-		for _, s := range p.sessions() {
-			chat = s.ID
-		}
-		return chat != ""
-	})
+	p.said(chat, 0)
 	p.hearsOut("the first answer", thoughtOut)
 	return
 }
