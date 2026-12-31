@@ -12,6 +12,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"swarm/internal/dev"
 )
 
 // try is one test while it runs, beside the others: the release, which nobody changes, and what is only its own.
@@ -58,12 +60,13 @@ func (r *release) try(ctx context.Context, one test) (out string, err error) {
 	return "", one.run(t, ctx)
 }
 
-// env is that of this program, with another temporary folder and without what is meant for a Swarm.
+// env is that of this program, with another temporary folder and without what is meant for a Swarm. No test is counted as
+// somebody new: a release sends that to the real address.
 func (t *try) env() []string {
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		return strings.HasPrefix(kv, "SWARM_") && !strings.HasPrefix(kv, "SWARM_INSTALL=") || strings.HasPrefix(kv, "TMPDIR=")
 	})
-	return append(env, "TMPDIR="+t.own)
+	return append(env, "TMPDIR="+t.own, dev.NotCounted+"=1")
 }
 
 // clean waits until all that runs from a folder has ended, helps after a while, and removes the folder.

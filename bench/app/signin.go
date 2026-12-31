@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"image"
 	"net/http"
 	"net/url"
 	"os"
@@ -100,7 +99,7 @@ func (p *person) visits(n int) {
 // asksToSignIn clicks the button, and sees that nothing is connected before somebody was on the page.
 func (p *person) asksToSignIn() {
 	was := p.asksToConnect(p.seller.id)
-	p.shows("that it waits for the browser", talk, was)
+	p.shows("that it waits for the browser", offers, was)
 	p.opened(1)
 	if now := need(p.C.Providers(bg))[p.seller.id]; now.Connected || now.Ready {
 		fail("nobody has signed in yet, but it is %+v", now)
@@ -115,7 +114,6 @@ func (p *person) signsInToChatGPT() {
 	p.asksToSignIn()
 	p.visits(1)
 	p.until("it does not say who is signed in", func() bool { return need(p.C.Providers(bg))["chatgpt"].Account == "ada@example.com" })
-	p.press("after the first sign-in", image.Rect(width/2, 0, width, height-126)) // it says what the plan is used for
 	p.isConnected(p.seller.id)
 }
 
@@ -145,7 +143,7 @@ func (p *person) realClaude() {
 
 // signsInToClaude has the app start "claude auth login", which waits for the browser by itself.
 func (p *person) signsInToClaude() {
-	if p.seller.program != "" { // a person did that before, and the first start goes on by itself
+	if p.seller.program != "" { // a person did that before
 		p.isConnected(p.seller.id)
 		return
 	}

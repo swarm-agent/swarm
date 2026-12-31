@@ -94,7 +94,7 @@ func (p *person) sendsFiles() {
 	p.write(whichNumbers)
 	p.key("Return")
 
-	// From the message with the files on, up to the answer without a tool. The companion can still hear of the thread before meanwhile.
+	// From the message with the files on, up to the answer without a tool. The companion can still be answering that the thread has ended.
 	var since []wire.Message
 	p.untilSeller(oneAnswer, "the files got no answer", func() bool {
 		if need(p.C.Session(bg, id)).Status != wire.Idle {
@@ -105,7 +105,8 @@ func (p *person) sendsFiles() {
 		if i < 0 {
 			return false
 		}
-		since = since[i:]
+		read := since[i].Step // here the model gets the message. What it was still writing before is no answer to it
+		since = slices.DeleteFunc(since[i:], func(m wire.Message) bool { return m.Step < read })
 		i = slices.IndexFunc(since, func(m wire.Message) bool { return m.Role == "assistant" && len(m.Calls) == 0 })
 		since = since[:i+1]
 		return i > 0

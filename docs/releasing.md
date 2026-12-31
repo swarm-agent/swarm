@@ -102,7 +102,8 @@ If one of them fails, it says why, and there is nothing to publish.
 
 ### The keys for the providers
 
-For each provider that takes a key and has models, one test goes through the first start like somebody new, with a real model of that provider, until an agent's
+For each provider that takes a key and has models, one test goes through every page of the first start like somebody new: it gives the key, keeps the companion that is there, adds the project that the app
+found, and goes on with Auto. No model is asked until then. In the settings it chooses the cheap model below for threads and agents, and then it asks the companion for a small change, until an agent's
 change is in the project. Then that model gets [a small picture and a small PDF](#a-picture-and-a-pdf). ElevenLabs has only voice, and [a test of its own](#the-key-for-elevenlabs). All of them, or only some, also run without the rest of the tests:
 
     go run ./bench/release release/swarm-linux-x86_64.tar.gz providers
@@ -120,7 +121,7 @@ Such a run ends with 0 if the chosen tests passed. It never says that a release 
 - 5 dollars a month for each is enough. Delete the keys when no more releases are made.
 - A test without its key is NOT RUN, and the others go on. The same if the provider cannot be reached, does not take the key, or its limit is used up. NOT RUN is never
   passed, so the release is not safe then.
-- **What the cost rests on**: the prices in `internal/prices/list.json`, and the way with a stand-in, which takes 11 requests with 90,000 tokens in them together, at 4 bytes for one.
+- **What the cost rests on**: the prices in `internal/prices/list.json`, and the way with a stand-in, which takes 9 requests with 80,000 tokens in them together, at 4 bytes for one.
   The first number is for that and 2,500 tokens of answers. A real model takes more steps, so the second is for 230,000 and 12,000, which is a guess. Nothing is taken off for what is cached.
   At OpenRouter it can be some cents if somebody dearer than in the list answers. Each run prints its real tokens and what they cost by the list.
 - **The picture and the PDF** are in that: one request of about 10,000 tokens to the companion with both files, nearly all of it what every conversation begins with.
@@ -130,6 +131,8 @@ Such a run ends with 0 if the chosen tests passed. It never says that a release 
   afterwards, also after a failure. It is hidden on the screen, and taken out of what the tests print.
 - Pictures of every step stay in `swarm-linux-x86_64.tar.gz.pictures` beside the archive, in a folder for each provider. If a test failed, the last ones show where. They are not part of the draft,
   and the next run removes them.
+- **Not counted**: a release [counts](../README.md#what-swarm-counts) who gets through the first start. So all tests of a release start the app and Swarm with `SWARM_NOT_COUNTED=1`, also on the fresh
+  Ubuntu of `bench/install/try.sh`. Whoever starts a release by hand to try it sets that too.
 - Without a key, `go run ./bench/app newcomer` goes the same way with a stand-in for each provider, and `go run ./bench/app newcomer openai` for one. That proves nothing about the real ones.
 
 #### A picture and a PDF
@@ -161,7 +164,7 @@ ChatGPT and Claude are used with the sign-in of a person, so there is no key to 
 project, but a **stand-in** on this computer plays the service: `bench/services/standin/signin.go` for ChatGPT, and `claude.go` beside it for the program `claude` and its models.
 Their tests need no key, cost nothing, and have the words `chatgpt` and `claude`. They say STAND-IN in their names, also in `.tested`: that they passed is no proof for the real service.
 
-- **What they show**: the buttons, waiting for the browser, coming back from it, choosing models, and that Swarm's own side goes together from there to the change.
+- **What they show**: the buttons, waiting for the browser, coming back from it, that the first start then goes on by itself and says who is connected, choosing models, and that Swarm's own side goes together from there to the change.
 - **What only a real sign-in shows**, for both: that the page of the service takes what Swarm asks for, that a person gets through it, and that the plan then allows these models and answers.
 - **ChatGPT**: also whether the models of the account, its limits and the renewing of a sign-in are as the documentation says.
 - **Claude**: also that Claude Code is found and installed, that `claude auth login` opens the browser when the app starts it, and that its version of today speaks as Swarm expects. The stand-in is written after
@@ -191,10 +194,10 @@ It is for a computer of that person, before publishing, on exactly the files of 
 - **Afterwards** only the files of the sign-in are left there. Conversations are removed. Claude Code is not updated by the test.
 - **NOT RUN** without the sign-in, and if Claude Code gives no answer without Swarm either: the limit of the plan is used up, or Claude cannot be reached.
 - **The account** is not in what the test prints. Claude Code tells the model its address, so no pictures are kept if the address is in any file of the run, or if the test ended as NOT RUN.
-- **What it uses**: limits of the person's plan, with Claude Haiku 5.5 for threads and agents. By the way with a stand-in and the guess for a real model [above](#the-keys-for-the-providers) that is 90,000 to 230,000
+- **What it uses**: limits of the person's plan, with Claude Haiku 5.5 for threads and agents. By the way with a stand-in and the guess for a real model [above](#the-keys-for-the-providers) that is 80,000 to 230,000
   tokens read and 2,500 to 12,000 written, about 1 to 5 cents by the price list. Anthropic does not say how much of a plan that is. Each run prints its real tokens, and says so if some of it was
   beyond the plan: with extra usage turned on in the account, that costs money.
-- **Not covered**: the click on "Sign in to Claude", the browser, and coming back from it, because the sign-in is there before the test begins. Also not that Claude Code is missing or gets installed.
+- **Not covered**: the click on "Sign in to Claude", the browser, and coming back from it, because the sign-in is there before the test begins: the page with the providers shows it as connected, and the test clicks **Go on**. Also not that Claude Code is missing or gets installed.
 - **The terms**: Anthropic [says](https://code.claude.com/docs/en/legal-and-compliance) that the sign-in of a plan is for ordinary use of Claude Code, and that who builds a product should use an API key. It also
   says that a person may sign in to the unchanged Claude Code with their own plan. Whether a release test is ordinary use is not said there, so the person whose plan it is decides that.
 

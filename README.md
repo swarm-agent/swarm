@@ -220,11 +220,11 @@ ran and passed. Each other one is **FAILED** or **NOT RUN**, with the reason, an
   `app/Cargo.lock`, and for the standard library of Rust with the page that comes with the compiler.
   Rust writes the folder of the build into the app, so build it with `RUSTFLAGS="--remap-path-prefix=$HOME=/build"`.
 - **The app works**: what `go run ./bench/app works` does, with the two packed programs.
-- **Somebody new gets through**: the whole first start with a real model, up to a small change by an agent: one test for each of Google, OpenAI, OpenRouter and Fireworks. Each needs a key: see
+- **Somebody new gets through**: every page of the first start, and then a small change by an agent with a real model: one test for each of Google, OpenAI, OpenRouter and Fireworks. Each needs a key: see
   [The keys for the providers](docs/releasing.md#the-keys-for-the-providers), also for how to run only these. `go run ./bench/app newcomer` does the same with a stand-in for each, which is no proof for the real ones.
-- **It installs**: the real `install.sh` on a fresh Ubuntu 24.04, without a desktop and with one. `swarm` and the app start and say the version in `internal/api/version.txt`.
+- **It installs**: the real `install.sh` on a fresh Ubuntu 24.04, without a desktop and with one. `swarm` and the app start and say the version in `internal/api/version.txt`, and the app opens on the first page for somebody new.
 - **An update keeps everything**: the release before this one goes over with one click, while an agent works. The project, the threads, a changed setting and the rest that `bench/kit/lived.go` has
-  are still there, and the agent's work comes in. A thread from before is opened at the left, its answer is copied from the window and sent in it, and it answers. After a new start the app opens on the companion, and all is there again. As long as there is no release above 0.1.59, that one is an earlier commit: see `bench/release/before.sh`.
+  are still there, and the agent's work comes in. A thread from before is opened at the left, its answer is copied from the window and sent in it, and it answers. After a new start the app opens on the companion, and all is there again. Who was set up before never sees a page of the first start. As long as there is no release above 0.1.59, that one is an earlier commit: see `bench/release/before.sh`.
 - **It comes back**: from this release to a newer one that changes the database and then does not start.
 - **Broken downloads**: half a file, and another one that would work but does not fit the checksum, for `install.sh` and for the update. Nothing changes, and the whole file is then taken.
 - **Removing**: the programs go, and every file in `~/.swarm` is as it was, and so is `~/.config/swarm-app.json`, what the person chose for the app.

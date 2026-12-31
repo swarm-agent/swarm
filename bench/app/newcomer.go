@@ -23,15 +23,16 @@ import (
 	"swarm/wire"
 )
 
-// newcomers is somebody who never had Swarm: the whole first start with nothing but a key for one provider, or a sign-in there, one small
-// change by an agent, and a picture and a PDF for the model. No script plays a model. It looks at what is there afterwards, and at no
-// words of a model but the numbers that only those two files have.
+// newcomers is somebody who never had Swarm: every page of the first start with nothing but a key for one provider, or a sign-in there,
+// one small change by an agent, and a picture and a PDF for the model. No script plays a model. It looks at what is there afterwards,
+// and at no words of a model but the numbers that only those two files have.
 var newcomers = []doing{
 	{"the first page", (*person).firstPage},
 	{"connect the provider", func(p *person) { p.seller.connect(p) }},
-	{"choose a cheap model", (*person).choosesCheap},
+	{"meet the companion", (*person).meetsCompanion},
 	{"add the project", (*person).addsProject},
-	{"make the companion", (*person).makesCompanion},
+	{"go on with Auto", (*person).takesAuto},
+	{"choose a cheap model", (*person).choosesCheap},
 	{"get a small change", (*person).getsChange},
 	{"send a picture and a PDF", (*person).sendsFiles}, // see sees.go
 	{"close the window", func(p *person) { p.closes(); p.leaksNothing(p.seller.name, p.seller.key, p.seller.real) }},
@@ -41,14 +42,11 @@ const (
 	oneAnswer = 2 * time.Minute // for one answer with all that it looks at before
 	allThree  = 4 * time.Minute // for a companion, a thread and an agent one after the other
 
+	endOfButtons = width - 130 // where the buttons at the right of the settings have no words, and are as high as they are
+
 	openingFile = "opening.txt"
 	openingLine = "Open every day from 9 to 5"
 )
-
-// firstBar is the box to write in on the first start, which has no panels beside it.
-func (p *person) firstBar() image.Rectangle {
-	return p.abovePlan(image.Rect((width-720)/2, height-20-92, (width+720)/2, height-20))
-}
 
 // abovePlan is where a box to write in really is: higher where a line below it says whose plan is used.
 func (p *person) abovePlan(bar image.Rectangle) image.Rectangle {
@@ -59,9 +57,9 @@ func (p *person) abovePlan(bar image.Rectangle) image.Rectangle {
 }
 
 var (
-	talkLeft = image.Rect(0, 0, width/2, height)       // without the buttons of the providers
-	goOn     = image.Rect(0, height-80, width, height) // the foot of the step for the companion
-	getKey   = image.Pt(95, 0)                         // from the button to connect
+	getKey = image.Pt(95, 0)                 // from the button to connect
+	offers = image.Rect(220, 0, 980, height) // the page with the providers before one is connected, which has no button that goes on
+	saysSo = image.Rect(200, 0, 980, 180)    // the top of the page after that of the providers
 )
 
 // seller is a provider: the real one, or the stand-in for it.
@@ -172,6 +170,8 @@ func (r *run) keepsNameless(pictures string) {
 }
 
 func (s *seller) connect(p *person) {
+	p.view.Min.X = 350 // the companion at the left of the page moves
+	defer func() { p.view.Min.X = 0 }()
 	if s.signIn != nil {
 		s.signIn(p)
 	} else {
@@ -285,8 +285,16 @@ func (p *person) firstPage() {
 	}
 	p.drawn()
 	p.shows("the first start", window, p.before)
-	p.until("the first start has no provider to connect", func() bool { _, there := p.look().quiet(window); return there })
-	p.still()
+	p.press("to begin", window)
+	p.asked("Provider")
+	if p.seller.program == "" { // else the one that is connected stands there alone
+		p.until("the first start has no provider to connect", func() bool { _, there := p.look().quiet(offers); return there })
+	}
+}
+
+// asked waits for a page of the first start.
+func (p *person) asked(page string) {
+	p.until("the first start does not come to the page "+page, func() bool { return p.asksAbout() == page })
 }
 
 // asksToConnect clicks the button of the provider, which it finds by its place among them, and gives what was there before.
@@ -299,7 +307,7 @@ func (p *person) asksToConnect(id string) *picture {
 	}
 	p.wheel("5", 40)
 	p.still()
-	view := talk
+	view := offers
 	for range below {
 		at, there := p.look().quiet(view)
 		if !there {
@@ -316,18 +324,37 @@ func (p *person) asksToConnect(id string) *picture {
 	return was
 }
 
-// isConnected waits until the first start goes on with the provider.
+// isConnected waits until the first start goes on with the provider, and says so.
 func (p *person) isConnected(id string) {
 	p.untilSeller(patience, id+" is not ready", func() bool { return need(p.C.Providers(bg))[id].Ready })
 	p.until(id+" is ready, and not in use", func() bool { var used string; p.setting(wire.InUse, &used); return used == id })
-	p.until("nothing goes on once "+id+" is connected", func() bool { _, there := p.look().button(talkLeft); return there })
-	p.still()
+	if p.seller.program == "" {
+		p.asked("Companion")
+		p.until("nothing says that "+id+" is connected", func() bool { return p.look().greens(saysSo) > 3 })
+		return
+	}
+	// What was connected before is only shown, unless the page came before it was known.
+	p.until("nothing goes on with "+id, func() bool { _, there := p.look().button(foot); return there || p.asksAbout() == "Companion" })
+	if p.asksAbout() == "Provider" {
+		p.press("to go on with "+id, foot)
+	}
+	p.asked("Companion")
+}
+
+// greens is how many dots have the color of what went well, in the usual theme.
+func (p *picture) greens(in image.Rectangle) (n int) {
+	p.each(in, func(i int) {
+		if !far(p.dots[i], 0x7fc8a0) {
+			n++
+		}
+	})
+	return
 }
 
 func (p *person) connectsByKey() {
 	was := p.asksToConnect(p.seller.id)
-	p.shows("the field for a key", talk, was)
-	p.givesKey(talk, p.seller.id, p.seller.key)
+	p.shows("the field for a key", offers, was)
+	p.givesKey(offers, p.seller.id, p.seller.key)
 	p.isConnected(p.seller.id)
 }
 
@@ -358,60 +385,102 @@ func (p *person) givesKey(in image.Rectangle, id, key string) {
 	p.press("to connect", in)
 }
 
-// choosesCheap takes the same model for the threads and for the agents, in the list above the box to write in.
-func (p *person) choosesCheap() {
-	firstBar := p.firstBar()
-	at := image.Pt(firstBar.Min.X+36, firstBar.Max.Y-27)
-	p.openModels(firstBar, at)
-	p.takeModel(firstBar, p.seller.words)
-	p.until("the model for threads was not chosen", func() bool { return p.modelSetting("orchestrator").Model == p.seller.model() })
-	p.still()
-	p.openModels(firstBar, at)
-	p.showsWhose(firstBar, false)
-	p.otherModels(firstBar)
-	p.takeModel(firstBar, p.seller.words)
-	p.until("the model for agents was not chosen", func() bool { return p.modelSetting("tasks").Model == p.seller.model() })
-	p.still()
+// meetsCompanion goes on with the character and the name that are there.
+func (p *person) meetsCompanion() {
+	p.press("to go on with the companion", foot)
+	p.asked("Projects")
+	p.until("the companion has no name", func() bool { var name string; p.setting(wire.CompanionName, &name); return name != "" })
 }
 
-// addsProject has the Orchestrator look, and takes what it suggests.
+// addsProject takes what the app found in the home folder by itself.
 func (p *person) addsProject() {
-	p.press("to look for repositories", talkLeft)
-	p.untilSeller(oneAnswer, "the Orchestrator did not end its look at the repositories", func() bool {
-		list := p.sessions()
-		return len(list) == 1 && list[0].Status == wire.Idle && list[0].Messages > 1
-	})
-	p.still()
-	p.keep(p.all, "4 a project is suggested")
-	for range 10 { // a model can say much below it
-		if _, there := p.look().button(talkLeft); there {
-			break
-		}
-		p.wheel("4", 2)
-		p.still()
-	}
-	p.press("to add the project", talkLeft)
+	p.press("to add the project", foot)
 	p.until("the project was not added", func() bool {
 		list := need(p.C.Projects(bg))
 		return len(list) == 1 && slices.Equal(list[0].Folders, []string{filepath.Join(p.home, "shop")})
 	})
-	p.until("the step for the companion does not come", p.companionToCome)
-	p.until("the step for the companion has no button", func() bool { _, there := p.look().button(goOn); return there })
-	time.Sleep(time.Second) // its character moves, so the window never rests
+	p.asked("Safety")
 }
 
-// makesCompanion goes on with the character and the name that are there.
-func (p *person) makesCompanion() {
-	p.press("to go on with the companion", goOn)
+// takesAuto ends the first start, where the person can write at once.
+func (p *person) takesAuto() {
+	p.press("to go on with Auto", foot)
 	p.until("the first start is not over", func() bool { return !p.companionToCome() })
-	p.until("the companion has no name", func() bool { var name string; p.setting(wire.CompanionName, &name); return name != "" })
 	p.until("the conversation with the companion is not open", p.companionOpen)
 	for name, part := range map[string]image.Rectangle{"the threads": left, "the agents": right, "the companion": middle} {
 		p.shows(name, part, p.before)
 	}
+	var way string
+	if p.setting(wire.Permissions, &way); way != "" && way != wire.Auto {
+		fail("Auto was taken, and commands of agents are at %q", way)
+	}
+	if used := need(p.C.Usage(bg, "model")); len(used) > 0 {
+		fail("the first start needs no AI, and asked one: %+v", used)
+	}
+	p.stillBut(middle)
+	bar := p.composer()
+	words, empty := image.Rect(bar.Min.X+10, bar.Min.Y+10, bar.Max.X-10, bar.Min.Y+46), p.look()
+	p.write("Hello")
+	p.until("after the first start, what is written does not go into the box", func() bool { return p.look().changed(empty, words) > 60 })
+	for range "Hello" {
+		p.key("BackSpace")
+	}
+	p.until("the box does not get empty", func() bool { return p.look().changed(empty, words) < 30 })
 }
 
-// getsChange asks where the first start ends, which is at the companion.
+// choosesCheap takes the same model for the threads, which the companion follows, and for the agents, in the settings: the first start asks for none.
+func (p *person) choosesCheap() {
+	p.goTo("settings", toSettings)
+	for n, of := range []string{"orchestrator", "tasks"} {
+		at := p.modelOf(n)
+		was := p.look()
+		p.click(at)
+		p.shows("the models for "+of, page, was)
+		p.still()
+		p.write(p.seller.words)
+		p.still()
+		p.keep(p.all, "the models for "+of)
+		p.key("Return")
+		p.until("the model was not chosen for "+of, func() bool { return p.modelSetting(of).Model == p.seller.model() })
+		p.still()
+	}
+	p.key("Escape")
+	p.until("the companion is not there after the settings", p.companionOpen)
+}
+
+// modelOf finds the button for the model of the Orchestrator, or with 1 that of the agents, from the top down. They are the first small buttons
+// at the right below the last large one for connecting a provider, whichever that is.
+func (p *person) modelOf(n int) (at image.Point) {
+	p.wheel("4", 60)
+	p.still()
+	p.until("the settings have no button for a model", func() bool {
+		var small []int
+		connects := false
+		s, from := p.look(), page.Min.Y
+		for y := from; y < height; y++ {
+			if apart(s.at(endOfButtons, y), fill) < 3 {
+				continue
+			}
+			switch high := y - from; {
+			case high >= 36 && high <= 40:
+				connects, small = true, nil
+			case high >= 28 && high <= 34:
+				small = append(small, (from+y)/2)
+			}
+			from = y + 1
+		}
+		if !connects || len(small) < 2 {
+			p.wheel("5", 2)
+			p.still()
+			return false
+		}
+		at = image.Pt(endOfButtons, small[n])
+		return true
+	})
+	return
+}
+
+// getsChange asks the companion.
 func (p *person) getsChange() {
 	p.write("In the project with my shop, add a file " + openingFile + " with exactly this one line in it: " + openingLine)
 	p.key("Return")
@@ -492,8 +561,6 @@ func newcomersModel(r standin.Request) standin.Turn {
 		return does("start_thread", in{"title": "Write the opening hours", "text": "Add " + openingFile + " to the shop, with this line: " + openingLine})
 	case has("start_task") && len(r.Messages) > 0 && strings.Contains(r.Messages[len(r.Messages)-1].Text, openingFile):
 		return does("start_task", in{"project": "Shop", "title": "Write the opening hours", "brief": "Add " + openingFile})
-	case has("suggest_projects"):
-		return does("suggest_projects", in{"projects": []in{{"name": "Shop", "about": "A shop for tea.", "folders": []string{"~/shop"}}}})
 	case has("write"):
 		return does("write", in{"path": openingFile, "text": openingLine + "\n"})
 	}

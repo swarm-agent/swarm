@@ -17,6 +17,7 @@ import (
 	"time"
 
 	. "swarm/bench/kit"
+	"swarm/internal/dev"
 )
 
 // Every process of a run has this in its environment, with the folder of the run, and so
@@ -45,6 +46,7 @@ func begin() *run {
 	// All that the kit and the building make goes there too.
 	Must(0, os.Setenv(mark, r.dir))
 	Must(0, os.Setenv("TMPDIR", r.dir))
+	Must(0, os.Setenv(dev.NotCounted, "1")) // for those that get this environment and not the one of sit
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)

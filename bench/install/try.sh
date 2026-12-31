@@ -29,14 +29,15 @@ bad() {
 # root and me run a command in the system $sys, as its administrator or as its person.
 binds=(-b /proc -b /dev -b /sys -b /etc/resolv.conf)
 path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-root() { proot -0 -r "$sys" "${binds[@]}" -w / /usr/bin/env -i PATH=$path HOME=/root DEBIAN_FRONTEND=noninteractive "$@"; }
+uncounted=SWARM_NOT_COUNTED=1 # nothing here is somebody new: a release would send that to the real address
+root() { proot -0 -r "$sys" "${binds[@]}" -w / /usr/bin/env -i $uncounted PATH=$path HOME=/root DEBIAN_FRONTEND=noninteractive "$@"; }
 # All that the person does goes to one shell that stays open, or proot would not know which program a process of
 # another one is. on opens it in $sys, and what me leaves open ends with it.
 on() {
 	off
 	jobs=$sys/tmp/jobs
 	rm -rf "$jobs" && mkdir -p "$jobs" && mkfifo "$jobs/next"
-	proot -r "$sys" "${binds[@]}" -w /home/me /usr/bin/env -i PATH=$path HOME=/home/me USER=me SHELL=/bin/bash LANG=C.UTF-8 \
+	proot -r "$sys" "${binds[@]}" -w /home/me /usr/bin/env -i $uncounted PATH=$path HOME=/home/me USER=me SHELL=/bin/bash LANG=C.UTF-8 \
 		bash -c 'exec 3<>/tmp/jobs/next; while read -r n <&3; do (exec 3>&-; bash /tmp/jobs/$n </dev/null >/tmp/jobs/$n.out 2>&1; echo $? >/tmp/jobs/$n.ends; mv /tmp/jobs/$n.ends /tmp/jobs/$n.code) & done' >"$all/shell.log" 2>&1 &
 }
 off() {
@@ -285,8 +286,9 @@ installs() {
 	me desktop-file-validate $entry || bad "the entry among the programs is wrong"
 	opens_app
 	runs_installed || bad "the app started another Swarm"
+	wait_for grep -q '"step":"Start"' "$sys/home/me/$settings" # the app keeps the page on which somebody new is
 	cp "$all/app.png" "$cache/" || cannot "the picture cannot be kept"
-	good "with a desktop: the app $version opens from the entry, starts Swarm and gets past the start; a picture is in $cache/app.png"
+	good "with a desktop: the app $version opens from the entry, starts Swarm, gets past the start and has the first page for somebody new; a picture is in $cache/app.png"
 }
 
 broken() { # downloads of the newer one

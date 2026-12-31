@@ -365,6 +365,13 @@ func (p *person) lives() {
 	shelf.lived = need(Live(p.C, p.swarm, "Shop"))
 }
 
+// neverNew sees that the app does not ask who was set up before how to begin. It keeps the page of the first start from when that comes until it is over.
+func (p *person) neverNew() {
+	if page := p.asksAbout(); page != "" {
+		fail("somebody who was set up long ago is at the page %s of the first start", page)
+	}
+}
+
 // opens has the window show the newest version of the file.
 func (p *person) opens() {
 	seen := len(p.log("shown"))
@@ -564,7 +571,7 @@ func startsAgain(version string) func(*person) {
 		p.until("the window is still on the screen", func() bool { return p.look().ink(window) == 0 })
 		empty := p.look()
 		p.open()
-		p.until("the app does not open on the companion", p.companionOpen)
+		p.until("the app does not open on the companion", func() bool { p.neverNew(); return p.companionOpen() })
 		p.shows("the threads after a new start", left, empty)
 		p.shows("the conversation with the companion after a new start", middle, empty)
 		p.stillBut(middle)
@@ -575,6 +582,7 @@ func startsAgain(version string) func(*person) {
 			fail("before the new start there was %+v, and now %+v", before, now)
 		}
 		p.findsAgain(before.thread)
+		p.neverNew()
 	}
 }
 
@@ -644,6 +652,7 @@ func (p *person) goesTo(now, version, file string) {
 		fail("the log does not have %q: %s", says, last(p.log("swarm/app-start.log")))
 	}
 	p.long("the new app did not open by the same click, or the old one is still there", func() bool {
+		p.neverNew()
 		return len(p.running("swarm-app", version)) == 1 && len(p.running("swarm-app", now)) == 0
 	})
 	shows(version)
@@ -656,6 +665,7 @@ func (p *person) goesTo(now, version, file string) {
 		return r != nil && r.Runs == version && r.State == wire.DevNewest
 	})
 	p.still()
+	p.neverNew()
 	p.opens()
 	p.allThere(before, shelf.database(version))
 	p.runsGiven(version)
