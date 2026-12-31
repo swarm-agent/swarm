@@ -590,3 +590,6 @@ Not documented, so it can be different:
   one open only while an agent works.
 - When Swarm is killed, Linux ends the programs at once. On a Mac they finish their
   answer first.
+- Who turned off its telemetry has it off in Swarm too: `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` count from Swarm's environment and
+  from `env` in the person's own `settings.json` of Claude Code, in `~/.claude` or `CLAUDE_CONFIG_DIR`, of which Swarm takes nothing else. A Swarm that its service started may not have the variables
+  of the person's shell, also not `CLAUDE_CONFIG_DIR`, but the settings in `~/.claude` count there too.

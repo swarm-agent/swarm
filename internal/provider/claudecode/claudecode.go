@@ -258,5 +258,5 @@ func environment() []string {
 			env = append(env, k+"="+v)
 		}
 	}
-	return env
+	return append(env, optedOut()...)
 }
