@@ -587,7 +587,7 @@ Not documented, so it can be different:
 - **Saving** is one [`POST /v1/text-to-voice`](https://elevenlabs.io/docs/api-reference/text-to-voice/create) with the ID, a name and the description. The voice is put into the list at once, and into the setting `speak`. A name that the account already has is refused before that, so a second try after a lost answer makes no second voice.
 - **What it costs.** ElevenLabs charges [by the letters of the sample text, once for all three](https://elevenlabs.io/docs/help-center/product/voices/voice-design/how-much-does-voice-design-cost). The companion is told to keep that near 150, so a round is about 150 credits. For saving no charge is documented, but it takes one of the
   [places for voices](https://elevenlabs.io/docs/help-center/account/general/how-many-voice-slots-do-i-get-per-tier-and-how-can-i-increase-it) of the plan: 3 with Free, 10 with Starter, 30 with Creator. The usage in Swarm has the letters, without a price. Nothing is tried again by itself.
-- **An account without any voice** can make and save its first one. Until then ElevenLabs cannot speak there.
+- **An account without any voice** can make and save its first one. Until then ElevenLabs cannot speak there, and whoever wants something read aloud is told that a voice is missing and that the companion can make one.
 - **The key** also needs Voice Generation, and Voices set to Write in place of Read. Swarm does not look for them when it checks a key: one without them hears and speaks as before, and the person reads what is missing when they ask for a voice.
 - **Which voices were made** is one row of the settings, `made_voices`, that clients do not get.
 

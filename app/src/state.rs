@@ -1599,6 +1599,11 @@ impl Swarm {
         self.settings.get(key).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
     }
 
+    /// Who reads aloud here, and with which voice.
+    pub fn speaks_with(&self) -> Value {
+        self.settings.get("speak").cloned().unwrap_or_default()
+    }
+
     /// Shown at once; Swarm's own answer comes with the stream, also to other clients.
     fn set(&mut self, key: &'static str, value: Value, cx: &mut Context<Self>) {
         let old = self.settings.insert(key.to_string(), value.clone());

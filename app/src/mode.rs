@@ -11,6 +11,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::unbounded;
 use gpui::prelude::*;
 use gpui::{Context, Div, Entity, Focusable, FontWeight, Hsla, Pixels, Size, Stateful, Window, canvas, div, px};
+use serde_json::Value;
 
 use crate::aloud::{aloud, leaves_out};
 use crate::app::App;
@@ -81,6 +82,8 @@ pub struct Mode {
     /// Of the sound that who hears wants, from the last time.
     rate: Option<u32>,
     mouth: Option<(Speaking, Option<Sender<String>>)>,
+    /// What spoke when it was opened.
+    voice: Value,
     /// The thread is in sight, so its box has the words.
     here: bool,
     /// What the box had after the last words: what is different since then was typed.
@@ -394,7 +397,7 @@ impl App {
         // Swarm's last words can still be on their way, and its echo is where it was.
         let (room, over) = self.left.take().unwrap_or_else(|| (Arc::new(Mutex::new(Ears::new())), Over::default()));
         room.lock().unwrap_or_else(PoisonError::into_inner).again();
-        self.mode = Some(Mode { on: on.clone(), id, turns, judge, asked_n: 0, pause: vec![], pause_words: String::new(), n: self.talk.next(), says: 0, room, over, stopped: false, sounds: false, unheard: false, ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, stop: false, stopping: false, skip: String::new(), cut_at: None, cut_sent: None, asks: HashSet::new(), news: VecDeque::new(), why: None, for_sound: false, opens: None, typing: false, asked: String::new(), asked_before: String::new(), saying: String::new(), heard: 0, before, more: HashMap::new() });
+        self.mode = Some(Mode { on: on.clone(), id, turns, judge, asked_n: 0, pause: vec![], pause_words: String::new(), n: self.talk.next(), says: 0, room, over, stopped: false, sounds: false, unheard: false, ear: None, hears: false, loud: VecDeque::from([0.; MOMENTS]), rate: None, mouth: None, voice: Value::Null, here: true, seen: String::new(), away: Default::default(), sending: false, sent: 0, stop: false, stopping: false, skip: String::new(), cut_at: None, cut_sent: None, asks: HashSet::new(), news: VecDeque::new(), why: None, for_sound: false, opens: None, typing: false, asked: String::new(), asked_before: String::new(), saying: String::new(), heard: 0, before, more: HashMap::new() });
         self.asked.begin(Instant::now());
         self.spoken.update(cx, |s, _| s.begin());
         // Whoever leaves sees all that was said.
@@ -535,7 +538,8 @@ impl App {
                     if !m.turns.asks() {
                         self.asked.other(Instant::now());
                     }
-                    if m.mouth.is_none() {
+                    // The companion can have saved a new voice since it was opened, and the answer is already said with that.
+                    if m.mouth.is_none() || m.voice != m.on.read(cx).speaks_with() {
                         self.open_mouth(cx);
                     }
                 }
@@ -1080,7 +1084,7 @@ impl App {
         if let Some(ear) = &m.ear {
             mouth.minds(ear);
         }
-        (m.says, m.mouth) = (n, Some((mouth, Some(words))));
+        (m.says, m.mouth, m.voice) = (n, Some((mouth, Some(words))), m.on.read(cx).speaks_with());
         cx.spawn(async move |this, cx| {
             while let Some(x) = news.next().await {
                 let go_on = this.update(cx, |a, cx| {

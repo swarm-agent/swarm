@@ -559,6 +559,7 @@ something went wrong. Each computer has its own. While Swarm says no to somethin
     go run ./bench/app asks        # only questions that are asked aloud, of two computers; it takes a minute
     go run ./bench/app designs     # only choosing a character, with pictures, and bad designs; it takes two minutes
     go run ./bench/app sounds      # only sounds in the conversation, also in voice mode, with pictures; it takes a minute
+    go run ./bench/app made        # only that the companion makes a new voice, which then speaks, also after a restart, with pictures; it takes about two minutes
     go run ./bench/app files       # only the page with files, of two computers, with pictures
     go run ./bench/app update      # only going over to a newer release with a click, and back from one that does not start, with pictures
     go run ./bench/app counted     # only what is sent at the end of the first start, to a stand-in on this computer, with pictures; it takes about two minutes
@@ -597,6 +598,8 @@ time of each step says what took long.
   began and after it stopped for them. None of them may be sent. When that goes on it does not listen any more while it speaks. With headphones words stop it of which nothing is left at the end: it stays quiet, and Space has the rest read from where it was.
 - `go run ./bench/app asks` has questions of this computer and of a server while voice mode is on: one that comes while an answer is read, a choice, own words, something else, one that is answered before it is said, an offer, and a "yes" while a command waits. It is not among the windows of the whole run.
 - `go run ./bench/app sounds` has the companion show WAV files: they are played, stopped and compared by what comes out of the loudspeaker, one is broken, one is missing, and once there is no loudspeaker. In voice mode the microphone hears them 780 milliseconds late, and none may become a message, but what is said after them has to. It is not among the windows of the whole run.
+- `go run ./bench/app made` has the companion make a new voice with the stand-in for ElevenLabs, whose voices say their number: reading aloud says that the account has none yet, one of three is played, three others are made, one of these is picked in voice mode, and the answer to that
+  already has to come with it, and so has all that is read aloud after a restart of Swarm and the app. It goes by what the stand-in was asked and what came out of the loudspeaker. It is not among the windows of the whole run.
 - `go run ./bench/app files` has a thread, an agent and nobody known change files here, and 1,100 files on a server. The programs that show files are scripts that note what they get: the file here, a copy that can only be read of an old version and of a file on the server, the folder, and a script and a `.desktop` file as text, neither of which may run. It is not among the windows of the whole run.
 - In a window of its own nobody says anything for 30 seconds while an agent works, and after that until voice mode pauses: `SWARM_APP_FORGOTTEN` lets it do that after 40 seconds in place of 5 minutes.
 - Another window talks with a Swarm that is far away: 0.2 seconds for each way, and a whole way there and back for a new connection, as with `ssh`. The service and the model take as long as

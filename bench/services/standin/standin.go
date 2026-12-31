@@ -118,7 +118,8 @@ type Server struct {
 	texts            []string
 	finalAt, askedAt time.Time
 	sounds           map[string][]*[]byte
-	warm             map[string]bool  // the connections that were opened before they were needed
+	warm             map[string]bool // the connections that were opened before they were needed
+	wishes           []string
 	previews         int              // voices that ElevenLabs made from words
 	saved            []provider.Voice // those of them that are in the account
 	ready            int              // requests that came over one of them

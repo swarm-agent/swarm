@@ -207,8 +207,12 @@ func elevenMakes(s *Server, service string, v Voice, lacks func(string) string, 
 			sound, kind = []byte("ID3 and nothing that is one"), "audio/mpeg"
 		}
 		s.mu.Lock()
+		s.wishes = append(s.wishes, "make: "+in.Description+" It says: "+in.Text)
 		for range 3 {
 			s.previews++
+			if v.Count {
+				sound = v.sound(fmt.Sprintf("%d. %s", s.previews, in.Text))
+			}
 			list = append(list, map[string]any{"generated_voice_id": fmt.Sprintf("made-%d", s.previews), "audio_base_64": sound, "media_type": kind, "duration_secs": 1.5, "language": "en"})
 		}
 		s.mu.Unlock()
@@ -223,6 +227,7 @@ func elevenMakes(s *Server, service string, v Voice, lacks func(string) string, 
 		return
 	}
 	saved := provider.Voice{ID: "saved-" + in.ID, Name: in.Name}
+	s.wishes = append(s.wishes, "save: "+in.ID+" as "+in.Name)
 	s.saved = append(s.saved, saved)
 	json.NewEncoder(w).Encode(map[string]any{"voice_id": saved.ID, "name": saved.Name, "category": "generated"})
 }
@@ -367,10 +372,11 @@ func elevenSpeaks(s *Server, service string, v Voice, key, lacks string, w http.
 		time.Sleep(v.Late)
 		pcm, letters := v.sound(open), strings.Split(open, "")
 		open = ""
-		one := len(pcm) / max(1, len(letters))                            // bytes of a letter
+		one := len(pcm) / max(1, len(letters)) // bytes of a letter
+		begun := func(bytes int) int { return min((bytes+one-1)/one, len(letters)) }
 		for i := 0; i < len(pcm) && r.Context().Err() == nil; i += 9601 { // not whole samples
 			end := min(i+9601, len(pcm))
-			said := letters[(i+one-1)/one : (end+one-1)/one] // those that begin in it
+			said := letters[begun(i):begun(end)] // those that begin in it
 			line.send(map[string]any{"audio": pcm[i:end], "alignment": map[string]any{"chars": said}})
 			switch v.Fault {
 			case script.Break:

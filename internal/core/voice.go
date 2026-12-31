@@ -144,13 +144,20 @@ func (c *Core) VoiceState(ctx context.Context, what string) (s wire.VoiceState, 
 		return s, err
 	}
 	word := voiceWords[what]
+	noVoice := func(name string) string {
+		return name + " cannot read aloud yet: there is no voice in your account there. Ask the companion to make one for you, or choose another provider in the settings."
+	}
 	if s.Provider == "" {
 		var names []string
-		limited, why := "", ""
-		for _, p := range c.voiced(ctx, what) {
+		limited, why, empty := "", "", ""
+		for id, p := range c.voiced(ctx, what) {
 			if p.Ready && len(voiceModels(p, what)) > 0 {
 				s.Do, s.Problem = wire.Choose, "Nobody is chosen yet to "+word.can+". Choose a provider and a model in the settings."
 				return s, nil
+			}
+			if what == wire.Speak && c.lacksVoice(id, p) {
+				empty = p.Name
+				continue
 			}
 			if p.Ready { // the key is good, but not for this
 				limited, why = p.Name, p.Problem
@@ -160,6 +167,10 @@ func (c *Core) VoiceState(ctx context.Context, what string) (s wire.VoiceState, 
 				s.Problem = p.Name + " could " + word.can + ", but not now: " + ended(p.Problem) + " Put that right in the settings, under Providers."
 			}
 			names = append(names, p.Name)
+		}
+		if empty != "" {
+			s.Do, s.Problem = wire.Choose, noVoice(empty)
+			return s, nil
 		}
 		slices.Sort(names)
 		s.Do = wire.Connect
@@ -184,6 +195,10 @@ func (c *Core) VoiceState(ctx context.Context, what string) (s wire.VoiceState, 
 		s.Do, s.Problem = wire.Connect, p.Name+" "+word.does+", and cannot now: "+ended(p.Problem)+" Put that right, or choose another provider in the settings."
 		return s, nil
 	}
+	if what == wire.Speak && c.lacksVoice(s.Provider, p) {
+		s.Do, s.Problem = wire.Choose, noVoice(p.Name)
+		return s, nil
+	}
 	if s.Model == "" {
 		if s.Model, s.Ready = recommendedVoice(p, what); !s.Ready {
 			s.Do, s.Problem = wire.Choose, p.Name+" cannot "+word.can+" with the recommended model. "+ended(cmp.Or(p.Problem, "Your key may not allow it"))+" Choose another model or provider in the settings."
@@ -192,6 +207,13 @@ func (c *Core) VoiceState(ctx context.Context, what string) (s wire.VoiceState, 
 	}
 	s.Ready = true
 	return s, nil
+}
+
+// lacksVoice says whether nothing but a first voice is missing to speak, in an account that can have one made. If the key does not
+// show the voices, Problem says so.
+func (c *Core) lacksVoice(name string, p provider.Status) bool {
+	_, makes := c.providers[name].(provider.VoiceMaker)
+	return makes && p.Ready && len(p.Voices)+len(p.Speaks) == 0 && p.Problem == ""
 }
 
 func ended(sentence string) string { return strings.TrimSuffix(sentence, ".") + "." }

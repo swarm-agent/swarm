@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use futures::StreamExt;
 use futures::channel::mpsc::unbounded;
 use gpui::{AnyWindowHandle, Context, Entity, Window};
+use serde_json::Value;
 
 use crate::aloud::aloud;
 use crate::app::App;
@@ -71,6 +72,8 @@ struct Request {
     reading: bool,
     step: i64,
     mouth: Option<(Speaking, Option<Sender<String>>)>,
+    /// What spoke when it was opened, see mode.rs.
+    voice: Value,
     says: usize,
     sounds: bool,
     /// What is said now, and all that there was to say.
@@ -212,7 +215,7 @@ impl App {
         self.pause_voice(cx);
         self.requests.trouble = None;
         let asks = self.all.asking(cx).into_iter().filter_map(|(_, x)| Some(x.asks.as_ref()?.call.clone())).collect();
-        self.requests.now = Some(Request { n: 0, on, id, held, since: Instant::now(), ear: None, hears: false, ending: false, sure: before, guess: String::new(), cut_at, thought, quieted, echoes, stop: false, turns: None, read: 0, least: 0, reading: false, step: 0, mouth: None, says: 0, sounds: false, saying: String::new(), told: vec![], mute: None, asks, stuck: false, resumes });
+        self.requests.now = Some(Request { n: 0, on, id, held, since: Instant::now(), ear: None, hears: false, ending: false, sure: before, guess: String::new(), cut_at, thought, quieted, echoes, stop: false, turns: None, read: 0, least: 0, reading: false, step: 0, mouth: None, voice: Value::Null, says: 0, sounds: false, saying: String::new(), told: vec![], mute: None, asks, stuck: false, resumes });
         self.request_ear(cx);
         self.request_shows(cx);
     }
@@ -536,7 +539,7 @@ impl App {
                 Do::Speak => {
                     r.saying.clear();
                     r.sounds = false;
-                    if r.mouth.is_none() && r.mute.is_none() {
+                    if (r.mouth.is_none() || r.voice != r.on.read(cx).speaks_with()) && r.mute.is_none() {
                         self.request_mouth(cx);
                     }
                 }
@@ -615,7 +618,7 @@ impl App {
         let Some(on) = self.requests.now.as_ref().map(|r| self.who_can_from(&r.on, cx)) else { return };
         let Some(r) = &mut self.requests.now else { return };
         let ((words, text), (tell, mut news)) = (channel(), unbounded());
-        (r.says, r.mouth) = (n, Some((voice::speak(on, text, None, tell), Some(words))));
+        (r.says, r.mouth, r.voice) = (n, Some((voice::speak(on, text, None, tell), Some(words))), r.on.read(cx).speaks_with());
         cx.spawn(async move |this, cx| {
             while let Some(x) = news.next().await {
                 let go_on = this.update(cx, |a, cx| {

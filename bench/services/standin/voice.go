@@ -30,6 +30,7 @@ type Voice struct {
 	Drawl int           // each letter of what ElevenLabs says in answer to a request sounds so many times as long, with loud and soft words and pauses, see Drawn
 	Tires time.Duration // of a dialogue: it hangs up after this long without a text
 	Empty bool          // the account at ElevenLabs has only voices that were made and saved
+	Count bool          // what a made voice says begins with its number, so that one can hear which it is
 	Lacks string        // rights that the key does not have, as the service calls them
 }
 
@@ -177,6 +178,13 @@ func (s *Server) Texts() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string{}, s.texts...)
+}
+
+// Wishes are the voices that were to be made and saved.
+func (s *Server) Wishes() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string{}, s.wishes...)
 }
 
 // voiced is the made-up protocol of script.Played. A real one gets a file of its own.
