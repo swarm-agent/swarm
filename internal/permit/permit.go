@@ -15,6 +15,9 @@ type Command struct {
 	Tmp   string // the agent's folder for scratch files
 	Files string // the folder for files that agents and chats make, where every version is kept; $SWARM_FILES
 
+	// Apart are the lines in Line that each get a shell of their own, if there is more than one.
+	Apart []string
+
 	// Call is set if this is no shell but a tool of an MCP server. Line then says it for the person, and no rule for shell counts.
 	Call *Call
 }

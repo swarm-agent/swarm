@@ -92,7 +92,7 @@ type news struct {
 type command struct {
 	n      int // 0 as long as the agent waits for it
 	line   string
-	led    string // where its words led when it was judged; empty if nobody has to look again
+	led    string // the mark that it got when it was judged; empty if nobody has to look again
 	set    string // the same of the setup, if that begins with it
 	ctx    context.Context
 	stop   context.CancelCauseFunc
@@ -127,7 +127,7 @@ type progress struct {
 var (
 	errHalted = errors.New("your turn has ended")
 	errEnded  = errors.New("(stopped, as you wanted)")
-	errAstray = errors.New("(it did not begin: since it was checked, a link was changed, and its words lead elsewhere now. Run it again if you still need it: then it is checked again)")
+	errAstray = errors.New("(it did not begin: since it was checked, files or links that it could use were changed. Run it again if you still need it: then it is checked again)")
 )
 
 // Command runs a line of shell in the whole copy.
@@ -139,7 +139,9 @@ func (b *bench) Command(ctx context.Context, line string, limit time.Duration) (
 		return "", b.stays()
 	}
 	c := &command{line: line, led: b.led}
-	if b.led != "" && b.saw.Line != line { // the setup was judged with it, and begins first
+	if b.led == permit.Ruled {
+		c.set = b.led
+	} else if b.led != "" && b.saw.Line != line { // the setup was judged with it, and begins first
 		c.led, c.set = b.judged(line).Led(), b.judged(b.env.Setup).Led()
 		if b.saw.Led() != b.led {
 			b.astray = true

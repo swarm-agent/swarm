@@ -79,8 +79,8 @@ type Bench interface {
 	Hold() (why string)
 	Unhold()
 	// Run does what the model asks. A failure is an answer too. A command can go on after
-	// its answer, until ctx ends or the place is saved, given back or closed. led is what permit.Command.Led gave when
-	// the command was judged, or empty: if it is not the same any more right before the command begins, it does not.
+	// its answer, until ctx ends or the place is saved, given back or closed. led is the mark that the
+	// command got when it was judged, or empty: if it does not hold any more right before the command begins, it does not.
 	Run(ctx context.Context, call provider.Call, led string) provider.Result
 	// Astray says whether the last Run did nothing because of that. Then the call has to be judged again.
 	Astray() bool

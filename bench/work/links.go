@@ -5,11 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	. "swarm/bench/kit"
+	"swarm/internal/provider"
 	"swarm/wire"
 )
 
@@ -131,5 +133,124 @@ func links() {
 		if ran(title, id); there(at("one/"+title)) || !there(at("two/"+title)) {
 			Wrong("%s: it did not run after one answer", title)
 		}
+	}
+	ruled()
+}
+
+// ruled checks the same for what the rules let run: they look once more right before it begins.
+func ruled() {
+	fmt.Println("links: what the rules let run is looked at again before it begins")
+	w := newWorld(1, 1, 100)
+	defer w.end()
+	at := func(n string) string { return filepath.Join(w.home, n) }
+	// Each agent has a folder of its own, as what one changed is there for the next.
+	for _, n := range []string{"now", "later", "restart", "bypass", "both", "setup", "row"} {
+		put(at(n+"/x/a.txt"), "made up\n")
+		put(filepath.Join(w.repo, n, "x", "a.txt"), "made up\n")
+	}
+	put(filepath.Join(w.repo, "Makefile"), "test:\n\t@echo tested\nbuild:\n\t@rm -rf both; ln -s "+at("both")+" both\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "folders")
+	env := w.environments()
+	open := func(n string) { put(at("open-"+n), "") }
+	gate := func(n string) string {
+		env(n, "until test -e "+at("open-"+n)+"; do sleep 0.05; done")
+		return n
+	}
+	change := func(n string) []provider.Call { return bash("sh -c 'rm -rf " + n + "; ln -s " + at(n) + " " + n + "'") }
+	rm := func(n string) []provider.Call { return bash("make test; rm -rf " + n + "/x # RISKY") }
+	kept := func(n string) {
+		if !there(at(n + "/x")) {
+			Wrong("%s: it ran before it was allowed", n)
+		}
+	}
+	// refuse waits for the card, says no, and gives all that the agent heard.
+	refuse := func(n, id string) (heard string) {
+		a := w.asks(id)
+		kept(n)
+		Must(w.C.Answer(bg, id, a.Call, false))
+		w.done(id, 0)
+		for _, m := range Must(w.C.Messages(bg, id, 0, 100)) {
+			if m.Role == "tools" || m.Role == wire.Update {
+				heard += m.Text + "\n"
+			}
+		}
+		kept(n)
+		return heard
+	}
+	const again = "it did not begin: since it was checked"
+
+	// The agent still waits for it: it is judged at once. The gate opens before a command goes on by itself.
+	id := w.task(gate("now"), "now", bash("ls"), change("now"), rm("now"))
+	w.answer(id, 2, 30*time.Second)
+	open("now")
+	refuse("now", id)
+
+	// The agent went on: it hears so, and then it is judged. Also if Swarm is killed when the change was made, and only the next one waits.
+	for _, n := range []string{"later", "restart"} {
+		first := change(n)
+		if n == "restart" {
+			first = bash("sh -c 'rm -rf " + n + "; ln -s " + at(n) + " " + n + "; touch " + at("made") + "; sleep 50'")
+		}
+		id := w.task(gate(n), n, bash("ls"), first, rm(n), use("wait", in{"command": 2}), rm(n))
+		has(n, w.answer(id, 3, 30*time.Second).Text, "your command 2")
+		open(n)
+		if n == "restart" {
+			until("the change", 20*time.Second, func() bool { return there(at("made")) })
+			w.End(syscall.SIGKILL)
+			w.Start()
+		}
+		has(n, refuse(n, id), again)
+	}
+
+	// Not only links count.
+	id = w.task(gate("name"), "name", bash("ls"), bash("sh -c 'touch -- -d'"), bash("make test; ls ?d # RISKY"), use("wait", in{"command": 2}))
+	has("name", w.answer(id, 3, 30*time.Second).Text, "your command 2")
+	open("name")
+	w.done(id, 0)
+	has("name", w.answer(id, 4, time.Second).Text, again)
+
+	// A setup that was judged together with a command, and changes what that one uses.
+	env("both", "make build")
+	refuse("both", w.task("both", "both", rm("both")))
+
+	// Ordinary ones that wait in a row run unasked.
+	id = w.task(gate("row"), "row", bash("ls"), bash("make test"), bash("make test && ls row/x | wc -l"), bash("make test; touch new.txt; rm -rf row/x; ls *.txt"), use("wait", in{"command": 3}))
+	has("row", w.answer(id, 4, 40*time.Second).Text, "your command 3")
+	open("row")
+	_, got := w.done(id, 0)
+	heard := ""
+	for _, m := range got {
+		heard += m.Text + "\n"
+	}
+	has("row", heard, "tested\n1", "tested\nnew.txt")
+	if strings.Contains(heard, again) {
+		Wrong("an ordinary command did not begin: %s", heard)
+	}
+
+	// The setup alone waits for room, and the agent changes something meanwhile.
+	others := make([]string, max(8, 4*runtime.NumCPU())) // as many as can run at once
+	Each(len(others), func(i int) {
+		others[i] = w.agent(fmt.Sprint("Other ", i))
+		w.send(others[i], heavy("touch $TMPDIR/runs; sleep 200", 300))
+	})
+	until("commands that take all the room", 60*time.Second, func() bool {
+		return !slices.ContainsFunc(others, func(id string) bool { return !there(filepath.Join(w.tmp(id), "runs")) })
+	})
+	env("setup", "make test; rm -rf setup/x # RISKY")
+	id = w.task("setup", "setup", bash("ls"), bash("sleep 1"), bash("rm -rf setup; ln -s "+at("setup")+" setup"), bash("go version"))
+	w.answer(id, 3, 30*time.Second)
+	for _, o := range others {
+		Must(w.C.Stop(bg, o))
+	}
+	refuse("setup", id)
+
+	// With Bypass nobody looks.
+	Must(0, w.C.Set(bg, wire.Permissions, wire.Bypass))
+	id = w.task(gate("bypass"), "bypass", bash("ls"), change("bypass"), rm("bypass"), use("wait", in{"command": 2}))
+	has("bypass", w.answer(id, 3, 30*time.Second).Text, "your command 2")
+	open("bypass")
+	if w.done(id, 0); there(at("bypass/x")) {
+		Wrong("bypass: it was looked at")
 	}
 }

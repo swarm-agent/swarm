@@ -43,8 +43,8 @@ type bench struct {
 	unfinished bool // the agent says so
 
 	saw    permit.Command // that was judged last
-	led    string         // where its words led then; empty if nobody has to look again
-	astray bool           // they lead elsewhere now, so it did not begin
+	led    string         // the mark that it got then; empty if nobody has to look again
+	astray bool           // that does not hold now, so it did not begin
 }
 
 func (b *bench) Branch() string         { return b.copy.Branch }
@@ -62,7 +62,9 @@ func (b *bench) Judged(ctx context.Context, call provider.Call) (permit.Command,
 		return permit.Command{}, false
 	}
 	if b.brings(line) {
-		line = b.env.Setup + "\n" + line
+		b.saw = b.judged(b.env.Setup + "\n" + line)
+		b.saw.Apart = []string{b.env.Setup, line}
+		return b.saw, true
 	}
 	b.saw = b.judged(line)
 	return b.saw, true
@@ -260,7 +262,7 @@ func (b *bench) Search(ctx context.Context, pattern, p, files string) ([]string,
 }
 
 // shell runs lines in a copy that is open, and shows in p how far they are.
-// It does not if led is not empty and the words of the line lead elsewhere by now.
+// It does not if the mark led does not hold any more: see permit.Command.Holds.
 func (b *bench) shell(ctx context.Context, line, led string, limit time.Duration, p *progress) (string, error) {
 	if b.job.Files.Named(line) {
 		defer b.job.Files.Uses()()
@@ -287,7 +289,7 @@ func (b *bench) shell(ctx context.Context, line, led string, limit time.Duration
 	// for a bare repository only if the command names it with --git-dir or GIT_DIR.
 	env = append(env, "GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=safe.bareRepository", "GIT_CONFIG_VALUE_0=explicit", "GIT_CONFIG_KEY_1=core.fsmonitor", "GIT_CONFIG_VALUE_1=false")
 	var left []string
-	if led != "" && b.judged(line).Led() != led { // as late as can be
+	if !b.judged(line).Holds(led) { // as late as can be
 		out.done()
 		return "", errAstray
 	}

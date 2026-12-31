@@ -63,7 +63,7 @@ With Auto, `internal/permit` decides in this order:
    the links that it may go through, lead to the same places outside. If there was too much to look at, it is asked about each time.
    The setting `checks`, a `{model, effort}`, names another model.
    Right before the command begins, after the setup and when it is its turn, Swarm looks once more where its words and those links lead. If that is not
-   the same as when it was judged, it does not begin and is judged again. One that already went on by itself does not begin either: the agent hears so, and it is judged when it runs it again.
+   the same as when it was judged, it does not begin and is judged again. For what the rules let run, the rules look once more. One that already went on by itself does not begin either: the agent hears so, and it is judged when it runs it again.
 3. **The person**, if it is risky: something outside the copy and the folder for files is deleted or changed, something leaves
    this computer, such as a push or an upload, keys are read, money is spent, or
    the computer itself is changed. The app shows all of the command and why, with Allow and Don't allow;

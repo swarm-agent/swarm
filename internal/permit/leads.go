@@ -52,6 +52,18 @@ func (c Command) Led() string {
 	return mark(all, sure)
 }
 
+// Ruled is the mark of a line that the rules let run, in place of what Led gives.
+const Ruled = "harmless"
+
+// Holds says whether what was found about a line still counts, by its mark. After Ruled the rules look at it once more, as
+// they go by more than where its words lead. Without a mark nobody looked, so there is nothing to compare.
+func (c Command) Holds(mark string) bool {
+	if mark == Ruled {
+		return Harmless(c)
+	}
+	return mark == "" || c.Led() == mark
+}
+
 func mark(all string, sure bool) string {
 	return fmt.Sprintf("%x %t", sha256.Sum256([]byte(all)), sure)
 }

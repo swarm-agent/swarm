@@ -127,12 +127,20 @@ func harmless(ctx context.Context, bench Bench, cmd permit.Command) (yes bool) {
 	if cmd.Call != nil {
 		return false
 	}
-	err := bench.Fill(ctx, func() { yes = permit.Harmless(cmd) })
+	err := bench.Fill(ctx, func() {
+		yes = permit.Harmless(cmd)
+		for _, line := range cmd.Apart { // as each is looked at again before it begins
+			one := cmd
+			one.Line = line
+			yes = yes && permit.Harmless(one)
+		}
+	})
 	return err == nil && yes
 }
 
-// permitted says whether a call can run. If it cannot, no says why, for the agent. If it was judged and can, led is where its words
-// have to lead when it begins. idle is called when the answer takes long. When ctx ends it says no with no reason.
+// permitted says whether a call can run. If it cannot, no says why, for the agent. If it can, led is the mark that has to
+// hold when it begins, or empty if nobody looked: see permit.Command.Holds. idle is called when the answer takes long. When ctx ends it
+// says no with no reason.
 func (c *Core) permitted(ctx context.Context, id string, call provider.Call, bench Bench, idle func()) (yes bool, led, no string, owes bill, err error) {
 	cmd, ok := bench.Judged(ctx, call)
 	if ctx.Err() != nil {
@@ -153,11 +161,15 @@ func (c *Core) permitted(ctx context.Context, id string, call provider.Call, ben
 		led = s.asking.Led
 	}
 	if !holds { // else it waited already when Swarm ended, and the person sees just this one
-		if free, err := c.bypass(ctx); err != nil || free || harmless(ctx, bench, cmd) {
+		free, err := c.bypass(ctx)
+		if err == nil && !free && harmless(ctx, bench, cmd) {
+			led = permit.Ruled
+		}
+		if err != nil || free || led != "" {
 			if err == nil && s.asking != nil { // it had not begun when Swarm ended
 				_, err = c.begins(id, s.asking.Answer)
 			}
-			return err == nil && ctx.Err() == nil, "", "", nil, err
+			return err == nil && ctx.Err() == nil, led, "", nil, err
 		}
 		// If Swarm ends now, it is known that the command did not begin.
 		if err := c.insist(nil, id, func(t *Tx) error {
@@ -244,7 +256,9 @@ func (c *Core) prepare(ctx context.Context, id string, bench Bench) {
 		led := ""
 		if free, err := c.bypass(ctx); err != nil {
 			return
-		} else if !free && !harmless(ctx, bench, cmd) {
+		} else if !free && harmless(ctx, bench, cmd) {
+			led = permit.Ruled
+		} else if !free {
 			risk, asked, failed := c.judge.Look(ctx, cmd)
 			if asked.Reply.Usage != (provider.Usage{}) {
 				if err := c.insist(nil, id, func(t *Tx) error { return t.countBeside(id, c.place, "check", asked) }); err != nil {
