@@ -27,6 +27,7 @@ use crate::state::{Swarm, Told};
 use crate::swarm::{Manner, Message, Question};
 use crate::tail::{MOST, Tail};
 use crate::talk::{MOMENT, told};
+use crate::theme::Theme;
 use crate::turns::{Do, FORGOTTEN, Phase, Turns};
 use crate::unmarked::unmarked;
 use crate::voice::{self, Heard, Hearing, Speaking, Spoke, Trouble};
@@ -160,6 +161,13 @@ impl Requests {
             Some(Phase::Speaking) if r.sounds => State::Speaking,
             _ => State::Thinking,
         })
+    }
+
+    /// The theme is another one.
+    pub fn on(&self, t: Theme, cx: &mut gpui::App) {
+        if let Some(shown) = &self.shown {
+            shown.on(t, cx);
+        }
     }
 
     pub fn close(&mut self, cx: &mut gpui::App) {

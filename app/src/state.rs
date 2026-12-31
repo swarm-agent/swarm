@@ -21,6 +21,7 @@ use crate::place::Place;
 use crate::providers::Connecting;
 use crate::remote::{Home, Line, Remote};
 use crate::swarm::*;
+use crate::theme::hex;
 use crate::world::{HOUR, Hour, OLD, World, clock};
 
 /// A project that is not added yet.
@@ -50,12 +51,31 @@ pub struct Live {
     pub text: String,
 }
 
+/// A theme that the person made. Its colors are "#rrggbb", and all others follow from them, see theme.rs.
+#[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Own {
+    pub id: String,
+    pub name: String,
+    pub bg: String,
+    pub text: String,
+    pub accent: String,
+}
+
+/// How many of them there can be, and how many letters a name can have.
+pub const OWN: usize = 20;
+pub const OWN_NAME: usize = 24;
+
 /// How the window looks. The app keeps it, so it is the same whatever computer is open.
 #[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Look {
     /// The ID of a theme; empty for the usual one.
     pub theme: String,
+    /// "lato" or "jetbrains"; empty for the one that the theme has.
+    pub font: String,
+    /// The themes that the person made.
+    pub own: Vec<Own>,
     /// The threads are folded away, and the agents.
     pub no_left: bool,
     pub no_right: bool,
@@ -75,11 +95,16 @@ pub struct Look {
 }
 
 impl Look {
-    /// Who had only the companion keeps the width of that. What it showed is how the left side is for everybody now.
+    /// Only themes that can be shown are kept. Who had only the companion keeps the width of that. What it showed is how the left side is for everybody now.
     pub fn fits(mut self) -> Look {
         if std::mem::take(&mut self.only) {
             self.threads.wide = if self.slim > 0. { self.slim } else { 220. };
         }
+        self.own.retain_mut(|o| {
+            o.name = o.name.trim().chars().take(OWN_NAME).collect();
+            !o.id.is_empty() && !o.name.is_empty() && [&o.bg, &o.text, &o.accent].iter().all(|c| hex(c).is_some())
+        });
+        self.own.truncate(OWN);
         Look { slim: 0., ..self }
     }
 

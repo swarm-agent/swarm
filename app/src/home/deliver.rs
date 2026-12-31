@@ -29,7 +29,7 @@ const FOLDER: (&str, &str, &str) = ("folder", "Which of its folders", "~/code/sh
 pub struct Form {
     /// The computer and the project.
     pub of: String,
-    fields: Vec<(&'static str, &'static str, Entity<TextInput>)>,
+    pub fields: Vec<(&'static str, &'static str, Entity<TextInput>)>,
 }
 
 fn short(commit: &str) -> String {

@@ -15,7 +15,7 @@ use crate::dropped::{Dropping, are};
 use crate::given::Given;
 use crate::home::sides::{Pull, Side};
 use crate::hotkey::Hotkeys;
-use crate::home::{Doing, Above, Finds, Form, Goals, KeyForm, LearnedPage, McpPage, Menu, Page, Picker, Reader};
+use crate::home::{Doing, Above, Finds, Form, Goals, KeyForm, LearnedPage, McpPage, Menu, Page, Picker, Reader, Styling};
 use crate::kit::*;
 use crate::asked::Asked;
 use crate::attached::Filed;
@@ -93,6 +93,8 @@ pub struct App {
     pub keying: Option<KeyForm>,
     /// On the first start: all providers are shown although one is ready.
     pub more: bool,
+    /// The own theme that is being changed.
+    pub styling: Option<Styling>,
     /// The project that is about to be removed, if the person is sure.
     pub removing: Option<String>,
     /// The project whose delivering is being set up.
@@ -143,7 +145,7 @@ impl App {
         let known = if trial { Known { trial, ..Known::default() } } else { Known::read() };
         let soon = place.starts;
         let swarm = cx.new(|cx| Swarm::new(place, servers.is_empty(), cx));
-        let theme = Theme::of(known.look.as_ref().map_or("", |l| &l.theme));
+        let theme = Theme::of(&known.look.clone().unwrap_or_default());
         let input = cx.new(|cx| TextInput::new("", theme.input(), cx));
         // When the window closes, this goes before the app quits. When a newer build takes
         // over, the app quits with the window open.
@@ -172,7 +174,7 @@ impl App {
             }
         })
         .detach();
-        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, dropped: Dropping::default(), kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), given: Given::default(), in_sight: InSight::default(), long: Long::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), side: ScrollHandle::new(), old_threads: false, all_done: false, doing: None, inside: false, making: false, update: Update::None, clicks: vec![], trial };
+        let mut app = App { all: Computers::new(swarm.clone()), known, once, ways: None, tab: None, menu: Menu::Closed, copied: false, swarm, theme, input, dropped: Dropping::default(), kept: None, reading: Reading::default(), scroll: ScrollHandle::new(), shown: Shown::default(), talk: Talk::default(), mode: None, requests: Requests::default(), hotkeys: Hotkeys::default(), asked: Asked::new(), left: None, spoken, companion, character: Character::new(theme, cx), all_voices: false, focus: cx.focus_handle(), page: Page::Thread, pull: Pull::default(), picking: None, keying: None, more: false, styling: None, removing: None, delivering: None, above: Above::default(), goals: Goals::default(), learned: LearnedPage::default(), mcp: McpPage::default(), questions: Questions::default(), given: Given::default(), in_sight: InSight::default(), long: Long::default(), finds: Finds::default(), chrome: Installing::default(), reader: Reader::new(cx.focus_handle()), waits: ScrollHandle::new(), side: ScrollHandle::new(), old_threads: false, all_done: false, doing: None, inside: false, making: false, update: Update::None, clicks: vec![], trial };
         app.watch(&app.swarm, cx);
         app.first_dress(cx);
         let (ways, changes) = ways.unzip();
@@ -345,15 +347,24 @@ impl App {
     pub fn set_look(&mut self, change: impl FnOnce(&mut Look), cx: &mut Context<Self>) {
         let mut look = self.look();
         change(&mut look);
+        let look = look.fits();
         self.known.change(|k| k.look = Some(look.clone()));
-        if look.theme != self.theme.id {
-            self.theme = Theme::of(&look.theme);
+        self.fill_own(cx);
+        let theme = Theme::of(&look);
+        if theme != self.theme {
+            self.theme = theme;
             self.input.update(cx, |i, _| i.set_colors(self.theme.input()));
             self.learned.on(self.theme, cx);
             self.mcp.on(self.theme, cx);
             self.show_voice(cx);
             self.companion.on(self.theme, cx);
             self.character.on(self.theme, cx);
+            self.requests.on(self.theme, cx);
+            let open = [self.keying.as_ref().map(|f| &f.field), self.picking.as_ref().map(|f| &f.field), self.companion.naming.as_ref().map(|f| &f.field), if let Menu::Add(f) = &self.menu { Some(f) } else { None }];
+            let forms = self.delivering.iter().flat_map(|f| &f.fields).map(|f| &f.2).chain(self.goals.form.iter().flat_map(|f| &f.fields).map(|f| &f.2));
+            for field in open.into_iter().flatten().chain(forms).chain(self.styling.iter().flat_map(|s| s.fields())) {
+                field.update(cx, |f, _| f.set_colors(self.theme.input()));
+            }
         }
         cx.notify();
     }
@@ -417,7 +428,7 @@ impl App {
         self.leave_key(cx);
         self.at_character(page, cx);
         self.chrome_shown(page, cx);
-        (self.delivering, self.keying, self.mcp, self.scroll) = (None, None, McpPage::default(), ScrollHandle::new());
+        (self.styling, self.delivering, self.keying, self.mcp, self.scroll) = (None, None, None, McpPage::default(), ScrollHandle::new());
         self.reader.over = None;
         (self.page, self.picking, self.removing, self.doing, self.tab, self.copied, self.menu) = (page, None, None, None, None, false, Menu::Closed);
         for on in self.all.iter() {
@@ -593,6 +604,8 @@ impl Render for App {
                     a.close_menu(window, cx);
                 } else if a.keying.is_some() {
                     a.close_key(window, cx);
+                } else if a.styling.is_some() && a.page == Page::Settings {
+                    a.close_own(window, cx);
                 } else if a.is_connecting() {
                     a.close_server(window, cx);
                 } else if a.picking.is_some() {

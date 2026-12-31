@@ -21,7 +21,7 @@ var requesting = []doing{
 }
 
 // Where the settings have the button to change the key, scrolled as below, and where the sign has the one that ends it.
-var changeKey, endsSign = image.Pt(983, 374), image.Pt(902, 90)
+var changeKey, endsSign = image.Pt(983, 510), image.Pt(902, 90)
 
 const unready = "google" // it could hear and speak, and has no key
 

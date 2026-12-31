@@ -19,7 +19,7 @@ use crate::text_input::TextInput;
 pub struct KeyForm {
     /// The computer and the provider.
     of: String,
-    field: Entity<TextInput>,
+    pub field: Entity<TextInput>,
     /// Why the last key was not taken. It goes with the form.
     refused: Option<String>,
 }

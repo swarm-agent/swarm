@@ -49,7 +49,7 @@ pub struct GoalForm {
     on: Entity<Swarm>,
     id: Option<String>,
     /// With what each was when the form was opened: only what is different goes to Swarm.
-    fields: Vec<(&'static str, &'static str, Entity<TextInput>, String)>,
+    pub fields: Vec<(&'static str, &'static str, Entity<TextInput>, String)>,
     /// What was sent, and its key: the same again makes no second goal.
     sent: Option<(Value, String)>,
     waits: bool,

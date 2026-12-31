@@ -15,9 +15,15 @@ Swarm with its agents, and removes its folder from `swarm-try` in the temporary 
 
 The panels beside the middle, threads and agents, each have a button in their head that folds
 them away (also Ctrl B and Ctrl Alt B). Pull the edge of one to make it wider, and pull its
-head to put it on the other side. The settings have five themes to choose from. Ctrl N
+head to put it on the other side. The settings have five themes to choose from, and you can make your own. Ctrl N
 begins a thread, Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd instead of
 Ctrl. How the window looks is the same for all computers.
+
+**A theme of your own** comes from **New theme** in the settings, under "Look". It begins with the colors that are there now. It has a name of 1 to 24 letters and three colors, for the background, the text and what stands out: click one, or write it as `#2f6fe0`. Each change is seen at once, so there is nothing to save.
+It stands beside the five. While it is on, **Change** and **Delete** are there too. After Delete, Graphite is on. There can be 20.
+Everything else follows from the three colors. What could not be read on that background is made lighter or darker as far as needed, and so is a background on which neither white nor black is clear. The file keeps the colors as you chose them.
+
+**Font** is as the theme has it, Lato or JetBrains Mono, with any theme. Commands and code are always in JetBrains Mono.
 
 **In a narrow window** the middle keeps at least 420, on every page. A panel that you made wide first gives way, then the agents' side folds, and then the threads. With the usual widths that is below 960 and below 700, in a window that gets narrower up to 25 later.
 Such a fold is never kept: when there is room again, all is as you had it.
@@ -969,7 +975,7 @@ environment for agents that work on Swarm has
 | `src/place.rs` | where a Swarm is, and the small file with what the app keeps |
 | `src/state.rs` | what the app knows of one Swarm and can do there; no screen has knowledge of its own |
 | `src/computers.rs` | all of them together: what is asked over all computers is answered here |
-| `src/theme.rs` | the themes: colors, corners, lines and a font. A new one is one more line there |
+| `src/theme.rs` | the themes: colors, corners, lines and a font. A new one is one more line there. `own` makes one from the three colors of a person, and says how clear each has to be |
 | `src/fonts` | the two fonts that the themes use, Lato and JetBrains Mono, unchanged, with their licenses. They are built in and are drawn also where the computer has another version of them. Letters that they lack, such as Hebrew, Chinese or emoji, come from the fonts of the computer |
 | `src/kit.rs` | small parts |
 | `src/chat.rs` | the conversation, and the box to write in with the model |
@@ -1022,6 +1028,7 @@ environment for agents that work on Swarm has
 | `src/mcp.rs`, `src/home/mcp.rs` | the MCP servers of one computer: the list and what the person does with one, and its part of the settings with the form |
 | `src/home/models.rs` | choosing a model and its effort, with a search: in the settings, and from the box to write in |
 | `src/home/bypass.rs` | the button for Auto or Bypass beside the model, and its list |
+| `src/home/own.rs` | making, changing and deleting an own theme, and the font |
 | `src/home/character.rs` | the page where you choose what the companion looks like |
 | `src/home/left.rs` | the left side, also folded away: how it stands, what waits for you, the automations, and the names that lead to the pages |
 | `src/home/does.rs` | the menu of a line: stop, archive, pin, and removing a server |

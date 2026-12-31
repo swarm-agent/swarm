@@ -16,7 +16,7 @@ use gpui::{
 };
 
 use crate::kit::*;
-use crate::theme::Voice;
+use crate::theme::{Voice, mix};
 use crate::turns::Phase;
 
 /// Between two pictures: about 30 in a second.
@@ -45,7 +45,7 @@ const HEIGHT: f32 = 1.16;
 /// What is to be seen.
 #[derive(Clone, PartialEq)]
 pub struct Look {
-    pub theme: &'static str,
+    pub theme: Theme,
     pub phase: Phase,
     /// Swarm's words, or else the person's.
     pub swarms: bool,
@@ -140,18 +140,13 @@ pub struct Spoken {
     waits: bool,
 }
 
-fn mix(a: Rgba, b: Rgba, k: f32) -> Rgba {
-    let m = |a: f32, b: f32| a + (b - a) * k;
-    Rgba { r: m(a.r, b.r), g: m(a.g, b.g), b: m(a.b, b.b), a: 1. }
-}
-
 fn pale(c: Rgba, a: f32) -> Hsla {
     Hsla::from(c).opacity(a)
 }
 
 impl Spoken {
     pub fn new(theme: Theme) -> Spoken {
-        let look = Look { theme: theme.id, phase: Phase::Paused, swarms: false, text: "".into(), guess: 0..0, heard: 0, before: "".into(), more: false, lines: LINES };
+        let look = Look { theme, phase: Phase::Paused, swarms: false, text: "".into(), guess: 0..0, heard: 0, before: "".into(), more: false, lines: LINES };
         Spoken { theme, look, lights: vec![], place: Rc::default(), seen: Soft::at(0.), bars: VecDeque::new(), beat: Instant::now(), said: 0, begun: Instant::now(), loud: 0., level: 0., shade: [0.; 3], drawn: Instant::now(), lines: None, waits: false }
     }
 
@@ -187,6 +182,9 @@ impl Spoken {
             } else if look.heard > self.look.heard {
                 self.lights.retain(|(_, since)| since.elapsed().as_secs_f32() < LIGHT);
                 self.lights.push((self.look.heard..look.heard, Instant::now()));
+            }
+            if self.theme.font != theme.font {
+                self.lines = None;
             }
             (self.look, self.theme) = (look, theme);
             cx.notify();

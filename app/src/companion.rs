@@ -37,7 +37,7 @@ const LINE: f32 = 58.;
 /// Its name while the person changes it.
 pub struct Naming {
     on: Entity<Swarm>,
-    field: Entity<TextInput>,
+    pub field: Entity<TextInput>,
     _left: Subscription,
 }
 

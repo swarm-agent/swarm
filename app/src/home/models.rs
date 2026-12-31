@@ -30,7 +30,7 @@ pub const APART: f32 = 560.;
 pub struct Picker {
     on: Entity<Swarm>,
     target: ModelFor,
-    field: Entity<TextInput>,
+    pub field: Entity<TextInput>,
     /// The provider whose models are shown alone.
     only: Option<String>,
     scroll: UniformListScrollHandle,

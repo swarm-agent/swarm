@@ -150,6 +150,16 @@ impl Shown {
         }
     }
 
+    /// The theme is another one.
+    pub fn on(&self, t: Theme, cx: &mut gpui::App) {
+        if let Shown::Window(w) = self {
+            let _ = w.update(cx, |p, _, cx| {
+                p.theme = t;
+                cx.notify();
+            });
+        }
+    }
+
     pub fn hears(&self, level: f32, cx: &mut gpui::App) {
         if let Shown::Window(w) = self {
             let _ = w.update(cx, |p, _, cx| {

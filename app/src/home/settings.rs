@@ -11,7 +11,7 @@ use crate::computers::key;
 use crate::kit::*;
 use crate::state::Swarm;
 use crate::swarm::Status;
-use crate::theme::themes;
+use crate::theme::{own, themes};
 
 /// Which commit runs, and what dev mode does about a newer one.
 fn version(s: &Status, on: bool) -> String {
@@ -173,11 +173,14 @@ impl App {
         row().items_start().gap(px(6.)).children(choices).child(small(&self.theme, version(&s.status, now)).flex_1().min_w_0().pl(px(8.)).pt(px(5.)))
     }
 
-    /// The themes as small pictures of the window, and where the panels are.
+    /// The themes as small pictures of the window, the font, and where the panels are.
     fn looks(&self, cx: &Context<Self>) -> Div {
         let t = self.theme;
-        let tiles = themes().map(|x| {
-            let on = x.id == t.id;
+        let look = self.look();
+        let ready = themes().map(|x| (gpui::ElementId::from(x.id), x.id.to_string(), SharedString::from(x.name), x));
+        let own = look.own.iter().enumerate().map(|(i, o)| (("own", i).into(), o.id.clone(), o.name.clone().into(), own(o)));
+        let tiles = ready.into_iter().chain(own).map(|(id, to, name, x)| {
+            let on = if t.id.is_empty() { to == look.theme } else { to == t.id };
             let bar = |w: f32, color| div().h(px(4.)).w(relative(w)).rounded(x.round(2.)).bg(color);
             let picture = row()
                 .h(px(74.))
@@ -189,13 +192,13 @@ impl App {
                 .child(col().w(relative(0.32)).h_full().p(px(7.)).gap(px(6.)).bg(x.panel).border_r_1().border_color(x.edge).child(bar(0.9, x.muted)).child(bar(0.6, x.faint)).child(bar(0.75, x.faint)))
                 .child(col().flex_1().h_full().p(px(8.)).gap(px(6.)).child(bar(0.8, x.text)).child(bar(0.55, x.muted)).child(div().flex_1()).child(row().h(px(14.)).px(px(4.)).justify_end().rounded(x.round(4.)).bg(x.card).border_1().border_color(x.frame).child(div().size(px(6.)).rounded(x.round(2.)).bg(x.accent))));
             col()
-                .id(x.id)
+                .id(id)
                 .w(px(130.))
                 .gap(px(6.))
                 .cursor_pointer()
                 .child(picture)
-                .child(small(&t, x.name).font_family(x.font()).text_color(if on { t.text } else { t.muted }))
-                .on_click(cx.listener(move |a, _, _, cx| a.set_look(|l| l.theme = x.id.into(), cx)))
+                .child(cut(13., name).font_family(x.font()).text_color(if on { t.text } else { t.muted }))
+                .on_click(cx.listener(move |a, _, _, cx| a.set_look(|l| l.theme = to.clone(), cx)))
         });
         let place = |side: Side, name: &'static str| {
             let left = self.is_left(side);
@@ -205,6 +208,6 @@ impl App {
         col()
             .gap(px(16.))
             .child(div().flex().flex_wrap().gap(px(14.)).children(tiles))
-            .child(col().gap(px(8.)).child(place(Side::Threads, "Threads")).child(place(Side::Agents, "Agents")).child(small(&t, "You can also pull a panel by its head to the other side, and pull its edge to make it wider.")))
+            .child(col().gap(px(8.)).child(self.own_line(cx)).children(self.own_form(cx)).child(self.font_line(cx)).child(place(Side::Threads, "Threads")).child(place(Side::Agents, "Agents")).child(small(&t, "You can also pull a panel by its head to the other side, and pull its edge to make it wider.")))
     }
 }

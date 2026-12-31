@@ -29,7 +29,7 @@ var withCharacter = []doing{
 
 // Where things are on the page, from app/src/home/character.rs.
 var (
-	changeIt  = image.Pt(1066, 403) // in the settings
+	changeIt  = image.Pt(1066, 481) // in the settings
 	stage     = image.Rect(278, 72, 608, 402)
 	itsName   = image.Pt(440, 427)
 	copyIt    = image.Pt(416, 489)

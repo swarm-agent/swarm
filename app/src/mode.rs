@@ -788,7 +788,7 @@ impl App {
             let before = if phase == Phase::Thinking || goes_on { "" } else { &m.before };
             // Before the microphone is on nobody should think that they are heard.
             let phase = if phase == Phase::Listening && !m.hears { Phase::Paused } else { phase };
-            Look { theme: theme.id, phase, swarms, text: flat(&text).into(), guess, heard: flat(&m.saying[..word(&m.saying, m.heard)]).len(), before: flat(before).into(), more: swarms && m.turns.says().is_some_and(|n| m.more.get(&n) == Some(&true)), lines: if crowded { 2 } else if companion { LINES - 1 } else { LINES } }
+            Look { theme, phase, swarms, text: flat(&text).into(), guess, heard: flat(&m.saying[..word(&m.saying, m.heard)]).len(), before: flat(before).into(), more: swarms && m.turns.says().is_some_and(|n| m.more.get(&n) == Some(&true)), lines: if crowded { 2 } else if companion { LINES - 1 } else { LINES } }
         });
         self.spoken.update(cx, |s, cx| {
             if let Some(look) = look {
