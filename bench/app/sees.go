@@ -35,7 +35,7 @@ const (
 
 	digits  = 5  // of each number
 	larger  = 8  // than the letters of the font
-	letterX = 7  // of the font
+	letterX = 10 // of the font 7, and 3 more so that the digits stand apart
 	letterY = 13 // of the font
 )
 
@@ -256,7 +256,9 @@ func (p *person) copiesFiles(paths []string) net.Conn {
 func numberPicture(number string) []byte {
 	small := image.NewGray(image.Rect(0, 0, letterX*(len(number)+2), 2*letterY))
 	draw.Draw(small, small.Rect, image.White, image.Point{}, draw.Src)
-	(&font.Drawer{Dst: small, Src: image.Black, Face: basicfont.Face7x13, Dot: fixed.P(letterX, letterY+4)}).DrawString(number)
+	for i, d := range number {
+		(&font.Drawer{Dst: small, Src: image.Black, Face: basicfont.Face7x13, Dot: fixed.P(letterX*(i+1), letterY+4)}).DrawString(string(d))
+	}
 	img := image.NewGray(image.Rect(0, 0, small.Rect.Max.X*larger, small.Rect.Max.Y*larger))
 	for i := range img.Pix {
 		img.Pix[i] = small.GrayAt(i%img.Stride/larger, i/img.Stride/larger).Y
