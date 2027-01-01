@@ -64,7 +64,9 @@ func keeps(crate string) (kept, bool) {
 // naming is how notices in Go files name a license without its text.
 type naming struct{ name, version, id, file string } // version is as the notice says it
 
-var named []naming // now no compiled Go file does
+var named = []naming{
+	{"Apache License", "Version 2.0", "Apache-2.0", "apache.txt"}, // from apache.org/licenses/LICENSE-2.0.txt
+}
 
 // translated is a text for a Go module with code that was made from C and has another license than its Go files.
 // SQLite in it is in the public domain. Its memory and its small C library are from the translator.

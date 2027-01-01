@@ -22,6 +22,9 @@ var (
 	free  = regexp.MustCompile(`(?i)public domain|disclaims copyright`)
 )
 
+// describes is the comment of a function in github.com/hajimehoshi/go-mp3 that reads a bit of an MP3. It is no notice.
+const describes = "Copyright returns whether or not this recording is copywritten - stored in position 3"
+
 // notices takes the comments of a compiled Go or assembly file that carry another license than its module does,
 // whose folder is top and whose licenses are own. In files of Swarm the words alone are none yet.
 func (l *list) notices(name, path, top string, own []string, ours bool) error {
@@ -39,7 +42,7 @@ func (l *list) notices(name, path, top string, own []string, ours bool) error {
 			}
 			return ""
 		})
-		if !speaks.MatchString(t) {
+		if t == describes || !speaks.MatchString(t) {
 			continue
 		}
 		called := names.FindAllString(t, -1)
