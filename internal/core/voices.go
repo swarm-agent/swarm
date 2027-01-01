@@ -26,11 +26,20 @@ const (
 	madeVoices = "made_voices" // the setting
 	mostMade   = 30
 	voiceName  = 40 // letters
+
+	// Requests for one message of the person.
+	mostMakes = 3
+	mostSaves = 1
 )
 
 type keptVoices struct {
 	Last int         `json:"last"` // number that was given; none is given twice
 	List []MadeVoice `json:"list"`
+
+	// What was sent since the person wrote the message with this number.
+	Message int64 `json:"message,omitempty"`
+	Makes   int   `json:"makes,omitempty"`
+	Saves   int   `json:"saves,omitempty"`
 }
 
 // MadeVoice is one that was made.
@@ -72,6 +81,36 @@ func (t *Tx) keepVoices(k keptVoices) error {
 	return nil
 }
 
+// sendsVoice counts a request for a new voice, or refuses it if there were enough since the last message of the person that the
+// companion has read. It is on disk before the request goes out, so one that fails or that a restart cuts off counts too.
+func (c *Core) sendsVoice(ctx context.Context, save bool) error {
+	return c.write(ctx, nil, func(t *Tx) error {
+		k, err := t.madeVoices()
+		if err != nil {
+			return err
+		}
+		var message int64
+		if err := t.row("select coalesce((select n from messages where session=?1 and role='user' and step<=(select steps from sessions where id=?1) order by n desc limit 1),0)", c.companion).Scan(&message); err != nil {
+			return err
+		}
+		if k.Message != message {
+			k.Message, k.Makes, k.Saves = message, 0, 0
+		}
+		if save {
+			if k.Saves >= mostSaves {
+				return refuse("nothing was sent: for each message of the person Swarm asks only once to save a voice, also if that fails, and it did. Tell them that, and that they can ask again: their next message allows it")
+			}
+			k.Saves++
+		} else {
+			if k.Makes >= mostMakes {
+				return refuse("nothing was sent: for each message of the person Swarm asks at most %d times for new voices, also if that fails, and it did. Tell them that, and that they can ask again: their next message allows it", mostMakes)
+			}
+			k.Makes++
+		}
+		return t.keepVoices(k)
+	})
+}
+
 // voiceMaker finds who can make voices, or says what the person has to do for that.
 func (c *Core) voiceMaker(ctx context.Context) (name string, m provider.VoiceMaker, err error) {
 	err = refuse("no provider of this Swarm can make voices")
@@ -87,20 +126,20 @@ func (c *Core) voiceMaker(ctx context.Context) (name string, m provider.VoiceMak
 	return "", nil, err
 }
 
-// MakeVoices has a few voices made and gives them with their files.
-func (c *Core) MakeVoices(ctx context.Context, description, text string) (list []MadeVoice, err error) {
+// MakeVoices has a few voices made and gives them with their files. left says what of the answer was not taken.
+func (c *Core) MakeVoices(ctx context.Context, description, text string) (list []MadeVoice, left string, err error) {
 	description, text = strings.TrimSpace(description), strings.TrimSpace(text)
 	if err := noSecret(description, text); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	name, m, err := c.voiceMaker(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	began := time.Now()
-	made, err := m.MakeVoices(ctx, description, text)
+	made, left, err := m.MakeVoices(ctx, description, text, func() error { return c.sendsVoice(ctx, false) })
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	// They are paid for now, so nothing cuts this off.
 	ctx = context.WithoutCancel(ctx)
@@ -118,7 +157,7 @@ func (c *Core) MakeVoices(ctx context.Context, description, text string) (list [
 		return t.keepVoices(k)
 	})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	// In the usage it is speaking, without a price: the list has none for it.
 	by := voicing{c: c, ctx: ctx, what: wire.Speak, who: wire.VoiceState{VoiceSetting: wire.VoiceSetting{Provider: name, Model: "new voices"}}, began: began}
@@ -132,7 +171,7 @@ func (c *Core) MakeVoices(ctx context.Context, description, text string) (list [
 		_, e := shelf.Save(filepath.Join(shelf.Dir(), list[i].Path()), bytes.NewReader(file), int64(len(file)))
 		err = errors.Join(err, e)
 	}
-	return list, err
+	return list, left, err
 }
 
 // SaveVoice puts one of them into the account of the person and has it speak, whoever spoke before. One that is saved already
@@ -177,7 +216,7 @@ func (c *Core) SaveVoice(ctx context.Context, n int, name string) (v wire.Voice,
 		if slices.ContainsFunc(p.Voices, func(o wire.Voice) bool { return strings.EqualFold(o.Name, name) }) {
 			return v, s, refuse("there is a voice %q in the account at %s already, and nothing was saved now. If an earlier try ended without an answer, it can be this one: the person can choose it in the settings, under Voice. Else take another name", name, p.Name)
 		}
-		if v, err = m.SaveVoice(ctx, made.ID, name, made.Description); err != nil {
+		if v, err = m.SaveVoice(ctx, made.ID, name, made.Description, func() error { return c.sendsVoice(ctx, true) }); err != nil {
 			return v, s, err
 		}
 	}

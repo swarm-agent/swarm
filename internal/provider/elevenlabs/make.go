@@ -23,6 +23,11 @@ const (
 	makeTime = 3 * time.Minute
 	saveTime = time.Minute
 
+	// Of one answer with new voices.
+	mostVoices = 10
+	mostID     = 200      // letters
+	mostSound  = 20 << 20 // bytes of one voice, as it came and as it is kept
+
 	planPage  = "https://elevenlabs.io/app/subscription"
 	voicePage = "https://elevenlabs.io/app/voice-lab"
 )
@@ -34,18 +39,21 @@ const (
 	toSave = "Voices (Write)"
 )
 
-func (e ElevenLabs) MakeVoices(ctx context.Context, description, text string) (list []provider.NewVoice, err error) {
+func (e ElevenLabs) MakeVoices(ctx context.Context, description, text string, sends func() error) (list []provider.NewVoice, left string, err error) {
 	for _, x := range []struct {
 		what, is string
 		least    int
 	}{{"description", description, 20}, {"text", text, 100}} {
 		if n := utf8.RuneCountInString(x.is); n < x.least || n > 1000 {
-			return nil, &provider.Error{Kind: provider.Bad, Text: fmt.Sprintf("nothing was made: the %s has %d letters, and ElevenLabs takes %d to 1000", x.what, n, x.least)}
+			return nil, "", &provider.Error{Kind: provider.Bad, Text: fmt.Sprintf("nothing was made: the %s has %d letters, and ElevenLabs takes %d to 1000", x.what, n, x.least)}
 		}
 	}
 	// A voice that could not speak afterwards would be paid for nothing.
 	if st := e.Status(ctx); len(st.Speaks) == 0 && !couldSpeak(st) {
-		return nil, &provider.Error{Kind: provider.SignIn, Text: st.Problem}
+		return nil, "", &provider.Error{Kind: provider.SignIn, Text: st.Problem}
+	}
+	if err := sends(); err != nil {
+		return nil, "", err
 	}
 	ctx, cancel := context.WithTimeoutCause(ctx, makeTime, &provider.Error{Kind: provider.Busy, Text: "ElevenLabs did not answer in time. It can have used credits all the same"})
 	defer cancel()
@@ -56,26 +64,43 @@ func (e ElevenLabs) MakeVoices(ctx context.Context, description, text string) (l
 		}
 	}
 	if err := e.Post(ctx, "/v1/text-to-voice/design?"+format, map[string]any{"model_id": maker, "voice_description": description, "text": text}, &out); err != nil {
-		return nil, unmade(toMake, err)
+		return nil, "", unmade(toMake, err)
 	}
-	for _, p := range out.Previews {
+	var not []string
+	if n := len(out.Previews); n > mostVoices {
+		not = append(not, fmt.Sprintf("ElevenLabs sent %d voices, and Swarm takes only the first %d.", n, mostVoices))
+		out.Previews = out.Previews[:mostVoices]
+	}
+	for i, p := range out.Previews {
 		v := provider.NewVoice{ID: p.ID, Sound: p.Sound[:len(p.Sound)&^1], Rate: speakRate}
-		if isMP3(p.Sound) { // the page says both; they are paid for, so the person gets them in any case
-			if v.Sound, v.Rate = pcmOf(p.Sound); v.Rate == 0 {
+		var err error
+		if utf8.RuneCountInString(p.ID) > mostID {
+			err = fmt.Errorf("its ID has more than %d letters", mostID)
+		} else if len(p.Sound) > mostSound {
+			err = errLarge
+		} else if isMP3(p.Sound) { // the page says both; they are paid for, so the person gets them if they are not too large
+			if v.Sound, v.Rate, err = pcmOf(p.Sound); v.Rate == 0 {
 				v.Sound = p.Sound
 			}
+		}
+		if err != nil {
+			not = append(not, fmt.Sprintf("Voice %d of the %d that came was left out: %v.", i+1, len(out.Previews), err))
+			continue
 		}
 		if v.ID != "" && len(v.Sound) > 0 {
 			list = append(list, v)
 		}
 	}
-	if len(list) == 0 {
-		return nil, &provider.Error{Kind: provider.Bad, Text: "ElevenLabs answered without a voice"}
+	if len(list)+len(not) == 0 {
+		return nil, "", &provider.Error{Kind: provider.Bad, Text: "ElevenLabs answered without a voice"}
 	}
-	return list, nil
+	return list, strings.Join(not, " "), nil
 }
 
-func (e ElevenLabs) SaveVoice(ctx context.Context, id, name, description string) (v provider.Voice, err error) {
+func (e ElevenLabs) SaveVoice(ctx context.Context, id, name, description string, sends func() error) (v provider.Voice, err error) {
+	if err := sends(); err != nil {
+		return v, err
+	}
 	ctx, cancel := context.WithTimeoutCause(ctx, saveTime, &provider.Error{Kind: provider.Busy, Text: "ElevenLabs did not answer in time"})
 	defer cancel()
 	var out struct {
@@ -111,27 +136,52 @@ func isMP3(b []byte) bool {
 	return bytes.HasPrefix(b, []byte("ID3")) || len(b) > 1 && b[0] == 0xff && (b[1]&0xfe == 0xfa || b[1]&0xfe == 0xf2)
 }
 
+var (
+	errLarge = fmt.Errorf("its sound is larger than %d MB", mostSound>>20)
+	errClaim = errors.New("the header of its MP3 claims more than the file has")
+)
+
 // pcmOf turns an MP3 into sound with one channel. The rate is 0 if it cannot. At 22050 a second the decoder gives a wrong tone,
 // so it is only used with the rates that were tried: that of ElevenLabs without a wish, and the one that Swarm asks for.
-func pcmOf(file []byte) (pcm []byte, rate int) {
+// An error says why the file is not to be kept either.
+func pcmOf(file []byte) (pcm []byte, rate int, err error) {
 	defer func() {
 		if recover() != nil { // the decoder can stumble over a broken file
-			pcm, rate = nil, 0
+			pcm, rate, err = nil, 0, nil
 		}
 	}()
-	d, err := mp3.NewDecoder(bytes.NewReader(file))
-	if err != nil || d.SampleRate() != 44100 && d.SampleRate() != speakRate {
-		return nil, 0
+	if claimsMore(file) {
+		return nil, 0, errClaim
 	}
-	both, err := io.ReadAll(d) // always two channels
-	if err != nil || len(both) < 4 {
-		return nil, 0
+	// The decoder sees only a reader: a file that it can seek in it would go through as a whole first.
+	d, e := mp3.NewDecoder(struct{ io.Reader }{bytes.NewReader(file)})
+	if e != nil {
+		return nil, 0, nil
 	}
 	le := binary.LittleEndian
-	for ; len(both) >= 4; both = both[4:] {
-		pcm = le.AppendUint16(pcm, uint16((int(int16(le.Uint16(both)))+int(int16(le.Uint16(both[2:]))))/2))
+	for part := make([]byte, 64<<10); e == nil; {
+		var n int
+		n, e = io.ReadFull(d, part) // always two channels
+		for both := part[:n]; len(both) >= 4; both = both[4:] {
+			pcm = le.AppendUint16(pcm, uint16((int(int16(le.Uint16(both)))+int(int16(le.Uint16(both[2:]))))/2))
+		}
+		if len(pcm) > mostSound {
+			return nil, 0, errLarge
+		}
 	}
-	return pcm, d.SampleRate()
+	if e != io.EOF && e != io.ErrUnexpectedEOF || len(pcm) == 0 || d.SampleRate() != 44100 && d.SampleRate() != speakRate {
+		return nil, 0, nil
+	}
+	return pcm, d.SampleRate(), nil
+}
+
+// claimsMore says whether the ID3 header of a file, which has 10 bytes, gives a length that the file does not have. It counts as the
+// decoder does.
+func claimsMore(file []byte) bool {
+	if !bytes.HasPrefix(file, []byte("ID3")) {
+		return false
+	}
+	return len(file) < 10 || int(file[6])<<21|int(file[7])<<14|int(file[8])<<7|int(file[9]) > len(file)-10
 }
 
 // unmade tells a person what to do. right is what this most likely needs, if the service does not name another one.

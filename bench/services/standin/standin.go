@@ -121,6 +121,7 @@ type Server struct {
 	warm             map[string]bool // the connections that were opened before they were needed
 	wishes           []string
 	previews         int              // voices that ElevenLabs made from words
+	makes, saves     int              // requests for that, see Tried
 	saved            []provider.Voice // those of them that are in the account
 	ready            int              // requests that came over one of them
 }

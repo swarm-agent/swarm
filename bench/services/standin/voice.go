@@ -31,7 +31,14 @@ type Voice struct {
 	Tires time.Duration // of a dialogue: it hangs up after this long without a text
 	Empty bool          // the account at ElevenLabs has only voices that were made and saved
 	Count bool          // what a made voice says begins with its number, so that one can hear which it is
+	Gives []Given       // in place of the three voices that are made from words
 	Lacks string        // rights that the key does not have, as the service calls them
+}
+
+// Given is a voice as it comes back when it was made. Without an ID it gets the next one.
+type Given struct {
+	ID    string
+	Sound []byte
 }
 
 // Piece is what a service hears next: a guess, which takes the place of the one before, or final words.
@@ -185,6 +192,13 @@ func (s *Server) Wishes() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string{}, s.wishes...)
+}
+
+// Tried says how many requests came to make voices, and to save one, also those that failed.
+func (s *Server) Tried() (makes, saves int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.makes, s.saves
 }
 
 // voiced is the made-up protocol of script.Played. A real one gets a file of its own.

@@ -51,11 +51,13 @@ type Speaker interface {
 }
 
 // VoiceMaker is a Speaker that makes new voices from words. That costs the person something, and nothing of it is tried again.
+// Both call sends right before the one request that counts, and send nothing if it gives an error.
 type VoiceMaker interface {
-	// MakeVoices makes a few that fit a description, and has each say the text. They are not in the account yet.
-	MakeVoices(ctx context.Context, description, text string) ([]NewVoice, error)
+	// MakeVoices makes a few that fit a description, and has each say the text. They are not in the account yet. left says in
+	// whole sentences what of the answer was not taken, and why.
+	MakeVoices(ctx context.Context, description, text string, sends func() error) (list []NewVoice, left string, err error)
 	// SaveVoice puts one of them into the account, under a name. From then on it is in Status.Voices.
-	SaveVoice(ctx context.Context, id, name, description string) (Voice, error)
+	SaveVoice(ctx context.Context, id, name, description string, sends func() error) (Voice, error)
 }
 
 // NewVoice is one that was made, with what it says.

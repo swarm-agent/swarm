@@ -152,6 +152,7 @@ Tell the companion what its voice should be like, such as "warmer, a bit playful
 at ElevenLabs under a name, and Swarm speaks with it from then on, also if another provider spoke before. [What that needs and costs](providers.md#a-new-voice).
 
 - **Only when you ask.** It costs credits of your account, so Swarm refuses it in a turn that you did not begin. What the companion [learned by itself](#what-it-learns-by-itself) is refused in the description if it stands there word for word.
+- **At most three rounds and one save** for each message of yours, also counting those that fail; after that the companion says so, and your next message allows them again.
 - **No real people.** Its rules forbid a voice that is to sound like one. That is a rule and no wall: Swarm cannot tell it from the words. It has no way to copy a voice from a recording.
 - **Later is fine too.** Swarm keeps which voices were made, the last 30, so one can be saved after a restart, as long as ElevenLabs still has it.
 - **It deletes and changes nothing** in your account. To remove a voice, go to [My Voices](https://elevenlabs.io/app/voice-lab). To speak with another one, choose it in the settings, under Voice.

@@ -1,9 +1,12 @@
 package standin
 
 import (
+	"bytes"
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -33,6 +36,9 @@ const (
 //
 //go:embed tone.mp3
 var tone440 []byte
+
+// Tone is that file.
+func Tone() []byte { return bytes.Clone(tone440) }
 
 // NoPlan is an account whose plan does not have what is asked for.
 const NoPlan = "no plan"
@@ -167,8 +173,18 @@ func elevenlabs(s *Server, service string, w http.ResponseWriter, r *http.Reques
 func elevenMakes(s *Server, service string, v Voice, lacks func(string) string, fail func(int, string, string, string), w http.ResponseWriter, r *http.Request) {
 	makes := strings.HasSuffix(r.URL.Path, "/design")
 	right := "voices_write"
+	s.mu.Lock()
 	if makes {
 		right = "voice_generation"
+		s.makes++
+	} else {
+		s.saves++
+	}
+	s.mu.Unlock()
+	if v.Fault == script.Silent {
+		io.Copy(io.Discard, r.Body) // or it is not seen that the other side went away
+		<-r.Context().Done()
+		return
 	}
 	switch why := lacks(right); {
 	case why != "":
@@ -204,16 +220,25 @@ func elevenMakes(s *Server, service string, v Voice, lacks func(string) string, 
 		case AsMP3:
 			sound, kind = tone440, "audio/mpeg"
 		case BrokenMP3:
-			sound, kind = []byte("ID3 and nothing that is one"), "audio/mpeg"
+			sound, kind = []byte("ID3\x04\x00\x00\x00\x00\x00\x00 and nothing that is one"), "audio/mpeg"
 		}
 		s.mu.Lock()
 		s.wishes = append(s.wishes, "make: "+in.Description+" It says: "+in.Text)
-		for range 3 {
+		gives := v.Gives
+		if gives == nil {
+			gives = make([]Given, 3)
+		}
+		for _, g := range gives {
 			s.previews++
+			id := cmp.Or(g.ID, fmt.Sprintf("made-%d", s.previews))
 			if v.Count {
 				sound = v.sound(fmt.Sprintf("%d. %s", s.previews, in.Text))
 			}
-			list = append(list, map[string]any{"generated_voice_id": fmt.Sprintf("made-%d", s.previews), "audio_base_64": sound, "media_type": kind, "duration_secs": 1.5, "language": "en"})
+			says := sound
+			if g.Sound != nil {
+				says = g.Sound
+			}
+			list = append(list, map[string]any{"generated_voice_id": id, "audio_base_64": says, "media_type": kind, "duration_secs": 1.5, "language": "en"})
 		}
 		s.mu.Unlock()
 		json.NewEncoder(w).Encode(map[string]any{"previews": list, "text": in.Text})

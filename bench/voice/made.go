@@ -64,6 +64,8 @@ func (w *world) maker() (id string, last func() string, ask func(what string, ca
 func made() {
 	fmt.Println("made: a voice from words, saved and spoken with")
 	w := begin()
+	defer tooLarge()
+	defer tooOften()
 	defer firstVoice()
 	defer w.end()
 	const name = "elevenlabs"
@@ -183,6 +185,140 @@ func firstVoice() {
 	w.End(syscall.SIGTERM)
 	w.Start()
 	speaks("saved-made-4")
+}
+
+// tooOften is how often one message of the person can have something sent: three times to make voices and once to save one.
+func tooOften() {
+	fmt.Println("made: at most three rounds and one save for each message")
+	w := begin()
+	defer w.end()
+	const name = "elevenlabs"
+	const noMake, noSave = "asks at most 3 times for new voices", "asks only once to save a voice"
+	id, _, _ := w.maker()
+	w.connect(name)
+	tools := func() (list []string) {
+		for _, m := range Must(w.C.Messages(bg, id, 0, 1000)) {
+			if m.Role == "tools" {
+				list = append(list, m.Text)
+			}
+		}
+		return
+	}
+	// turn has one message do all steps. during runs meanwhile. want has a part of what the tool says to each.
+	turn := func(what string, makes, saves int, steps [][]provider.Call, during func(), want ...string) {
+		m, s := w.at.Tried()
+		had := len(tools())
+		Must(w.C.Send(bg, id, "", script.Calls(steps...)))
+		if during != nil {
+			during()
+		}
+		w.WaitIdle(30 * time.Second)
+		said := tools()[had:]
+		for i, x := range want {
+			if i >= len(said) || !strings.Contains(said[i], x) {
+				Wrong("%s: answer %d has no %q: %q", what, i+1, x, said)
+			}
+		}
+		m2, s2 := w.at.Tried()
+		if m2-m != makes || s2-s != saves {
+			Wrong("%s: %d requests to make and %d to save went out, not %d and %d", what, m2-m, s2-s, makes, saves)
+		}
+		fmt.Printf("  %-52s %d to make, %d to save\n", what, m2-m, s2-s)
+	}
+	// cut kills Swarm as soon as a request is under way that gets no answer, and starts it again.
+	cut := func(makes, saves int) func() {
+		m, s := w.at.Tried()
+		return func() {
+			for end := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+				if m2, s2 := w.at.Tried(); m2-m == makes && s2-s == saves {
+					break
+				} else if time.Now().After(end) {
+					Wrong("the request to cut off did not come")
+					break
+				}
+			}
+			w.End(syscall.SIGKILL)
+			w.at.Play(name, standin.Voice{})
+			w.Start()
+		}
+	}
+	short := voiceCall(map[string]any{"do": "make", "description": "warm", "text": sample})
+	turn("four rounds, and two that are refused before", 3, 0, [][]provider.Call{short, makes, short, makes, makes, makes}, nil, "nothing was made", "![Voice 1]", "nothing was made", "![Voice 4]", "![Voice 7]", noMake)
+	turn("the next message, four at once", 3, 0, [][]provider.Call{{makes[0], makes[0], makes[0], makes[0]}}, nil, "![Voice 10]", "![Voice 13]", "![Voice 16]", noMake)
+	turn("two saves, one refused before, one saved already", 0, 1, [][]provider.Call{saves(1, "one"), saves(1, "Sunny"), saves(1, "Sunny"), saves(2, "Moony"), saves(1, "Sunny")}, nil, "already", `"Sunny" is saved`, `"Sunny" is saved`, noSave, `"Sunny" is saved`)
+	turn("the next message saves the second", 0, 1, [][]provider.Call{saves(2, "Moony")}, nil, `"Moony" is saved`)
+
+	w.at.Play(name, standin.Voice{Fault: script.Unpaid})
+	turn("requests that fail", 3, 1, [][]provider.Call{makes, makes, makes, makes, saves(3, "Third"), saves(3, "Third")}, nil, "not enough", "not enough", "not enough", noMake, "not enough", noSave)
+
+	w.at.Play(name, standin.Voice{Fault: script.Silent})
+	turn("a restart while the first is made", 3, 0, [][]provider.Call{makes, makes, makes, makes}, cut(1, 0), "", "![Voice", "![Voice", noMake)
+	w.at.Play(name, standin.Voice{Fault: script.Silent})
+	turn("a restart while one is saved", 0, 1, [][]provider.Call{saves(3, "Third"), saves(3, "Third")}, cut(0, 1), "", noSave)
+	turn("the next message", 3, 1, [][]provider.Call{makes, makes, makes, saves(20, "Third")}, nil, "![Voice", "![Voice", "![Voice", `"Third" is saved`)
+
+	// News frees nothing.
+	m, s := w.at.Tried()
+	had := len(tools())
+	v := url.Values{"rate": {"1000"}, "tokens": {"1"}, "do": {script.Calls(makes, saves(21, "Fourth"))}}
+	Must(w.C.SetModel(bg, id, wire.Agent{Model: "script/" + v.Encode()}))
+	Must(client.AsCompanion{C: w.C}.Start(bg, wire.NewThread{Title: "a thread", Text: "hello", Model: "script/tokens=1&rate=1000"}))
+	for end := time.Now().Add(20 * time.Second); len(tools()) < had+2; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			Wrong("news began no turn")
+			break
+		}
+	}
+	w.WaitIdle(20 * time.Second)
+	if m2, s2 := w.at.Tried(); m2 != m || s2 != s {
+		Wrong("after news %d requests to make and %d to save went out", m2-m, s2-s)
+	}
+}
+
+// tooLarge is an answer with voices that are too large or too many, and good ones between them, which stay.
+func tooLarge() {
+	fmt.Println("made: what of an answer is too large")
+	w := begin()
+	defer w.end()
+	const name = "elevenlabs"
+	_, last, ask := w.maker()
+	w.connect(name)
+	// quiet is an MP3 of so many frames without a tone, which are small.
+	quiet := func(head string, size, frames int) []byte {
+		return bytes.Repeat(append([]byte(head), make([]byte, size-len(head))...), frames)
+	}
+	large := quiet("\xff\xfb\x10\xc0", 104, 80_000) // 8 MB, which become 400
+	low := quiet("\xff\xf3\x10\xc0", 26, 30_000)    // at 22.05 kHz, which is not turned into a WAV
+	claims := append([]byte("ID3\x04\x00\x00\x00\x7f\x7f\x7f"), standin.Tone()...)
+	w.at.Play(name, standin.Voice{Gives: []standin.Given{
+		{}, {Sound: large}, {Sound: claims}, {ID: strings.Repeat("x", 201)}, {Sound: make([]byte, 20<<20+2)}, {Sound: low},
+		{Sound: standin.Tone()}, {Sound: bytes.Repeat(standin.Tone(), 150)}, {Sound: []byte("ID3\x04\x00\x00\x00\x00\x00\x00 and nothing that is one")}, {ID: strings.Repeat("y", 200)}, {}, {},
+	}})
+	began := time.Now()
+	ask("a mixed answer", makes, "Made 5 voices", "sent 12 voices, and Swarm takes only the first 10",
+		"Voice 2 of the 10 that came was left out: its sound is larger than 20 MB", "Voice 3 of the 10 that came was left out: the header of its MP3 claims more than the file has",
+		"Voice 4 of the 10 that came was left out: its ID has more than 200 letters", "Voice 5 of the 10 that came was left out: its sound is larger", "Voice 6 of the 10 that came was left out: its sound is larger",
+		"(voices/voice-1.wav)", "(voices/voice-2.wav)", "(voices/voice-3.wav)", "(voices/voice-4.mp3)", "(voices/voice-5.wav)")
+	fmt.Printf("  the tool said: %s\n", last())
+	Number("made: a mixed answer, s", time.Since(began).Seconds(), 0)
+	Number("made: Swarm's memory at most, MB", Field(w.Proc("status"), "VmHWM")/1024, 400)
+	files := func(want int) {
+		if list, err := os.ReadDir(filepath.Join(w.Dir, "files", "voices")); err != nil || len(list) != want {
+			Wrong("there are %d files of voices, not %d: %v, %v", len(list), want, list, err)
+		}
+	}
+	files(5)
+	for n, long := range map[int]float64{2: 0.65, 3: 94} { // the second is the tone 150 times, and where two meet it is none
+		wav, err := os.ReadFile(filepath.Join(w.Dir, "files", "voices", fmt.Sprintf("voice-%d.wav", n)))
+		if rate, hertz, seconds := heardIn(wav); err != nil || rate != 44100 || n == 2 && (hertz < 435 || hertz > 445) || seconds < long*0.9 || seconds > long*1.1 {
+			Wrong("voice %d became a sound of %v Hz for %v seconds at %d, %v", n, hertz, seconds, rate, err)
+		}
+	}
+	w.at.Play(name, standin.Voice{Gives: []standin.Given{{Sound: claims}, {Sound: low}}})
+	ask("nothing that can be taken", makes, "no voice could be taken", "claims more than the file has", "larger than 20 MB")
+	files(5)
+	w.at.Play(name, standin.Voice{})
+	ask("the next answer", makes, "![Voice 6](voices/voice-6.wav)")
 }
 
 // heardIn measures the tone in a WAV with 16 bit and one channel, away from its ends.
