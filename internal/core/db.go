@@ -446,6 +446,12 @@ create table strayed(
 alter table unseen add column anew integer not null default 0;   -- how often that was
 alter table unseen add column copied integer not null default 0; -- the message up to which its copy has none
 alter table unseen add column refused text not null default '';  -- PDFs that a model does not get, and why, as JSON
+`, `
+-- There are two models to choose: one for the companion and all threads, and one for all agents. What a single session had is
+-- over, and that of the companion is looked at once more: see unite in models.go.
+insert or replace into settings select 'companion_model', json_object('model',model,'effort',effort) from sessions where kind='companion' and follows=0 and model<>'';
+alter table sessions rename column follows to own; -- a program gave it its model
+update sessions set own=0 where own<>0;
 `}
 
 func openDB(dir string) (w *sql.Conn, wdb, r *sql.DB, err error) {

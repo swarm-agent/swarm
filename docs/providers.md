@@ -19,8 +19,8 @@ Look first at [what is there](#a-service-with-a-plain-api) for a service with a 
 
 ## The provider in use
 
-One provider is in use on each computer. New chats and tasks, and the checks of commands, take the models that it
-recommends, unless the person chose others. Its name is the setting `provider`. Swarm finds it once: the one of the
+One provider is in use on each computer. The companion with all chats, and all agents with the checks of commands, use the
+[two models](orchestrator.md#two-models) that it recommends, unless the person chose others. Its name is the setting `provider`. Swarm finds it once: the one of the
 newest thread, or without any work the first one that is ready. If several are ready then, there is none until the
 person says which.
 

@@ -439,7 +439,7 @@ func (t *Tx) canHear() (bool, error) {
 	if why, err := t.paused(); err != nil || why != "" {
 		return false, err
 	}
-	why, err := t.beyond(s.Model, "orchestrator")
+	why, err := t.beyond(s.ownModel(), "orchestrator")
 	return why == "", err
 }
 

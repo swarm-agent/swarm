@@ -161,6 +161,9 @@ pub struct Session {
     pub id: String,
     pub model: String,
     pub effort: String,
+    /// A program gave it this model. In an older Swarm every session has its own, which is not said there.
+    #[serde(default = "yes")]
+    pub own: bool,
     pub kind: String,
     pub chat: String,
     pub project: String,
@@ -358,6 +361,10 @@ pub struct Now {
     pub held: String,
     #[serde(flatten)]
     pub counts: Counts,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Session {
@@ -1073,10 +1080,6 @@ impl Api {
     /// title Swarm names it after its first message. The same key again is the same chat.
     pub fn new_chat(&self, key: &str, title: &str) -> Result<Session, String> {
         self.call("POST", "/sessions", Some(json!({"key": key, "kind": "chat", "title": title})))
-    }
-
-    pub fn change_model(&self, session: &str, to: &Agent) -> Result<Session, String> {
-        self.call("PUT", &format!("/sessions/{session}/model"), Some(json!(to)))
     }
 
     /// Gives the number of the message, and the step that answers it.

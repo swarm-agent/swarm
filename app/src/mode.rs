@@ -970,7 +970,7 @@ impl App {
     fn can_tell(&self, cx: &Context<Self>) -> bool {
         let Some(m) = &self.mode else { return false };
         let s = m.on.read(cx);
-        s.is_up() && s.world().session(&m.id).map_or(s.is_ready(), |x| !s.model_unavailable(&x.model)) && !s.changing_model && s.sending.is_none()
+        s.is_up() && s.world().session(&m.id).map_or(s.is_ready(), |x| s.can_work(x)) && !s.changing_model && s.sending.is_none()
     }
 
     /// What was heard, which is not in the box any more then.

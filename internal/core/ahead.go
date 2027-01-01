@@ -84,6 +84,9 @@ func (c *Core) aheadOnce(ctx context.Context) error {
 	if err := c.May(ctx); err != nil {
 		return err
 	}
+	if err := c.keepUp(ctx, c.companion); err != nil {
+		return nil // without a model there is nothing to do
+	}
 	s, err := c.session(ctx, c.companion)
 	if err != nil || s.Status != wire.Idle {
 		return err
@@ -104,7 +107,7 @@ func (c *Core) aheadOnce(ctx context.Context) error {
 			return err
 		}
 		if held, err = t.paused(); err == nil && held == "" {
-			held, err = t.beyond(s.Model, "orchestrator")
+			held, err = t.beyond(s.ownModel(), "orchestrator")
 		}
 		return err
 	}); err != nil || held != "" {

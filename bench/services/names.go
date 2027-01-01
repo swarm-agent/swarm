@@ -63,6 +63,7 @@ func one(list, listed, short, full, other string) {
 		// A thread that has this name, and one that gets it from the setting.
 		a := Must(w.C.Create(bg, wire.NewSession{Kind: wire.Chat, Title: "a", Model: name, Effort: lead.Effort}))
 		Must(0, w.C.Set(bg, "orchestrator", wire.Agent{Model: name, Effort: lead.Effort}))
+		Must(0, w.C.Set(bg, "tasks", wire.Agent{})) // that choice for threads kept what agents had
 		b := Must(w.C.Create(bg, wire.NewSession{Kind: wire.Chat, Title: "b"}))
 		for _, chat := range []wire.Session{a, b} {
 			t := Must(w.C.StartTask(bg, wire.NewTask{Chat: chat.ID, Project: "Shop", Title: "t", Brief: "x"}))

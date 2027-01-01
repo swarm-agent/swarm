@@ -103,7 +103,7 @@ If one of them fails, it says why, and there is nothing to publish.
 ### The keys for the providers
 
 For each provider that takes a key and has models, one test goes through every page of the first start like somebody new: it gives the key, keeps the companion that is there, adds the project that the app
-found, and goes on with Auto. No model is asked until then. In the settings it chooses the cheap model below for threads and agents, and then it asks the companion for a small change, until an agent's
+found, and goes on with Auto. No model is asked until then. In the settings it chooses the cheap model below for both, the companion with all threads and all agents, and then it asks the companion for a small change, until an agent's
 change is in the project. Then that model gets [a small picture and a small PDF](#a-picture-and-a-pdf). ElevenLabs has only voice, and [a test of its own](#the-key-for-elevenlabs). All of them, or only some, also run without the rest of the tests:
 
     go run ./bench/release release/swarm-linux-x86_64.tar.gz providers

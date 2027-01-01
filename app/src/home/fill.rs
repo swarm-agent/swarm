@@ -13,10 +13,12 @@ use crate::swarm::{Fill, Session, Shortened};
 
 impl Swarm {
     fn fill_of(&self, x: &Session) -> Fill {
-        let mut f = x.context.clone().unwrap_or_default();
+        let now = self.model_of(x).model;
+        // What the model from before counted says nothing of the one that answers next.
+        let mut f = x.context.clone().filter(|_| x.model.is_empty() || now.is_empty() || self.same(&now, &x.model)).unwrap_or_default();
         // Before the first answer of a model its size can be known from the list.
         if f.holds == 0 {
-            f.holds = self.model(&x.model).map_or(0, |m| m.context);
+            f.holds = self.model(&now).map_or(0, |m| m.context);
         }
         f
     }
@@ -42,7 +44,7 @@ impl App {
             (n, 0) => format!("{} tokens", tokens(n)),
             (n, all) => format!("{} of {}", tokens(n), tokens(all)),
         };
-        let mut tip: Vec<SharedString> = vec![match s.model_name(&x.model) {
+        let mut tip: Vec<SharedString> = vec![match s.model_name(&s.model_of(x).model) {
             name if name.is_empty() => "Context window".into(),
             name => format!("Context window of {name}").into(),
         }];

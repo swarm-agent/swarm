@@ -55,13 +55,13 @@ With Auto, `internal/permit` decides in this order:
    goes for a file that they or `cargo tree` write by themselves, `Cargo.lock`, `go.mod`, `go.sum` or `go.work.sum`, if it is such a link. Programs
    that build, test or check count only with their everyday options, listed in `internal/permit/options.go`. Only what is
    understood completely counts; everything else goes on to the next step.
-2. **A model**: the one for tasks, or else the one that the [provider in use](providers.md#the-provider-in-use) recommends, on its lowest thinking level. It gets the command, the task's title and
+2. **A model**: [the one of the agents](orchestrator.md#two-models), on its lowest thinking level. It gets the command, the task's title and
    the folders, and answers `low`, or `high` with the reason. This takes one to two seconds and is
    counted in the usage of the agent, with the result `check`. If words of the command lead out of the agent's own folders through a link,
    or a folder that it may go through has such a link, the model is told the real path, and also if Swarm cannot tell where a word leads. What changes something there
    counts as if the real path stood in the command. A command that was found harmless is not asked about again in the same copy while its words, and
    the links that it may go through, lead to the same places outside. If there was too much to look at, it is asked about each time.
-   The setting `checks`, a `{model, effort}`, names another model.
+   The app has no choice for it. A program, such as a benchmark, can name another model with the setting `checks`.
    Right before the command begins, after the setup and when it is its turn, Swarm looks once more where its words and those links lead. If that is not
    the same as when it was judged, it does not begin and is judged again. For what the rules let run, the rules look once more. One that already went on by itself does not begin either: the agent hears so, and it is judged when it runs it again.
 3. **The person**, if it is risky: something outside the copy and the folder for files is deleted or changed, something leaves

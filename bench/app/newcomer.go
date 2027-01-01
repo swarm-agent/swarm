@@ -429,7 +429,7 @@ func (p *person) takesAuto() {
 	p.until("the box does not get empty", func() bool { return p.look().changed(empty, words) < 30 })
 }
 
-// choosesCheap takes the same model for the threads, which the companion follows, and for the agents, in the settings: the first start asks for none.
+// choosesCheap takes the same model for the companion and all threads, and for all agents, in the settings: the first start asks for none.
 func (p *person) choosesCheap() {
 	p.goTo("settings", toSettings)
 	for n, of := range []string{"orchestrator", "tasks"} {

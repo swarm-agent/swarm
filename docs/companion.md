@@ -106,7 +106,7 @@ You see the picture in the settings of the app, under "What the companion learne
   A provider that keeps the conversation itself begins with a new one. Your messages stay in their threads, and the companion can still read them there.
 - **Keys and passwords.** A message in which Swarm recognises one is not sent to the model at all, and a line with one is not kept. This finds the usual forms, not every secret.
 - **What holds it back:** your stop of the companion, paused automations, and a plan that is used up. What you wrote waits. After a failure it is tried again five minutes later.
-- **On which model.** The one for checks of commands: the setting `checks`, or else the one for tasks, on low effort and without tools. It gets the picture, the lines of the diary that can have to do with your new words, what is remembered, and your messages. Its cost is counted: `swarm usage --by result` has it as `learn`.
+- **On which model.** The one that [checks commands](agents.md#commands), which is that of the agents, on low effort and without tools. It gets the picture, the lines of the diary that can have to do with your new words, what is remembered, and your messages. Its cost is counted: `swarm usage --by result` has it as `learn`.
 - **A server** with an older Swarm is left out until it is updated. If you turn learning off on a server, nothing that you write there is learned.
 
 ## What it keeps of its own work

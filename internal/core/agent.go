@@ -297,10 +297,8 @@ func (c *Core) work(ctx context.Context, id string, l *Live) error {
 		if failed == nil {
 			failed = c.rest(ctx, &s)
 		}
-		if s.Kind == wire.Companion {
-			if err := c.keepUp(ctx); err != nil && failed == nil {
-				failed = err
-			}
+		if err := c.keepUp(ctx, id); err != nil && failed == nil {
+			failed = err
 		}
 		// The person can have chosen another model since the last step, or during the rest.
 		if err := c.r.QueryRowContext(context.WithoutCancel(ctx), "select model,effort from sessions where id=?", id).Scan(&s.Model, &s.Effort); err != nil {

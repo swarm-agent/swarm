@@ -52,7 +52,7 @@ Closed in the middle, it opens on the same page again. Only who begins with an e
 
 **The companion** is the small picture above the threads, always, also while they are folded away. A **?** at it says that something waits for you, and a dot that it has news. Under the mouse are its name and one line that says how many of its threads work and how much waits for you, over all computers. That stands below the title of the page, and is gone after a click until the mouse comes back. A click
 opens its conversation, which never ends and is not in the list of threads. While the conversation is open already, a click shows or hides [the threads](#the-left-side). A thread that it
-began has a tag with its small face and its name at its top, and what it wrote there has its name too. Its model is chosen in its own box and changes nothing for threads.
+began has a tag with its small face and its name at its top, and what it wrote there has its name too. It has the same model as all threads.
 
 **A double click on its name**, above its conversation, makes that a field. Under the mouse the name lights up and says so, but not while it cannot be changed: its computer does not answer, its Swarm is too old, or it is the example. Enter keeps the new name, which can have 20 letters, and Escape or a click elsewhere leaves the old one. Nothing is no name: the field stays.
 Swarm keeps the name, so every client has it, and the companion knows it: "you are Max now" does the same. The tag has this name on every computer that it works for; on one whose own companion works it has the name of that one. Until it has a name it is called Companion, and so it stays on a Swarm that is too old for this.
@@ -256,18 +256,16 @@ name of one belongs into its code.
 - The app asks again how the providers are when the settings open, every two seconds while none is ready, and for ten minutes after it sent
   somebody to a page or a program.
 - **In use** marks the provider that new work goes to. Swarm says which one it is, and only the person changes it: each other one that
-  is ready has **Use this one**, which stands out right after it was connected. It sets the recommended models of that provider for threads, the
-  agents and the checks of commands, in place of those that were chosen by hand. While the one in use is not ready, the app says so and offers the others.
+  is ready has **Use this one**, which stands out right after it was connected. It sets the recommended models of that provider for the companion and all threads, and for
+  all agents, in place of those that were chosen by hand. While the one in use is not ready, the app says so and offers the others.
 - What opens in the list of providers or models, and what goes wrong there, scrolls into view with its buttons.
-- **Models**: threads and agents each have a model and how hard it thinks, from all providers that are ready. Each thread that the companion begins on that computer uses the one for threads, and so does the companion there until you choose another one in its box. The list can be
+- **Models**: there are [two](../docs/orchestrator.md#two-models) on each computer, each with how hard it thinks: **Companion and all threads**, and **All agents**. Every list changes one of these, wherever it is opened, and it counts for all of them, also for what is open. What is at work takes it at its next step. The list can be
   searched, also by maker or provider; Enter takes the first one. The provider of the chosen model comes first, then the one in use. Of each provider six are shown until you ask for all, and the
   chosen model is always in sight when the list opens. Prices
   are only there for providers with a key. If the provider of a chosen model is not ready any more, the settings say so.
-- **The same list opens from the box to write in**, whose lower line shows one model and how hard it thinks: that of the open thread, on the computer that the words go to. Escape or a click
-  outside closes it, and what was typed is still there. At the top of the list stand both models of a thread, and a click on one shows the list for that one. **Thread** is the model of the open thread: another one counts from its next step
-  on, and for threads that begin later too. **Agents** is what agents get that start from now on; while nobody chose one, that follows the thread. In an open agent, **Agent**
-  changes only that one, also while it works or waits for a plan. If the model cannot work now, its button says **Not ready**. If only that for agents cannot, the lower line
-  also says **Agents not ready**, and a click there leads right to their list. If Swarm refuses a
+- **The same list opens from the box to write in**, whose lower line says for whom the model is and which one it is: **Companion and all threads** with the companion or a thread, and **All agents** with an agent, also in a narrow box. It is for the computer that the words go to. Escape or a click
+  outside closes the list, and what was typed is still there. At its top stand both models, the one that it changes is lit, and a line below says whose that is. A click on the other one shows the list for that.
+  If the model cannot work now, its button says **Not ready**. With the companion or a thread the lower line also has the one of the agents while only that cannot, and a click there leads right to their list. If Swarm refuses a
   change, nothing is changed, and the reason stands above the box. In a narrow box the model has a line of its own.
 - **Auto or Bypass** is the button on the right of the model, in red while Bypass is on. A click shows what [both](../docs/agents.md#commands) mean, for which computer, and how much waits for
   your OK and would run at once with Bypass; a click on one takes it. It is the same setting as in the settings: one for all threads and agents of the computer that the open thread is on.

@@ -346,8 +346,8 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 		settles = string(b)
 	}
 	// The cost is what the steps say, also those that f has just counted.
-	if err := t.row("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,tries=?,asks=?,since=?,thinking=?,commands=?,waiting=?,counted=?,queued=?,late=?,follows=?,lead=?,news=?,halted=?,context=?,browser=? where id=? returning cost,unpriced",
-		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, s.Tries && s.Rests > 0, asks, s.Since, s.Spent.Thinking, s.Spent.Commands, s.Spent.Waiting, s.counted, s.queued, s.Late, s.follows, lead, s.News, s.halted, context, browser, id).Scan(&s.Cost, &s.Unpriced); err != nil {
+	if err := t.row("update sessions set chat=?,title=?,model=?,effort=?,branch=?,status=?,error=?,messages=?,steps=?,try=?,pending=?,updated=?,base=?,target=?,merged=?,landing=?,waits=?,unfinished=?,clashes=?,given=?,settles=?,rests=?,tries=?,asks=?,since=?,thinking=?,commands=?,waiting=?,counted=?,queued=?,late=?,own=?,lead=?,news=?,halted=?,context=?,browser=? where id=? returning cost,unpriced",
+		s.Chat, s.Title, s.Model, s.Effort, s.Branch, s.Status, s.Error, s.Messages, s.Steps, s.try, s.pending, s.Updated, s.base, s.Into, s.Merged, s.landing, s.Waits, s.Unfinished, s.clashes, s.given, settles, s.Rests, s.Tries && s.Rests > 0, asks, s.Since, s.Spent.Thinking, s.Spent.Commands, s.Spent.Waiting, s.counted, s.queued, s.Late, s.Own, lead, s.News, s.halted, context, browser, id).Scan(&s.Cost, &s.Unpriced); err != nil {
 		return wire.Session{}, err
 	}
 	if err := t.event(wire.Event{Session: &s.Session}); err != nil {
@@ -394,8 +394,8 @@ func (t *Tx) change(id string, f func(*sessionRow) error) (wire.Session, error) 
 
 func (t *Tx) newSession(s wire.Session, key, base string) error {
 	s.Status, s.Created, s.Updated, s.Since = wire.Idle, t.now, t.now, t.now
-	if _, err := t.exec("insert into sessions(id,key,kind,chat,project,environment,title,model,effort,repo,base,target,automation,status,created,updated,since,minutes) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-		s.ID, nullable(key), s.Kind, s.Chat, s.Project, s.Environment, s.Title, s.Model, s.Effort, s.Repo, base, s.Into, s.Automation, s.Status, s.Created, s.Updated, s.Since, s.Minutes); err != nil {
+	if _, err := t.exec("insert into sessions(id,key,kind,chat,project,environment,title,model,effort,own,repo,base,target,automation,status,created,updated,since,minutes) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		s.ID, nullable(key), s.Kind, s.Chat, s.Project, s.Environment, s.Title, s.Model, s.Effort, s.Own, s.Repo, base, s.Into, s.Automation, s.Status, s.Created, s.Updated, s.Since, s.Minutes); err != nil {
 		return err
 	}
 	return t.event(wire.Event{Session: &s})
@@ -522,20 +522,18 @@ func (c *Core) create(ctx context.Context, in wire.NewSession, also func(*Tx, st
 		if in.Repo != "" {
 			return s, refuse("a chat works in no folder: its tasks do")
 		}
-		if in.Model == "" {
-			a, err := c.chatModel(ctx)
-			if err != nil {
-				return s, err
-			}
-			in.Model = a.Model
-			if in.Effort == "" {
-				in.Effort = a.Effort
-			}
-		}
 	case wire.Companion:
 		return s, refuse("there is one companion, and Swarm made it: see GET /v1/companion")
 	default:
 		return s, refuse("there is no kind of session called %q", in.Kind)
+	}
+	own := in.Model != "" || in.Effort != ""
+	if in.Model == "" {
+		a, err := c.model(ctx, wire.Session{Kind: in.Kind})
+		if err != nil {
+			return s, err
+		}
+		in.Model, in.Effort = a.Model, cmp.Or(in.Effort, a.Effort)
 	}
 	if err := c.providers.Check(in.Model); err != nil {
 		return s, Refused{err}
@@ -554,22 +552,13 @@ func (c *Core) create(ctx context.Context, in wire.NewSession, also func(*Tx, st
 				return err
 			}
 		}
-		s = wire.Session{ID: newID("s"), Kind: in.Kind, Title: in.Title, Model: in.Model, Effort: in.Effort, Repo: in.Repo, Status: wire.Idle, Created: t.now, Updated: t.now}
+		s = wire.Session{ID: newID("s"), Kind: in.Kind, Title: in.Title, Model: in.Model, Effort: in.Effort, Own: own, Repo: in.Repo, Status: wire.Idle, Created: t.now, Updated: t.now}
 		if err := t.newSession(s, in.Key, base); err != nil || also == nil {
 			return err
 		}
 		return also(t, s.ID)
 	})
 	return s, err
-}
-
-// chatModel is what new chats use.
-func (c *Core) chatModel(ctx context.Context) (wire.Agent, error) {
-	a, err := c.agent(ctx, "orchestrator")
-	if err == nil && a.Model == "" {
-		a, err = c.recommended(ctx, "orchestrator")
-	}
-	return a, err
 }
 
 // Send adds a message from the person and starts the agent if it is not
@@ -782,7 +771,11 @@ func (c *Core) SetSetting(ctx context.Context, s wire.Setting) error {
 		return nil // what waits to be read stays
 	}
 	var free []string
-	err := c.write(ctx, nil, func(t *Tx) (err error) {
+	agents, err := c.agentsStay(ctx, s)
+	if err != nil {
+		return err
+	}
+	err = c.write(ctx, nil, func(t *Tx) (err error) {
 		if s.Key == wire.Permissions && bypasses(s.Value) {
 			if free, err = t.allowAll(); err != nil {
 				return err
@@ -791,11 +784,19 @@ func (c *Core) SetSetting(ctx context.Context, s wire.Setting) error {
 		if s.Key == wire.InUse {
 			return t.use(s)
 		}
+		if agents != nil {
+			if err := t.setting(*agents); err != nil {
+				return err
+			}
+		}
+		if err := t.chosen(s.Key); err != nil {
+			return err
+		}
 		return t.setting(s)
 	})
 	c.nudge(free...)
-	if err == nil && (s.Key == "orchestrator" || s.Key == wire.InUse) {
-		c.nudge(c.companion) // it can wait for the model from before
+	if err == nil && (s.Key == "orchestrator" || s.Key == "tasks" || s.Key == wire.InUse) {
+		err = c.goOver(ctx)
 	}
 	if s.Key == "checks" || s.Key == "tasks" || s.Key == wire.InUse {
 		c.judge.Forget()
@@ -816,7 +817,7 @@ func (c *Core) checkSetting(ctx context.Context, s wire.Setting) error {
 	switch s.Key {
 	case appearance:
 		return refuse("the setting %q is changed with PUT /v1/look", s.Key)
-	case madeVoices:
+	case madeVoices, companionModel:
 		return refuse("the setting %q is only for Swarm itself", s.Key)
 	case remembered:
 		var list []string
@@ -880,49 +881,6 @@ func (c *Core) checkSetting(ctx context.Context, s wire.Setting) error {
 	return nil
 }
 
-// checkModel is for a model that the person chooses for later.
-func (c *Core) checkModel(ctx context.Context, a wire.Agent) error {
-	if err := c.providers.Check(a.Model); err != nil {
-		return Refused{err}
-	}
-	if m, ok := c.providers.Model(ctx, a.Model); ok && a.Effort != "" && !slices.Contains(m.Efforts, a.Effort) {
-		return refuse("%s does not know the effort %q; it has: %s", m.Name, a.Effort, cmp.Or(strings.Join(m.Efforts, ", "), "none to choose"))
-	}
-	return nil
-}
-
-// SetModel chooses what a session uses from its next step on.
-func (c *Core) SetModel(ctx context.Context, id string, a wire.Agent) (s wire.Session, err error) {
-	if a.Model == "" && id == c.companion {
-		return c.followAgain(ctx)
-	}
-	if a.Model == "" {
-		return s, refuse("choose a model for the session")
-	}
-	if err := c.checkModel(ctx, a); err != nil {
-		return s, err
-	}
-	name, _, _ := strings.Cut(a.Model, "/")
-	if p := c.providers.One(ctx, name); !p.Ready {
-		return s, refuse("%s cannot be used now: %s", p.Name, p.Problem)
-	}
-	names, rested := c.providers.Names(ctx, a.Model), false
-	err = c.write(ctx, nil, func(t *Tx) error {
-		s, err = t.change(id, func(s *sessionRow) error {
-			if rested = !slices.Contains(names, s.Model) && s.Rests > 0; rested { // it waited for the old one
-				s.Rests, s.Error = 0, ""
-			}
-			s.Model, s.Effort, s.follows = a.Model, a.Effort, false
-			return nil
-		})
-		return err
-	})
-	if err == nil && rested {
-		c.nudge(id)
-	}
-	return s, err
-}
-
 func (t *Tx) setting(s wire.Setting) error {
 	if _, err := t.exec("insert into settings values(?,?) on conflict(key) do update set value=excluded.value", s.Key, string(s.Value)); err != nil {
 		return err
@@ -938,10 +896,7 @@ func (t *Tx) setting(s wire.Setting) error {
 	case wire.Learning:
 		return t.turned()
 	}
-	if s.Key != "orchestrator" && s.Key != wire.InUse {
-		return nil
-	}
-	return t.follow()
+	return nil
 }
 
 // prune forgets old events, a little at a time.

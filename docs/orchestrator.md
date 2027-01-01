@@ -80,11 +80,21 @@ suggestion is a new call with all of it.
   chats, `read_project` says how it is, and the chat whose work went in last hears of something new
   on the remote. It starts a task for that. A commit that is not good [repairs itself](delivering.md#a-bad-commit-repairs-itself).
 
-The setting `tasks`, such as `{"model": "claude/sonnet"}`, says which model tasks use.
-`orchestrator` does the same for new chats. Without them, a new chat uses what the
-[provider in use](providers.md#the-provider-in-use) recommends for `orchestrator`, and its tasks what is recommended for `tasks`.
-The tasks of a chat on any other model use the model of the chat. The person can also change an
-existing chat's or task's model for its next step, without changing these settings.
+## Two models
+
+The person chooses two models on each computer, each with how hard it thinks:
+
+| Setting | For |
+|---|---|
+| `orchestrator`, such as `{"model": "claude/opus", "effort": "high"}` | the companion and all chats |
+| `tasks` | all agents |
+
+- **It counts for all of them**, also for what is open or at work: each takes the model of its setting before its next step. `internal/core/models.go` has all of this.
+- **Without a choice** both are what the [provider in use](providers.md#the-provider-in-use) recommends. If only `orchestrator` was chosen before any provider could be used, agents use that model too.
+  Otherwise the first choice for chats also saves what agents use then, so that it changes nothing for them.
+- **For programs**: `swarm chat --model`, `swarm do --model` and the [API](api.md) can start one session on another model. It has that until the person chooses again for its kind, and then goes along like all others.
+- **After an update** from a Swarm in which the companion could have a model of its own, both get the cheaper one: by the list price of a usual step, or for the same model the one that thinks less hard.
+  If nobody knows which that is, it is the one of the threads. Agents keep theirs.
 
 ## Automations
 

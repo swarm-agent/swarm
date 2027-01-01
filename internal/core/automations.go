@@ -647,15 +647,9 @@ func (t *Tx) hinders(a wire.Automation, wanted bool, run string) (why string, bu
 	if a.Most > 0 && a.Today >= a.Most && a.Day == time.UnixMilli(t.now).Format(time.DateOnly) {
 		return "it reached its limit of runs for the day", false, nil
 	}
-	model, setting := chat.Model, "orchestrator" // what would answer: the model, or the setting that a new thread gets it from
+	model, setting := chat.ownModel(), "orchestrator"
 	if a.Project != "" {
-		setting = "tasks"
-		if err := t.row("select coalesce((select value->>'model' from settings where key=?),'')", setting).Scan(&model); err != nil {
-			return "", false, err
-		}
-		if model == "" {
-			model = chat.Model
-		}
+		model, setting = "", "tasks"
 	}
 	why, err = t.beyond(model, setting)
 	return why, false, err
@@ -691,10 +685,11 @@ func (t *Tx) beyond(model, setting string) (string, error) {
 	return "the plan was used up and it would have cost money", nil
 }
 
-// answersNow is the provider of a model. Without one it is that of the setting, or else the one in use.
+// answersNow is the provider of a model. Without one it is that of the setting, or else the one in use. Agents without a setting
+// go with the threads: see agentModel.
 func (t *Tx) answersNow(model, setting string) (name string, err error) {
 	if model == "" {
-		err = t.row("select coalesce((select value->>'model' from settings where key=?),'')", setting).Scan(&model)
+		err = t.row("select coalesce((select value->>'model' from settings where key in (?,'orchestrator') and value->>'model'<>'' order by key desc limit 1),'')", setting).Scan(&model)
 	}
 	if err == nil && model == "" {
 		err = t.row("select coalesce((select value->>'$' from settings where key=?),'')", wire.InUse).Scan(&name)

@@ -48,15 +48,9 @@ func (p *person) waits() {
 	p.until("something still works after the stop", func() bool { return need(p.C.Status(bg)).Running == 0 })
 }
 
-// twoNames gives the thread and the settings both names of one model, with a list that has only
+// twoNames gives the setting both names of one model, with a list that has only
 // the short one and with one that has the full one. The window looks the same with either.
 func (p *person) twoNames() {
-	var chat wire.Session
-	for _, s := range p.sessions() {
-		if s.Kind == wire.Chat && s.Created > chat.Created {
-			chat = s
-		}
-	}
 	p.set("tasks", wire.Agent{})
 	for _, list := range []string{"short", "full"} {
 		need(0, os.WriteFile(p.path("claude-list"), []byte(ClaudeHello(ClaudeLists[list])), 0o600))
@@ -76,7 +70,6 @@ func (p *person) twoNames() {
 		for _, name := range []string{"claude/claude-opus-5-6", "claude/opus"} {
 			a := wire.Agent{Model: name, Effort: "high"}
 			p.set("orchestrator", a)
-			need(p.C.SetModel(bg, chat.ID, a))
 			p.still()
 			p.openModels(bar, p.leadButton())
 			p.showsChosen(bar)

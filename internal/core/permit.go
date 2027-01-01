@@ -77,15 +77,12 @@ func (b bill) save(t *Tx) error {
 	return nil
 }
 
-// light is for what is asked beside the work: the model for tasks, on its lowest effort. The
+// light is for what is asked beside the work: the model for agents, on its lowest effort. The
 // setting "checks" names another one.
 func (c *Core) light(ctx context.Context) (wire.Agent, error) {
 	a, err := c.agent(ctx, "checks")
 	if err == nil && a.Model == "" {
-		a, err = c.agent(ctx, "tasks")
-	}
-	if err == nil && a.Model == "" {
-		a, err = c.recommended(ctx, "tasks")
+		a, err = c.model(ctx, wire.Session{Kind: wire.Task})
 	}
 	a.Effort = ""
 	if m, ok := c.providers.Model(ctx, a.Model); err == nil && ok && slices.Contains(m.Efforts, "low") {

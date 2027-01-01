@@ -16,7 +16,11 @@ const (
 	card        = 0x232427 // the Graphite color of both the composer and its popup
 )
 
-const narrow = 360 // from app/src/home/models.rs: in a box less wide the model has a line of its own
+// From app/src/home/models.rs: in a box less wide the model has a line of its own, and in a list less wide both models are one below the other.
+const (
+	narrow  = 360
+	compact = 430
+)
 
 // The box is centered between the panels. Its width stops at 720, as in app/src/chat.rs.
 func (p *person) composer() image.Rectangle {
@@ -74,12 +78,12 @@ func (p *person) openModels(bar image.Rectangle, at image.Point) {
 	p.until("the list did not open right above the composer, at its full width", func() bool { return !p.popup(bar, p.look()).Empty() })
 }
 
-// whose are the two places at the top of the open list, where the model of the thread and that
-// of agents stand. In a narrow box they are one below the other.
+// whose are the two places at the top of the open list, where the model of the companion and all threads and that
+// of all agents stand. In a narrow box they are one below the other.
 func (p *person) whose(bar image.Rectangle) (lead, agents image.Rectangle) {
 	list := p.popup(bar, p.look())
 	lead = image.Rect(list.Min.X+14, list.Min.Y+14, list.Min.X+list.Dx()/2-6, list.Min.Y+56)
-	if bar.Dx() < narrow {
+	if bar.Dx() < compact {
 		lead.Max.X = list.Max.X - 14
 		return lead, lead.Add(image.Pt(0, 57))
 	}
@@ -255,16 +259,6 @@ func (p *person) modelSetting(key string) (a wire.Agent) {
 	return
 }
 
-func (p *person) sessionModel(id string) wire.Agent {
-	for _, s := range p.sessions() {
-		if s.ID == id {
-			return wire.Agent{Model: s.Model, Effort: s.Effort}
-		}
-	}
-	fail("no session %s", id)
-	return wire.Agent{}
-}
-
 func (p *person) modelPicture(name string) {
 	if p.all != "" {
 		p.keep(p.all, name)
@@ -272,20 +266,21 @@ func (p *person) modelPicture(name string) {
 }
 
 func (p *person) agentModel() {
-	t := p.agentOf(p.thread, "has not finished", func(t wire.Session) bool { return t.Status == wire.Idle })
-	tasks, lead := p.modelSetting("tasks"), p.modelSetting("orchestrator")
+	p.agentOf(p.thread, "has not finished", func(t wire.Session) bool { return t.Status == wire.Idle })
+	lead := p.modelSetting("orchestrator")
 	p.click(agent)
 	bar := p.composer()
 	p.openModels(bar, p.leadButton())
+	p.showsWhose(bar, true)
 	p.modelPicture("model of one agent")
 	p.takeModel(bar, scriptWords)
-	p.until("the agent kept its old model", func() bool { return p.sessionModel(t.ID).Model == scriptModel })
-	if p.modelSetting("tasks") != tasks || p.modelSetting("orchestrator") != lead {
-		fail("changing one agent also changed the settings")
+	p.until("the model of all agents is the old one", func() bool { return p.modelSetting("tasks").Model == scriptModel })
+	if p.modelSetting("orchestrator") != lead {
+		fail("the model of all agents also changed that of the companion and the threads")
 	}
 }
 
-// workingModel changes the open agent while it writes, which goes on with that.
+// workingModel changes the model of all agents while the open one writes, which goes on with that.
 func (p *person) workingModel(chat string) {
 	bar := p.composer()
 	p.openModels(bar, p.leadButton())
@@ -297,8 +292,8 @@ func (p *person) workingModel(chat string) {
 }
 
 // refusesModel takes a model whose provider loses its key while the list is open.
-func (p *person) refusesModel(chat string, bar image.Rectangle) {
-	was, lead := p.sessionModel(chat), p.modelSetting("orchestrator")
+func (p *person) refusesModel(bar image.Rectangle) {
+	lead := p.modelSetting("orchestrator")
 	above := image.Rect(bar.Min.X, bar.Min.Y-60, bar.Max.X, bar.Min.Y)
 	button := image.Rect(bar.Min.X+10, bar.Max.Y-44, bar.Min.X+240, bar.Max.Y-10)
 	p.still()
@@ -307,8 +302,8 @@ func (p *person) refusesModel(chat string, bar image.Rectangle) {
 	p.takeModel(bar, flashWords, func() { need(p.C.SetKey(bg, service, "")) })
 	p.until("the window does not say why the model was not changed", func() bool { return p.look().reds(above) > 60 })
 	p.modelPicture("composer after a refusal")
-	if p.sessionModel(chat) != was || p.modelSetting("orchestrator") != lead {
-		fail("a refused model changed the thread to %v and the default to %v", p.sessionModel(chat), p.modelSetting("orchestrator"))
+	if p.modelSetting("orchestrator") != lead {
+		fail("a refused model is chosen: %v", p.modelSetting("orchestrator"))
 	}
 	p.as("the button does not show the old model after the refusal", button, before)
 	need(p.C.SetKey(bg, service, p.good))
@@ -348,27 +343,23 @@ func (p *person) boxGrows() {
 // composerModels uses the bar before anything is said in a thread and after it has replied. It also
 // checks the two dismissal paths with an unsent draft, and the popup in four sizes.
 func (p *person) composerModels() {
-	first := p.fresh()
+	p.fresh()
 	p.set("tasks", wire.Agent{})
 	bar := p.composer()
 	p.openModels(bar, p.leadButton())
 	p.takeModel(bar, scriptWords)
-	p.until("the model of a thread in which nothing was said is not its own and the default", func() bool {
-		return p.sessionModel(first.ID).Model == scriptModel && p.modelSetting("orchestrator").Model == scriptModel
-	})
-	chat := p.say("A thread with a model of its own")
+	p.until("the model was not chosen in a thread in which nothing was said", func() bool { return p.modelSetting("orchestrator").Model == scriptModel })
+	agents := p.modelSetting("tasks")
+	chat := p.say("A thread with the model of all")
 	if chat.Model != scriptModel {
-		fail("the next thread got %s", chat.Model)
+		fail("the thread used %s", chat.Model)
 	}
 	p.still()
 	p.openModels(bar, p.leadButton())
 	p.takeModel(bar, flashWords)
-	p.until("both the current thread and the default did not change", func() bool {
-		a := p.sessionModel(chat.ID)
-		return a.Model == flashModel && p.modelSetting("orchestrator") == a
-	})
-	if p.modelSetting("tasks").Model != "" {
-		fail("the default for agents changed with the thread")
+	p.until("the model of the companion and all threads did not change", func() bool { return p.modelSetting("orchestrator").Model == flashModel })
+	if p.modelSetting("tasks") != agents {
+		fail("the model of all agents changed with that of the threads")
 	}
 	p.still()
 	p.openModels(bar, p.leadButton())
@@ -376,10 +367,7 @@ func (p *person) composerModels() {
 	p.modelPicture("composer thinking levels")
 	list := p.popup(bar, p.look())
 	p.click(image.Pt(list.Min.X+95, list.Max.Y-16)) // Default, the first thinking choice
-	p.until("the thinking level did not change in the live thread and the default", func() bool {
-		a := p.sessionModel(chat.ID)
-		return a.Model == flashModel && a.Effort == "" && p.modelSetting("orchestrator") == a
-	})
+	p.until("the thinking level did not change", func() bool { return p.modelSetting("orchestrator") == wire.Agent{Model: flashModel} })
 	if p.popup(bar, p.look()).Empty() {
 		fail("choosing a thinking level closed the list")
 	}
@@ -388,19 +376,16 @@ func (p *person) composerModels() {
 
 	p.openAgents(bar)
 	p.takeModel(bar, scriptWords)
-	p.until("the default for agents did not change", func() bool { return p.modelSetting("tasks").Model == scriptModel })
-	if p.sessionModel(chat.ID).Model != flashModel || p.modelSetting("orchestrator").Model != flashModel {
-		fail("changing agents changed the thread or its default")
+	p.until("the model of all agents did not change", func() bool { return p.modelSetting("tasks").Model == scriptModel })
+	if p.modelSetting("orchestrator").Model != flashModel {
+		fail("the model of all agents changed that of the threads")
 	}
 	p.still()
 	p.openModels(bar, p.leadButton())
 	p.takeModel(bar, scriptWords)
-	// The default comes after the thread, in a request of its own.
-	p.until("the thread and the default were not changed back to the script", func() bool {
-		return p.sessionModel(chat.ID).Model == scriptModel && p.modelSetting("orchestrator").Model == scriptModel
-	})
+	p.until("the model was not changed back to the script", func() bool { return p.modelSetting("orchestrator").Model == scriptModel })
 
-	p.refusesModel(chat.ID, bar)
+	p.refusesModel(bar)
 
 	p.boxGrows()
 	p.write("Keep this draft")

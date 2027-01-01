@@ -3,7 +3,6 @@ package core
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -91,7 +90,7 @@ func (c *Core) startTask(ctx context.Context, in wire.NewTask, goal, automation 
 	}
 	model := wire.Agent{Model: in.Model, Effort: in.Effort}
 	if model.Model == "" {
-		if model, err = c.taskModel(ctx, in.Chat); err != nil {
+		if model, err = c.model(ctx, wire.Session{Kind: wire.Task, Chat: in.Chat}); err != nil {
 			return s, err
 		}
 		if in.Effort != "" {
@@ -134,7 +133,7 @@ func (c *Core) startTask(ctx context.Context, in wire.NewTask, goal, automation 
 			}
 		}
 		id := newID("t")
-		if err := t.newSession(wire.Session{ID: id, Kind: wire.Task, Title: title, Model: model.Model, Effort: model.Effort, Repo: top, Into: into,
+		if err := t.newSession(wire.Session{ID: id, Kind: wire.Task, Title: title, Model: model.Model, Effort: model.Effort, Own: in.Model != "" || in.Effort != "", Repo: top, Into: into,
 			Chat: in.Chat, Project: p.ID, Environment: env, Automation: automation, Minutes: cmp.Or(in.Minutes, usualMinutes)}, in.Key, base); err != nil {
 			return err
 		}
@@ -154,48 +153,6 @@ func (c *Core) startTask(ctx context.Context, in wire.NewTask, goal, automation 
 		return err
 	})
 	return s, err
-}
-
-func (c *Core) taskModel(ctx context.Context, chat string) (a wire.Agent, err error) {
-	if a, err = c.agent(ctx, "tasks"); err != nil || a.Model != "" {
-		return a, err
-	}
-	if chat == "" {
-		return c.recommended(ctx, "tasks")
-	}
-	s, err := c.Session(ctx, chat)
-	if err != nil {
-		return a, err
-	}
-	if a = (wire.Agent{Model: s.Model, Effort: s.Effort}); a.Model == "" { // the companion before its first step
-		return c.recommended(ctx, "tasks")
-	}
-	// Who chose another model than the recommended one for the chat wants it for its
-	// tasks too.
-	names := c.providers.Names(ctx, a.Model)
-	for _, p := range c.providers.Status(ctx) {
-		lead := p.Recommended["orchestrator"]
-		if best, ok := p.Recommended["tasks"]; ok && a.Effort == lead.Effort && slices.Contains(names, lead.Model) {
-			return best, nil
-		}
-	}
-	return a, nil
-}
-
-// agent reads one of the two settings that choose a model.
-func (c *Core) agent(ctx context.Context, key string) (a wire.Agent, err error) {
-	list, err := c.Settings(ctx)
-	if err != nil {
-		return a, err
-	}
-	for _, s := range list {
-		if s.Key == key {
-			if err := json.Unmarshal(s.Value, &a); err != nil {
-				return a, refuse("the setting %q cannot be read: %v", key, err)
-			}
-		}
-	}
-	return a, nil
 }
 
 // Tasks lists the tasks of one chat, or of all with an empty chat, newest first.

@@ -246,7 +246,7 @@ func (t *Tx) held(companion sessionRow) (string, error) {
 	if why, err := t.paused(); err != nil || why != "" {
 		return why, err
 	}
-	return t.beyond(companion.Model, "orchestrator")
+	return t.beyond(companion.ownModel(), "orchestrator")
 }
 
 // What stands around news to the companion.

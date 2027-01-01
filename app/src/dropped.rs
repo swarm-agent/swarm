@@ -497,7 +497,7 @@ impl App {
         if self.is_too_old(cx) {
             return vec![format!("Swarm on {} is too old for files. It has to be newer before these can be sent there.", self.all.there(&self.swarm, cx))];
         }
-        let id = s.chosen_model(&s.composer_model()).model;
+        let id = s.chosen_model(s.composer_model()).model;
         // While the models are still being read, nothing can be sent either.
         if id.is_empty() || s.takes_files().is_none() {
             return vec![];
