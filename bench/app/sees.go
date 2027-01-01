@@ -41,7 +41,8 @@ const (
 
 // sendsFiles pastes a small picture and a small PDF into the box of the companion, as after a copy in a file manager. In each stands a
 // number that is new in every run and nowhere else, so whoever says it has seen what is in the file. A model that used a tool first can
-// have it from there, so that counts as not seen. A kind that the model does not take is not sent, and the report says so.
+// have it from there, so that counts as not seen. Only finish_goal may come before the answer: a model can still close the goal of the step
+// before, and nothing that this tool answers is from a file. A kind that the model does not take is not sent, and the report says so.
 func (p *person) sendsFiles() {
 	takes, known := p.takes()
 	type file struct{ kind, name, number string }
@@ -113,12 +114,16 @@ func (p *person) sendsFiles() {
 	})
 	p.untilSeller(oneAnswer, "something still works after the answer", func() bool { return need(p.C.Status(bg)).Running == 0 })
 	var got []wire.Sent
-	said, used := "", []string{}
+	said, used, no := "", []string{}, "no tool"
 	for _, m := range since {
 		got = append(got, m.Files...)
 		if m.Role == "assistant" {
 			said = m.Text
 			for _, c := range m.Calls {
+				if c.Name == "finish_goal" {
+					no = "no tool but finish_goal"
+					continue
+				}
 				used = append(used, fmt.Sprintf("%s %.200s", c.Name, c.Input))
 			}
 		}
@@ -142,9 +147,9 @@ func (p *person) sendsFiles() {
 			unseen = append(unseen, fmt.Sprintf("%s with %s in it", f.kind, f.number))
 			continue
 		}
-		how := "seen by " + who + ", which used no tool"
+		how := "seen by " + who + ", which used " + no
 		if f.kind == wire.KindPDF && !known.PDF {
-			how = "its text was read by a service of " + p.seller.name + " for money, and " + who + " saw that and used no tool"
+			how = "its text was read by a service of " + p.seller.name + " for money, and " + who + " saw that and used " + no
 		}
 		fmt.Printf("  %s: %s: %s\n", p.seller.name, f.kind, how)
 	}
