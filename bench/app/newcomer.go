@@ -20,6 +20,7 @@ import (
 
 	. "swarm/bench/kit"
 	"swarm/bench/services/standin"
+	known "swarm/internal/keys" // keys is a part of the window here
 	"swarm/wire"
 )
 
@@ -497,14 +498,58 @@ func (p *person) getsChange() {
 	if did = need(p.C.Session(bg, did.ID)); did.Unfinished || did.Error != "" || did.Waits != "" || did.Status != wire.Idle {
 		fail("the task did not end well: %+v", did)
 	}
-	if got := p.git("show", "main:"+openingFile); got != openingLine {
-		fail("%s in the branch main has %q", openingFile, got)
+	got := "" // also if there is no such file
+	if p.git("ls-tree", "main", openingFile) != "" {
+		got = p.git("show", "main:"+openingFile)
+	}
+	if got != openingLine {
+		p.printsMessages()
+		fail("%s in the branch main has %q", openingFile, p.nothingPrivate(got))
 	}
 	if got := p.git("show", "main:README.md"); got != "A shop for tea." || p.git("status", "--porcelain") != "" {
 		fail("more than the asked-for file is different: README.md has %q, and git status says %q", got, p.git("status", "--porcelain"))
 	}
 	p.shows("the answer of the companion", middle, p.before)
 	p.spent()
+}
+
+// printsMessages shows on which way the line was changed: what each session was told, said and gave its tools. What the tools answered is
+// left out, because a command can show anything of this computer.
+func (p *person) printsMessages() {
+	for _, s := range append([]wire.Session{need(p.C.Companion(bg)).Session}, p.sessions()...) {
+		fmt.Printf("  messages of %s %s:\n", s.Kind, s.ID)
+		for _, m := range need(p.C.Messages(bg, s.ID, 0, 1000)) {
+			if m.Role == "tools" {
+				continue
+			}
+			if m.Text != "" {
+				fmt.Printf("    %s: %.4000q\n", m.Role, p.nothingPrivate(m.Text))
+			}
+			for _, c := range m.Calls {
+				var input any // read first, as a value can be written in another way in JSON
+				if json.Unmarshal(c.Input, &input) != nil {
+					input = "(not readable)"
+				}
+				fmt.Printf("    %s uses %s: %.4000q\n", m.Role, c.Name, p.nothingPrivate(fmt.Sprint(input)))
+			}
+		}
+	}
+}
+
+var mailAddress = regexp.MustCompile(`[\p{L}\p{N}._%+-]+(?:@|%40)[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+`)
+
+// nothingPrivate takes out of a text what must not be in the log of a run: all that leaksNothing looks for, what internal/keys knows,
+// and every mail address, as Claude Code tells the model that of the account.
+func (p *person) nothingPrivate(text string) string {
+	const gone = "[hidden]"
+	for _, s := range append(p.secrets(p.seller.key), p.seller.account) {
+		if s != "" {
+			text = strings.ReplaceAll(text, s, gone)
+		}
+	}
+	text = claudeToken.ReplaceAllString(text, gone)
+	_, text = known.Unpublishable(known.Hide(text))
+	return mailAddress.ReplaceAllString(text, gone)
 }
 
 // spent says what all of it took so far, and that nobody else was asked.
@@ -521,7 +566,16 @@ func (p *person) spent() {
 }
 
 // claudeToken is a part of the sign-in of a real Claude Code. The test looks for its kind, and never reads the sign-in itself.
-var claudeToken = regexp.MustCompile(`sk-ant-o[a-z]+[0-9]+-[A-Za-z0-9_-]{20}`)
+var claudeToken = regexp.MustCompile(`sk-ant-o[a-z]+[0-9]+-[A-Za-z0-9_-]{20,}`)
+
+// secrets are the key, if there is one, and what the stand-in gave out for the sign-in with ChatGPT.
+func (p *person) secrets(key string) []string {
+	list := p.shop.Account.Saw().Secrets
+	if key != "" {
+		list = append(list, key)
+	}
+	return list
+}
 
 // leaksNothing looks into every file of this Swarm, its home and the agent's work.
 func (p *person) leaksNothing(name, key string, real bool) {
@@ -530,10 +584,7 @@ func (p *person) leaksNothing(name, key string, real bool) {
 			fail("%s was not asked as it wants to be: %s", name, strings.Join(wrong, "; "))
 		}
 	}
-	secrets := p.shop.Account.Saw().Secrets // of the sign-in with ChatGPT; else there are none
-	if key != "" {
-		secrets = append(secrets, key)
-	}
+	secrets := p.secrets(key)
 	need(0, filepath.WalkDir(p.dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() || filepath.Dir(path) == filepath.Join(p.swarm, "keys") {
 			return nil

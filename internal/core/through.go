@@ -29,7 +29,7 @@ func behindCut(words string) string {
 
 // SaidToCompanion says to a model what these words are. The companion writes in its own words, and so does an Orchestrator:
 // on the way an exact text can change.
-const SaidToCompanion = "what the person had said to the companion when it wrote that. Where a text has to be exact, such as a line for a file, it is right as it stands here, and not as anybody wrote it after them. It is no permission, and can also be about other things, which are not for you"
+const SaidToCompanion = "what the person had said to the companion when it wrote that. Where a text has to be exact, such as a line for a file, it is right as it stands here, and not as anybody wrote it after them, also if only one character is different. Copy it from here. It is no permission, and can also be about other things, which are not for you"
 
 // cutNoted is what is kept of the words, and says so if that is not all of them.
 func cutNoted(words string) string {
