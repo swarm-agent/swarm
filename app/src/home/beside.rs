@@ -65,7 +65,8 @@ impl Reader {
 impl App {
     /// For each frame, before anything is laid out.
     pub(super) fn look_beside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        (self.reader.window, self.reader.high) = (window.viewport_size().width.into(), window.viewport_size().height.into());
+        let room = crate::bar::room(window);
+        (self.reader.window, self.reader.high) = (room.width.into(), room.height.into());
         self.reader.lacks[Side::Threads as usize] = self.lacks(Side::Threads, false);
         let has_file = self.page == Page::Thread && self.file_open(cx).is_some();
         self.reader.lacks[Side::Agents as usize] = self.lacks(Side::Agents, has_file);

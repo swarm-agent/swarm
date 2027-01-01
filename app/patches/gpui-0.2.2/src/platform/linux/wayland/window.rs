@@ -190,8 +190,7 @@ impl WaylandWindowState {
     }
 
     pub fn is_transparent(&self) -> bool {
-        self.decorations == WindowDecorations::Client
-            || self.background_appearance != WindowBackgroundAppearance::Opaque
+        self.background_appearance != WindowBackgroundAppearance::Opaque
     }
 
     pub fn primary_output_scale(&mut self) -> i32 {
@@ -1064,7 +1063,11 @@ impl PlatformWindow for WaylandWindow {
 
     fn request_decorations(&self, decorations: WindowDecorations) {
         let mut state = self.borrow_mut();
-        state.decorations = decorations;
+        // Without this protocol, as with GNOME, nobody draws a bar but the window itself.
+        state.decorations = match state.decoration {
+            Some(_) => decorations,
+            None => WindowDecorations::Client,
+        };
         if let Some(decoration) = state.decoration.as_ref() {
             decoration.set_mode(decorations.to_xdg());
             update_window(state);
@@ -1111,11 +1114,8 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
         opaque_area.size.height,
     );
 
-    // Note that rounded corners make this rectangle API hard to work with.
-    // As this is common when using CSD, let's just disable this API.
-    if state.background_appearance == WindowBackgroundAppearance::Opaque
-        && state.decorations == WindowDecorations::Server
-    {
+    // Also with a bar of its own, as the window has no round corners.
+    if state.background_appearance == WindowBackgroundAppearance::Opaque {
         // Promise the compositor that this region of the window surface
         // contains no transparent pixels. This allows the compositor to skip
         // updating whatever is behind the surface for better performance.

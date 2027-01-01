@@ -235,7 +235,7 @@ impl App {
         let (page, foot) = match step {
             Step::Start => (self.start_page(all, cx), None),
             Step::Provider => self.provider_page(all, cx),
-            Step::Companion => self.companion_page((wide - 56.).min(780.), f32::from(window.viewport_size().height), cx),
+            Step::Companion => self.companion_page((wide - 56.).min(780.), f32::from(crate::bar::room(window).height), cx),
             Step::Projects => self.projects_page(all, cx),
             Step::Safety => self.safety_page(all, cx),
         };

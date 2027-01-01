@@ -24,6 +24,8 @@ earshot = "=1.2.2"
 [target.'cfg(target_os = "linux")'.dependencies]
 # For the keys from any program. GPUI has it already.
 x11rb = { version = "0.13.2", features = ["randr", "xkb"] }
+# For the icon of the window. GPUI has it too.
+raw-window-handle = "0.6"
 
 # Writes the pictures of a character; gpui brings it anyway.
 image = { version = "0.25", default-features = false, features = ["png"] }
@@ -53,4 +55,7 @@ cosmic-text = { path = "patches/cosmic-text-0.14.2" }
 # The fonts in the app win over the same ones of the computer: add_fonts in src/platform/linux/text_system.rs there.
 # Files that are dropped land where the mouse is also on a screen with larger pixels, and many of them arrive with X11: see XdndPosition
 # and XDND_DATA in src/platform/linux/x11/client.rs there. Files that were copied in a file manager come as files: clipboard.rs beside it, and in wayland.
+# A window knows that GNOME draws no bar for it with Wayland: see request_decorations in src/platform/linux/wayland/window.rs there.
+# With that bar it is still not see-through: is_transparent and update_window in the same file.
+# With X11 it says which window it is, for its icon: window_handle in src/platform/linux/x11/window.rs there.
 gpui = { path = "patches/gpui-0.2.2" }

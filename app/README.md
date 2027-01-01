@@ -19,6 +19,10 @@ head to put it on the other side. The settings have five themes to choose from, 
 Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd instead of
 Ctrl. How the window looks is the same for all computers.
 
+**The bar of the window** is drawn by the desktop, as on X11. GNOME, the desktop of Ubuntu, draws none with Wayland, so there the app has its own, in the colors of the theme: pull it to move the window, click it twice to fill the screen and again to go back,
+and its buttons minimize, maximize and close. The edges and corners make the window larger or smaller. The buttons are always at the right, also if GNOME is set to have them at the left.
+With X11 the window has the logo as its icon. With Wayland the desktop takes the one of the program, which the installer puts there.
+
 **The app is for talking to your companion.** It opens on its conversation, and goes there whenever nothing else is open: after the first start, and when the computer of the open thread was removed. Nobody begins a thread by hand here: the companion does, for what you ask, and so do automations, the [API](../docs/api.md) and the command line.
 All threads stand [at the left](#the-left-side), also those from before, and can be opened, read and written in. If something is in the box when the app goes to the companion by itself, it stays there, a line says so, and Enter counts again after a second.
 
@@ -1057,6 +1061,7 @@ environment for agents that work on Swarm has
 | `src/home/does.rs` | the menu of a line: stop, archive, pin, and removing a server |
 | `src/home/today.rs` | what works now, what today cost and what was done, at the left |
 | `src/home/list.rs` | which threads there are and which of them work, the open list of them, and the archive |
+| `src/bar.rs` | the bar, the edges and the icon of the window, where the desktop leaves them to the app |
 | `src/icons.rs` | the small pictures on buttons |
 | `src/look.rs` | theme, font and own themes as Swarm keeps them: following what is changed there, and sending what the person changes here |
 | `src/logo.rs` | the logo in the colors of a theme: they follow from its areas and its accent, so any theme has a fitting one |
@@ -1087,4 +1092,4 @@ environment for agents that work on Swarm has
 | `examples/designs.rs` | tries bad designs, measures the characters and makes pictures of them; not part of the app |
 | `examples/avatar.rs` | shows `src/avatar.rs` in all states, and measures it; not part of the app |
 | `examples/echo.rs`, `examples/own.rs` | measure `src/echo.rs` and `src/own.rs`; not part of the app |
-| `patches` | GPUI 0.2.2 and two libraries of it, with a small fix each, and in GPUI the drawing of the avatar and no blurred windows on Wayland; see `Cargo.toml` |
+| `patches` | GPUI 0.2.2 and two libraries of it, with a small fix each, and in GPUI the drawing of the avatar, and on Wayland no blurred windows and that GNOME draws no bar; see `Cargo.toml` |

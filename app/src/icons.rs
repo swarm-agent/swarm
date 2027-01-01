@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use gpui::prelude::*;
 use gpui::{AssetSource, Hsla, SharedString, Svg, px, svg};
 
-const ALL: [(&str, &str); 12] = [
+const ALL: [(&str, &str); 16] = [
     ("closed", r#"<path d="M6.2 4.2 10 8l-3.8 3.8"/>"#),
     ("open", r#"<path d="M4.2 6.2 8 10l3.8-3.8"/>"#),
     ("now", r#"<path d="M1.5 8.5h2.8l2.2-5.3 3 9.6 2.1-4.3h2.9"/>"#),
@@ -18,6 +18,10 @@ const ALL: [(&str, &str); 12] = [
     ("pin", r#"<path d="M5.4 2.2h5.2M6.2 2.2v4L4 8.6v1.2h8V8.6L9.8 6.2v-4M8 9.8V14"/>"#),
     ("unpin", r#"<path fill="black" d="M6.2 2.2v4L4 8.6v1.2h8V8.6L9.8 6.2v-4z"/><path d="M5.4 2.2h5.2M8 9.8V14"/>"#),
     ("play", r#"<path fill="black" d="M5.2 3.6v8.8L12 8z"/>"#),
+    ("minimize", r#"<path d="M3.5 8h9"/>"#),
+    ("maximize", r#"<path d="M3.8 3.8h8.4v8.4H3.8z"/>"#),
+    ("restore", r#"<path d="M3.2 5.8h7v7h-7zM5.8 5.6V3.2h7v7h-2.4"/>"#),
+    ("close", r#"<path d="M4 4l8 8M12 4l-8 8"/>"#),
 ];
 
 /// Where GPUI finds them.

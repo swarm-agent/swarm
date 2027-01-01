@@ -5337,6 +5337,7 @@ dependencies = [
  "gpui",
  "image",
  "libc",
+ "raw-window-handle",
  "rten",
  "rten-tensor",
  "serde",
