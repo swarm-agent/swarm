@@ -37,8 +37,27 @@ It works with Chrome and Chromium from version 120 on, on Linux and Mac. A Chrom
 - **A window opens** when a thread asks. It shows the computer, the thread and its reason. If you close it, that is no answer: the request waits behind the icon, which shows `?`.
 - **The first time Chrome asks too**, whether Swarm may read and change pages. The plugin gives this right back whenever no thread uses it, and takes it again when you allow one. Chrome can ask again after a restart or a new version of the plugin.
 - **It is for this one thread and its agents.** They see only the tabs that they opened since you allowed it, which are in a group named "Swarm: …". A tab that you put into the group stays yours. If you take a tab out of the group, it is yours again.
-- **One step can need its own OK.** The plugin asks before a form is sent, a file is downloaded, or something is clicked whose name says buy, send, delete and the like, in English and ten other languages. A link that only leads to a page and whose name merely tells of something, such as "Reserved names" or "Deleted items", needs none for its name. Buttons, choices, links that do something and names that can mean both do. Swarm judges each step as well and can want your OK for more. The window says what would happen, where, and what is in the form.
+- **A critical step needs its own OK**, unless you chose Bypass: see [below](#auto-or-bypass). The window says what would happen, where, and what is in the form.
 - **Passwords, cards and codes** stay yours. Their fields are never read out and never filled in by an agent. Do that yourself in the tab, then let the thread go on. It also does not choose files.
+
+## Auto or Bypass
+
+Click the icon of Swarm beside the address bar to see which one is on, and to change it. It counts for all threads in this Chrome, and stays after a restart. The window in which a thread asks for your Chrome shows it too.
+
+- **Auto** is on until you choose. Ordinary work just happens: opening and reading pages, clicking, filling in, and sending and saving normal forms and settings. Only this asks you, in a window:
+  - paying, or anything else that costs money,
+  - deleting for good,
+  - publishing something or sending it to other people,
+  - giving or taking access or keys.
+- **Bypass:** no step asks you and none is judged, not even those. A step that waits for your OK when you choose it goes on at once.
+
+With Auto the plugin itself knows only a few names of buttons that are surely final, such as "Pay €49.00", "Place order" or "Delete forever". A model of Swarm judges the rest. So it can miss something, or ask once too often. If it cannot be reached, you are asked.
+
+**What stays the same with both:** each thread asks once before it may use this Chrome, passwords, cards and codes are yours, and addresses on this computer or in your network follow [their own rules](#addresses-on-this-computer-and-in-your-network).
+
+**Only your click there changes it.** No Swarm, server, agent or page can: the plugin takes the choice from nobody else. A program that runs as you on this computer is no longer held back by that: see [what is left open](chrome.md#what-is-left-open).
+
+**With an older Swarm** on a server, Auto can still ask more often, as that one judges by earlier rules. Bypass works there too.
 
 ## Addresses on this computer and in your network
 
@@ -76,7 +95,7 @@ Remove Swarm in `chrome://extensions`, and run `swarm chrome off`. That takes aw
 - Its clicks and keys come from a script, and a few sites take only those of a hand. Pages that work only by dragging or drawing do not work either.
 - Its tabs stay behind yours. Some pages load more only while one looks at them: bring the tab to the front then.
 - A link for a new tab opens in the same one, and a page cannot open windows of its own. So signing in through such a window is for you.
-- Its rules go by names, and a page can name a button wrongly. They are a second look beside that of Swarm, and no wall.
+- Its rules for final buttons go by names, and a page can name a button wrongly. They are no wall, and neither is the model that judges the rest.
 - What agents read there is in their conversation, and goes to their model.
 - Chrome has no right for single tabs. So while a thread has your Chrome, the plugin could reach all pages. It uses that only for the tabs of the thread.
 
@@ -85,6 +104,7 @@ Remove Swarm in `chrome://extensions`, and run `swarm chrome off`. That takes aw
     chrome/           the plugin
       background.js   hears a Swarm and the person
       threads.js      who has the permission; ending it
+      mode.js         Auto or Bypass
       addresses.js    which addresses are barred, and the rules for Chrome
       steps.js        one step, from the check to the answer
       loads.js        whether a page came, and why not
@@ -97,4 +117,4 @@ Remove Swarm in `chrome://extensions`, and run `swarm chrome off`. That takes aw
 - Chrome starts the helper, `swarm chrome-helper`, for this plugin alone, by its ID. It opens no port. It connects to the Swarm here and through it to those on servers, or holds these connections itself while none runs here.
 - When the program of the helper was replaced, the plugin says when it is free, the new program writes its files, and the plugin loads itself anew. With that Chrome ends the old helper and starts the new one, which connects to all computers again. See `internal/chrome/over.go`.
 - Whose thread it is comes from the connection, never from what a Swarm sends.
-- The permission is only in Chrome's memory. The right to pages is `optional_host_permissions`. `declarativeNetRequestWithHostAccess` stops barred requests and `webRequest` shows which address answered and why a page did not load; neither can do anything without the right to pages, and neither adds a warning.
+- The permission is only in Chrome's memory. Auto or Bypass is in `chrome.storage.local`, which scripts in pages cannot open. It is changed only by a message from `popup.html`, which sends it only after a real click. The right to pages is `optional_host_permissions`. `declarativeNetRequestWithHostAccess` stops barred requests and `webRequest` shows which address answered and why a page did not load; neither can do anything without the right to pages, and neither adds a warning.

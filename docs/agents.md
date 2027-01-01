@@ -92,7 +92,7 @@ the words of the command lead where they did when it was judged. If they do not,
 only for the question that it was given to. While a command waits, all other agents go on, and so does Swarm: it also waits after a restart. A
 refused agent is told, and goes on without it or says what it needs. If the check
 does not work, the person decides. Choosing Bypass lets everything run that waits.
-Steps in the person's [Chrome](chrome.md) are judged with Bypass too.
+This is for commands. For steps in the person's [Chrome](chrome.md) they choose Auto or Bypass [in the plugin there](chrome-plugin.md#auto-or-bypass), and nowhere else.
 
 - Commands leave a quarter of the processors to the person.
 - A command gets a quarter of the memory, at least 2 GB, and lower priority than the

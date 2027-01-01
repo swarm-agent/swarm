@@ -4,4 +4,6 @@ export function make(tag, set = {}, ...inside) {
   el.append(...inside.flat().filter(i => i !== null && i !== undefined && i !== ''));
   return el;
 }
+// critical is all that asks with Auto.
+export const critical = 'paying, deleting for good, publishing or sending to other people, and giving or taking access or keys';
 export const send = m => chrome.runtime.sendMessage(m);

@@ -65,7 +65,13 @@ type BrowserStep struct {
 	Ask    string `json:"ask,omitempty"`  // why the person has to allow this step
 }
 
-// FromBrowser is what a Chrome says. It has one of these.
+// What the person chose in their Chrome, for all threads. Only they change it, there. Swarm hears it and passes it on.
+const (
+	BrowserAuto   = "auto"   // only the most critical steps ask them
+	BrowserBypass = "bypass" // none does
+)
+
+// FromBrowser is what a Chrome says. It has one of these, and can have Mode beside it.
 type FromBrowser struct {
 	Browser string         `json:"browser"`
 	Answer  *BrowserAnswer `json:"answer,omitempty"`
@@ -73,6 +79,7 @@ type FromBrowser struct {
 	Has     *[]string      `json:"has,omitempty"` // the threads that have the permission there, right after it connected
 	Waits   *BrowserID     `json:"waits,omitempty"`
 	Did     *BrowserDid    `json:"did,omitempty"`
+	Mode    string         `json:"mode,omitempty"` // BrowserAuto or BrowserBypass: with has, and after each change
 }
 
 type BrowserAnswer struct {
@@ -98,6 +105,8 @@ type BrowserDid struct {
 	What  string `json:"what,omitempty"`  // of a try: what the step is about, in plain words
 	Needs string `json:"needs,omitempty"` // of a try: why the plugin itself asks the person
 	Seen  string `json:"seen,omitempty"`  // of a try: a mark of that thing
+	After string `json:"after,omitempty"` // of a try in a box that came up after a step that the person allowed: that step
+	Free  bool   `json:"free,omitempty"`  // of a try: the person chose that no step is judged
 	More  int64  `json:"more,omitempty"`  // where the next part of a page begins
 }
 
@@ -114,4 +123,5 @@ type Browser struct {
 	Browser string `json:"browser"`
 	Name    string `json:"name"`
 	Since   int64  `json:"since"`
+	Mode    string `json:"mode,omitempty"` // BrowserAuto or BrowserBypass; empty: its plugin is older
 }

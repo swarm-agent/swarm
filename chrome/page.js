@@ -1,5 +1,5 @@
 // What the plugin does inside a page: reading, looking at one thing, and using it. It runs apart from the scripts of
-// the page, which can neither see nor call it, and gives nothing to them. It decides nothing about permission.
+// the page, which can neither see nor call it, and gives nothing to them. It says what a step would do; whether that asks the person is decided in steps.js.
 (() => {
   if (globalThis.swarmPage) return;
   const numbers = new WeakMap(), things = new Map(), secrets = new WeakSet();
@@ -159,78 +159,17 @@
     return out;
   }, []);
 
-  // Words for what cannot be undone, costs money or goes to other people. Swarm judges too: this is what holds without it.
-  const start = '(?<![\\p{L}])', word = '(?![\\p{L}])';
-  const weighty = new RegExp([
-    start + '(?:buy|bid|pay|order|book|rent|send|post|share|reply|comment|submit|publish|invite|apply|agree|erase|leave|report|merge|deploy|install|sign(?! ?(?:in|up|on))|cancel (?=\\p{L})|log ?out|sign ?out|check ?out)' + word,
-    start + '(?:purchas|place (?:an? |your )?(?:order|bid)|reserv|subscri|unsubscri|upgrad|donat|transfer|withdraw|tweet|confirm|accept|approv|delet|remov|discard|reset|deactivat|close (?:my |your )?account|authori[sz]|allow|revok|block|retweet)',
-    start + '(?:kauf|bestell|bezahl|zahlungspflichtig|jetzt zahlen|buchen|reservier|abonnier|senden|absenden|abschick|schicken|spenden|überweis|veröffentlich|teilen|antworten|kommentier|einladen|bewerben|bestätig|akzeptier|zustimm|genehmig|lösch|entfern|verwerf|stornier|kündig|abmeld|unterschreib)',
-    start + '(?:achet|commander|commandez|payer|payez|réserv|abonne|envoy|publier|publiez|partag|répond|supprim|effac|annuler (?=\\p{L})|valider|validez|résili|signer|signez)',
-    start + '(?:comprar|pagar|pedir|suscrib|enviar|envía|publicar|compartir|responder|elimin|borrar|aceptar|acquist|compra|paga|ordina|prenot|abbon|invia|pubblica|condivid|rispondi|cancella|accett|encomend|assinar|compartilh|exclui|apagar|aceitar)',
-    start + '(?:kopen|koop|bestel|betaal|boeken|verstuur|verzend|plaatsen|delen|verwijder|bevestig|accepteer|opzeg|купить|оплат|заказ|отправ|опублик|удал|подтверд|соглас)',
-    '购买|支付|付款|下单|发送|提交|发布|删除|确认|同意|購入|注文|支払|送信|投稿|削除|確認|구매|결제|보내기|삭제',
-  ].join('|'), 'iu');
-
-  // Some of these words also only tell of something, as in "Reserved names". That counts for nothing but the name of a link
-  // that leads to a page, and only if all of the name is clear. Each line has how such a name begins, with the word in (),
-  // and what may follow. Forms that also tell somebody to do it are left out, such as "abbonati" and "prenotate" in Italian
-  // and "reserviert einen Tisch" in German. So are names with a verb that is not in the list above: "Restore deleted items".
-  const count = '(?: ?\\(?\\d+\\)?)?$', free = "[\\p{L}\\p{N} ,'’()-]*$";
-  const english = '((?:purchas|reserv|(?:un)?subscrib|upgrad|donat|transferr|(?:re)?tweet|confirm|accept|approv|delet|remov|discard|deactivat|authori[sz]|allow|revok|block)ed|withdrawn)';
-  const french = '((?:achet|réserv|envoy|partag|supprim|effac|résili|confirm|accept|retweet)ée?s?)';
-  const spanish = '((?:(?:elimin|reserv|confirm|compr|pag|compartilh|encomend)ad|(?:transfer|remov)id|exclu[ií]d)[oa]s?)';
-  const german = '((?:reservier|blockier|akzeptier|transferier|abonnier|kommentier|stornier|bestell|bezahl|veröffentlich|bestätig|genehmig|entfern)t';
-  const some = '(?:(?:all|my|your|the|not|recently|newly|previously|already|permanently) )*';
-  const alles = '(?:(?:alle|meine|nicht|bereits|kürzlich|zuletzt) )*';
-  const tous = '(?:(?:tous|toutes|les|mes|vos|non|déjà|récemment) )*', todos = '(?:(?:todos|todas|los|las|os|as|mis|tus|sus|meus|minhas|no|não|ya|já) )*';
-  const telling = [
-    [some + english, `(?!.*${start}(?:now|and|or|to|click|tap|here|undo|un(?:block|delete|do)|restore|recover|empty|clear|get|edit|change|manage)${word})` + free],
-    [some + '\\p{L}*[^\\P{L}s]s ' + english, count], // the thing first, and more than one: "All rights reserved"
-    [alles + german + ')', count],
-    [alles + german + '(?:e[mnrs]?))', '(?: \\p{Lu}[\\p{Ll}-]+)?' + count, 'case'], // a verb there would be small
-    [tous + french, `(?!.*(?:er|ir|re|ez)${word})` + free],
-    [tous + '\\p{L}*[^\\P{L}s]s ' + french + '(?<=s)', count],
-    [todos + spanish, `(?!.*[aei]r${word})` + free],
-    [todos + '\\p{L}*[^\\P{L}s]s ' + spanish + '(?<=s)', count],
-    ['((?:elimin|cancell|prenot|acquist|compr|pag|ordin|abbon|invi|pubblic|accett)at[oa])', `(?!.*re${word})` + free],
-    ['((?:verwijder|bevestig|bestel|betaal)d)', count],
-    ['((?:verwijder|bevestig|bestel|betaal)de)', `(?!.*n${word})` + free], // each verb ends so, and many a thing
-    ['((?:удал[её]н|отправлен|заказан|опубликован|согласован)(?:[аоы]|н(?:ый|ая|ое|ые|ых))?)', `(?!.*(?:т[ьие]|чь|ться|тесь)${word})` + free],
-    ['(已(?:购买|支付|付款|下单|发送|提交|发布|删除|确认|同意))', '(?:的?(?:邮件|项目|文件|消息|内容|照片|帖子|用户|评论))?' + count, 'joined'],
-    ['((?:購入|注文|支払い?|送信|投稿|削除|確認)済み?)', '(?:の?(?:アイテム|メール|ファイル|メッセージ|ユーザー|項目|商品|写真))?' + count, 'joined'],
-    ['((?:구매|결제|삭제)(?:됨|된(?= )))', '(?: (?:항목|메일|파일|메시지|사진|상품|내역))?' + count, 'joined'],
-  ].map(([begin, then, how]) => [new RegExp('^' + begin + (how === 'joined' ? '' : word), 'iu'), new RegExp('^' + then, how === 'case' ? 'u' : 'iu')]);
-
-  const tells = s => telling.some(([begin, then]) => {
-    const m = begin.exec(s), rest = m && s.slice(m[0].length);
-    return m && then.test(rest) && !weighty.test(m[0].slice(0, -m[1].length) + rest);
-  });
-
-  // leading says whether a click on el only follows this link to another page, as far as the page shows it.
-  const doing = new RegExp(start + '(?:purchase|reserve|subscribe|unsubscribe|upgrade|donate|transfer|withdraw|confirm|accept|approve|delete|remove|discard|reset|deactivate|authori[sz]e|allow|revoke|block|unblock|undo|restore|toggle|action|log ?out|sign ?out)' + word, 'iu');
-  const acting = /^(on(click|(mouse|pointer|touch)\w+|key\w+|focus)|data-.*(method|confirm|action|remote|toggle|ajax)|hx-(get|post|put|patch|delete)|aria-(haspopup|expanded|pressed|checked|controls))$/;
-  function leading(el, link) {
-    if (!/^https?:$/.test(link.protocol) || link.href.split('#')[0] === location.href.split('#')[0] || link.hasAttribute('download')) return false;
-    if (doing.test((link.pathname + link.search).replace(/%\w\w/g, ' ')) || link.closest('[onclick]')) return false;
-    for (let e = el; ; e = e.parentElement) {
-      if (!['', 'link', 'img', 'none', 'presentation'].includes(role(e)) || e.getAttributeNames().some(a => acting.test(a))) return false;
-      if (e === link) return true;
-    }
-  }
+  // Names of buttons that surely pay or delete for good, whole and at the last step. They ask also if the judge of Swarm would
+  // miss them. All else is for that judge, as one word such as "Send" or "Delete" does not say enough.
+  const sum = '(?:[A-Z]{0,3} ?\\p{Sc} ?\\d[\\d.,\\s]*|\\d[\\d.,\\s]*(?:\\p{Sc}|EUR|USD|GBP|CHF))';
+  const final = [
+    ['It pays or orders.', `(?:confirm and )?(?:pay|payer|pagar|paga|betaal)(?: now)? ${sum}|(?:jetzt )?${sum} (?:be)?zahlen|place (?:your |my |the )?order|order and pay|(?:confirm|complete) (?:your |my |the )?(?:purchase|payment)|(?:zahlungs|kosten)pflichtig bestellen`],
+    ['It deletes for good.', '(?:permanently (?:delete|erase)|(?:endgültig|dauerhaft) löschen)(?: .*)?|(?:delete|erase)(?: .*)? (?:forever|permanently|for good)|.*(?:endgültig|dauerhaft) löschen|supprimer(?: .*)? définitivement|eliminar(?: .*)? (?:definitivamente|permanentemente)'],
+  ].map(([why, names]) => [why, new RegExp(`^(?:${names})[.!]?$`, 'iu')]);
+  const ends = el => final.filter(([, names]) => ['button', 'menu item'].includes(kind(el)) && names.test(name(el))).map(([why]) => why);
 
   const parts = form => [...form.elements].filter(e => e.matches('input:not([type=hidden]),textarea,select') && !presses(e));
   const formName = form => form ? name(form) && form.getAttribute('aria-label') || clean(form.querySelector('legend,h1,h2,h3')?.innerText) || '' : '';
-  const searches = el => el.type === 'search' || role(el) === 'searchbox' || !!el.closest('[role=search],search') || /search|suche|buscar|recherche|cerca|zoek|^q$|query/i.test(`${el.name} ${el.id} ${name(el)}`);
-
-  // sending says why sending a form needs an OK, or nothing for a plain search.
-  function sending(form) {
-    const list = parts(form);
-    if (list.some(e => secret(e) && e.value)) return ['It sends a form with a password, card or code in it.'];
-    const words = list.filter(e => e.matches('input:not([type=checkbox]):not([type=radio]),textarea'));
-    if (words.length <= 1 && words.every(searches) && !list.some(e => e.type === 'file')) return [];
-    if (form.method === 'post' || list.some(e => e.matches('textarea,[type=email],[type=tel],[type=file]')) || words.length > 1) return ['It sends a form.'];
-    return [];
-  }
   const submitter = form => [...form.elements].find(e => sends(e) === form && !e.disabled);
   const sends = el => el.matches('button,input[type=submit],input[type=image]') && (el.type === 'submit' || el.type === 'image') ? el.form : null;
 
@@ -238,6 +177,9 @@
     const el = things.get(n)?.deref();
     return el?.isConnected ? el : null;
   }
+
+  const boxes = 'dialog,[role=dialog],[role=alertdialog],[aria-modal=true]';
+  let allowed = null; // the last step here, if the person allowed it
 
   // look says what a step would do, and does nothing. It gives null if the number is not from this page.
   function look(n, step) {
@@ -249,21 +191,15 @@
     if (el.disabled || at.disabled) return { error: 'It cannot be used now.' };
     if (el.type === 'file') return { error: 'Only the person chooses files.' };
     const k = kind(el), title = name(el), form = at.form || at.closest('form'), needs = [], leads = [];
+    const box = at.closest(boxes);
     const inForm = form && formName(form) ? ` in the form ${quote(formName(form))}` : '';
     let what, goes = null;
     if (step.do === 'click') {
-      const names = [name(at), at === el ? '' : title, at.getAttribute('aria-label'), at.getAttribute('title')], label = clean(names.join(' '), 400);
       what = `click the ${k} ${quote(title)}${inForm}`;
-      if (!clean(label)) needs.push('It has no name, so nobody can say what it does.');
+      needs.push(...ends(at));
       const link = at.closest('a[href],area[href]');
-      const told = at === link && leading(el, link), said = told ? names.map(s => tells(clean(s, 400)) ? 'told' : s).join(' ') : label;
-      if (weighty.test(clean(said, 400)) && !(link && label.split(' ').length > 8)) needs.push('Its name says that it may be final, cost money or reach other people.');
-      if (link) {
-        leads.push(link.href);
-        if (link.hasAttribute('download')) needs.push('It downloads a file.');
-      }
+      if (link) leads.push(link.href);
       goes = sends(at);
-      if (!goes && form && field(el) === false && at.type !== 'reset' && parts(form).some(e => secret(e) && e.value)) needs.push('It belongs to a form with a password, card or code in it.');
     } else if (step.do === 'type') {
       if (!field(el) && !['textbox', 'searchbox', 'combobox'].includes(role(el)) || el.matches('select,[type=checkbox],[type=radio]') || presses(el)) return { error: 'Nothing can be typed there.' };
       if (secret(el)) return { error: 'Only the person fills in passwords, cards and codes. Ask them to do it in this tab.' };
@@ -273,24 +209,28 @@
       if (step.enter) {
         what += ', and press Enter';
         if (el.matches('input') && form) goes = form;
-        else if (!searches(el)) needs.push('Enter may send it.');
       }
     } else {
       if (!el.matches('select')) return { error: 'This is no list to choose from. Click it, read the page, and click the choice.' };
       if (secret(el)) return { error: 'Only the person fills in passwords, cards and codes. Ask them to do it in this tab.' };
       if (!option(el, step.text)) return { error: 'The list has no such choice.' };
       what = `choose ${quote(option(el, step.text).label)} in the list ${quote(title)}${inForm}`;
-      if (weighty.test(option(el, step.text).label)) needs.push('Its name says that it may be final, cost money or reach other people.');
     }
     if (goes) {
       const by = sends(at) ? at : submitter(goes);
-      needs.push(...sending(goes));
-      if (step.do === 'type' && by && weighty.test(name(by))) needs.push(`Enter does the same as ${quote(name(by))}.`);
+      if (step.do === 'type' && by) {
+        what += `, which does the same as ${quote(name(by))}`;
+        needs.push(...ends(by));
+      }
       leads.push(by?.hasAttribute('formaction') ? by.formAction : goes.hasAttribute('action') ? new URL(goes.getAttribute('action'), document.baseURI).href : location.href);
     }
-    const fields = (goes || needs.length && form ? parts(goes || form) : []).slice(0, 40).map(e => ({ name: clean(name(e)), value: checked(e) === null ? value(e, 2000) : checked(e) ? 'on' : 'off' }));
-    const mark = JSON.stringify([location.origin + location.pathname, el.localName, el.type, what, needs, leads, field(el) ? value(el, 1e5) : title, form ? parts(form).map(e => [e.name, value(e, 1e5), checked(e)]) : 0]);
-    return { what, needs: [...new Set(needs)], leads, sends: !!goes, fields, mark };
+    const fields = (goes || form ? parts(goes || form) : []).slice(0, 40).map(e => ({ name: clean(name(e)), value: checked(e) === null ? value(e, 2000) : checked(e) ? 'on' : 'off' }));
+    const near = box ? clean(box.innerText, 400) : '';
+    // A box that comes up right after a step that the person allowed often only asks whether they are sure.
+    const after = allowed && box && box !== allowed.box ? allowed.what : '';
+    if (after) needs.length = 0; // the judge sees both, and says whether it is the same
+    const mark = JSON.stringify([location.origin + location.pathname, el.localName, el.type, what, needs, after, near.replace(/\d+/g, '#'), leads, field(el) ? value(el, 1e5) : title, form ? parts(form).map(e => [e.name, value(e, 1e5), checked(e)]) : 0]);
+    return { what, needs, near, after, leads, sends: !!goes, fields, mark };
   }
 
   const option = (el, text) => {
@@ -325,12 +265,13 @@
     el.dispatchEvent(new Event('change', { bubbles: true }));
   };
 
-  // act does the step if everything is still as it was looked at. Nothing of the page runs in between.
-  function act(n, step, mark) {
+  // act does the step if everything is still as it was looked at. Nothing of the page runs in between. yes: the person allowed it.
+  function act(n, step, mark, yes) {
     const now = look(n, step);
     if (!now || now.error) return now || { changed: true };
     if (now.mark !== mark) return { changed: true };
     const el = find(n);
+    allowed = yes ? { what: now.what, box: el.closest(boxes) } : null;
     el.scrollIntoView({ block: 'center', behavior: 'instant' });
     if (step.do === 'choose') {
       option(el, step.text).selected = true;

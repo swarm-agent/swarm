@@ -854,14 +854,14 @@ A thread can ask for the person's own Chrome: [chrome.md](chrome.md) says how th
 - `state` is `asked` until the person has answered, `on` when they allowed it, and `waits` while a step waits for their OK. They answer both in Chrome, never here. `asked` and `waits` count in `waits` of the [counts](#the-companion), also if nothing in the thread works.
 - `since` is since when it is in that state. `browser` is the name of the Chrome, once there is one. `doing` is the last thing done there, with at most the site.
 - It is missing if there is nothing. Each change is an event `session`.
-- `GET /v1/browser` gives `{"connected": [{"browser", "name", "since"}]}`. If that is empty, nobody sees a request that is `asked`: say that Chrome has to be opened, or the plugin added. The request comes up as soon as one is connected.
+- `GET /v1/browser` gives `{"connected": [{"browser", "name", "since", "mode"}]}`. `mode` is what the person chose there for the steps of all threads, `"auto"` or `"bypass"`: see [Auto or Bypass](chrome-plugin.md#auto-or-bypass). It is always the one of now, only informs, and cannot be changed here. It is missing if the plugin is older. There is no event for it. If `connected` is empty, nobody sees a request that is `asked`: say that Chrome has to be opened, or the plugin added. The request comes up as soon as one is connected.
 
 The other two are for the plugin's helper:
 
 | Request | What it does |
 | --- | --- |
 | `POST /v1/browser/work` `{browser, name, version}` | connects a Chrome. The answer stays open, one JSON a line: `ask`, `over`, `step`, `cancel`, or `{}` every 10 seconds. The open requests come first. A second connection with the same `browser` ends the first |
-| `POST /v1/browser/said` `{browser, …}` | with one of `answer`, `ended`, `has`, `waits` and `did`. Refused with 400 if that Chrome is not connected, or if nobody asks any more. No step goes to a Chrome before it said `has` |
+| `POST /v1/browser/said` `{browser, …}` | with one of `answer`, `ended`, `has`, `waits` and `did`. `mode` stands beside `has`, and alone after each change. Refused with 400 if that Chrome is not connected, or if nobody asks any more. No step goes to a Chrome before it said `has` |
 
 `wire/browser.go` has all their fields. All of this is refused for commands of agents and for the companion of another computer, also `GET`.
 

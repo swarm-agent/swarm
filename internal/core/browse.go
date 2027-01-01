@@ -16,7 +16,7 @@ import (
 	"swarm/wire"
 )
 
-// One step in the person's Chrome: it is checked, tried, judged and done, in this order.
+// One step in the person's Chrome: it is checked, tried, judged and done, in this order. With Bypass there nothing is judged.
 
 // changes says whether a step comes in two rounds.
 func changes(do string) bool {
@@ -96,7 +96,7 @@ func (b *Browser) Do(ctx context.Context, step wire.BrowserStep) (string, error)
 		if err != nil {
 			return "", err
 		}
-		if step.Seen, step.Ask = saw.Seen, oneLine(saw.Needs); step.Ask == "" {
+		if step.Seen, step.Ask = saw.Seen, oneLine(saw.Needs); step.Ask == "" && !saw.Free {
 			if step.Ask, err = c.riskOf(ctx, s, th, step, saw); err != nil {
 				return "", err
 			}
@@ -245,7 +245,7 @@ func (c *Core) chrome(ctx context.Context, id string) (*Chrome, error) {
 
 // riskOf says why the person has to allow a step, or nothing. What the question costs is saved before the step begins.
 func (c *Core) riskOf(ctx context.Context, s, th sessionRow, step wire.BrowserStep, saw wire.BrowserDid) (string, error) {
-	about := permit.Step{Title: s.Title, Why: th.browse.Why, Do: step.Do, What: oneLine(saw.What), Page: cmp.Or(oneLine(saw.URL), c.chromes.site(th.ID, step.Tab)), URL: step.URL, Text: step.Text, Enter: step.Enter}
+	about := permit.Step{Title: s.Title, Why: th.browse.Why, Do: step.Do, What: oneLine(saw.What), Page: strings.TrimSpace(cmp.Or(oneLine(saw.URL), c.chromes.site(th.ID, step.Tab)) + " " + oneLine(saw.Title)), After: oneLine(saw.After), URL: step.URL, Text: step.Text, Enter: step.Enter}
 	if about.Plain() {
 		return "", nil
 	}
