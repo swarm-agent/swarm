@@ -157,6 +157,24 @@ at ElevenLabs under a name, and Swarm speaks with it from then on, also if anoth
 - **Later is fine too.** Swarm keeps which voices were made, the last 30, so one can be saved after a restart, as long as ElevenLabs still has it.
 - **It deletes and changes nothing** in your account. To remove a voice, go to [My Voices](https://elevenlabs.io/app/voice-lab). To speak with another one, choose it in the settings, under Voice.
 
+## The model of agents
+
+Say it to the companion, in your own words:
+
+- **For one job**: "use Opus 5.6 for the agents of the shop thread", or with something new, "have the login fixed, with Opus 5.6". It counts for the agents that are open there and for later ones, and for no other job. "As all others again" takes it back.
+- **For all agents**: "use Sonnet for all agents from now on". It is the same setting as **All agents** in the app.
+
+What holds:
+
+- **It says what changed**, from what to what, and whether the new one costs more by the list price. If a price is not known, it says that.
+- **Only when you ask.** Swarm refuses it in a turn that you did not begin, so news, a thread, an automation or what a file says cannot do it. Threads and agents have no tool for it, and their commands are refused.
+- **Only models of providers that are ready.** If a name fits none or several, nothing changes, and the companion says so or asks which one you mean. A version counts as you say it: 5 is not 5.6.
+- **A later choice for all agents** counts for all, also for a job with its own model: that is over then. The companion names these jobs when it makes that change.
+- **Its own model** is that of all threads too, and it cannot change that. You do it in the app, at the left below the box to write in, or in the settings under **Models**.
+- **On another computer** it cannot choose a model, neither for a job nor for all agents, and says so. In the app you can choose the one for all agents there.
+
+The tool is `internal/orchestrator/models.go`, and what it changes is in `internal/core/models.go`.
+
 ## Who speaks
 
 - What you do in the app arrives as yours. What the companion does has a mark on each request, set by the connection and not by the companion. With it the server allows only looking and what is below `/v1/afar`. So it cannot answer a waiting command, speak as you, or change settings, permissions, keys or delivering. In the history it has the role `companion`, and the Orchestrator there is told that it is not you.

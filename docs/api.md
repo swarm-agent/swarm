@@ -67,6 +67,7 @@ name with its provider in front, such as `claude/opus`. The provider must be kno
 provider does not list for that model is refused; without one the provider decides. What is at work ends its step with the
 old model, and the next one uses the new one, also after tool calls or a restart. What waits for a limit goes on at once. The
 conversation stays whole. The `model` of a session is that of its last step, and `own` says that a program gave it that one, which its next step uses too.
+`agents`, `{model, effort}`, is only in a chat whose agents have [a model for them alone](companion.md#the-model-of-agents). Only the companion's tool `agents_model` and its `start_thread` set it; the next choice for `tasks` or `provider` ends it.
 
 **Keys.** If a request got no answer, nobody knows whether it was done. Send it
 again with the same `key`: Swarm does it once and answers with the session or message that is already

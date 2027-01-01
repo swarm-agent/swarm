@@ -265,7 +265,8 @@ name of one belongs into its code.
   are only there for providers with a key. If the provider of a chosen model is not ready any more, the settings say so.
 - **The same list opens from the box to write in**, whose lower line says for whom the model is and which one it is: **Companion and all threads** with the companion or a thread, and **All agents** with an agent, also in a narrow box. It is for the computer that the words go to. Escape or a click
   outside closes the list, and what was typed is still there. At its top stand both models, the one that it changes is lit, and a line below says whose that is. A click on the other one shows the list for that.
-  If the model cannot work now, its button says **Not ready**. With the companion or a thread the lower line also has the one of the agents while only that cannot, and a click there leads right to their list. If Swarm refuses a
+  If the model cannot work now, its button says **Not ready**. With the companion or a thread the lower line also has the one of the agents while only that cannot, and a click there leads right to their list.
+  If the person had the companion give the agents of one job [another model](../docs/companion.md#the-model-of-agents), the lower line has that one too, with the thread and with each of its agents, as **Only the agents of this job**. Its list still changes that of all agents, which ends the one of the job, and says so. If Swarm refuses a
   change, nothing is changed, and the reason stands above the box. In a narrow box the model has a line of its own.
 - **Auto or Bypass** is the button on the right of the model, in red while Bypass is on. A click shows what [both](../docs/agents.md#commands) mean, for which computer, and how much waits for
   your OK and would run at once with Bypass; a click on one takes it. It is the same setting as in the settings: one for all threads and agents of the computer that the open thread is on.

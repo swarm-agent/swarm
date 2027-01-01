@@ -155,5 +155,5 @@ func (t *Tx) use(s wire.Setting) error {
 			}
 		}
 	}
-	return errors.Join(t.allTake("true"), t.setting(s))
+	return errors.Join(t.allTake("true"), t.noJobs(), t.setting(s))
 }

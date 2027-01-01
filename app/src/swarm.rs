@@ -164,6 +164,8 @@ pub struct Session {
     /// A program gave it this model. In an older Swarm every session has its own, which is not said there.
     #[serde(default = "yes")]
     pub own: bool,
+    /// Of a thread: the model that only its agents have, because the person asked the companion for it.
+    pub agents: Option<Agent>,
     pub kind: String,
     pub chat: String,
     pub project: String,

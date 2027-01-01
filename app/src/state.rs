@@ -1667,14 +1667,38 @@ impl Swarm {
         ModelFor { role: self.world().session(&self.open).map_or(Role::Orchestrator, Role::of), at_box: true }
     }
 
-    /// What it uses at its next step: that of its role, unless a program gave it its own.
+    /// The model that only the agents of this thread have, or of the thread of this agent.
+    fn job_model(&self, x: &Session) -> Option<Agent> {
+        let thread = if x.is_agent() { self.world().session(&x.chat)? } else { x };
+        thread.agents.clone().filter(|a| !a.model.is_empty())
+    }
+
+    /// What it uses at its next step: that of its role, unless it has its own, or as an agent that of its job.
     pub fn model_of(&self, x: &Session) -> Agent {
-        if x.own && !x.model.is_empty() { x.agent() } else { self.agent(Role::of(x)).0 }
+        if x.own && !x.model.is_empty() {
+            return x.agent();
+        }
+        Some(x).filter(|x| x.is_agent()).and_then(|x| self.job_model(x)).unwrap_or_else(|| self.agent(Role::of(x)).0)
+    }
+
+    /// What is open has a model for its agents alone, and this is that one.
+    pub fn for_job(&self, target: ModelFor) -> bool {
+        let open = self.world().session(&self.open).filter(|_| target.at_box && target.role == Role::Agents);
+        open.is_some_and(|x| !(x.is_agent() && x.own) && self.job_model(x).is_some())
+    }
+
+    /// For whom the model is that is shown there.
+    pub fn whom(&self, target: ModelFor) -> &'static str {
+        if self.for_job(target) { "Only the agents of this job" } else { target.role.whom() }
     }
 
     pub fn chosen_model(&self, target: ModelFor) -> Agent {
-        let open = self.world().session(&self.open).filter(|x| target.at_box && Role::of(x) == target.role);
-        open.map_or_else(|| self.agent(target.role).0, |x| self.model_of(x))
+        let open = self.world().session(&self.open).filter(|_| target.at_box);
+        match open {
+            Some(x) if Role::of(x) == target.role => self.model_of(x),
+            Some(x) if target.role == Role::Agents => self.job_model(x).unwrap_or_else(|| self.agent(target.role).0),
+            _ => self.agent(target.role).0,
+        }
     }
 
     /// Whether its model is there.

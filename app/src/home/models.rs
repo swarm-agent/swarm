@@ -170,12 +170,12 @@ impl App {
     }
 
     /// The model of what is open, with who else has it. That of the agents is in its list, and
-    /// only stands here too, below or beside, when it keeps them from working. Auto or Bypass is right of the model.
+    /// only stands here too, below or beside, when it keeps them from working or is for this job alone. Auto or Bypass is right of the model.
     pub fn model_buttons(&self, width: Pixels, cx: &Context<Self>) -> Div {
         let s = self.swarm.read(cx);
         let role = s.composer_model().role;
         let lost = |role| s.model_label(ModelFor { role, at_box: true }).1;
-        let agents = (role == Role::Orchestrator && lost(Role::Agents) && !lost(role)).then(|| self.model_button(Role::Agents, cx));
+        let agents = (role == Role::Orchestrator && (lost(Role::Agents) && !lost(role) || s.for_job(ModelFor { role: Role::Agents, at_box: true }))).then(|| self.model_button(Role::Agents, cx));
         let (one, bypass) = (self.model_button(role, cx), self.bypass_button(cx));
         // In a line of its own a button is as wide as its words.
         let line = || row().w_full().min_w_0().gap(px(2.));
@@ -190,13 +190,13 @@ impl App {
         let on = self.swarm.clone();
         let s = on.read(cx);
         let target = ModelFor { role, at_box: true };
-        let (label, lost) = s.model_label(target);
+        let (whom, (label, lost)) = (s.whom(target), s.model_label(target));
         // The button of what is open opened the list for the other one too.
         let open = self.picking.as_ref().is_some_and(|p| p.on == on && p.target.at_box && (p.target == target || role == s.composer_model().role));
-        let tip: Vec<SharedString> = vec![format!("{} on {}", role.whom(), self.all.there(&on, cx)).into(), label.clone().into()];
+        let tip: Vec<SharedString> = vec![format!("{whom} on {}", self.all.there(&on, cx)).into(), label.clone().into()];
         let arrow = if open { "▴" } else { "▾" };
         let [a, b] = [&label, arrow].map(|text| wide(&t, 13., text, cx));
-        let all = (a + b + px(5.)).max(wide(&t, 11., role.whom(), cx)) + px(2. * 6. + 1.);
+        let all = (a + b + px(5.)).max(wide(&t, 11., whom, cx)) + px(2. * 6. + 1.);
         let to = on.clone();
         col()
             .id(role.key())
@@ -212,7 +212,7 @@ impl App {
             .text_size(px(13.))
             .text_color(if lost { t.err } else { t.text })
             .when(open, |d| d.bg(t.pick))
-            .child(row().w_full().text_size(px(11.)).text_color(t.faint).child(cut(11., role.whom()).h(px(14.))))
+            .child(row().w_full().text_size(px(11.)).text_color(t.faint).child(cut(11., whom).h(px(14.))))
             .child(row().w_full().gap(px(5.)).child(cut(13., label).h(px(16.))).child(div().flex_none().line_height(px(16.)).text_color(t.faint).child(arrow)))
             .tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into())
             .cursor_pointer()
@@ -274,7 +274,7 @@ impl App {
                 .rounded(t.round(8.))
                 .border_1()
                 .border_color(if now { t.strong } else { t.line })
-                .child(small(&t, role.whom()))
+                .child(small(&t, s.whom(target)))
                 .child(cut(14., label).w_full().when(lost, |d| d.text_color(t.err)))
                 .map(|d| match now {
                     true => d.bg(t.pick),
@@ -286,7 +286,8 @@ impl App {
             Role::Orchestrator => "your companion and all threads",
             Role::Agents => "all agents",
         };
-        let about = format!("You change the model of {whom} on {}. What is at work takes it at its next step.", self.all.there(&picker.on, cx));
+        let job = if s.for_job(picker.target) { " This job has one for its agents alone, which ends with that." } else { "" };
+        let about = format!("You change the model of {whom} on {}. What is at work takes it at its next step.{job}", self.all.there(&picker.on, cx));
         col()
             .flex_none()
             .gap(px(8.))

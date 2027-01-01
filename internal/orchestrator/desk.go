@@ -173,6 +173,15 @@ func (b *bench) borrowed(ctx context.Context, call provider.Call) error {
 			return errors.New("the look stays as it is: the person did not begin this turn, and nothing else is a reason to change it")
 		}
 		return nil
+	case call.Name == "agents_model", call.Name == "start_thread" && choosesModel(call):
+		if theirs, _, err := b.core.Begun(ctx, false); err != nil {
+			return err
+		} else if !theirs {
+			return errors.New("nothing was done, and every model stays as it is: the person did not begin this turn, and nothing else is a reason to choose a model")
+		}
+		if call.Name == "agents_model" {
+			return nil
+		}
 	case call.Name == "voice":
 		if theirs, _, err := b.core.Begun(ctx, false); err != nil {
 			return err

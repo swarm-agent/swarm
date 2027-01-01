@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"swarm/internal/prices"
 	"swarm/internal/provider"
@@ -15,7 +18,8 @@ import (
 
 // The person chooses two models: the setting "orchestrator" is for the companion and all threads, and "tasks" for all agents.
 // Every session takes that of its setting before each step, so a choice counts at once for what is open or at work. A program can
-// give one session its own model, which holds until the person chooses for all of its kind.
+// give one session its own model, and the companion the agents of one thread, if the person asks it to. Both hold until the person
+// chooses for all of that kind.
 
 // companionModel is the setting with the model that the companion had for itself before there were two. It is empty once unite has
 // looked at it.
@@ -40,20 +44,24 @@ func (c *Core) chatModel(ctx context.Context) (wire.Agent, error) {
 	return a, err
 }
 
-// agentModel is for agents. While nobody chose one for them, but another than the recommended one for threads, they use that too.
+// agentModel is for the agents of a chat, which can have one for them alone. While nobody chose one for them, but another than the recommended one for threads, they use that too.
 func (c *Core) agentModel(ctx context.Context, chat string) (a wire.Agent, err error) {
+	var its wire.Session
+	if chat != "" {
+		if its, err = c.Session(ctx, chat); err != nil {
+			return a, err
+		} else if its.Agents != nil {
+			return *its.Agents, nil
+		}
+	}
 	if a, err = c.agent(ctx, "tasks"); err != nil || a.Model != "" {
 		return a, err
 	}
 	if a, err = c.agent(ctx, "orchestrator"); err != nil {
 		return a, err
 	}
-	if chat != "" {
-		if s, err := c.Session(ctx, chat); err != nil {
-			return a, err
-		} else if s.Own {
-			a = wire.Agent{Model: s.Model, Effort: s.Effort}
-		}
+	if its.Own {
+		a = wire.Agent{Model: its.Model, Effort: its.Effort}
 	}
 	if a.Model == "" {
 		return c.recommended(ctx, "tasks")
@@ -159,14 +167,14 @@ func (t *Tx) chosen(key string) error {
 		t.set = append(t.set, wire.Setting{Key: companionModel, Value: json.RawMessage("{}")})
 		return t.allTake("kind in ('chat','companion')")
 	case "tasks":
-		return t.allTake("kind not in ('chat','companion')")
+		return errors.Join(t.allTake("kind not in ('chat','companion')"), t.noJobs())
 	}
 	return nil
 }
 
 // allTake ends what programs chose for single sessions.
-func (t *Tx) allTake(which string) error {
-	list, err := listed(t.conn, "own=1 and "+which)
+func (t *Tx) allTake(which string, args ...any) error {
+	list, err := listed(t.conn, "own=1 and "+which, args...)
 	if err != nil {
 		return err
 	}
@@ -175,6 +183,24 @@ func (t *Tx) allTake(which string) error {
 			return err
 		}
 		s.Own = false
+		if err := t.event(wire.Event{Session: &s.Session}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// noJobs ends what the agents of single threads had for themselves.
+func (t *Tx) noJobs() error {
+	list, err := listed(t.conn, "agents<>''")
+	if err != nil {
+		return err
+	}
+	for _, s := range list {
+		if _, err := t.exec("update sessions set agents='' where id=?", s.ID); err != nil {
+			return err
+		}
+		s.Agents = nil
 		if err := t.event(wire.Event{Session: &s.Session}); err != nil {
 			return err
 		}
@@ -248,6 +274,178 @@ func (c *Core) SetModel(ctx context.Context, id string, a wire.Agent) (s wire.Se
 	return c.Session(ctx, id)
 }
 
+// AgentModel is what the agents of a thread use at their next step, or without one those of all threads that have none of their own.
+func (c *Core) AgentModel(ctx context.Context, thread string) (wire.Agent, error) {
+	return c.agentModel(ctx, thread)
+}
+
+// ThreadModel is that of the companion and all threads.
+func (c *Core) ThreadModel(ctx context.Context) (wire.Agent, error) { return c.chatModel(ctx) }
+
+// Jobs are the threads whose agents have a model for them alone.
+func (c *Core) Jobs(ctx context.Context) (jobs []wire.Session, err error) {
+	list, err := listed(c.r, "agents<>''")
+	for _, s := range list {
+		jobs = append(jobs, s.Session)
+	}
+	return jobs, err
+}
+
+// SetAgents gives the agents of one thread a model for them alone, also those that are there, or without one has them go with all
+// others again. Whoever calls it has seen that the person wants it.
+func (c *Core) SetAgents(ctx context.Context, thread string, a wire.Agent) (wire.Session, error) {
+	if a.Model != "" {
+		if err := c.checkModel(ctx, a); err != nil {
+			return wire.Session{}, err
+		}
+	}
+	if err := c.write(ctx, nil, func(t *Tx) error {
+		if _, err := t.thread(thread); err != nil {
+			return err
+		}
+		if _, err := t.change(thread, func(s *sessionRow) error {
+			if s.Agents = nil; a.Model != "" {
+				s.Agents = &a
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		return t.allTake("kind='task' and chat=?", thread)
+	}); err != nil {
+		return wire.Session{}, err
+	}
+	ids, err := c.texts("select id from sessions where status='running' and kind='task' and chat=?", thread)
+	if err != nil {
+		return wire.Session{}, err
+	}
+	c.keepUp(ctx, ids...) // as in goOver
+	c.nudge(ids...)
+	return c.Session(ctx, thread)
+}
+
+// Named is a model with the provider that has it.
+type Named struct {
+	provider.Model
+	Of string // the name of the provider
+}
+
+// Ready gives the models of all providers that are ready, as the person can choose them.
+func (c *Core) Ready(ctx context.Context) (list []Named) {
+	all := c.providers.Status(ctx)
+	for _, key := range slices.Sorted(maps.Keys(all)) {
+		if p := all[key]; p.Ready && !p.VoiceOnly {
+			for _, m := range p.Models {
+				list = append(list, Named{m, p.Name})
+			}
+		}
+	}
+	return
+}
+
+// Fits gives the models that a person can mean with this: the one with that ID, or of each provider the one that is called just so,
+// else all with these words. A version counts as it stands, so 5 is not 5.6.
+func Fits(list []Named, name string) (fit []Named) {
+	want := nameWords(name)
+	if len(want) == 0 {
+		return nil
+	}
+	exact := map[string]bool{}
+	for _, m := range list {
+		if id := strings.TrimSpace(name); strings.EqualFold(m.ID, id) || slices.Contains(m.Also, id) {
+			return []Named{m}
+		}
+		exact[m.Of] = exact[m.Of] || m.called(want)
+	}
+	for _, m := range list {
+		has := nameWords(m.Of + " " + m.Name)
+		for _, w := range nameWords(m.ID) {
+			if strings.ContainsFunc(w, unicode.IsLetter) { // 5 and 6 of claude-opus-5-6 are no versions
+				has = append(has, w)
+			}
+		}
+		misses := func(w string) bool { return !slices.Contains(has, w) }
+		if exact[m.Of] && m.called(want) || !exact[m.Of] && !slices.ContainsFunc(want, misses) {
+			fit = append(fit, m)
+		}
+	}
+	return
+}
+
+// called says whether that is all of its name, with its maker in front or without, as in "Anthropic: Claude Opus 5.6".
+func (m Named) called(words []string) bool {
+	_, short, _ := strings.Cut(m.Name, ": ")
+	return slices.Equal(nameWords(m.Name), words) || slices.Equal(nameWords(short), words)
+}
+
+func nameWords(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '.' })
+}
+
+// Effort is how hard a model thinks if nobody says it, for who has now: as before if that can stay, else as is recommended. The app
+// does the same in choose_model in app/src/state.rs.
+func (c *Core) Effort(ctx context.Context, m provider.Model, now wire.Agent) string {
+	names := c.providers.Names(ctx, m.ID)
+	name, _, _ := strings.Cut(m.ID, "/")
+	best := c.providers.One(ctx, name).Recommended["tasks"]
+	switch {
+	case slices.Contains(names, now.Model):
+		return now.Effort
+	case slices.Contains(names, best.Model):
+		return best.Effort
+	case slices.Contains(m.Efforts, now.Effort):
+		return now.Effort
+	case slices.Contains(m.Efforts, "medium"):
+		return "medium"
+	}
+	return ""
+}
+
+// ModelName is how a person reads a model with how hard it thinks.
+func (c *Core) ModelName(ctx context.Context, a wire.Agent) string {
+	name, _, _ := strings.Cut(a.Model, "/")
+	m, ok := c.providers.Model(ctx, a.Model)
+	s := a.Model
+	if ok {
+		s = m.Name + " of " + c.providers.One(ctx, name).Name
+	}
+	if a.Effort != "" {
+		s += ", thinking " + a.Effort
+	}
+	return s
+}
+
+// Dearer says whether a model costs more than another by the list price, or that nobody can know it.
+func (c *Core) Dearer(ctx context.Context, from, to wire.Agent) string {
+	x, ok := c.providers.Model(ctx, from.Model)
+	y, too := c.providers.Model(ctx, to.Model)
+	if ok && too && slices.Contains(c.providers.Names(ctx, x.ID), y.ID) {
+		switch {
+		case c.cheaper(ctx, from, to):
+			return "It is the same model but thinks harder, which takes more tokens, so it costs more."
+		case from.Effort == to.Effort || c.cheaper(ctx, to, from):
+			return "It does not cost more."
+		}
+		return "The price for each token stays the same. Whether it thinks harder than before, and so costs more, is not known."
+	}
+	before, ok := usual(x)
+	after, too := usual(y)
+	switch {
+	case !too:
+		return "Its list price is not known, so it can cost more."
+	case !ok:
+		return "The list price of the one before is not known, so nobody can say whether the new one costs more."
+	case after <= before:
+		return "By the list price it does not cost more."
+	case before == 0:
+		return "By the list price it costs more: the one before is free."
+	case after*10 < before*11:
+		return "By the list price it costs a little more."
+	}
+	times := strconv.FormatFloat(float64(after)/float64(before), 'f', 1, 64)
+	return "By the list price it costs more: about " + strings.TrimSuffix(times, ".0") + " times as much for the same text."
+}
+
 // unite is for who updates: the companion had another model than the threads. Both get the cheaper one, or that of the threads if
 // nobody knows which one that is. It waits until the provider of the threads can be used, as its models have to be known.
 func (c *Core) unite(ctx context.Context) error {
@@ -302,11 +500,13 @@ func (c *Core) cheaper(ctx context.Context, a, b wire.Agent) bool {
 		less, more := slices.Index(x.Efforts, a.Effort), slices.Index(x.Efforts, b.Effort)
 		return less >= 0 && less < more
 	}
-	cost := func(m provider.Model) (int64, bool) {
-		seller, model, _ := strings.Cut(m.Price, "/")
-		return prices.Cost(seller, model, time.Now(), provider.Usage{Input: 100_000, CacheRead: 90_000, Output: 1_000})
-	}
-	less, ok := cost(x)
-	more, too := cost(y)
+	less, ok := usual(x)
+	more, too := usual(y)
 	return ok && too && less < more
+}
+
+// usual is the list price of a usual step.
+func usual(m provider.Model) (int64, bool) {
+	seller, model, _ := strings.Cut(m.Price, "/")
+	return prices.Cost(seller, model, time.Now(), provider.Usage{Input: 100_000, CacheRead: 90_000, Output: 1_000})
 }

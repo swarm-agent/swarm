@@ -93,6 +93,9 @@ The person chooses two models on each computer, each with how hard it thinks:
 - **Without a choice** both are what the [provider in use](providers.md#the-provider-in-use) recommends. If only `orchestrator` was chosen before any provider could be used, agents use that model too.
   Otherwise the first choice for chats also saves what agents use then, so that it changes nothing for them.
 - **For programs**: `swarm chat --model`, `swarm do --model` and the [API](api.md) can start one session on another model. It has that until the person chooses again for its kind, and then goes along like all others.
+- **For one job**: if you ask the companion for it, the agents of one thread, open and later ones, have a model for them alone. It is in `agents` of that chat and nowhere else, so it is gone with it.
+  If you choose a model for all agents later, in the app or through the companion, or another provider in use, that counts for this job too, and its own is over. A choice for the companion and all threads leaves it.
+  Each of its agents and the thread show it in the app as **Only the agents of this job**. It is no third choice there: see [what you say to the companion](companion.md#the-model-of-agents).
 - **After an update** from a Swarm in which the companion could have a model of its own, both get the cheaper one: by the list price of a usual step, or for the same model the one that thinks less hard.
   If nobody knows which that is, it is the one of the threads. Agents keep theirs.
 

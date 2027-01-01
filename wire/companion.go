@@ -30,4 +30,6 @@ type NewThread struct {
 	Minutes int    `json:"minutes,omitempty"` // the companion is told when it works for longer; 0: 60
 	Model   string `json:"model,omitempty"`
 	Effort  string `json:"effort,omitempty"`
+	// Agents is the model that only the agents of this chat have. The person asked the companion for it, so only Swarm sets it.
+	Agents *Agent `json:"-"`
 }

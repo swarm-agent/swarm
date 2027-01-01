@@ -185,12 +185,17 @@ func (c *Core) startThread(ctx context.Context, in wire.NewThread, lead *wire.Le
 	if err := noSecret(in.Title, in.Text); err != nil {
 		return wire.Session{}, err
 	}
+	if in.Agents != nil {
+		if err := c.checkModel(ctx, *in.Agents); err != nil {
+			return wire.Session{}, err
+		}
+	}
 	title := titled(in.Title)
 	s, err := c.create(ctx, wire.NewSession{Key: in.Key, Kind: wire.Chat, Title: title, Model: in.Model, Effort: in.Effort}, func(t *Tx, id string) error {
 		if _, err := t.exec("update sessions set minutes=? where id=?", cmp.Or(in.Minutes, mostTogether), id); err != nil {
 			return err
 		}
-		if _, err := t.change(id, func(s *sessionRow) error { s.Lead = lead; return nil }); err != nil {
+		if _, err := t.change(id, func(s *sessionRow) error { s.Lead, s.Agents = lead, in.Agents; return nil }); err != nil {
 			return err
 		}
 		if in.Goal != "" {

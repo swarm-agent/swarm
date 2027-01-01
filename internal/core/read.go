@@ -37,7 +37,7 @@ func (a *asking) waits() *wire.Ask {
 }
 
 const (
-	sessionCols = "select id,kind,chat,project,environment,title,model,effort,repo,branch,status,error,messages,steps,try,base,pending,created,updated,target,merged,landing,waits,unfinished,clashes,given,settles,rests,tries,automation,asks,cost,unpriced,since,thinking,commands,waiting,minutes,late,counted,queued,own,lead,news,halted,context,browser from sessions"
+	sessionCols = "select id,kind,chat,project,environment,title,model,effort,repo,branch,status,error,messages,steps,try,base,pending,created,updated,target,merged,landing,waits,unfinished,clashes,given,settles,rests,tries,automation,asks,cost,unpriced,since,thinking,commands,waiting,minutes,late,counted,queued,own,lead,news,halted,context,browser,agents from sessions"
 	messageCols = "select session,n,step,try,role,model,text,think,calls,cut,spoken,goes_on,cut_at,quiet,failed,answers,at,files from messages"
 )
 
@@ -55,10 +55,10 @@ func (s *reads) prepare(r *sql.DB) (err error) {
 }
 
 func scanSession(r scanner) (s sessionRow, err error) {
-	var settles, asks, lead, context, browser string
+	var settles, asks, lead, context, browser, agents string
 	err = r.Scan(&s.ID, &s.Kind, &s.Chat, &s.Project, &s.Environment, &s.Title, &s.Model, &s.Effort, &s.Repo, &s.Branch, &s.Status, &s.Error, &s.Messages, &s.Steps, &s.try, &s.base, &s.pending, &s.Created, &s.Updated,
 		&s.Into, &s.Merged, &s.landing, &s.Waits, &s.Unfinished, &s.clashes, &s.given, &settles, &s.Rests, &s.Tries, &s.Automation, &asks, &s.Cost, &s.Unpriced, &s.Since,
-		&s.Spent.Thinking, &s.Spent.Commands, &s.Spent.Waiting, &s.Minutes, &s.Late, &s.counted, &s.queued, &s.Own, &lead, &s.News, &s.halted, &context, &browser)
+		&s.Spent.Thinking, &s.Spent.Commands, &s.Spent.Waiting, &s.Minutes, &s.Late, &s.counted, &s.queued, &s.Own, &lead, &s.News, &s.halted, &context, &browser, &agents)
 	s.Merging = s.landing
 	if err == nil && settles != "" {
 		err = json.Unmarshal([]byte(settles), &s.settles)
@@ -76,6 +76,9 @@ func scanSession(r scanner) (s sessionRow, err error) {
 	}
 	if err == nil && context != "" {
 		err = json.Unmarshal([]byte(context), &s.Context)
+	}
+	if err == nil && agents != "" {
+		err = json.Unmarshal([]byte(agents), &s.Agents)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
