@@ -19,6 +19,9 @@ const (
 	mostDiff  = 60_000 // bytes
 )
 
+// exact is for each text that goes on to another model: in the middle of a sentence nobody sees where an exact text ends.
+const exact = "Text that has to be exact stands on a line of its own, just as the person wrote it, with nothing added, also no punctuation"
+
 const oneTask = `{"type":"object","properties":{"task":{"type":"string","description":"its ID"}},"required":["task"],"additionalProperties":false}`
 
 var taskTools = []tools.Tool[*bench]{
@@ -28,7 +31,7 @@ var taskTools = []tools.Tool[*bench]{
 			"folder":{"type":"string","description":"which repository, if the project has several"},
 			"environment":{"type":"string"},
 			"title":{"type":"string","description":"four to five words that say exactly what is being done: somebody who sees only this line has to understand it"},
-			"brief":{"type":"string","description":"the goal, what counts as done, and what it cannot find in the code; under 1,500 characters"},
+			"brief":{"type":"string","description":"the goal, what counts as done, and what it cannot find in the code; under 1,500 characters. `+exact+`"},
 			"minutes":{"type":"integer","description":"leave it out, unless the work clearly needs more than 30 or the person named a time: you are told once if it works for longer"}},
 		"required":["project","title","brief"],"additionalProperties":false}`,
 		func(ctx context.Context, b *bench, in struct {
@@ -138,7 +141,7 @@ var taskTools = []tools.Tool[*bench]{
 			return b.task(ctx, t)
 		}),
 	tools.New("message_task", "Tell a task of this chat something: an answer, a correction, more to do. One that has ended goes on from where it was, with all its work.",
-		`{"type":"object","properties":{"task":{"type":"string","description":"its ID"},"text":{"type":"string"}},"required":["task","text"],"additionalProperties":false}`,
+		`{"type":"object","properties":{"task":{"type":"string","description":"its ID"},"text":{"type":"string","description":"`+exact+`"}},"required":["task","text"],"additionalProperties":false}`,
 		func(ctx context.Context, b *bench, in struct{ Task, Text string }) (string, error) {
 			t, err := b.core.MessageTask(ctx, b.chat.ID, in.Task, in.Text)
 			if err != nil {
