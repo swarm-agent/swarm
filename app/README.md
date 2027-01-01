@@ -450,12 +450,22 @@ In such a thread, and in its agents, one line stands above the box, with all of 
 
 - **Asks for your Chrome**, and why, with **Answer in Chrome**. **Don't allow** takes the request away here too. While no Chrome is connected to the computer of the thread, **No Chrome is connected · Set up** is there instead, and leads to the settings. The request stays, and comes up in Chrome as soon as one is connected.
 - **Uses your Chrome**, since when and what it does there, with the site at most. **End** ends it.
-- **A step in your Chrome waits for your OK**: that one step cannot be undone, costs money or goes to other people. You answer it in Chrome, or **End** all of it here.
+- **A step in your Chrome waits for your OK**: with [Auto](#your-chrome-auto-or-bypass) that one step pays, deletes for good, goes to other people, or gives or takes access or keys. You answer it in Chrome, or **End** all of it here.
 
 In the list, one that asks or waits has the sign of a command that waits for you, and one that uses it a small window. Swarm counts the first two as waiting, so the line of the companion does too. While a computer does not answer, nothing of this is shown for it.
 
 **Your Chrome** in the settings is about this PC, whatever computer is chosen below. It says for each computer that answers which Chromes are connected to it, asked every 3 seconds while the settings are open.
 That can also be the Chrome of another PC that uses the same server.
+
+<a id="your-chrome-auto-or-bypass"></a>
+Beside each connected Chrome stands whether **Auto** or **Bypass** is on for the steps there, Bypass in red, and below what that means:
+
+- **Auto**: everything just happens, and only paying, deleting for good, publishing or sending to others, and giving or taking access or keys ask.
+- **Bypass**: no step asks.
+
+With both, each thread still asks once before it may use your Chrome, and passwords, cards and codes stay yours. It is not the setting for [commands](../docs/agents.md#commands): each of the two can be on Bypass without the other.
+The app only shows it, as a command of an agent could do whatever the app can. You change it in the window of the plugin, which opens from the Swarm icon beside Chrome's address bar. From an older plugin or Swarm the app does not know it, and says nothing about it.
+
 **Add to Chrome** runs the program `swarm` beside the app with `chrome --json` and the folder of the Swarm on this PC that the app was started for, copies the address `chrome://extensions` and opens Chrome with an empty tab. Then it shows the three steps that are left to you, each with a small picture of what to look for:
 paste the address, turn on "Developer mode", and drag the folder onto the page. **Show the folder** opens the file manager with it chosen. Once a Chrome connects, the steps go and it says so. [Installing](../docs/chrome-plugin.md#installing) has more.
 A `swarm` that is too old, or what went wrong, is said there. With `--try` nothing can be added.

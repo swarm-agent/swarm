@@ -114,7 +114,7 @@ impl App {
                     .child(small(&t, "One setting for all threads and agents there, not only for this chat. Each computer has its own.")),
             )
             .child(one("commands-auto", "Auto", "Recommended", vec![AUTO.into()], false))
-            .child(one("commands-bypass", "Bypass", "", vec!["Nothing is checked any more, and nobody asks you. Only steps in your Chrome are still checked.".into(), runs], true));
+            .child(one("commands-bypass", "Bypass", "", vec!["Nothing is checked any more, and nobody asks you. Steps in your Chrome have a setting of their own, which you change in Chrome.".into(), runs], true));
         Some(div().absolute().top_0().left_0().w_full().child(deferred(
             anchored().anchor(Corner::BottomLeft).snap_to_window().offset(point(px(0.), px(-6.))).child(popup),
         )))
