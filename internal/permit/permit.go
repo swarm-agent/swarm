@@ -19,7 +19,7 @@ type Command struct {
 	// Apart are the lines in Line that each get a shell of their own, if there is more than one.
 	Apart []string
 
-	// Call is set if this is no shell but a tool of an MCP server. Line then says it for the person, and no rule for shell counts.
+	// Call is set if this is no shell but a tool of an MCP server, or an address to look at. Line then says it for the person, and no rule for shell counts.
 	Call *Call
 }
 

@@ -64,6 +64,7 @@ type Core struct {
 	closed    chan struct{}      // Close has begun: stop trying again
 	happened  chan struct{}      // there can be something to tell the companion
 	bell      chan struct{}      // a new automation may be the next one
+	looking   sync.Map           // the waits that are looked at now, by their IDs; see waits.go
 	companion string             // the ID of its session, see companion.go
 	counts    wire.Counts        // what clients were told last; only the writer changes it
 	seen      int64              // this and the next: see begin in own.go; only the writer uses them

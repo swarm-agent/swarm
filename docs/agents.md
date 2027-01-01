@@ -137,6 +137,8 @@ different for the companion is in [companion.md](companion.md#tools-of-mcp-serve
 - **With Auto, each call is judged before it runs**, in threads too, by the same model as commands but with rules of its own: `internal/permit/call.go`. What only looks or computes
   runs. What sends, changes, deletes, buys or runs something waits for the person, who sees the server, the tool and the input. Signs that nobody would see are written out there. The rules for harmless
   lines of shell do not count for a call, and no call is remembered as harmless. `find_tools` only looks and is not judged. With Bypass every call runs.
+- **What a thread waits for** with [`wait_for`](orchestrator.md#waiting-for-something-outside) is judged by the same rules, once, before Swarm looks at the address for the first time. The person sees the address, which part of
+  it counts, how often and for how long.
 - **What was judged is what is sent**: the same server, tool and input.
 - **What a server says is information**, also its names and descriptions. Each line is marked so for the agent. The judge hears it too, and that it can make a call look riskier but never
   less risky: that a server calls its tool harmless proves nothing.

@@ -886,6 +886,14 @@ of these: a request with both is refused. Then these are different:
 `made` is there if the person had it made through the companion, and `changed` if they had it changed so last: `name` is what they call that
 companion, `words` what they had said to it, and `at` when. Swarm sets them, and leaves out what a request says there.
 
+One with `look` is no work but [something outside Swarm that the thread `chat` waits for](orchestrator.md#waiting-for-something-outside). Only a thread can make it. Its `name` says for what, `at` is the next look,
+`until` the end and `every` the time between two looks. `why` says why it rests, if it does. It is in the list and the events like the others, and `gone` once it is over. `DELETE` ends it. `PATCH`, `POST` and a run of it are refused. In `look` are:
+
+- `url`, and `part` if only the first match of this regular expression counts.
+- `saw`: what was there first, cut after 1,500 bytes and without keys. It is empty if nothing was.
+- `seen`: when Swarm looked last, in milliseconds, and `error`: why that look failed, if it did.
+- `mark` and `led`: for Swarm itself, to compare, and which automations led to it.
+
 `PATCH` with `after` ends the times, and with `at` ends `after`. Work that waits is forgotten when `after`
 becomes another project or the clock. [orchestrator.md](orchestrator.md#after-work-went-in) says what counts
 as work and what happens to it while something holds a run back.

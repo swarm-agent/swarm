@@ -114,7 +114,7 @@ func cards(c *core.Core, on func(pattern string, f func(r *http.Request) (any, e
 		return c.ChangeAutomation(r.Context(), r.PathValue("id"), in, nil)
 	})
 	on("DELETE /v1/automations/{id}", func(r *http.Request) (any, error) {
-		return c.DeleteAutomation(r.Context(), r.PathValue("id"))
+		return c.DeleteAutomation(r.Context(), r.PathValue("id"), "")
 	})
 	on("POST /v1/automations/{id}/run", func(r *http.Request) (any, error) {
 		return c.RunAutomation(r.Context(), r.PathValue("id"))

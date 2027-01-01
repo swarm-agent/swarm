@@ -255,6 +255,9 @@ func on(list []string, at int64) bool {
 // CreateAutomation saves a new one. It runs at At, also after a restart, or after work
 // that goes in from now on. by is there if the person had it made through the companion.
 func (c *Core) CreateAutomation(ctx context.Context, in wire.Automation, by *wire.Through) (a wire.Automation, err error) {
+	if in.Look != nil {
+		return a, refuse("only a thread can wait for something, with its tool wait_for")
+	}
 	err = c.write(ctx, nil, func(t *Tx) error {
 		a = wire.Automation{ID: newID("a"), Name: in.Name, Note: in.Note, Chat: in.Chat, Project: in.Project, Folder: in.Folder, Environment: in.Environment,
 			After: in.After, Wait: in.Wait, At: in.At, Every: in.Every, Days: slices.Clone(in.Days), Until: in.Until, Most: in.Most, Created: t.now, Made: by}
@@ -274,6 +277,7 @@ func (c *Core) CreateAutomation(ctx context.Context, in wire.Automation, by *wir
 		live := 0
 		for _, o := range all {
 			switch {
+			case o.Look != nil: // these have limits of their own
 			case lives(o):
 				live++
 			case o.LastAt < t.now-keepEnded.Milliseconds():
@@ -297,6 +301,9 @@ func (c *Core) ChangeAutomation(ctx context.Context, id string, ch wire.Automati
 	err = c.write(ctx, nil, func(t *Tx) error {
 		if a, err = t.automation(id); err != nil {
 			return err
+		}
+		if a.Look != nil {
+			return refuse(onlyEnds)
 		}
 		if by != nil {
 			a.Changed = by
@@ -374,13 +381,16 @@ func (c *Core) ChangeAutomation(ctx context.Context, id string, ch wire.Automati
 	return a, err
 }
 
-// DeleteAutomation removes one. Its runs stay, and one that works goes on.
-func (c *Core) DeleteAutomation(ctx context.Context, id string) (a wire.Automation, err error) {
+// DeleteAutomation removes one. Its runs stay, and one that works goes on. by is the thread that does it, or empty for the person.
+func (c *Core) DeleteAutomation(ctx context.Context, id, by string) (a wire.Automation, err error) {
 	err = c.write(ctx, nil, func(t *Tx) error {
 		if a, err = t.automation(id); err != nil {
 			return err
 		}
-		return t.dropAutomation(id)
+		if err := t.dropAutomation(id); err != nil || a.Look == nil || a.Chat == by {
+			return err
+		}
+		return t.unwaited(a, by == "")
 	})
 	return a, err
 }
@@ -429,9 +439,10 @@ func (c *Core) ring() {
 		wait := lookAgain
 		var id string
 		var due int64
+		var looks bool
 		but, err := json.Marshal(held)
 		if err == nil {
-			err = c.r.QueryRow("select id,at from automations where at>0 and id not in (select value from json_each(?)) order by at limit 1", string(but)).Scan(&id, &due)
+			err = c.r.QueryRow("select id,at,body->>'look' is not null from automations where at>0 and id not in (select value from json_each(?)) order by at limit 1", string(but)).Scan(&id, &due, &looks)
 		}
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
@@ -439,7 +450,11 @@ func (c *Core) ring() {
 		case err == nil:
 			if wait = min(wait, time.Until(time.UnixMilli(due))); wait <= 0 {
 				var waits bool
-				if waits, err = c.fire(context.Background(), id, due); waits {
+				start := c.fire
+				if looks {
+					start = c.lookOut
+				}
+				if waits, err = start(context.Background(), id, due); waits {
 					held = append(held, id)
 				}
 				if err == nil {
@@ -476,6 +491,9 @@ func (c *Core) fire(ctx context.Context, id string, due int64) (waits bool, err 
 		ready, homeless, waits = false, false, false
 		if a, err = t.automation(id); err != nil {
 			return err
+		}
+		if a.Look != nil {
+			return refuse(onlyEnds)
 		}
 		if due > 0 && dueAt(a) != due {
 			return nil

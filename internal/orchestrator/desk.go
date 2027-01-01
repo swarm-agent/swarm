@@ -51,14 +51,16 @@ func join(groups ...[]tools.Tool[*bench]) (list []tools.Tool[*bench]) {
 // bench is the place of one chat.
 type bench struct {
 	*Desk
-	pc     pc // like the desk's, and with the projects that are elsewhere
-	core   *core.Core
-	files  *core.Shelf
-	chat   wire.Session
-	can    []tools.Tool[*bench]
-	use    *mcp.Use
-	system string
-	afield bool // the call that runs had something from another computer
+	pc      pc // like the desk's, and with the projects that are elsewhere
+	core    *core.Core
+	files   *core.Shelf
+	chat    wire.Session
+	can     []tools.Tool[*bench]
+	use     *mcp.Use
+	system  string
+	wait    *core.Wait // what wait_for was judged for last, and why there is none
+	waitErr error
+	afield  bool // the call that runs had something from another computer
 }
 
 func (d *Desk) Open(ctx context.Context, c *core.Core, chat wire.Session) (core.Bench, error) {
@@ -114,13 +116,17 @@ func (b *bench) Branch() string         { return "" }
 func (b *bench) System() string         { return b.system }
 func (b *bench) Tools() []provider.Tool { return tools.Offer(b.can) }
 
-// Judged is only needed for tools of MCP servers and files from there: the others change only what Swarm itself keeps, and files with all their versions.
+// Judged is only needed for tools of MCP servers, files from there and what a thread waits for: the others change only what Swarm itself keeps, and files with all their versions.
 func (b *bench) Judged(ctx context.Context, call provider.Call) (permit.Command, bool) {
 	if mcp.Calls(call) && (b.astray(ctx, call) != nil || b.borrowed(ctx, call) != nil) { // Run says why, and nobody is asked
 		b.use.Drop()
 		return permit.Command{}, false
 	}
+	b.wait, b.waitErr = nil, nil
 	cmd, ok := b.use.Judged(ctx, call)
+	if call.Name == "wait_for" && b.chat.Kind == wire.Chat {
+		cmd, ok = b.aim(call.Input)
+	}
 	cmd.Title = b.chat.Title
 	return cmd, ok
 }
