@@ -18,9 +18,9 @@ use crate::swarm::{Automation, Session};
 use crate::world::{OLD, State, World, clock, dollars};
 
 impl World {
-    /// The chats with an automation that can run again, also while it is paused.
+    /// The chats with an automation that can run again, also while it is paused. One that only waits stays an ordinary thread.
     pub fn automated(&self) -> HashSet<&str> {
-        self.automations.iter().filter(|a| a.lives()).map(|a| a.chat.as_str()).collect()
+        self.automations.iter().filter(|a| a.look.is_none() && a.lives()).map(|a| a.chat.as_str()).collect()
     }
 
     /// The threads that are not old, or in which something works or waits for the person. What an agent does counts for its thread.
@@ -76,9 +76,14 @@ impl App {
     /// The automations that the left side lists, those that need the person first. One that ended has nothing more to say there.
     pub fn routines<'a>(&'a self, cx: &'a Context<Self>) -> There<'a, &'a Automation> {
         let all = self.all.with_threads(&self.swarm, cx).into_iter().flat_map(|(on, w)| w.automations.iter().map(move |a| (on, a)));
-        let mut list: Vec<_> = all.filter(|(_, a)| a.lives() || a.soon || a.calls() || a.state == "running").collect();
+        let mut list: Vec<_> = all.filter(|(_, a)| a.look.is_none() && (a.lives() || a.soon || a.calls() || a.state == "running")).collect();
         list.sort_by_key(|(_, a)| (!a.calls(), a.paused, a.order()));
         list
+    }
+
+    /// What threads wait for outside Swarm.
+    pub fn outside<'a>(&'a self, cx: &'a Context<Self>) -> There<'a, &'a Automation> {
+        self.all.with_threads(&self.swarm, cx).into_iter().flat_map(|(on, w)| w.automations.iter().filter(|a| a.look.is_some()).map(move |a| (on, a))).collect()
     }
 
     /// All threads, and which of them work. Those of automations are only counted: they have lines of their own.

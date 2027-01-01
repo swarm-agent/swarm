@@ -421,6 +421,21 @@ pub struct Automation {
     /// The person had it made through the companion, or had it changed so last.
     pub made: Option<Through>,
     pub changed: Option<Through>,
+    /// It is a wait: Swarm looks there, and wakes the thread once something changed or the time is over.
+    pub look: Option<Outside>,
+    /// The end of a wait.
+    pub until: i64,
+}
+
+/// What a thread waits for outside Swarm.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Outside {
+    pub url: String,
+    /// When Swarm last looked, or 0.
+    pub seen: i64,
+    /// Why that failed, or empty.
+    pub error: String,
 }
 
 /// How the person had something done through the companion.

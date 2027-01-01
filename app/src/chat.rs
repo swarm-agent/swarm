@@ -190,6 +190,7 @@ pub fn did(calls: &[Call], done: bool) -> Vec<String> {
             "set_automation" => lines.push(format!("{} an automation", if c.input["automation"].is_string() { say("Changed", "Changing") } else { say("Set up", "Setting up") })),
             "run_automation" => lines.push(say("Started an automation", "Starting an automation")),
             "remove_automation" => lines.push(say("Removed an automation", "Removing an automation")),
+            "wait_for" => lines.push(format!("{} to wait for {}", say("Began", "Beginning"), field(c, "for"))),
             "ask" => lines.push(format!("{}: {}", say("Asked", "Asking"), field(c, "question"))),
             "answer_question" => lines.push(say("Answered a question", "Answering a question")),
             "pass_question" => lines.push(say("Passed a question on", "Passing a question on")),

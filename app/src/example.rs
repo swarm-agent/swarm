@@ -5,7 +5,7 @@ use serde_json::json;
 
 use crate::chrome::Browser;
 use crate::state::now;
-use crate::swarm::{Ask, Automation, Call, Counts, Fill, Hand, Lead, Machine, Message, Project, Question, Session, Through, Usage};
+use crate::swarm::{Ask, Automation, Call, Counts, Fill, Hand, Lead, Machine, Message, Outside, Project, Question, Session, Through, Usage};
 use crate::world::{HOUR, Hour, World, clock};
 
 const PROJECTS: [(&str, &str, &[&str]); 5] = [
@@ -142,6 +142,13 @@ fn world(server: bool) -> World {
     }
     // What is about a project of the server is there.
     w.automations.retain(|a| server == ["p0", "p4"].contains(&a.project.as_str()));
+    // And each computer has a thread that waits for something outside.
+    let (name, url, error) = match server {
+        true => ("the nightly build", "https://example.com/builds/latest", "it answered with the error 502"),
+        false => ("the approval of the new address", "https://example.com/status", ""),
+    };
+    let look = Outside { url: url.into(), seen: at - 40_000, error: error.into() };
+    w.automations.push(Automation { id: "a5".into(), name: name.into(), chat: "t1".into(), at: at + 20_000, every: 60_000, until: at + 5 * HOUR, look: Some(look), ..Default::default() });
     let gb = 1024f64.powi(3);
     let machine = |name: &str, cores, cpu, all: f64, used: f64| Machine { name: name.into(), system: "linux".into(), cores, cpu: Some(cpu), memory: Some(all * gb), memory_used: Some(used * gb) };
     w.machine = Some(if server { machine("garage", 32, 0.71, 64., 38.) } else { machine("desk", 12, 0.46, 16., 9.2) });

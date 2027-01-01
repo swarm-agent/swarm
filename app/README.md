@@ -162,6 +162,7 @@ It is over all computers. Without a click and without the mouse it shows, from t
   A thread or an automation that has a line further down has its name there, and the line here says what it wants. A goal is there also if something in one of its threads waits, so there can be more lines than the companion counts, and also while its computer does not answer.
 - **Automations**: one line each, with a clock, and when the next run comes, or **off** or **paused**. Those that need you come first, those that are off last. One that has ended is only on their page. If all are paused, that stands beside the word, with a button that lets them go on.
   A click opens the thread that it lives in, or their page while it has none yet. That thread is nowhere else at the left, also if the companion began it or you pinned it.
+- **Waiting for**: what threads wait for outside Swarm, each with until when, or **rests** while Swarm does not look, and a line if the last look failed. Under the mouse is the address and when Swarm last looked. A click opens the thread, which also stands in its usual place.
 - **Working now**: each thread in which something works, with how many of its agents do if it is more than one, and what it cost, and below it those agents: what each has to do, what it does now, and its cost once there is one. A click opens it. The agents of an automation are below that one.
   With more than 8 agents at work what they do is left out, and each thread shows its first 3, or 1 with more than 3 threads. At most 8 threads are there. **and 5 more** always says how many have no line, and leads to them.
 - **Done today**: the last 4 things that agents finished today, and threads that did it without one, with how many there were and how many agents failed. **and 12 more** shows up to 60. No model writes any of that: they are the titles that are there. While all threads are shown it is not there, because they stand under **Today**.
@@ -438,6 +439,9 @@ that is, and where it works if that is somewhere else. Instead of a time it show
 New ones are made by asking the companion, which has a thread make them, or by asking in a thread. If it was the companion, the page says so:
 **Made through** it for you, when, and from which words of yours. A click on the automation shows long ones in full. The thread has a line that says the same.
 It is so with the last change that was made through the companion, too.
+
+**What a thread waits for** outside Swarm, such as a page that changes, is on the same page and comes first. It says what that is, its address, until when, when Swarm last looked, and why that failed if it did. A click shows all of the address.
+**Stop waiting** ends it at once, and the thread is told but does not go on. While all automations are paused, or after you stopped the thread and until you write there, Swarm does not look, and the page and the left side say that it rests.
 
 ## Your Chrome
 

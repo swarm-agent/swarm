@@ -105,8 +105,12 @@ impl Session {
 
 impl Automation {
     /// Those that run next come first. One that waits for new work has no time, but it has not
-    /// ended. While it is off, the time for what went in says nothing.
+    /// ended. While it is off, the time for what went in says nothing. Waits come before all, and
+    /// do not change places each time Swarm looks.
     pub fn order(&self) -> (bool, bool, i64) {
+        if self.look.is_some() {
+            return (false, false, 0);
+        }
         let at = if self.paused && !self.after.is_empty() { 0 } else { self.at };
         (!self.lives(), at == 0, at)
     }

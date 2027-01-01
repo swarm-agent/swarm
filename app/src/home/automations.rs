@@ -1,16 +1,18 @@
 //! Work that starts by itself: what there is, what starts it and when, how it went, and the
 //! switches for it. New ones are made by asking for them in a thread, and all runs go on there.
+//! What a thread waits for outside Swarm is among them, as Swarm keeps it in the same way.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, Entity, FontWeight, div, px};
+use gpui::{AnyElement, ClickEvent, Context, Div, Entity, FontWeight, div, px};
 
 use super::parts::sign;
 use crate::app::App;
 use crate::computers::key;
+use crate::icons::icon;
 use crate::kit::*;
 use crate::state::{Swarm, now};
-use crate::swarm::Automation;
-use crate::world::{State, World, clock, dollars, until};
+use crate::swarm::{Automation, Outside};
+use crate::world::{State, World, clock, dollars, since, until};
 
 const MINUTE: i64 = 60_000;
 const DAY: i64 = 24 * 60 * MINUTE;
@@ -21,12 +23,23 @@ const LIMIT: &str = "The next run waits: it reached its limit of runs for the da
 impl Automation {
     /// It can start again by itself, once it is not off.
     pub fn lives(&self) -> bool {
-        self.at > 0 || !self.after.is_empty()
+        self.at > 0 || !self.after.is_empty() || self.look.is_some()
+    }
+
+    /// Why Swarm does not look for a wait now, or empty.
+    pub fn rests(&self, all_paused: bool) -> String {
+        if all_paused { "It rests: all automations are paused".into() } else { self.why.replace("the person", "you") }
+    }
+
+    /// Until when a wait goes on.
+    pub fn ends(&self, all_paused: bool) -> String {
+        let at = since(self.until);
+        if self.rests(all_paused).is_empty() { format!("until {at}") } else { format!("rests, ends {at}") }
     }
 
     /// A run begins at its time, as far as one can tell.
     pub fn comes(&self, all_paused: bool) -> bool {
-        self.at > 0 && !self.paused && (self.after.is_empty() || self.at > now() && self.reason(all_paused).is_empty())
+        self.look.is_none() && self.at > 0 && !self.paused && (self.after.is_empty() || self.at > now() && self.reason(all_paused).is_empty())
     }
 
     /// Why the run for the work that went in cannot begin at its time.
@@ -196,6 +209,12 @@ impl Automation {
     }
 }
 
+impl Outside {
+    pub fn looked(&self) -> String {
+        if self.seen == 0 { "Swarm has not looked yet".into() } else { format!("Swarm last looked {}", ago(self.seen)) }
+    }
+}
+
 /// Such as "2 minutes".
 fn span(ms: i64) -> String {
     match (ms + 999) / 1000 {
@@ -209,11 +228,13 @@ impl App {
     /// What stands beside the page's name at the left.
     pub fn automations_side(&self, cx: &Context<Self>) -> String {
         let list = self.all.automations(cx);
-        let on = list.iter().filter(|(_, a)| a.lives() && !a.paused).count();
+        let on = list.iter().filter(|(_, a)| a.look.is_none() && a.lives() && !a.paused).count();
+        let waits = list.iter().filter(|(_, a)| a.look.is_some()).count();
         let all_paused = self.all.with_automations(false, cx).is_empty() && !self.all.with_automations(true, cx).is_empty();
         match list.iter().filter(|(_, a)| a.calls()).count() {
-            0 if all_paused && on > 0 => "paused".into(),
+            0 if all_paused && on + waits > 0 => "paused".into(),
             0 if on > 0 => format!("{on} on"),
+            0 if waits > 0 => count(waits, "wait"),
             0 => String::new(),
             1 => "1 needs you".into(),
             n => format!("{n} need you"),
@@ -235,6 +256,7 @@ impl App {
         let (some_paused, some_go) = (!self.all.with_automations(true, cx).is_empty(), !self.all.with_automations(false, cx).is_empty());
         let about = match (all.is_empty(), some_paused && !some_go) {
             (true, _) => "Nothing runs by itself yet. Tell your companion, such as \u{201c}every weekday at 7, run the tests of my shop and fix what broke\u{201d}.",
+            (_, true) if all.iter().any(|(_, a)| a.look.is_some()) => "All are paused. Nothing starts by itself, and Swarm does not look at what threads wait for.",
             (_, true) => "All are paused. Nothing starts by itself.",
             _ => "To add or change one, just tell your companion.",
         };
@@ -243,7 +265,10 @@ impl App {
         let refused = self.all.iter().map(|on| on.read(cx).refused.clone()).filter(|r| !r.is_empty());
         // With a server it only matters if something is on this PC.
         let sleeps = here.starts == Some(false) && here.is_up() && (self.all.servers().is_empty() || here.world().automations.iter().any(|a| a.lives()));
-        let list = all.iter().enumerate().map(|(i, (on, a))| self.automation(i, on, a, cx));
+        let list = all.iter().enumerate().map(|(i, (on, a))| match &a.look {
+            Some(look) => self.wait_outside(i, on, a, look, cx),
+            None => self.automation(i, on, a, cx),
+        });
         let page = col()
             .w_full()
             .min_w_0()
@@ -263,6 +288,48 @@ impl App {
                 )
             });
         div().id("automations").size_full().overflow_y_scroll().child(row().justify_center().px(px(28.)).py(px(24.)).child(page)).into_any_element()
+    }
+
+    /// What a thread waits for outside Swarm. A click shows all of the address.
+    fn wait_outside(&self, i: usize, on: &Entity<Swarm>, a: &Automation, look: &Outside, cx: &Context<Self>) -> Div {
+        let t = self.theme;
+        let s = on.read(cx);
+        let open = s.runs.0 == a.id;
+        let line = |text: String| div().flex().min_w_0().text_color(t.muted).child(cut(13., text));
+        let (to, id) = (on.clone(), a.id.clone());
+        let head = row()
+            .id(("automation", i))
+            .flex_1()
+            .min_w_0()
+            .gap(px(12.))
+            .cursor_pointer()
+            .child(icon("automations", 14., t.muted))
+            .child(
+                col()
+                    .flex_1()
+                    .min_w_0()
+                    .child(row().gap(px(10.)).child(cut(14.5, format!("Waits for {}", a.name)).font_weight(FontWeight::BOLD)).child(small(&t, a.ends(s.all_paused())).flex_none()).children(self.tag(on, cx)))
+                    .when(!open, |d| d.child(line(look.url.clone())))
+                    .child(line(look.looked()))
+                    .when(!look.error.is_empty(), |d| d.child(small(&t, format!("The last look failed: {}", look.error)).text_color(t.err)))
+                    .children(Some(a.rests(s.all_paused())).filter(|r| !r.is_empty()).map(line)),
+            )
+            .on_click(cx.listener(move |_, _, _, cx| to.update(cx, |s, cx| s.show_runs(&id, cx))));
+        let (to_thread, thread, to_end, id) = (on.clone(), a.chat.clone(), on.clone(), a.id.clone());
+        let buttons = row()
+            .flex_none()
+            .when(!a.chat.is_empty(), |d| d.child(link(&t, ("thread", i), "Open thread").on_click(cx.listener(move |x, _, window, cx| x.open(&to_thread, &thread, window, cx)))))
+            .when(s.example.is_none() && s.is_up(), |d| {
+                d.child(link(&t, ("end-wait", i), "Stop waiting").on_click(cx.listener(move |_, e: &ClickEvent, _, cx| {
+                    // The second click of a double click would be for the wait that came up in its place.
+                    if e.click_count() < 2 {
+                        let id = id.clone();
+                        to_end.update(cx, |s, cx| s.automate(cx, move |api| api.remove_automation(&id)))
+                    }
+                })))
+            });
+        let more = div().pl(px(42.)).pr(px(16.)).pb(px(14.)).child(small(&t, look.url.clone()).text_color(t.muted));
+        col().when(i > 0, |d| d.border_t_1().border_color(t.line)).child(row().px(px(16.)).py(px(12.)).gap(px(12.)).when(!s.is_up(), |d| d.opacity(0.55)).child(head).child(buttons)).when(open, |d| d.child(more))
     }
 
     fn automation(&self, i: usize, on: &Entity<Swarm>, a: &Automation, cx: &Context<Self>) -> Div {
