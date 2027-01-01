@@ -1,0 +1,54 @@
+# Publishes the tested draft that .github/release.json names, after the owner approved it into main.
+# It builds nothing. All it does is in .github/release.sh.
+name: release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+concurrency: release
+env:
+  GET: git init -q . && git fetch -q --depth 1 https://github.com/swarm-agent/swarm $GITHUB_SHA && git checkout -q FETCH_HEAD
+jobs:
+  publish:
+    if: github.repository == 'swarm-agent/swarm' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      new: ${{ steps.it.outputs.new }}
+      why: ${{ steps.it.outputs.why }}
+    steps:
+      - run: eval "$GET"
+      - id: it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: bash .github/release.sh publish
+  outside: # starts what was downloaded, so it has no token
+    needs: publish
+    if: needs.publish.outputs.new == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      why: ${{ steps.it.outputs.why }}
+    steps:
+      - run: eval "$GET"
+      - id: it
+        run: bash .github/release.sh outside
+  tell:
+    needs: [publish, outside]
+    if: always() && needs.publish.result != 'skipped' && needs.publish.outputs.new != 'no'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - run: eval "$GET"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          OUTSIDE: ${{ needs.outside.result }}
+          WHY: ${{ needs.publish.outputs.why || needs.outside.outputs.why }}
+        run: bash .github/release.sh tell
