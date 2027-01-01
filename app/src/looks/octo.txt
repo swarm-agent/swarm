@@ -1,0 +1,33 @@
+name: Octo
+about: a purple octopus
+color: #7a4dff
+light: #ffb13d
+body: shape
+finish: glossy
+eyes: big
+headwear: nothing
+hands: none
+top: 0.95
+face: 0 0.16 1 painted
+energy: 1
+glow: 0.6
+shape:
+fn shape(q: vec3<f32>) -> f32 {
+    let h = q - vec3<f32>(0.0, 0.3, 0.0);
+    let top = length(h * vec3<f32>(1.06, 0.92, 1.06)) - 0.78;
+    // One arm, eight times around.
+    let c = 6.2832 / 8.0;
+    let a = atan2(q.z, q.x);
+    let k = floor(a / c + 0.5);
+    let r = length(q.xz);
+    let p = vec3<f32>(r * cos(a - k * c), q.y, r * sin(a - k * c));
+    let w = sin(time * 2.6 + k * 1.7) * (0.1 + 0.1 * work + 0.12 * voice);
+    let v = cos(time * 2.1 + k * 2.3) * 0.1;
+    let knee = vec3<f32>(0.84, -0.86 + w * 0.5, v);
+    let arm = melt(limb(p, vec3<f32>(0.36, -0.25, 0.0), knee, 0.27, 0.17), limb(p, knee, vec3<f32>(1.24, -0.62 + w, -v), 0.17, 0.055), 0.08);
+    front = top < arm + 0.06;
+    paint = mix(color, light, ss(-0.5, -1.02, q.y - 0.25 * (r - 0.5)) * 0.95);
+    let spots = ss(0.1, 0.06, length(vec2<f32>(abs(h.x) - 0.42, h.y - 0.5))) + ss(0.07, 0.04, length(vec2<f32>(h.x - 0.05, h.y - 0.62)));
+    paint = mix(paint, color * 0.45, spots);
+    return melt(top, arm * 0.85, 0.22) * 0.9;
+}

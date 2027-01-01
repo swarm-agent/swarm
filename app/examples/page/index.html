@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>A page to try</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+<header><h1>Order a cake</h1><p>With a form, scripts, and a style.css beside it.</p></header>
+<form id="order">
+  <label>Name <input name="name" placeholder="Your name"></label>
+  <label>Kind <select name="kind"><option>Apple<option>Cherry<optgroup label="Seasonal"><option>Plum<option disabled>Rhubarb</optgroup></select></label>
+  <label>Day <input type="date" name="day"></label>
+  <label>Words on it <textarea name="words" rows="2"></textarea></label>
+  <label class="line"><input type="checkbox" name="candles"> With candles</label>
+  <button>Order it</button>
+</form>
+<p id="said">Nothing is ordered yet.</p>
+<p>
+  <a href="https://example.com/cakes">A link</a>,
+  <a href="https://example.com/new" target="_blank">one for a new window</a>,
+  <a href="http://127.0.0.1:7777/v1/sessions">one into this PC</a>,
+  <a href="walls.html">another page beside this one</a>
+</p>
+<p><button id="copy">Copy</button> <button id="ask">Ask</button> <button id="hang">Hang</button> <span id="copied"></span></p>
+<div class="board"><div id="card" draggable="true">Drag me</div><div id="shelf">Here</div></div>
+<canvas id="round" width="120" height="120"></canvas>
+<ol id="long"></ol>
+<script src="script.js"></script>
+</html>

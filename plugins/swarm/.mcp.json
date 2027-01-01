@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "swarm": {
-      "command": "${CLAUDE_PLUGIN_ROOT}/bin/swarm-mcp",
-      "args": []
-    }
-  }
-}

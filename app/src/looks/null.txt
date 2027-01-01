@@ -1,0 +1,35 @@
+name: Null
+about: a hooded hacker, no face, only glowing eyes
+color: #2a2d36
+light: #48ff9b
+body: shape
+finish: clay
+eyes: tall
+headwear: nothing
+hands: blocks
+top: 1.05
+face: 0 -0.04 0.95 glowing
+energy: 1
+glow: 0.6
+shape:
+fn shape(q: vec3<f32>) -> f32 {
+    let inside = length(q - vec3<f32>(0.0, -0.02, -0.08)) - 0.76;
+    let h = vec3<f32>(q.x, q.y - 0.12 * ss(0.0, 1.2, q.y) * (1.0 - q.z * 0.4), q.z + 0.12 * ss(0.2, 1.2, q.y));
+    let o = length(h * vec3<f32>(1.0, 0.93, 1.0)) - 0.98;
+    let hole = max(length((q.xy - vec2<f32>(0.0, -0.08)) * vec2<f32>(1.04, 0.9)) - 0.64, -q.z);
+    var hood = -melt(-max(o, -(o + 0.13)), hole, 0.09);
+    let a = vec3<f32>(abs(q.x), q.yz);
+    hood = melt(hood, limb(a, vec3<f32>(0.0, -1.05, -0.05), vec3<f32>(0.62, -1.2, -0.05), 0.34, 0.26), 0.16);
+    let s = vec3<f32>(a.x - 0.2 - 0.02 * sin(time * 2.0 + q.y * 4.0), q.yz);
+    let strings = limb(s, vec3<f32>(0.0, -0.78, 0.52), vec3<f32>(0.0, -1.18, 0.42), 0.035, 0.035);
+    let b = min(inside, min(hood, strings));
+    front = inside <= b;
+    paint = mix(color, color * 1.6, ss(-0.5, 1.0, q.y));
+    if (strings <= b) {
+        paint = light * 1.2;
+    }
+    if (front) {
+        paint = vec3<f32>(0.004, 0.005, 0.008);
+    }
+    return b * 0.85;
+}

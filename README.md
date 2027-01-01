@@ -1,247 +1,303 @@
-<p align="center">
-  <img src="web/public/favicon.svg" alt="Swarm logo" width="96" height="96">
-</p>
-
 # Swarm
 
-> **Status (November 2026): Swarm is no longer maintained.**
->
-> Development has stopped and Swarm's hosted services are shut down. swarmagent.dev, its docs, the install command that downloads from it and the model catalog at models.swarmagent.dev no longer work. Past releases stay available on this page under Releases, and the code stays here under its Apache-2.0 license for anyone who wants to read it, fork it or run it themselves. Issues and pull requests are no longer reviewed.
->
-> Thank you to everyone who tried Swarm.
+Runs many AI agents in parallel, in the background. Everything it does goes
+through one API; the app, the command line and other programs are all clients.
 
-**Swarm is a headless AI agent platform you self-host on Linux. It runs coding, research, design and media agents, workflows, schedules and monitoring across your machines. Drive it from your AI over MCP, or from your own code with the SDK, HTTP API or CLI.**
+**This is a new Swarm, written from scratch and still in development.** It shares no code with the
+versions up to v0.1.59, which stay under Releases and in the history of this repository.
 
-[Website](https://swarmagent.dev) · [Docs](https://swarmagent.dev/docs) · [AI setup playbook](https://swarmagent.dev/llms.txt)
+You talk to your companion. It knows your projects, begins threads for what you ask, in which agents
+do the work, and tells you when something is done or needs you.
 
-Install it on your Linux PC or server. Choose how to use it:
+Agents use Claude through the Claude Code program you are signed in to. Each one
+works in its own copy of your repository, and its finished work goes into the branch
+you have open by itself. Their commands run on your computer, as you: a risky one waits
+for your OK, unless you choose Bypass.
 
-- **MCP tools** for your AI: Claude Code, Codex or ChatGPT.
-- **SDK** for your own code: [`@swarm-agent/sdk`](packages/sdk).
-- **HTTP API** for your own client app: [building a client](docs/frontends.md), the way Swarm Console does it.
-- **CLI** for command-line setup and control: [`swarmctl`](swarmd/cmd/swarmctl).
-
-Through MCP, your AI can get work done in your folders two ways:
-
-- **Delegate a goal to Swarm.** It plans the work and splits it across its
-  coder, finder and designer.
-- **Give work directly to an agent:** the **coder** (code), **designer** (UI
-  and HTML designs), **finder** (research and audits), or **media** (images,
-  video, sound). Use your own workers for jobs with standing instructions,
-  and add a reviewer step to a workflow to review completed work.
-
-Coding tasks use isolated branches and return a report and cost information;
-your AI reviews the changes before authorizing a merge. Research and media
-return reports or files instead. When you want more:
-
-- **Workers:** your own named workers with standing instructions.
-- **Schedules:** a worker runs a job every N minutes or on cron.
-- **Automations:** steps that run when a job ends: your script, another agent
-  (a reviewer, say), or sending the job back with feedback.
-- **Environments:** a folder's own container (a base image plus setup) that its
-  agents' commands run in, with that folder's secrets. Agents see stand-ins;
-  the real value goes out only to the websites you allowed.
-- **Monitoring and alerts:** your AI asks whether Swarm is all right and what
-  happened (jobs finished or failed, cost, workers blocked); signals go to a
-  webhook or Telegram.
-
-By default agents run on the machine as Swarm's own user, without permission
-prompts and without a sandbox; `install.sh sandbox on` runs every command in
-one container per project. No dashboard is required: use your AI over MCP,
-or integrate Swarm into your own apps and scripts. The headless setup page
-lets you enter provider keys; scripted setup is available too.
-
-This repository is under active development; this README describes what the
-current code does.
-
-This is [swarm-agent/swarm](https://github.com/swarm-agent/swarm) at
-[swarmagent.dev](https://swarmagent.dev), not OpenAI's Swarm framework,
-Docker Swarm, or kyegomez/swarms.
-
-## When to use Swarm
-
-- Run coding agents in parallel in the background while you keep working,
-  within your configured concurrency and approval limits.
-- Run a self-hosted agent fleet on your own Linux machines. Commands and
-  checkouts stay there; configured model providers still receive model requests.
-- Let Claude Code, Codex or ChatGPT delegate work through MCP tools, wait for
-  the result, and read reported token usage and estimated cost.
-- Build apps and scripts that call Swarm directly through the SDK or HTTP API,
-  including [sealed agents](containers/sealed/README.md) whose tools are
-  answered by your own application.
-- Use your ChatGPT plan, your Claude plan through Claude Code, or provider
-  API keys to run agents.
-- Reach agents across several machines as one fleet through the
-  [tailnet MCP server](packages/swarm-fleet/README.md).
-- Give agents folder-scoped secrets through environments: agents see stand-ins,
-  and real values are sent only to allowed websites.
+This check, called Auto, catches mistakes, not attacks. The code of a project, such as its tests,
+runs as you and can read your files and keys, so use only projects you trust.
 
 ## Install
 
-**For AI assistants:** when asked to set up Swarm, read
-[the AI setup playbook](https://swarmagent.dev/llms.txt) and follow it.
+On a PC with Ubuntu 24.04 and an Intel or AMD processor (x86-64), open a terminal and run:
 
-Ubuntu 24.04, x86_64. From your own account:
-
-```bash
-curl -fsSL https://swarmagent.dev/install | sudo bash
+```sh
+wget -qO- https://raw.githubusercontent.com/swarm-agent/swarm/main/install.sh | sh
 ```
 
-It downloads the newest release of Swarm, checks it against its published
-checksum and runs Swarm and its setup page as services under Swarm's own
-`swarm` user, listening on 127.0.0.1 only. Nothing is compiled and no Docker is
-installed. At the end it creates Swarm's owner for you, puts an AI key for your
-AI in `~/.config/swarm/ai-key` (only you can read it) and prints how to
-connect. Add `--environments on` (or run `install.sh environments on` later)
-for environments, which need Docker; add `--tailnet` only to reach this
-machine from your other devices. Details: `containers/headless/app/README.md`.
+Then open **Swarm** among your programs. The first start asks four things: which AI to use, who your companion is, which projects you have, and how careful agents shall be.
 
-Your model provider key goes in **Settings > Providers** on the setup page (`http://127.0.0.1:8443`) or in
-by script, never through chat:
+- **You also need** Git (`sudo apt install git`), and for Claude the program [Claude Code](https://claude.com/claude-code), signed in.
+- **No sudo.** Swarm is installed only for you, in `~/.local`, and keeps everything in `~/.swarm`. The download is checked before it is used.
+- **On a server without a screen** the same command installs only the command `swarm`. `swarm daemon` starts it.
+- **To update**, click **Update** when the app says that a newer Swarm is there, or run the same command again. Your data stays.
+- **To remove it**, run the command below. Your data in `~/.swarm` and the app's own settings in `~/.config/swarm-app.json` stay, and a new install finds both again. If you want nothing left, delete both.
 
-```bash
-sudo bash /var/lib/swarm-headless/install.sh key PROVIDER < key-file
+```sh
+wget -qO- https://raw.githubusercontent.com/swarm-agent/swarm/main/install.sh | sh -s -- --remove
 ```
 
-## Connect your AI
+If you have the old Swarm with a window (up to v0.1.59), the installer stops and says how to remove that first.
+[Installing and releasing](docs/releasing.md) says what goes where.
 
-**Claude Code**: install the `swarm` plugin. It finds `~/.config/swarm/ai-key`
-by itself (it needs Node 22+) and brings Swarm's skills:
+## What leaves your computer
 
-```bash
-claude plugin marketplace add swarm-agent/swarm
-claude plugin install swarm@swarm
-```
+Swarm's makers get at most one empty message, and you can turn it off. GitHub counts downloads. That is the first part below.
+All else goes straight to others, such as the AI service that you connected, and not to Swarm's makers. That is the second part.
 
-or add only the tools:
+### What Swarm counts
 
-```bash
-claude mcp add --scope user --transport http swarm http://127.0.0.1:7783/mcp --header "Authorization: Bearer $(cat ~/.config/swarm/ai-key)"
-```
+Two things: downloads, which GitHub counts, and that somebody got through the first start. Nothing is counted after that.
 
-**Codex**: the installer prints the line (it reads the key from an
-environment variable).
+- **When:** once, when the last page of the first start is left with an AI connected. That page says so above its button, with a switch beside it. Swarm tries it one time. Without a network it is dropped, and nobody waits for it.
+- **What is sent:** an empty `POST` to `https://swarmagent.dev/api/onboarded`. There is nothing in it about you, your computer, your AI or your projects, and no number or cookie that tells one from another. [All of it, byte for byte](docs/api.md#counting-the-first-start).
+- **What the other side still sees:** as with every connection, the site and Cloudflare in front of it see your IP address and the time.
+- **Who sends nothing:** who turns it off, skips the first start or was set up before, a Swarm that you built yourself, and dev mode.
+- **To turn it off,** click the switch **Count that I finished this setup** on that page. It is on at first. Off, nothing is sent, not even that you turned it off. The app keeps that on your computer, also if you close it before the end.
+- **To turn it off before you see that page,** start the app for the first time with `SWARM_NOT_COUNTED=1 ~/.local/lib/swarm-agents/swarm-app`. The page says nothing of it then and has no switch, and nothing is sent.
 
-**Then tell your AI: "set up Swarm".** It checks for a model provider (your
-ChatGPT or Claude plan, or an API key), asks which folders your work is in,
-creates a project with them, and gives the first piece of work.
+### What goes to services that you use
 
-**Building your own client** (a console, a dashboard, a web app)?
-[docs/frontends.md](docs/frontends.md) is the path, the same one Swarm Console
-and the web UI use: install Swarm, connect your client with an owner session of
-its own (`swarmctl client connect NAME`), read one snapshot and the live
-stream, and talk to the Orchestrator over the HTTP API.
+**To your AI service.** With Claude that is Anthropic, through Claude Code. The others are OpenAI, Google, OpenRouter, Fireworks and, only for voice, ElevenLabs. If you connected several, each gets only what you use it for.
+How long they keep it is up to them. What is known of that stands in the app where you connect them.
 
-## What your AI does with it
+- **The work:** with each step of a chat, an agent or an automation, the conversation so far. In it are your words, the files that you add, what agents read, what their commands print, names, folders and notes of your projects, and what Swarm remembers about you.
+- **Checks:** with Auto, a model looks at commands that are not clearly harmless, and at calls of tools of MCP servers, before they run. It gets the command or call, the title of the task and the folders. Most steps in your Chrome are looked at like this too, also with Bypass. [How Auto decides](docs/agents.md#commands).
+- **Learning:** soon after you wrote something, a model reads your messages in all threads and to the companion, also on servers that you connected, and at first your old ones. Those in which Swarm recognises a key are not sent. From time to time a model also puts these notes in order. This is on until you turn it off in the settings, under "What the companion learned by itself". [What it learns](docs/companion.md#what-it-learns-by-itself).
+- **Which service that is:** checks and learning use the model for tasks, or the one that you chose for checks, which can be of another service that you connected.
+- **Long conversations:** a model makes them shorter, those of the companion also [while you are away](docs/providers.md#ahead-of-time).
+- **Is it ready?** When you connect a service, and again and again while Swarm runs, it asks there whether your key or sign-in works and which models and voices there are. If Claude Code is installed, it is started for that too, also before you chose it.
+- **Voice:** the service that hears for you gets the sound while the microphone is on, and the one that speaks gets the text that is read aloud. You choose both in the settings, under **Voice**. Until then Swarm takes one that you connected.
+- **A new voice:** if you ask the companion for one, ElevenLabs gets a description of it, which the companion writes from your words, and a short sample text that the voices say. If you pick one, it also gets the name that the voice is saved under in your account. It stays there until you delete it. Swarm sends this only in a turn that you began, and no recording of anybody. [More on that](docs/providers.md#a-new-voice).
+- **Signing in with ChatGPT** gives OpenAI a random number that stands for this computer. [More on that](docs/providers.md#openai-with-a-key-and-with-a-chatgpt-plan).
 
-| Tool | What it does |
+**Claude Code** is Anthropic's program, not a part of Swarm. It sends reports of its own: on usage to Anthropic and to logging services of other companies, and in some cases on errors to an error tracking service of another company, as [Anthropic says](https://code.claude.com/docs/en/data-usage#telemetry-services). It also puts the email address of your account into each prompt. If you set `DISABLE_TELEMETRY`,
+`DISABLE_ERROR_REPORTING` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` in Swarm's environment or in your own settings of Claude Code, Swarm hands that on to it. It does so only for these three: `DO_NOT_TRACK` alone does not reach it. [Where Swarm looks for them](docs/providers.md#claude-code).
+
+**To GitHub, for updates.** The installer comes from there and loads Swarm from there. A ready-built Swarm asks GitHub at its start and every six hours which release is the newest. If there is a newer one, it loads and tries it at once, before you click **Update**.
+The click only goes over to it. A Swarm that you built yourself does not look. [How updates work](docs/updates.md).
+
+**To sites with libraries and fonts.** A web page that is shown in the app can load from ten of them, and from nowhere else on the internet: cdn.jsdelivr.net, cdnjs.cloudflare.com, unpkg.com, esm.sh, cdn.tailwindcss.com, code.jquery.com, cdn.plot.ly, d3js.org, fonts.googleapis.com and fonts.gstatic.com.
+They get a request only if the page asks for something there, and see what it asks for. A link that you click opens in your browser.
+
+**To wherever commands of agents lead.** They run as you and can use the internet, such as to load packages. With Auto, one that the check finds risky, such as one that sends your code somewhere, waits for your OK. With Bypass none waits.
+
+Whoever is asked for something also sees your IP address and the time, as with every connection.
+
+**Only if you connect it or turn it on:**
+
+- **MCP servers:** one with an address is asked for its tools when Swarm starts, and gets what agents give to its tools. One that is a program runs on your computer, and what it sends is up to it. [More](docs/agents.md#tools-of-mcp-servers).
+- **Other computers:** Swarm stays connected to them through your `ssh`. What you and the companion write there goes there, and what is there comes back, also to the AI service of the companion. [More](docs/companion.md).
+- **Your Chrome:** what agents read there goes to your AI service, and what they type or send goes to the site. The names of sites are looked up as your computer always does it. [Privacy of the plugin](docs/chrome-privacy.md).
+- **Delivering:** Swarm asks the remote that you named what it has, and pushes checked commits there. [More](docs/delivering.md).
+- **Dev mode:** Swarm looks at GitHub every minute, and loads new commits and the libraries to build them. [More](docs/dev.md).
+
+## In a terminal
+
+    swarm daemon        # starts it, if the app has not; everything is kept in ~/.swarm
+    swarm chat          # talk to the Orchestrator
+    swarm do "fix the failing test"   # or one agent, in this folder
+    swarm allow         # risky commands that wait for you, and below each the line that lets just that one run
+    swarm run ID        # run a command that an agent cannot, such as with sudo; it hears how it ended
+    swarm usage         # tokens and cost by day; --session ID shows one agent turn by turn
+    swarm chrome        # let threads ask to use your own Chrome; see docs/chrome-plugin.md
+    swarm status
+    swarm deliver       # checked work goes to a branch of a remote, if you turn it on; see docs/delivering.md
+    swarm update        # go over to a newer release, if it was installed ready-built; see docs/updates.md
+    swarm dev on        # stay at the newest commit of the branch dev; see docs/dev.md
+    swarm check         # looks for damage, with Swarm stopped
+
+Options stand right after the command, such as `swarm autostart --dir FOLDER on`. After the word or the message they are refused.
+Only `swarm deliver` takes them there too. A message that begins with an option, or has one as a word of its own, needs `--` before it: `swarm do -- "--dir is ignored"`.
+
+## Build it yourself
+
+This needs Go and Rust. The app is in [`app`](app/README.md):
+
+    go build -o swarm ./cmd/swarm
+    cd app && cargo build --release && go build -C .. -o app/target/release/swarm ./cmd/swarm
+    ./target/release/swarm-app --try    # an empty Swarm to look at, gone when you close it
+
+Agents that work on Swarm itself build it quickly with the environment in
+[In a fresh copy](app/README.md#in-a-fresh-copy).
+
+## Where things are
+
+| Folder | What it does |
 | --- | --- |
-| `swarm_list_providers`, `swarm_list_models` | which providers are ready; the model each worker role uses |
-| `swarm_connect_chatgpt`, `swarm_connect_claude_code` | sign in with your ChatGPT plan, or use your Claude plan through Claude Code |
-| `swarm_set_agent_model` | change a role's model (only when you ask) |
-| `swarm_create_project` | a project: a name and your folders (nothing in them is changed) |
-| `swarm_run_task`, `swarm_wait_task`, `swarm_task_result` | delegate a goal to Swarm, which splits it across its coder, finder and designer |
-| `swarm_give_job` | give one of your own workers a job in a project's folder; use `swarm_run_task` with a role for built-in agents |
-| `swarm_get_job` | wait for it; the result: branch, commits, files, report, cost, diff, transcript |
-| `swarm_message_job` | a follow-up in the same job: more to do, a correction, a redo |
-| `swarm_answer_job` | reply when a worker asks something |
-| `swarm_deliver_job` | deliver the result: a local git merge into the folder, or a pull request when you set up publishing for it (`install.sh workspace publish`); Swarm never pushes otherwise |
-| `swarm_request_media` | an image, video or sound |
-| `swarm_deploy_worker` | your own worker: a name, a role, standing instructions |
-| `swarm_schedule_job` | a worker that runs a job on a schedule |
-| `swarm_set_workflow`, `swarm_list_workflows` | a workflow: steps that run when a task of Swarm's own agents (coder, finder, designer, swarm) or a worker job ends: another agent such as a reviewer, sending the work back to the agent that did it, or your script to push, deploy or alert |
-| `swarm_set_environment`, `swarm_get_environment` | a folder's environment: a base image plus setup commands, built by Swarm, with `max_leases` |
-| `swarm_status`, `swarm_activity` | is Swarm all right; what happened since last time |
-| `swarm_list_secrets` | which secrets exist and which folders may use them (never values) |
+| `cmd/swarm` | the command: starts the daemon |
+| `cmd/check` | says whether one commit is good |
+| `cmd/chromestore` | packs the plugin for the Chrome Web Store |
+| `internal/core` | storage, pictures, live text, running agents, telling clients |
+| `internal/files` | the folder for files of agents and chats, on the disk: what changed there, and the content of every version |
+| `internal/orchestrator` | the rules and tools of the chat that starts the others |
+| `internal/work` | gives each agent its place, and shares out turns and disk space |
+| `internal/repo` | an agent's own copy of a repository |
+| `internal/run` | runs commands, with a limit on memory, and ends all that they started |
+| `internal/terminal` | runs a command in the person's terminal, and keeps what it shows but not what is typed |
+| `internal/permit` | which commands run at once, and which wait for the person |
+| `internal/tools` | what an agent can do; one file for each tool |
+| `internal/provider` | the one way to an AI; one folder for each provider |
+| `internal/mcp` | the MCP servers that the person connected: keeps, starts and watches them, signs in at them, calls their tools, and saves files from them |
+| `internal/prices` | what every model costs, and the command that takes it from swarm-models |
+| `internal/computer` | how busy this computer is |
+| `internal/holder` | the connections to other computers and the list of them: in the daemon, and alone for an app where none runs |
+| `internal/afar` | what the companion knows of the Swarms on other computers: it follows each of them, joins it, brings the news from there, and does there what the person asks it for, also with goals |
+| `internal/deliver` | checks the newest work of a project and pushes it if it is good; off unless the person turns it on |
+| `internal/dev` | dev mode: builds the newest commit of dev, goes over to it, and back if it does not work. For a ready-built Swarm it loads a newer release in place of that |
+| `internal/desktop` | notifications, and starting Swarm with the computer |
+| `internal/chrome` | installs the plugin for the person's Chrome, and the helper that connects it with their Swarms |
+| `chrome` | the plugin itself, as Chrome loads it |
+| `internal/api` | the HTTP API |
+| `app` | the desktop app: a client like any other |
+| `wire` | the JSON clients see |
+| `client` | a Go client |
+| `install.sh`, `release.sh` | installs the ready-built Swarm on a PC, and makes the files for that |
+| `.github` | `draft.sh` puts a release that was made and tested into a draft on GitHub, which the person publishes |
+| `containers/headless/app` | where the installer of the old Swarm was: says how to install the new one |
+| `bench/install` | installs, updates and removes Swarm on a fresh Ubuntu, and looks at what is really there |
+| `bench/core` | checks storage and streaming; results in `bench/results` |
+| `bench/work` | checks copies, tools and commands, with a script instead of an AI |
+| `bench/permit` | how well risky commands are told from harmless ones; with a model it uses your plan |
+| `bench/chat` | checks projects, tasks, reports, automations and the companion, with a script instead of an AI |
+| `bench/merge` | checks how finished work gets into the person's branch, with a script instead of an AI |
+| `bench/usage` | checks cost, live totals and the speed of both, with made-up numbers |
+| `bench/app` | goes through the real app like a person, from the first start to themes and panels, on a screen that nobody sees, with a script instead of an AI |
+| `bench/release` | says whether a packed release is safe to publish, with the very file that people download |
+| `bench/orchestrator` | how well a real model does what a person asks |
+| `bench/agents` | many real agents at the same time on one project; it uses your plan |
+| `bench/provider` | checks a provider with real calls; the same checks for every one |
+| `bench/services` | keys, the provider in use, tools, faults, pictures, files, PDFs, sound and videos of the person and long conversations of the services with a plain API, which a stand-in plays by their documentation |
+| `bench/voice` | hearing and speaking: who does it, both streams, every fault, what it costs, that nothing is kept, and how long a word takes, with a script, a made-up service and the stand-ins of real ones |
+| `bench/finished` | how often the app is wrong about whether somebody has finished speaking and whether a sound is a voice, and how long that takes, with made speech |
+| `bench/claudecode` | breaks the connection of Claude Code on purpose, and looks at what the companion still knows after its conversation got too long, and that it forgets other computers when news began the turn (`apart`); free |
+| `docs/api.md` | the API for client authors |
+| `docs/companion.md` | one companion for all computers: how Swarm holds the connections to servers, what the companion sees and does there, what it learns about you by itself, its goals and name there, joining and news, and what is left open |
+| `docs/files.md` | files that agents and chats make: where they are, tags, versions, and what can be missed |
+| `docs/chrome.md` | the person's own Chrome for a thread: asking, what each step goes through, what ends it, and what is left open |
+| `docs/avatar.md` | how to write a character for the companion, and what is checked |
+| `docs/merging.md` | how finished work gets into your branch, and when it does not |
+| `docs/delivering.md` | how checked work gets to a remote, and what an agent could still do |
+| `docs/orchestrator.md` | projects, environments, tasks, automations |
+| `docs/releasing.md` | what the installer does, the old Swarm, and a release: making, testing and drafting it on any large computer, and how the person publishes it |
+| `docs/dev.md` | dev mode: how Swarm keeps itself at the newest commit |
+| `docs/updates.md` | how a Swarm that was installed ready-built goes over to a newer release |
+| `docs/chrome-plugin.md` | your own Chrome for a thread: installing, allowing, ending and removing the plugin, and what it cannot do |
+| `docs/chrome-store.md` | the plugin for the Chrome Web Store: making the package, and what has to change before the one from there works |
+| `docs/chrome-privacy.md` | what the plugin does with the person's data, as the store shows it |
+| `docs/providers.md` | how to add a provider |
+| `docs/agents.md` | where agents work, Auto and Bypass, how to add a tool |
 
-Advanced tools (sessions, plans, project orchestrators, tasks by role) stay
-available: `/mcp?tools=all`. The full catalog and the trust boundary:
-`docs/checkpoints/swarm-control.md`.
+## How the core works
 
-## Architecture
+1. Text from a model goes into memory and to clients once per screen refresh
+   (16 ms). It never waits for the disk.
+2. One writer makes every change to the database. It saves whatever is waiting
+   together, with one disk sync, and only then answers and tells clients. The end of
+   a step waits up to 8 ms for others, unless something else is saved.
+3. New text of all running steps is saved five times a second in one change, so
+   a crash loses at most about 0.2 seconds of it.
+4. A finished step is saved as one unit: its message, the session's state and
+   its usage and cost. The pieces saved along the way are removed.
+5. Every saved change has a number that goes up by one. A client that comes back
+   gives its last number and gets the rest.
+6. A client that is too slow is cut off. It connects again and catches up. It
+   never slows the agents or other clients.
+7. After a crash, a restart or an update, steps that were running are made
+   again under the next try.
+8. What a tool answers is saved before the next one runs. A tool that may have been running
+   in a crash is not run again: the agent is told that this is not known, and looks for itself.
+9. The work of a task is in the person's branch, or safe on its own, before anybody
+   hears that the task is done.
+10. The chat that started a task is told of its end in the same change that ends it.
+11. When a plan is used up, agents wait until it has room again and make the same step
+    once more. While they wait they hold no program, and a restart does not wake them.
+12. Before a conversation no longer fits into the model, the model gets its beginning in short. The person
+    still sees all of it: see [providers](docs/providers.md#a-conversation-that-gets-too-long).
 
-Swarm is split into a launcher, a terminal UI, a daemon, and a web frontend:
+## Does it work?
 
-| Area | Path | Purpose |
-| --- | --- | --- |
-| Launcher CLI | `cmd/swarm/`, `internal/launcher/` | Manages the installed daemon service, records port metadata, launches TUI or desktop controllers, runs update helpers. |
-| Installer | `cmd/swarmsetup/` | Installs launchers and release artifacts into system locations. |
-| Terminal UI | `cmd/swarmtui/`, `internal/app/`, `internal/ui/` | tcell app, slash commands, modals, settings, model/auth/workspace/session UI. |
-| Daemon | `swarmd/` | HTTP/WebSocket API, provider runtime, sessions, workspaces, permissions, Pebble-backed persistence. |
-| Desktop UI | `web/` | Vite/React browser frontend served by the local runtime. |
-| Tests and harnesses | `tests/`, `swarmd/tests/`, `scripts/` | Unit tests, integration tests, e2e harnesses, release and policy checks. |
+    go run ./cmd/check                 # the last commit of this folder
+    go run ./cmd/check COMMIT          # or any other: a branch, or the start of its number
+    go run ./cmd/check -quick COMMIT   # only the new lines and the message of this one commit
 
-`swarmd` exposes health endpoints plus authenticated local API routes for auth credentials, provider status, model preferences/catalogs, workspaces, sessions, UI settings, permissions, and streaming session events.
+Looks for keys and home folders in the new lines, builds the daemon and the app, runs `go vet`, and then opens the app on
+a screen that nobody sees and uses it like a person, from the first start on: a project, a message and its answer, an agent
+whose work goes into the project, a risky command that waits for an OK, an agent that is stopped, the companion, a question from
+a thread on a server, the settings, and Swarm killed while an agent works. That is the list `works` in `bench/app/works.go`. A script plays the model, so no plan is used.
+It ends with **GOOD**, **BAD** and why, or **NOT CHECKED** and why. Only GOOD exits with 0.
 
-## Privacy and anonymous mint reporting
+- It stands between finished work and GitHub, and nothing else does. It holds up nobody, needs no quiet computer and
+  measures no time. If using the app fails, it is tried once more, and the result says so.
+- A new step goes into `works` only if a person would say "the app is broken" without it. All of `works` stays under half a minute.
+- Only what is in the commit is tested. It is built in `~/.cache/swarm-check`, which is kept, so only what changed is built. The
+  first time takes minutes. Checks on one computer use it one after the other.
+- Every commit that `@{upstream}` of this folder does not have is published. A private key, a token, a password in
+  an address, a private mail address, the name of a tailnet, or the home folder of a user in one is BAD, also in a message,
+  and also if a later commit removes it. It names file, line and commit, never the value. Names in examples, such as
+  `/home/me`, `user:password@host` and hosts like `example.com`, are fine. The list is in
+  `internal/keys/kinds.go`, and what is left out of chats comes from it too: there a private key is left out as a whole, here its first line is enough to find it.
+- With `-quick` it looks for the same in one commit and builds nothing. Swarm can run that [before work goes in](docs/delivering.md#for-this-repository),
+  as no later commit can repair it. If `$SWARM_REFUSED` names a file, it writes there why.
+- It needs what `bench/app` needs. If `$SWARM_NOT_CHECKED` names a file, NOT CHECKED also writes there why.
 
-When a new local swarm identity is generated for the first time, `swarmd` makes one best-effort HTTPS request to `https://swarmagent.dev/api/mint`. The request contains only payload version `1` and a one-way anonymous identifier derived locally from the random swarm ID. It does not send the raw swarm ID or user, machine, network, key, account, workspace, provider, or session data. Delivery state is stored locally so transient failures can retry on a later start without delaying or preventing daemon startup; existing and explicitly restored identities are not reported as new mints.
+`go run ./bench/app works` does the same with the folder as it is, and keeps a picture of every step.
 
-## Data and configuration locations
+## Is a release safe to publish?
 
-Swarm uses system locations for Swarm-owned daemon state. By default it does not write daemon databases, secrets, runtime files, logs, caches, generated artifacts, downloads, reports, or worktrees under a user home directory, XDG user directory, repository checkout, or current working directory.
+    go run ./bench/release swarm-linux-x86_64.tar.gz
 
-Linux defaults:
+Only for a release, on Ubuntu 24.04, from the source that the release was built from. It takes the file that people will
+download, builds neither `swarm` nor `swarm-app`, and prints the sha256 of what it tested. It ends with 0 only if every test
+ran and passed. Each other one is **FAILED** or **NOT RUN**, with the reason, and nothing is tried twice.
 
-- `/usr/local/bin` for launchers.
-- `/usr/local/share/swarm/{bin,libexec,lib,share}` for runtime files.
-- `/etc/swarmd` for daemon configuration.
-- `/var/lib/swarmd` for daemon data, databases, secrets, generated artifacts, reports, and worktrees.
-- `/var/cache/swarmd` for daemon caches.
-- `/run/swarmd` for volatile runtime files, sockets, locks, and PID files.
-- `/var/log/swarmd` for logs and diagnostic artifacts.
+- **Nothing private**: every file and the archive's own notes are searched with the list in `internal/keys`, also inside the
+  programs. It names file and place, never the value. What only looks like a value is shown with the reason: the name of a
+  source file, or texts of the source that Go put side by side. A value that a library brings along is a find too.
+  Only a mail address in `LICENSES.txt` is none if the whole text around it is, word for word, a license file that the library named there was
+  published with, or one in `cmd/licenses/kept`. The test compares it with the modules and crates themselves, by the checksums in `go.sum` and
+  `app/Cargo.lock`, and for the standard library of Rust with the page that comes with the compiler.
+  Rust writes the folder of the build into the app, so build it with `RUSTFLAGS="--remap-path-prefix=$HOME=/build"`.
+- **The app works**: what `go run ./bench/app works` does, with the two packed programs.
+- **Somebody new gets through**: every page of the first start, and then a small change by an agent with a real model: one test for each of Google, OpenAI, OpenRouter and Fireworks. Each needs a key: see
+  [The keys for the providers](docs/releasing.md#the-keys-for-the-providers), also for how to run only these. `go run ./bench/app newcomer` does the same with a stand-in for each, which is no proof for the real ones.
+- **It installs**: the real `install.sh` on a fresh Ubuntu 24.04, without a desktop and with one. `swarm` and the app start and say the version in `internal/api/version.txt`, and the app opens on the first page for somebody new.
+- **An update keeps everything**: the release before this one goes over with one click, while an agent works. The project, the threads, a changed setting and the rest that `bench/kit/lived.go` has
+  are still there, and the agent's work comes in. A thread from before is opened at the left, its answer is copied from the window and sent in it, and it answers. After a new start the app opens on the companion, and all is there again. Who was set up before never sees a page of the first start. As long as there is no release above 0.1.59, that one is an earlier commit: see `bench/release/before.sh`.
+- **It comes back**: from this release to a newer one that changes the database and then does not start.
+- **Broken downloads**: half a file, and another one that would work but does not fit the checksum, for `install.sh` and for the update. Nothing changes, and the whole file is then taken.
+- **Removing**: the programs go, and every file in `~/.swarm` is as it was, and so is `~/.config/swarm-app.json`, what the person chose for the app.
+- The `.sha256` has to lie beside the archive, because people get it too.
+- `bash bench/release/ready.sh` puts all that it needs onto a fresh Ubuntu 24.04, with `sudo`. The tests themselves need none.
+- A new test is one more line in `bench/release/main.go`.
 
-macOS support is not yet the primary installer target, but the storage contract is prepared for system-level locations: `/Library/Application Support/Swarm/swarmd` for data, `/Library/Application Support/Swarm/swarmd/config` for configuration, `/Library/Caches/Swarm/swarmd`, `/var/run/swarmd`, and `/Library/Logs/Swarm/swarmd`. Future macOS installer work should provision those system roots rather than user `~/Library` locations.
+## Rules for changes
 
-Swarm intentionally does not silently migrate or reuse legacy home/XDG/workspace daemon data. If legacy startup config or secrets are detected, startup stops with a diagnostic telling you which legacy path exists and which system path is expected. Move data only after an explicit backup and operator-controlled migration.
-
-UI settings are persisted through the daemon-backed `/v1/ui/settings` API. Current settings include chat header visibility, thinking tags, tool stream display, mouse capture, keybinds, theme selection, custom themes, and swarm display metadata.
-
-## Development
-
-Run the repository pre-commit gate before committing changes:
-
-```bash
-./scripts/check-precommit.sh
-```
-
-That gate includes repository policy checks, secret checks, hardcoded-path checks, and vulnerability scanning. Additional development scripts live under `scripts/`.
-
-Live candidate testing runs in the release pipeline, not from this checkout. The host Swarm service and its ports are not a live candidate-test target.
-
-Common source-checkout commands:
-
-```bash
-./setup
-./rebuild dev
-swarm dev
-swarm dev info
-```
-
-## Suggested GitHub repository metadata
-
-These fields must be set in the GitHub repository UI by a maintainer:
-
-**Website:** https://swarmagent.dev
-
-**About description**
-
-> Swarm is a headless AI agent platform you self-host on Linux. It runs coding, research, design and media agents, workflows, schedules and monitoring across your machines. Drive it from your AI over MCP, or from your own code with the SDK, HTTP API or CLI.
-
-**Topics**
-
-`ai-agents`, `coding-agent`, `mcp`, `mcp-server`, `self-hosted`, `agent-orchestration`, `multi-agent`, `claude-code`, `codex`, `chatgpt`, `background-agents`, `agent-fleet`, `llm`, `ai-tools`, `developer-tools`, `golang`, `linux`, `open-source`
-
-## Sandbox build caches
-
-Installed sandboxes share a project-local Go build/module cache and pnpm store
-across jobs and reviewers, including custom environments. `-trimpath` enables
-reuse across checkout paths. Configure the per-project soft limit with
-`project_cache_bytes` in the durable box limits via `swarm_set_limits` (default
-10 GiB; read live at trimming time). The image's warm pnpm store is seeded too.
-See [sandbox resources](docs/sandbox-resources.md) for seeding, concurrency,
-size reporting, and trimming limitations.
+- No unit tests. Whether Swarm works is answered by using it: see above. The other benchmarks are for a person who wants to know more, and hold up nothing.
+- Build what you changed, try that one change once in the quickest way that really shows it, and end. One part of a
+  benchmark can be that, such as `go run ./bench/chat many`. If the try takes more than about two minutes, leave it out
+  and say so. Say plainly what is not proven.
+- If it fails, fix the cause. Never get around a test, weaken it, or write code that only fits the test.
+- An agent does not run `cmd/check` and no whole benchmark, unless the person asked for it in
+  its task. Its work goes in at once. Where Swarm [delivers](docs/delivering.md) the project, it checks by itself.
+- What shows more, for a person or when they ask for it:
+  - `go run ./bench/core`, `./bench/work`, `./bench/chat`, `./bench/merge` or `./bench/usage` for these parts.
+  - `go run ./bench/app` for what the app shows or does: see [Checking it](app/README.md#checking-it). Several can run at once.
+  - `go run ./bench/orchestrator` for the Orchestrator's rules and tools, with `-only` for some cases. It uses your plan.
+  - `go run ./bench/agents -n 50` with `-model` and `-task-model` lets that many real agents
+    work at once. It stops before the computer runs out of memory. It uses your plan.
+  - `go run ./bench/provider` with one of its cheap models for a provider, which uses a little of your plan. For Claude
+    Code also `go run ./bench/claudecode`, which is free.
+- A bug that could come back goes into the benchmark. Do not change a benchmark
+  in the same commit as the code it judges.
+- Never change the database outside `Core.write`. Never wait for a model, a
+  command or the network inside it.
+- Never edit a database version that is already in use. Add the next one.
+- Keys and logins never go into settings, events or logs. They are only in `~/.swarm/keys`: see [providers.md](docs/providers.md#keys).
 
 ## License
 
-Apache License 2.0. See [`LICENSE`](LICENSE).
+Apache-2.0, see [LICENSE](LICENSE). `app/patches` holds changed copies of two libraries with their own licenses,
+and `app/src/finished` a model of others: see [LICENSES.txt](app/src/finished/LICENSES.txt), which also has the license of what takes the echo out.
+`app/src/fonts` has two fonts as their makers released them, Lato 2.015 and JetBrains Mono 2.304, with their licenses beside them: both the SIL Open Font License 1.1.
+A release has the licenses of all that is built into its programs in `LICENSES.txt`: `cmd/licenses` makes it from what is really built in, and `release.sh` stops if one is missing.

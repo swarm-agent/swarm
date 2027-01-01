@@ -1,97 +1,54 @@
-# Makes the files of a release, tests them, and puts exactly those into a draft. It publishes nothing: that is the
-# click of the person on the draft. See docs/releasing.md.
-#
-# This file has to be the same on main and in the commit that is released, or GitHub refuses the draft.
+# Publishes the tested draft that .github/release.json names, after the owner approved it into main.
+# It builds nothing. All it does is in .github/release.sh.
 name: release
-run-name: Prepare a release from ${{ github.ref_name }}
-
-on: workflow_dispatch # only by hand. No push, tag or time starts it
-
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
 permissions: {}
-
-concurrency: release # one after the other
-
+concurrency: release
+env:
+  GET: git init -q . && git fetch -q --depth 1 https://github.com/swarm-agent/swarm $GITHUB_SHA && git checkout -q FETCH_HEAD
 jobs:
-  draft:
+  publish:
+    if: github.repository == 'swarm-agent/swarm' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    # GitHub has no smaller right that can make a draft. It is one job, because whatever hands files to another one, an
-    # artifact or a cache, can be read by others. Only the two steps with GH_TOKEN are given the token.
+    timeout-minutes: 30
     permissions:
       contents: write
-    defaults:
-      run:
-        shell: bash # with pipefail, so that tee hides no failure
-    env:
-      RUSTUP_TOOLCHAIN: 1.94.1 # what Swarm is built with on its own server; the one of GitHub changes
-      SAID: /tmp/release-said # what the last step wrote
+      pull-requests: read
+    outputs:
+      new: ${{ steps.it.outputs.new }}
+      why: ${{ steps.it.outputs.why }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Can this commit become a release?
-        id: allowed
+      - run: eval "$GET"
+      - id: it
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/draft.sh check 2>&1 | tee "$SAID"
-
-      - name: Get what the build needs
-        id: tools
-        run: |
-          {
-            rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends clang cmake pkg-config libfontconfig-dev libwayland-dev \
-              libxcb1-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev
-          } 2>&1 | tee "$SAID"
-
-      - name: Make the files
-        id: files
-        run: |
-          bash release.sh 2>&1 | tee "$SAID"
-          sum=$(sha256sum <release/swarm-linux-x86_64.tar.gz)
-          echo "sum=${sum%% *}" >>"$GITHUB_OUTPUT"
-
-      - name: Get what the tests need
-        id: ready
-        run: bash bench/release/ready.sh 2>&1 | tee "$SAID"
-
-      - name: Test the files
-        id: tests
-        run: go run ./bench/release release/swarm-linux-x86_64.tar.gz 2>&1 | tee "$SAID"
-
-      # Runs only if every step above ended with 0.
-      - name: Put the tested files into a draft
-        id: draft
-        env:
+          BEFORE: ${{ github.event.before }}
+        run: bash .github/release.sh publish
+  outside: # starts what was downloaded, so it has no token
+    needs: publish
+    if: needs.publish.outputs.new == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      why: ${{ steps.it.outputs.why }}
+    steps:
+      - run: eval "$GET"
+      - id: it
+        run: bash .github/release.sh outside
+  tell:
+    needs: [publish, outside]
+    if: always() && needs.publish.result != 'skipped' && needs.publish.outputs.new != 'no'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - run: eval "$GET"
+      - env:
           GH_TOKEN: ${{ github.token }}
-          TESTED: ${{ steps.files.outputs.sum }}
-        run: bash .github/draft.sh make 2>&1 | tee "$SAID"
-
-      - name: Say why there is no draft
-        if: ${{ !success() }}
-        env:
-          STEPS: ${{ toJSON(steps) }}
-        run: |
-          at=$(jq -r '[to_entries[] | select(.value.outcome == "failure" or .value.outcome == "cancelled") | .key][0] // "none"' <<<"$STEPS")
-          case $at in
-          allowed) why="This commit cannot become a release now." ;;
-          tools) why="What the build needs could not be installed." ;;
-          files) why="release.sh made no files." ;;
-          ready) why="What the tests need could not be installed, so nothing was tested." ;;
-          tests) why="Not every test ran and passed." ;;
-          draft) why="The files passed, but the draft could not be made." ;;
-          *) why="It ended before the first step." ;;
-          esac
-          if [ "${{ job.status }}" = cancelled ]; then why="It was stopped, by somebody or after 120 minutes. $why"; fi
-          echo "::error::Nothing to publish from this run. $why"
-          {
-            echo "## Nothing to publish from this run"
-            echo
-            echo "$why The last lines of that step:"
-            echo
-            echo '````text'
-            tail -n 40 "$SAID" 2>/dev/null || true
-            echo '````'
-          } >>"$GITHUB_STEP_SUMMARY"
+          OUTSIDE: ${{ needs.outside.result }}
+          WHY: ${{ needs.publish.outputs.why || needs.outside.outputs.why }}
+        run: bash .github/release.sh tell

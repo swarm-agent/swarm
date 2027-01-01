@@ -1,0 +1,10 @@
+name: Bolt
+color: #f2f0ea
+light: #ff7a3d
+body: bot
+finish: glossy
+eyes: tall
+headwear: antenna
+hands: blocks
+energy: 1
+glow: 0.6

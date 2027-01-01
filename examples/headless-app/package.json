@@ -1,9 +1,0 @@
-{
-  "name": "swarm-headless-app",
-  "version": "0.0.0",
-  "private": true,
-  "type": "module",
-  "engines": { "node": ">=22" },
-  "dependencies": { "@swarm-agent/sdk": "file:../../packages/sdk", "qrcode-generator": "1.4.4" },
-  "scripts": { "start": "node server.mjs", "test": "node --test --test-concurrency=1 test/*.test.mjs" }
-}

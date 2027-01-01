@@ -1,0 +1,53 @@
+name: Thorn
+about: a cactus in a pot, softer than it looks
+color: #86c93c
+light: #ff7fb4
+body: shape
+finish: clay
+eyes: tall
+headwear: nothing
+hands: none
+top: 1.05
+face: 0 0.2 0.8 painted
+energy: 0.8
+glow: 0.5
+shape:
+fn rib(p: vec3<f32>, r: f32) -> f32 {
+    return r * 0.05 * cos(atan2(p.z, p.x) * 10.0);
+}
+fn shape(q: vec3<f32>) -> f32 {
+    let lift = 0.1 * sin(time * 2.0) + 0.16 * voice * sin(time * 8.0) + 0.25 * happy + 0.12 * work * sin(time * 12.0);
+    var b = limb(q, vec3<f32>(0.0, -0.5, 0.0), vec3<f32>(0.0, 0.42, 0.0), 0.6, 0.64) - rib(q, 0.6);
+    let e1 = vec3<f32>(1.02, -0.12, 0.0);
+    let e2 = vec3<f32>(-1.0, 0.06, 0.0);
+    let arm = min(melt(limb(q, vec3<f32>(0.45, -0.2, 0.0), e1, 0.2, 0.23), limb(q, e1, vec3<f32>(1.06, 0.5 + lift, 0.0), 0.23, 0.2), 0.1),
+        melt(limb(q, vec3<f32>(-0.45, -0.02, 0.0), e2, 0.18, 0.2), limb(q, e2, vec3<f32>(-1.03, 0.46 - lift * 0.7, 0.0), 0.2, 0.17), 0.1));
+    b = melt(b, arm, 0.1);
+    let r = length(q.xz);
+    let wall = 0.62 + 0.16 * (q.y + 0.95);
+    let pot = min(max(r - wall, abs(q.y + 0.98) - 0.26) * 0.95 , max(abs(r - 0.66) - 0.1, abs(q.y + 0.68) - 0.1)) - 0.02;
+    // A flower beside the middle of its head.
+    let f = q - vec3<f32>(0.24, 1.04, 0.1);
+    let xy = rot(0.3) * f.xy;
+    let yz = rot(-0.5) * vec2<f32>(xy.y, f.z);
+    let turn = atan2(yz.y, xy.x);
+    let rr = length(vec2<f32>(xy.x, yz.y));
+    let leaf = 0.24 + 0.08 * cos(turn * 5.0 + 0.3 * sin(time));
+    let petals = max(rr - leaf, abs(yz.x - rr * rr * 1.2) - 0.045) * 0.7;
+    let heart = length(vec3<f32>(xy.x, yz.x - 0.05, yz.y)) - 0.1;
+    let x = min(pot, min(petals, heart));
+    front = b < x;
+    if (front) {
+        let g = 0.5 + 0.5 * cos(atan2(q.z, q.x) * 10.0);
+        paint = mix(color * 0.55, color * 1.05, mix(g, 1.0, 0.25));
+        // Its thorns stand in rows, but not in its face.
+        let cell = vec2<f32>(fract(atan2(q.z, q.x) * 10.0 / 6.2832 + 0.5) - 0.5, fract(q.y * 3.6) - 0.5);
+        let free = step(0.44, length((q.xy - vec2<f32>(0.0, 0.18)) * vec2<f32>(0.8, 1.0)));
+        paint = mix(paint, vec3<f32>(1.0, 0.97, 0.8), ss(0.13, 0.08, length(cell * vec2<f32>(1.6, 1.0))) * free * step(abs(q.x), 0.7));
+    } else if (pot <= x) {
+        paint = vec3<f32>(0.75, 0.2, 0.07);
+    } else {
+        paint = select(light, vec3<f32>(1.0, 0.75, 0.1), heart <= x);
+    }
+    return min(b, x) * 0.82;
+}

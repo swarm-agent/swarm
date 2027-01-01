@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Swarm",
+  "version": "1",
+  "description": "Lets AI agents of your own Swarm work in tabs of this Chrome, once you allow it. Needs Swarm on this computer.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA7cuw+alPVj6622p+oIU2K2Zgt8LXA4WE4++E8wrEhnPRQ+DDiI5X49v2HmXcFY8evS/FJIp8GMl+xXS6YU2v1j5S+HKipKesBsH5ikdoNMa6zOKESyVag/d5vPelm00sQKPkf8rKRqffm8jRdiPvWwrUb6BwzSNrvNz1VMji+8I0Q9f/+N8cVImSM5o94gGrzS0YXY61F64bOrk4O5hAF46Yb1N+ch65Tixb3gGiGL9sO2TcptCTMg0R3aloeSC8FwT3AZstGJQkfYI/n7NHrr6zf4QCXKgCkJVVWonqdyuAl3yuo9AsL/q9xL7loaIhyZWl8MNxYTFHQp5fPUj8sQIDAQAB",
+  "minimum_chrome_version": "120",
+  "incognito": "not_allowed",
+  "icons": {"16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png"},
+  "action": {"default_title": "Swarm", "default_popup": "popup.html", "default_icon": {"16": "icon16.png", "32": "icon32.png", "48": "icon48.png"}},
+  "background": {"service_worker": "background.js", "type": "module"},
+  "permissions": ["nativeMessaging", "scripting", "storage", "tabGroups", "alarms", "webRequest", "declarativeNetRequestWithHostAccess"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"]
+}

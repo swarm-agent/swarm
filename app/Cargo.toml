@@ -1,0 +1,56 @@
+[package]
+name = "swarm-app"
+edition = "2024"
+
+[dependencies]
+gpui = "=0.2.2"
+futures = "0.3"
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Takes the loudspeaker out of the microphone; its license is in src/finished/LICENSES.txt.
+sonora-aec3 = "=0.3.0"
+sonora-common-audio = "=0.3.0"
+unicode-segmentation = "1.12"
+# The order of Hebrew and Arabic, and where their lines may break. GPUI has both already on Linux.
+unicode-bidi = { version = "0.3.18", default-features = false, features = ["hardcoded-data"] }
+unicode-linebreak = "0.1.5"
+# For src/finished: runs the model for the end of a turn, and tells a voice from a noise. Both only Rust.
+# The exact versions, because the numbers of bench/finished are theirs.
+rten = { version = "=0.28.0", default-features = false, features = ["onnx_format"] }
+rten-tensor = "=0.28.0"
+earshot = "=1.2.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# For the keys from any program. GPUI has it already.
+x11rb = { version = "0.13.2", features = ["randr", "xkb"] }
+
+# Writes the pictures of a character; gpui brings it anyway.
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[dev-dependencies]
+# Reads the clips of bench/finished, and recorded speech for examples/echo.rs.
+claxon = "0.4"
+
+# gpui 0.2.2 pulls xattr 0.2.3, which uses libc::ENOATTR; libc 0.2.191 removed
+# it on Linux. The vendored copy maps it to ENODATA (the same value there).
+[patch.crates-io]
+xattr = { path = "patches/xattr-0.2.3" }
+# Color emoji before DejaVu Sans in the Linux font fallback (see the patched
+# src/font/fallback/unix.rs).
+cosmic-text = { path = "patches/cosmic-text-0.14.2" }
+# On X11 a window could stay black until the mouse moved, because the app slept on events that it
+# had read already. Now it handles them first (see X11Client::run in the patched
+# src/platform/linux/x11/client.rs). Its docs, examples and tests are left out.
+# A line could also begin with a mark such as "?", away from its word: see Marks in src/text_system/line_wrapper.rs there.
+# Text in an SVG was gone where the fonts of Windows are not: see src/svg_renderer.rs there.
+# A pop-up without the keyboard is none for the window manager with X11, see X11WindowState::new in src/platform/linux/x11/window.rs there.
+# A glyph says how far from its place it is drawn, for the vowel marks of Hebrew and Arabic: `offset` in src/text_system/line_layout.rs there.
+# A window is never blurred on Wayland: the part for KDE is out, because the crate wayland-protocols-plasma has a file under the LGPL.
+# That was in src/platform/linux/wayland/client.rs and window.rs there.
+# It also has one more thing to paint, the avatar of the companion: src/avatar.rs there.
+# After a click a tooltip stays away until the mouse has left: see ActiveTooltip::Pressed in src/elements/div.rs there.
+# The fonts in the app win over the same ones of the computer: add_fonts in src/platform/linux/text_system.rs there.
+# Files that are dropped land where the mouse is also on a screen with larger pixels, and many of them arrive with X11: see XdndPosition
+# and XDND_DATA in src/platform/linux/x11/client.rs there. Files that were copied in a file manager come as files: clipboard.rs beside it, and in wayland.
+gpui = { path = "patches/gpui-0.2.2" }

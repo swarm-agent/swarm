@@ -1,29 +1,16 @@
-module swarm-refactor/swarmtui
+module swarm
 
-go 1.26.10
+go 1.26.12
 
 require (
-	github.com/alecthomas/chroma/v2 v2.24.1
-	github.com/fsnotify/fsnotify v1.10.1
-	github.com/gdamore/tcell/v2 v2.13.9
-	github.com/github/copilot-sdk/go v0.3.0
-	github.com/google/uuid v1.6.0
-	github.com/rivo/uniseg v0.4.7
-	github.com/yuin/goldmark v1.8.2
-	golang.org/x/sys v0.44.0
-	golang.org/x/term v0.42.0
+	github.com/coder/websocket v1.8.17
+	github.com/hajimehoshi/go-mp3 v0.3.4
+	github.com/ncruces/go-sqlite3 v0.38.2
+	golang.org/x/image v0.49.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
-	github.com/dlclark/regexp2 v1.12.0 // indirect
-	github.com/gdamore/encoding v1.0.1 // indirect
-	github.com/go-logr/logr v1.4.3 // indirect
-	github.com/go-logr/stdr v1.2.2 // indirect
-	github.com/google/jsonschema-go v0.4.2 // indirect
-	github.com/lucasb-eyer/go-colorful v1.4.0 // indirect
-	go.opentelemetry.io/auto/sdk v1.1.0 // indirect
-	go.opentelemetry.io/otel v1.35.0 // indirect
-	go.opentelemetry.io/otel/metric v1.35.0 // indirect
-	go.opentelemetry.io/otel/trace v1.35.0 // indirect
-	golang.org/x/text v0.41.0 // indirect
+	github.com/ncruces/go-sqlite3-wasm/v6 v6.7.35401 // indirect
+	github.com/ncruces/julianday v1.0.0 // indirect
 )

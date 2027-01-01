@@ -1,0 +1,35 @@
+name: Apollo
+about: an astronaut with a gold visor
+color: #f4f4f1
+light: #ff9d2e
+body: shape
+finish: glossy
+eyes: tall
+headwear: nothing
+hands: round
+top: 0.98
+face: 0 0.06 0.95 visor
+energy: 1
+glow: 0.6
+shape:
+fn shape(q: vec3<f32>) -> f32 {
+    let a = vec3<f32>(abs(q.x), q.yz);
+    let helmet = length(q * vec3<f32>(1.0, 1.04, 1.02)) - 0.96;
+    let ear = disc(vec3<f32>(a.x - 0.97, q.y - 0.02, q.z), 0.25, 0.1, 0.05);
+    let collar = length(vec2<f32>(length(q.xz) - 0.6, q.y + 0.9)) - 0.14;
+    let suit = limb(a, vec3<f32>(0.0, -1.2, -0.05), vec3<f32>(0.36, -1.24, -0.05), 0.42, 0.36);
+    let pack = block(q - vec3<f32>(0.0, -0.75, -0.85), vec3<f32>(0.66, 0.62, 0.25), 0.14);
+    let antenna = min(limb(q, vec3<f32>(0.8, 0.62, -0.1), vec3<f32>(1.02, 1.12, -0.1), 0.035, 0.03), length(q - vec3<f32>(1.03, 1.16, -0.1)) - 0.085);
+    let lamp = limb(q, vec3<f32>(-0.12, -1.12, 0.42), vec3<f32>(0.12, -1.12, 0.42), 0.07, 0.07);
+    let d = min(min(helmet, ear), min(min(collar, suit), min(pack, min(antenna, lamp))));
+    front = helmet <= d;
+    paint = color * 0.82;
+    if (front) {
+        paint = color;
+    } else if (min(ear, min(collar, antenna)) <= d) {
+        paint = light;
+    } else if (lamp <= d) {
+        paint = vec3<f32>(0.2, 0.7, 1.0);
+    }
+    return d * 0.92;
+}

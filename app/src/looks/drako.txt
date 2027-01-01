@@ -1,0 +1,48 @@
+name: Drako
+about: a baby dragon that flaps its wings when it is excited
+color: #1fbf6b
+light: #ffd54a
+body: shape
+finish: glossy
+eyes: big
+headwear: nothing
+hands: round
+top: 0.9
+face: 0 0.14 1 painted
+energy: 1
+glow: 0.6
+shape:
+fn shape(q: vec3<f32>) -> f32 {
+    let a = vec3<f32>(abs(q.x), q.yz);
+    var b = length(q * vec3<f32>(1.02, 1.03, 1.05)) - 0.9;
+    b = melt(b, (length((q - vec3<f32>(0.0, -0.24, 0.72)) / vec3<f32>(0.46, 0.27, 0.36)) - 1.0) * 0.26, 0.2);
+    let flap = 0.35 + 0.45 * sin(time * (3.0 + 9.0 * max(voice, max(happy, work * 0.5))));
+    let s = a - vec3<f32>(0.86, 0.22, -0.35);
+    let t = rot(-flap) * s.xz;
+    let w = vec2<f32>(t.x, s.y);
+    var skin = length((w - vec2<f32>(0.42, 0.12)) * vec2<f32>(0.85, 1.0)) - 0.52;
+    skin = max(skin, 0.3 - length(w - vec2<f32>(0.34, -0.52)));
+    skin = max(skin, 0.24 - length(w - vec2<f32>(0.86, -0.34)));
+    let wing = max(skin, abs(t.y) - 0.035) * 0.8;
+    let bend = vec3<f32>(0.56, 1.08, -0.05);
+    let horn = melt(limb(a, vec3<f32>(0.36, 0.7, 0.05), bend, 0.13, 0.08), limb(a, bend, vec3<f32>(0.5, 1.34, -0.2), 0.08, 0.015), 0.06);
+    var spikes = 9.0;
+    for (var i = 0; i < 3; i++) {
+        let e = f32(i) * 0.42;
+        spikes = min(spikes, limb(q, vec3<f32>(0.0, 0.86 * cos(e), -0.86 * sin(e)), vec3<f32>(0.0, 1.2 * cos(e + 0.12), -1.2 * sin(e + 0.12)), 0.13, 0.02));
+    }
+    let hip = vec3<f32>(1.0, -0.86, -0.5);
+    b = melt(b, melt(limb(q, vec3<f32>(0.2, -0.6, -0.6), hip, 0.26, 0.13), limb(q, hip, vec3<f32>(1.42, -0.5 + 0.1 * sin(time * 3.0), -0.4), 0.13, 0.04), 0.1), 0.15);
+    let x = min(horn, min(spikes, wing));
+    front = b < x;
+    if (front) {
+        let belly = ss(-0.42, -0.52, q.y - 0.25 * q.x * q.x) * step(0.0, q.z);
+        let nose = ss(0.05, 0.03, length(vec2<f32>(abs(q.x) - 0.12, q.y + 0.17))) * step(0.9, q.z);
+        paint = mix(mix(color, mix(light, vec3<f32>(1.0), 0.35), belly), color * 0.25, nose);
+    } else if (wing < min(horn, spikes)) {
+        paint = mix(light, color, 0.25 + 0.5 * ss(0.1, 0.6, length(w)));
+    } else {
+        paint = light;
+    }
+    return min(b, x) * 0.88;
+}

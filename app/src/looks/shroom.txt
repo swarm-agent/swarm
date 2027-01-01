@@ -1,0 +1,35 @@
+name: Shroom
+about: a mushroom from a video game
+color: #e8263c
+light: #ffe9cf
+body: shape
+finish: glossy
+eyes: tall
+headwear: nothing
+hands: round
+top: 1.0
+face: 0 -0.42 0.82 painted
+energy: 1
+glow: 0.6
+shape:
+fn dots(n: vec3<f32>, x: f32, y: f32, z: f32) -> f32 {
+    return ss(0.958, 0.964, dot(n, normalize(vec3<f32>(x, y, z))));
+}
+fn shape(q: vec3<f32>) -> f32 {
+    let stem = limb(q, vec3<f32>(0.0, -0.72, 0.0), vec3<f32>(0.0, 0.05, 0.0), 0.52, 0.44);
+    let h = q - vec3<f32>(0.0, 0.12, 0.0);
+    var cap = length(h * vec3<f32>(0.76, 0.98, 0.76)) - 0.9;
+    cap = -melt(-cap, h.y + 0.04, 0.16) - voice * 0.05 * sin(time * 9.0);
+    front = stem < cap;
+    paint = mix(light, vec3<f32>(1.0), 0.25);
+    if (cap <= stem) {
+        let n = normalize(h);
+        let white = dots(n, 0.0, 0.62, 0.78) + dots(n, 0.72, 0.38, 0.58) + dots(n, -0.74, 0.34, 0.58) + dots(n, 0.4, 0.9, 0.1)
+            + dots(n, -0.45, 0.88, 0.12) + dots(n, 0.95, 0.3, -0.2) + dots(n, -0.95, 0.35, -0.2);
+        paint = mix(color, vec3<f32>(1.0), min(white, 1.0));
+        if (h.y < 0.03) {
+            paint = light * 0.8;
+        }
+    }
+    return melt(stem, cap, 0.05) * 0.8;
+}

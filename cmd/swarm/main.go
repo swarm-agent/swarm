@@ -1,657 +1,525 @@
+// Command swarm runs Swarm in the background and talks to it.
 package main
 
 import (
-	"bufio"
+	"cmp"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
-	"os/exec"
+	"os/signal"
 	"path/filepath"
-	"strconv"
+	"runtime"
+	"slices"
 	"strings"
+	"syscall"
 	"time"
 
-	"swarm-refactor/swarmtui/internal/launcher"
-	"swarm-refactor/swarmtui/internal/updatehandoff"
-	"swarm-refactor/swarmtui/pkg/startupconfig"
+	"swarm/client"
+	"swarm/internal/afar"
+	"swarm/internal/api"
+	"swarm/internal/chrome"
+	"swarm/internal/core"
+	"swarm/internal/deliver"
+	"swarm/internal/desktop"
+	"swarm/internal/dev"
+	"swarm/internal/holder"
+	"swarm/internal/keys"
+	"swarm/internal/mcp"
+	"swarm/internal/orchestrator"
+	"swarm/internal/provider"
+	"swarm/internal/provider/claudecode"
+	"swarm/internal/provider/elevenlabs"
+	"swarm/internal/provider/fireworks"
+	"swarm/internal/provider/google"
+	"swarm/internal/provider/openai"
+	"swarm/internal/provider/openrouter"
+	"swarm/internal/provider/script"
+	"swarm/internal/run"
+	"swarm/internal/work"
+	"swarm/wire"
 )
 
-var defaultInvokedName = "swarm"
+const usage = `swarm runs AI agents in parallel.
+
+  swarm daemon   run Swarm (stop it with Ctrl+C; running work carries on at the next start)
+  swarm chat     talk to the Orchestrator, which knows your projects and gives work
+                 to agents. With --session ID it is an earlier chat. With a message after
+                 it, it answers and ends
+  swarm do       give one agent a task in the Git repository of this folder:
+                 swarm do "fix the failing test"
+                 It works in its own copy; the result is a new branch. With
+                 --session ID it is a message to an agent that worked before
+  swarm allow    show the risky commands that wait for you. Below each stands what lets it run:
+                 swarm allow ID CODE. The code is only for the command that you see. If the
+                 agent waits with another one by now, nothing runs and you see that one.
+                 swarm refuse ID says no, also to a command that you should run yourself,
+                 and swarm refuse all to all that wait
+  swarm run      run the command that an agent gave you, because it needs you, such as for sudo:
+                 swarm run ID, in a terminal. Without an ID it shows what waits. The agent hears
+                 how it ended and what it showed. --stay waits for Enter at the end
+  swarm usage    tokens and cost at list price, by day: swarm usage --days 7 --by project,model
+                 --by takes day, hour, project, chat, kind, session, provider, model,
+                 served, place, result, paid and automation. With --session ID it is one agent, turn by turn
+  swarm autostart on
+                 start when you sign in to the computer; off ends that
+  swarm dev on   keep Swarm at the newest commit of the branch dev of its repository; off
+                 ends that, and without either it says how it is
+  swarm update   look for a newer release now, and go over to it if there is one. Agents go on
+                 afterwards. It is for a Swarm that was installed ready-built
+  swarm version  which version this program is
+  swarm deliver  how checked work of projects gets to a branch of a remote. It is off, until
+                 you turn it on for one:
+                 swarm deliver on --project shop --check "make test"
+                 --remote git@github.com:me/shop.git --branch main --key ~/.ssh/shop
+                 --quick "sh keys.sh" is looked at before work goes in, see docs/delivering.md
+                 Later "on" alone is enough, also after it stopped; off ends it
+  swarm chrome   let threads ask to use your Chrome: it puts the plugin into your home folder and
+                 says how to add it. off takes it away
+  swarm status   what runs now, for how long and at what cost
+  swarm stop     stop everything that works, and pause the automations. With --session ID
+                 it is one agent, or a chat with all of its agents. Their work so far stays
+  swarm check    look for damage in the database, with Swarm stopped
+
+Both use the model that is recommended for them. --model and --effort choose another.
+Everything is in ~/.swarm. Use --dir for another folder.
+Options stand right after the command, before a word or a message: swarm autostart --dir FOLDER on.
+Only swarm deliver takes them after its word too. After -- all is the message: swarm do -- "--dir is ignored"
+swarm daemon --notify shows news from automations on the desktop.
+swarm daemon --releases ADDRESS looks for newer releases somewhere else than on GitHub.
+The Orchestrator looks for projects in your home folder; swarm daemon --home changes that.
+`
 
 func main() {
-	args := os.Args[1:]
-	invoked := filepath.Base(os.Args[0])
-	if strings.TrimSpace(defaultInvokedName) != "" {
-		invoked = defaultInvokedName
+	if len(os.Args) < 2 {
+		fmt.Print(usage)
+		os.Exit(2)
 	}
-	if invoked == "swarmdev" {
-		args = append([]string{"dev"}, args...)
+	home, _ := os.UserHomeDir()
+	f := flag.NewFlagSet("swarm", flag.ExitOnError)
+	f.Usage = func() { fmt.Print(usage) }
+	dir := f.String("dir", filepath.Join(home, ".swarm"), "")
+	scripted := f.Bool("script-model", false, "")
+	standIn := f.String("stand-in", "", "")
+	playedVoices := f.Bool("played-voices", false, "")
+	notify := f.Bool("notify", false, "")
+	releases := f.String("releases", dev.Releases, "")
+	projects := f.String("home", home, "")
+	model := f.String("model", "", "")
+	effort := f.String("effort", "", "")
+	session := f.String("session", "", "")
+	by := f.String("by", "day", "")
+	days := f.Int("days", 30, "")
+	stay := f.Bool("stay", false, "")
+	asJSON := f.Bool("json", false, "")
+	if os.Args[1] != "deliver" && os.Args[1] != "hold" { // they have options of their own
+		f.Parse(os.Args[2:])
+		if err := misplaced(f, os.Args[1], os.Args[2:]); err != nil && !strings.HasPrefix(os.Args[1], "-") {
+			fmt.Fprintln(os.Stderr, "swarm:", err)
+			os.Exit(2)
+		}
 	}
-	if err := run(os.Args[0], args); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+	var err error
+	switch os.Args[1] {
+	case "daemon":
+		err = daemon(*dir, *projects, *releases, *scripted, *notify, *standIn, *playedVoices)
+	case "chat":
+		err = chat(*dir, *model, *effort, *session, strings.Join(f.Args(), " "))
+	case "do":
+		err = do(*dir, *model, *effort, *session, strings.Join(f.Args(), " "))
+	case "allow", "refuse":
+		err = answer(*dir, f.Arg(0), f.Arg(1), os.Args[1] == "allow")
+	case "run":
+		var code int
+		if code, err = runGiven(*dir, f.Arg(0), *stay); err == nil {
+			os.Exit(code)
+		}
+	case "run-marked": // only swarm run starts this
+		err = runMarked(*dir, f.Arg(0))
+	case "usage":
+		if *session != "" {
+			err = turns(*dir, *session)
+		} else {
+			err = totals(*dir, *by, *days)
+		}
+	case "autostart":
+		err = autostart(*dir, f.Arg(0))
+	case "start-service": // only the app starts this
+		err = startService(*dir)
+	case "deliver":
+		err = deliverWork(*dir, os.Args[2:])
+	case "hold":
+		err = hold(os.Args[2:])
+	case "link":
+		err = link(*dir, f.Arg(0))
+	case "chrome":
+		err = chromePlugin(*dir, f.Arg(0), *asJSON)
+	case "chrome-helper": // only Chrome starts this
+		err = chrome.Help(*dir, f.Arg(0), os.Stdin, os.Stdout)
+	case "dev":
+		err = devMode(*dir, f.Arg(0))
+	case "dev-watch":
+		err = dev.Watch(os.Args[2:])
+	case "update":
+		err = update(*dir)
+	case "version", "--version":
+		fmt.Println(dev.Name(api.Version, dev.Release()))
+	case "status":
+		err = status(*dir)
+	case "stop":
+		err = stop(*dir, *session)
+	case "check":
+		err = check(*dir)
+	default:
+		fmt.Print(usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "swarm:", clean(err.Error())) // it can have words of an agent or a model in it
 		os.Exit(1)
 	}
 }
 
-func run(argv0 string, args []string) error {
-	invoked := filepath.Base(argv0)
-	if strings.TrimSpace(defaultInvokedName) != "" {
-		invoked = defaultInvokedName
+// lock makes sure only one Swarm uses a folder. The system lets go of it when
+// the process ends, however it ends.
+func lock(dir string) (*os.File, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
 	}
-	defaultLane := "main"
-	if invoked == "swarmdev" {
-		defaultLane = "dev"
+	f, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
 	}
-	lane := launcher.DefaultLane(defaultLane)
-	if len(args) > 0 && (args[0] == "main" || args[0] == "dev") {
-		lane = args[0]
-		args = args[1:]
+	// A program that Swarm was just starting when it was killed holds the lock for a
+	// moment longer.
+	for end := time.Now().Add(3 * time.Second); syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			f.Close()
+			return nil, fmt.Errorf("another Swarm is already using %s", dir)
+		}
 	}
-	bypassOverride, bootstrap, args, err := parseLaunchFlags(args)
+	return f, nil
+}
+
+// spare is never touched, so it costs no memory. It makes Go clean up after every
+// 32 MB of garbage or more, instead of many times a second while little is in use.
+var spare = make([]byte, 32<<20)
+
+// findOwn makes the person's own programs known, such as Claude Code or one that their ssh goes through: a desktop knows
+// that folder only after the next sign-in if it is new.
+func findOwn() {
+	person, _ := os.UserHomeDir()
+	if own := filepath.Join(person, ".local", "bin"); person != "" && !slices.Contains(filepath.SplitList(os.Getenv("PATH")), own) {
+		os.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+own)
+	}
+}
+
+func daemon(dir, home, releases string, scripted, notify bool, standIn string, playedVoices bool) error {
+	if u, err := url.Parse(standIn); err != nil || standIn != "" && u.Hostname() != "127.0.0.1" {
+		return errors.New("--stand-in is only for benchmarks on this computer") // keys go there
+	}
+	if err := dev.CheckReleases(releases); err != nil {
+		return err
+	}
+	syscall.Umask(0o077) // everything Swarm makes is for this user only
+	findOwn()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	try := dev.Arrive(dir) // dev mode is just trying whether this Swarm works
+	var l *os.File
+	var err error
+	if try != nil {
+		l = try.Lock
+	} else if l, err = lock(dir); err == nil {
+		err = dev.Recover(dir, l)
+	}
 	if err != nil {
 		return err
 	}
-	if len(args) > 0 {
-		switch args[0] {
-		case "help", "-h", "--help":
-			usage()
-			return nil
-		case "install":
-			return runInstallCommand(args[1:])
-		case "uninstall":
-			return runUninstallCommand(args[1:])
+	defer l.Close()
+	if err := run.Mark(l); err != nil { // before anything is started
+		return fmt.Errorf("mark what Swarm starts: %w", err)
+	}
+	// at is the address of a service: its own, or a place in the stand-in of a benchmark.
+	at := func(name string) string {
+		if standIn == "" {
+			return ""
+		}
+		return standIn + "/" + name
+	}
+	safe := keys.In(dir)
+	// One line for each provider.
+	providers := provider.Set{
+		"chatgpt":    openai.NewPlan(safe, at("chatgpt")),
+		"claude":     claudecode.New(filepath.Join(dir, "claude")),
+		"elevenlabs": elevenlabs.New(safe.Of("elevenlabs"), at("elevenlabs")),
+		"fireworks":  fireworks.New(safe.Of("fireworks"), at("fireworks")),
+		"google":     google.New(safe.Of("google"), at("google")),
+		"openai":     openai.New(safe.Of("openai"), at("openai")),
+		"openrouter": openrouter.New(safe.Of("openrouter"), at("openrouter")),
+	}
+	if scripted {
+		providers["script"] = script.Provider{}
+	}
+	if playedVoices && standIn != "" {
+		for name, title := range map[string]string{"played": "Played", "played-too": "Played Too"} {
+			providers[name] = script.NewPlayed(title, safe.Of(name), at(name))
 		}
 	}
-	firstLaunch := len(args) == 0 || (len(args) == 1 && (args[0] == "run" || args[0] == "open" || args[0] == "--desktop"))
-	if lane == "main" && firstLaunch && !bootstrap.HasAny() {
-		desktop := len(args) == 1 && (args[0] == "open" || args[0] == "--desktop")
-		if handled, err := launcher.RunFirstInstall(desktop); handled || err != nil {
-			return err
-		}
-	}
-	profile, err := launcher.LoadRuntimeProfile(lane, bypassOverride)
+	shop, err := work.New(filepath.Join(dir, "work"))
 	if err != nil {
 		return err
 	}
-	if os.Getenv("SWARM_PENDING_UPDATE_BOOT") != "" {
-		if err := launcher.StartBackend(profile, launcher.StartBackendOptions{BuildIfMissing: false, Bootstrap: bootstrap}); err != nil {
+	tooling, err := mcp.Open(mcp.Options{File: filepath.Join(dir, "mcp.json"), Keys: safe, Runner: shop.Runner(), Home: home})
+	if err != nil {
+		return err
+	}
+	defer tooling.Close()
+	shop.Servers = tooling
+	far, err := holder.Open(holder.Options{File: servers(dir)})
+	if err != nil {
+		return err
+	}
+	defer far.Close()
+	seen := afar.Watch(far)
+	defer seen.Close()
+	desk, err := orchestrator.New(home, seen, tooling)
+	if err != nil {
+		return err
+	}
+	tell := func(title, text string) { log.Printf("to the person: %s", title) }
+	if notify {
+		tell = desktop.Tell
+	}
+	c, err := core.Open(dir, providers, shop, desk, tell, try != nil)
+	if err != nil {
+		return err
+	}
+	go seen.Serve(ctx, c, c.Free)
+	go c.TellMCP(ctx, tooling.Changed)
+	sock := client.Socket(dir)
+	os.Remove(sock) // left over from a crash; the lock says nobody uses it
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		c.Close()
+		return err
+	}
+	if err := leave(dir); err != nil {
+		log.Printf("other computers cannot reach this Swarm: %v", err)
+	}
+	updates := dev.New(dir, releases, c, shop.Take, tell)
+	delivers := deliver.New(dir, c, shop)
+	commit, changed := dev.Commit()
+	type conn struct{}
+	asks := func(from net.Conn) bool { return shop.Asks(from) || delivers.Asks(from) }
+	type caller struct {
+		net.Conn
+		agent bool // when it connected: another process can have its number later
+	}
+	byAgent := func(ctx context.Context) bool {
+		from, ok := ctx.Value(conn{}).(caller)
+		return !ok || from.agent || asks(from.Conn)
+	}
+	srv := &http.Server{Handler: api.Handler(c, desk, commit, changed, updates, delivers, tooling, far, byAgent), ReadHeaderTimeout: 10 * time.Second,
+		ConnContext: func(ctx context.Context, from net.Conn) context.Context {
+			return context.WithValue(ctx, conn{}, caller{from, asks(from)})
+		}}
+	failed := make(chan error, 1)
+	go func() { failed <- srv.Serve(ln) }()
+	log.Printf("Swarm %s is running in %s", cmp.Or(dev.Release(), api.Version), dir)
+	go updates.Run(ctx, try)
+	delivering, endDelivering := context.WithCancel(context.Background())
+	delivered := make(chan struct{})
+	go func() {
+		defer close(delivered)
+		delivers.Run(delivering)
+	}()
+	over := false
+	select {
+	case <-ctx.Done():
+		dev.End(dir)
+	case err = <-failed:
+	case <-updates.Ready:
+		over = true
+	}
+	runtime.KeepAlive(spare)
+	endDelivering()
+	<-delivered
+	c.Close()
+	tooling.Close()
+	seen.Close()
+	far.Close()
+	end, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if srv.Shutdown(end) != nil {
+		srv.Close()
+	}
+	if over {
+		if ctx.Err() == nil {
+			return updates.HandOver(l)
+		}
+		dev.End(dir)
+	}
+	if errors.Is(err, http.ErrServerClosed) {
+		err = nil
+	}
+	return err
+}
+
+// autostart makes Swarm start with the computer (on), no longer (off), or says which it is.
+func autostart(dir, want string) error {
+	switch want {
+	case "on", "off":
+		if want == "on" { // or it would fail at each sign-in, in place of the one that works
+			if err := core.Opens(dir); err != nil {
+				return fmt.Errorf("this Swarm cannot use %s, so nothing was changed: %w", dir, err)
+			}
+		}
+		program, err := dev.Program()
+		if err != nil {
 			return err
 		}
-		return nil
-	}
-	if bootstrap.HasAny() {
-		if profile.Startup.Exists {
-			return startupconfig.BootstrapExistingConfigError(profile.Startup.Path)
-		}
-		if err := bootstrap.Validate(); err != nil {
+		if err := desktop.SetStarts(want == "on", program, "daemon", "--notify", "--dir", dir); err != nil {
 			return err
 		}
+	case "":
+	default:
+		return fmt.Errorf("autostart is on or off, not %q", want)
 	}
-	emitDirectLANDesktopWarning(profile)
-	if len(args) > 0 && args[0] == "--desktop" {
-		return runDesktop(profile, args[1:])
+	if desktop.Starts() {
+		fmt.Println("on")
+	} else {
+		fmt.Println("off")
 	}
-	cmd := "run"
-	if len(args) > 0 {
-		cmd = args[0]
-	}
-	switch cmd {
-	case "help", "-h", "--help":
-		usage()
-		return nil
-	case "setup-ready":
-		if len(args) > 2 || (len(args) == 2 && args[1] != "--desktop") {
-			return errors.New("invalid setup readiness arguments")
-		}
+	return nil
+}
+
+// startService starts the service of swarm autostart if that is for this folder, and waits until Swarm answers. The app
+// asks this before it starts Swarm itself, so that there are not two ways.
+func startService(dir string) error {
+	c := client.New(dir)
+	is, err := desktop.Start(dir, func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		return launcher.ProbeSetupApplication(ctx, profile, len(args) == 2)
-	case "ctl":
-		if len(args) < 2 {
-			return errors.New("missing swarmctl arguments")
-		}
-		return launcher.RunCtl(profile, args[1:], false)
-	case "mcp":
-		return launcher.RunMCPBridge(profile, args[1:])
-	case "auth":
-		if len(args) < 2 {
-			return errors.New("missing swarmctl auth arguments")
-		}
-		return launcher.RunCtl(profile, args[1:], true)
-	case "start":
-		return runStartCommand(profile, args[1:])
-	case "stop":
-		return runStopCommand(args[1:])
-	case "restart":
-		return runRestartCommand(profile, args[1:])
-	case "status":
-		return runStatusCommand(profile, args[1:])
-	case "open":
-		return runOpenCommand(profile, args[1:])
-	case "session":
-		return runSessionCommand(profile, args[1:])
-	case "server":
-		if len(args) < 2 {
-			return errors.New("usage: swarm [main|dev] server <run|status>")
-		}
-		switch args[1] {
-		case "on", "off":
-			return errors.New("swarm server on/off were removed; manage the installed daemon with swarm start or swarm stop")
-		case "run":
-			return launcher.RunBackend(profile, launcher.StartBackendOptions{BuildIfMissing: false, Bootstrap: bootstrap})
-		case "status":
-			status := launcher.Status(profile)
-			fmt.Printf("status=%s\nhealth=%s\nlane=%s\nlisten=%s\nurl=%s\npid=%s\n", status.Status, status.Health, profile.Lane, profile.Listen, profile.URL, status.PID)
-			return nil
-		default:
-			return errors.New("usage: swarm [main|dev] server <run|status>")
-		}
-	case "backend-up":
-		return launcher.StartBackend(profile, launcher.StartBackendOptions{BuildIfMissing: false, Bootstrap: bootstrap})
-	case "backend-down":
-		return launcher.StopBackend(profile)
-	case "backend-restart":
-		if err := launcher.StopBackend(profile); err != nil {
-			return err
-		}
-		return launcher.StartBackend(profile, launcher.StartBackendOptions{BuildIfMissing: false, ForceRestart: true, Bootstrap: bootstrap})
-	case "backend-rebuild":
-		buildProfile, err := loadBuildProfile(lane, bypassOverride)
-		if err != nil {
-			return err
-		}
-		if err := launcher.BuildSwarmdBinaries(buildProfile); err != nil {
-			return err
-		}
-		if err := launcher.StopBackend(profile); err != nil {
-			return err
-		}
-		return launcher.StartBackend(profile, launcher.StartBackendOptions{BuildIfMissing: false, ForceRestart: true, Bootstrap: bootstrap})
-	case "update":
-		if len(args) < 2 {
-			return errors.New("usage: swarm [main|dev] update [apply|dev]")
-		}
-		switch args[1] {
-		case "apply":
-			if strings.EqualFold(lane, "dev") {
-				return errors.New("update apply is disabled for the dev lane; use update dev")
-			}
-			return launcher.RunReleaseUpdate(profile, nil)
-		case "dev":
-			buildProfile, err := loadBuildProfile(lane, bypassOverride)
-			if err != nil {
-				return err
-			}
-			return launcher.RunDevUpdate(buildProfile, nil)
-		default:
-			return errors.New("usage: swarm [main|dev] update [apply|dev]")
-		}
-	case "backend-build":
-		buildProfile, err := loadBuildProfile(lane, bypassOverride)
-		if err != nil {
-			return err
-		}
-		if err := launcher.BuildSwarmdBinaries(buildProfile); err != nil {
-			return err
-		}
-		return nil
-	case "info":
-		if err := launcher.RecordPortFile(profile); err != nil {
-			return err
-		}
-		fmt.Printf("lane=%s\nlisten=%s\nurl=%s\nport=%d\nstate_root=%s\npid_file=%s\nlog_file=%s\nport_record=%s\nstartup_config=%s\nbypass_permissions=%t\nswarm_bin_dir=%s\n",
-			profile.Lane,
-			profile.Listen,
-			profile.URL,
-			profile.LanePort,
-			profile.StateRoot,
-			profile.PIDFile,
-			profile.LogFile,
-			profile.PortRecord,
-			profile.Startup.Path,
-			profile.Bypass,
-			profile.BinDir,
-		)
-		return nil
-	case "run":
-		if len(args) > 0 {
-			args = args[1:]
-		}
-	default:
-		// treat all args as tui args
-	}
-	if err := launcher.EnsureInstalledDaemonReady(profile); err != nil {
+		_, err := c.Status(ctx)
+		return err == nil
+	})
+	if err != nil {
 		return err
 	}
-	if err := launcher.RecordPortFile(profile); err != nil {
-		return err
-	}
-	if err := launcher.RunTUI(profile, args); err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			switch exitErr.ExitCode() {
-			case updatehandoff.ExitCodeDevUpdateRequested:
-				buildProfile, err := loadBuildProfile(lane, bypassOverride)
-				if err != nil {
-					return err
-				}
-				return launcher.RunDevUpdate(buildProfile, args)
-			case updatehandoff.ExitCodeReleaseUpdateRequested:
-				return launcher.RunReleaseUpdate(profile, args)
-			}
-		}
-		return err
-	}
-	return nil
-}
-
-func runInstallCommand(args []string) error {
-	assumeYes, service, handled, err := parseInstallArgs(args)
-	if err != nil || handled {
-		return err
-	}
-	fmt.Println("Swarm install plan")
-	for _, line := range launcher.InstalledInstallPlan(launcher.InstallServiceOptions{Service: service}) {
-		fmt.Printf("  %s\n", line)
-	}
-	if !assumeYes {
-		if err := confirm("Continue with this install? [y/N] "); err != nil {
-			return err
-		}
-	}
-	if err := launcher.InstallInstalledDaemon(launcher.InstallServiceOptions{Service: service}); err != nil {
-		return err
-	}
-	if service {
-		fmt.Println("Swarm service installed, enabled, and started.")
+	if is {
+		fmt.Println("started")
 	} else {
-		fmt.Println("Swarm runtime and launchers installed. No daemon service was installed or started.")
-		fmt.Println("Configure your supervisor to run: /usr/local/bin/swarm main server run")
+		fmt.Println("none")
 	}
 	return nil
 }
 
-func runUninstallCommand(args []string) error {
-	opts := launcher.UninstallOptions{}
-	assumeYes := false
-	for _, arg := range args {
-		switch arg {
-		case "--purge":
-			opts.Purge = true
-		case "--yes", "-y":
-			assumeYes = true
-		case "help", "-h", "--help":
-			fmt.Println("usage: swarm uninstall [--purge] [--yes]")
-			return nil
-		default:
-			return fmt.Errorf("usage: swarm uninstall [--purge] [--yes]")
+func status(dir string) error {
+	s, err := client.New(dir).Status(context.Background())
+	if err != nil {
+		return fmt.Errorf("Swarm is not running in %s", dir)
+	}
+	fmt.Printf("Swarm %s is running: %d working, %d clients connected\n", s.Version, s.Running, s.Clients)
+	fmt.Println(commit(s))
+	if s.Dev.On {
+		fmt.Println(entry(devState(s), ""))
+	}
+	if s.Release != nil {
+		fmt.Println(entry(releaseState(*s.Release), ""))
+	}
+	if err := deliveries(client.New(dir), s.Deliveries); err != nil {
+		return err
+	}
+	list, _, err := client.New(dir).Sessions(context.Background(), 1000)
+	if err != nil {
+		return err
+	}
+	for _, a := range list {
+		if a.Status != wire.Running {
+			continue
+		}
+		what := "agent"
+		if a.Kind == wire.Chat {
+			what = "Orchestrator"
+		}
+		for _, w := range []struct {
+			is   bool
+			what string
+		}{{a.Asks != nil, "waits for your OK"}, {a.Rests > 0, "waits for the plan"}, {a.Merging, "its work goes in"}, {a.Late, "over its time"}} {
+			if w.is {
+				what += ", " + w.what
+			}
+		}
+		took := time.Since(time.UnixMilli(a.Since)).Round(time.Second).String()
+		if a.Kind == wire.Task {
+			took = a.Spent.String()
+		}
+		fmt.Println(entry(fmt.Sprintf("%s  %-50s %6s  $%.2f  %s", a.ID, clean(short(a.Title, 200)), took, float64(a.Cost)/1e9, what), "  "))
+	}
+	if o, err := client.New(dir).Companion(context.Background()); err == nil { // an older Swarm has none
+		if o.Session.Status == wire.Running {
+			fmt.Printf("  %s  the companion answers\n", o.Session.ID)
+		}
+		if o.Waits > 0 {
+			fmt.Printf("%d waiting for you\n", o.Waits)
 		}
 	}
-	fmt.Println("Swarm uninstall plan")
-	for _, line := range launcher.UninstallPlan(opts) {
-		fmt.Printf("  %s\n", line)
-	}
-	if opts.Purge {
-		fmt.Println("WARNING: --purge deletes daemon config, data, cache, and logs.")
-	}
-	if !assumeYes {
-		if err := confirm("Continue with this uninstall? [y/N] "); err != nil {
+	return nil
+}
+
+// stop stops one agent, a chat with its agents, or everything.
+func stop(dir, session string) error {
+	c, ctx := client.New(dir), context.Background()
+	if session != "" {
+		s, err := c.Session(ctx, session)
+		if err != nil {
+			return err
+		}
+		if s.Kind != wire.Chat {
+			_, err = c.Stop(ctx, session)
 			return err
 		}
 	}
-	if err := launcher.UninstallInstalledService(opts); err != nil {
-		return err
-	}
-	fmt.Println("Swarm service uninstalled.")
-	if !opts.Purge {
-		fmt.Println("Preserved daemon data under /etc/swarmd, /var/lib/swarmd, /var/cache/swarmd, and /var/log/swarmd.")
-	}
-	return nil
-}
-
-func runStartCommand(profile launcher.Profile, args []string) error {
-	if handled, err := parseNoArgs(args, "swarm start"); err != nil || handled {
-		return err
-	}
-	if err := launcher.StartInstalledService(); err != nil {
-		return err
-	}
-	if err := launcher.WaitForInstalledDaemonReady(profile); err != nil {
-		return err
-	}
-	fmt.Println("Swarm service started.")
-	return nil
-}
-
-func runStopCommand(args []string) error {
-	if handled, err := parseNoArgs(args, "swarm stop"); err != nil || handled {
-		return err
-	}
-	if err := launcher.StopInstalledService(); err != nil {
-		return err
-	}
-	fmt.Println("Swarm service stopped.")
-	return nil
-}
-
-func runRestartCommand(profile launcher.Profile, args []string) error {
-	if handled, err := parseNoArgs(args, "swarm restart"); err != nil || handled {
-		return err
-	}
-	if err := launcher.RestartInstalledService(); err != nil {
-		return err
-	}
-	if err := launcher.WaitForInstalledDaemonReady(profile); err != nil {
-		return err
-	}
-	fmt.Println("Swarm service restarted.")
-	return nil
-}
-
-func runStatusCommand(profile launcher.Profile, args []string) error {
-	if handled, err := parseNoArgs(args, "swarm status"); err != nil || handled {
-		return err
-	}
-	status := launcher.InstalledServiceStatusForProfile(profile)
-	fmt.Printf("service=%s\n", status.Unit)
-	fmt.Printf("scope=%s\n", status.Scope)
-	fmt.Printf("unit_path=%s\n", status.UnitPath)
-	fmt.Printf("installed=%t\n", status.Installed)
-	fmt.Printf("enabled=%s\n", status.Enabled)
-	fmt.Printf("active=%s\n", status.Active)
-	fmt.Printf("daemon_status=%s\n", status.Daemon.Status)
-	fmt.Printf("daemon_health=%s\n", status.Daemon.Health)
-	fmt.Printf("url=%s\n", profile.URL)
-	if status.Daemon.PID != "" {
-		fmt.Printf("pid=%s\n", status.Daemon.PID)
-	}
-	if !status.Installed {
-		fmt.Printf("guidance=%s\n", status.InstallGuidance)
-	} else if status.Daemon.Health != "healthy" {
-		fmt.Printf("guidance=%s\n", status.StartGuidance)
-	}
-	return nil
-}
-
-func runOpenCommand(profile launcher.Profile, args []string) error {
-	if handled, err := parseNoArgs(args, "swarm open"); err != nil || handled {
-		return err
-	}
-	if err := launcher.EnsureInstalledDaemonReady(profile); err != nil {
-		return err
-	}
-	url := launcher.DesktopURL(profile, 0)
-	if err := launcher.OpenBrowser(url); err != nil {
-		return fmt.Errorf("open %s: %w", url, err)
-	}
-	fmt.Printf("Opened %s\n", url)
-	return nil
-}
-
-func runSessionCommand(profile launcher.Profile, args []string) error {
-	if err := launcher.EnsureInstalledDaemonReady(profile); err != nil {
-		return err
-	}
-	if len(args) == 0 {
-		return launcher.RunTUI(profile, nil)
-	}
-	switch args[0] {
-	case "tui", "open":
-		return launcher.RunTUI(profile, args[1:])
-	case "create", "list", "get", "messages", "send", "run":
-		return launcher.RunCtl(profile, append([]string{"session"}, args...), false)
-	case "help", "-h", "--help":
-		fmt.Println("usage: swarm session [tui|open|create|list|get|messages|send|run] [session-args...]")
-		return nil
-	default:
-		return launcher.RunCtl(profile, append([]string{"session"}, args...), false)
-	}
-}
-
-func parseInstallArgs(args []string) (bool, bool, bool, error) {
-	assumeYes := false
-	service := true
-	serviceSet := false
-	usage := "swarm install [--yes] [--service|--no-service]"
-	for _, arg := range args {
-		switch arg {
-		case "--yes", "-y":
-			assumeYes = true
-		case "--service", "--systemd":
-			if serviceSet && !service {
-				return false, false, false, errors.New("choose only one of --service or --no-service")
-			}
-			service = true
-			serviceSet = true
-		case "--no-service", "--no-systemd", "--files-only":
-			if serviceSet && service {
-				return false, false, false, errors.New("choose only one of --service or --no-service")
-			}
-			service = false
-			serviceSet = true
-		case "help", "-h", "--help":
-			fmt.Println("usage: " + usage)
-			return false, false, true, nil
-		default:
-			return false, false, false, fmt.Errorf("usage: %s", usage)
-		}
-	}
-	return assumeYes, service, false, nil
-}
-
-func parseNoArgs(args []string, usage string) (bool, error) {
-	if len(args) == 0 {
-		return false, nil
-	}
-	if len(args) == 1 && (args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
-		fmt.Println("usage: " + usage)
-		return true, nil
-	}
-	return false, fmt.Errorf("usage: %s", usage)
-}
-
-func confirm(prompt string) error {
-	if !stdinIsTerminal() {
-		return errors.New("confirmation required; rerun with --yes for non-interactive operation")
-	}
-	fmt.Print(prompt)
-	reader := bufio.NewReader(os.Stdin)
-	answer, err := reader.ReadString('\n')
+	n, err := c.StopAll(ctx, session)
 	if err != nil {
 		return err
 	}
-	switch strings.ToLower(strings.TrimSpace(answer)) {
-	case "y", "yes":
-		return nil
-	default:
-		return errors.New("cancelled")
-	}
-}
-
-func stdinIsTerminal() bool {
-	info, err := os.Stdin.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
-}
-
-func runDesktop(profile launcher.Profile, args []string) error {
-	port := profile.DesktopPort
-	for len(args) > 0 {
-		switch args[0] {
-		case "--port":
-			if len(args) < 2 {
-				return errors.New("missing value for --port")
-			}
-			parsed, err := strconv.Atoi(strings.TrimSpace(args[1]))
-			if err != nil || parsed < 1 || parsed > 65535 {
-				return fmt.Errorf("invalid desktop port: %s (expected 1-65535)", args[1])
-			}
-			port = parsed
-			args = args[2:]
-		case "help", "-h", "--help":
-			usage()
-			return nil
-		default:
-			return fmt.Errorf("unsupported --desktop argument: %s", args[0])
-		}
-	}
-	if err := launcher.EnsureInstalledDaemonReady(profile); err != nil {
-		return err
-	}
-	url := launcher.DesktopURL(profile, port)
-	if err := launcher.OpenBrowser(url); err != nil {
-		return fmt.Errorf("open %s: %w", url, err)
+	fmt.Printf("%d stopped. Their work so far is kept, and a message lets each go on.\n", n)
+	if session == "" {
+		fmt.Println("Automations are paused, until you let them go on in the app.")
 	}
 	return nil
 }
 
-func emitDirectLANDesktopWarning(profile launcher.Profile) {
-	if warning := startupconfig.DirectLANDesktopWarning(profile.Startup); warning != "" {
-		fmt.Fprintf(os.Stderr, "warning: %s\n", warning)
+func check(dir string) error {
+	if _, err := os.Stat(filepath.Join(dir, "swarm.db")); err != nil {
+		return err
 	}
-}
-
-func loadBuildProfile(lane string, bypassOverride *bool) (launcher.Profile, error) {
-	root, err := launcher.ResolveRoot()
+	l, err := lock(dir)
 	if err != nil {
-		return launcher.Profile{}, fmt.Errorf("source checkout required for build commands: %w", err)
+		return err
 	}
-	return launcher.LoadBuildProfile(root, lane, bypassOverride)
-}
-
-func parseLaunchFlags(args []string) (*bool, startupconfig.BootstrapFlags, []string, error) {
-	out := make([]string, 0, len(args))
-	var override *bool
-	bootstrap := startupconfig.BootstrapFlags{}
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch arg {
-		case "--bypass-permissions":
-			v := true
-			override = &v
-		case "--yolo":
-			return nil, startupconfig.BootstrapFlags{}, nil, errors.New("--yolo was removed; use --bypass-permissions or set bypass_permissions in swarm.conf")
-		case "--swarm-name":
-			if i+1 >= len(args) {
-				return nil, startupconfig.BootstrapFlags{}, nil, errors.New("missing value for --swarm-name")
-			}
-			i++
-			bootstrap.SwarmName = args[i]
-			bootstrap.SwarmNameSet = true
-		case "--child":
-			bootstrap.Child = true
-			bootstrap.ChildSet = true
-		case "--mode":
-			return nil, startupconfig.BootstrapFlags{}, nil, errors.New("--mode was removed; Swarm now runs as an installed always-on daemon")
-		case "--advertise-host":
-			if i+1 >= len(args) {
-				return nil, startupconfig.BootstrapFlags{}, nil, errors.New("missing value for --advertise-host")
-			}
-			i++
-			bootstrap.AdvertiseHost = args[i]
-			bootstrap.AdvertiseHostSet = true
-		case "--advertise-port":
-			if i+1 >= len(args) {
-				return nil, startupconfig.BootstrapFlags{}, nil, errors.New("missing value for --advertise-port")
-			}
-			i++
-			parsed, err := strconv.Atoi(strings.TrimSpace(args[i]))
-			if err != nil {
-				return nil, startupconfig.BootstrapFlags{}, nil, fmt.Errorf("invalid --advertise-port %q (expected 1-65535)", args[i])
-			}
-			bootstrap.AdvertisePort = parsed
-			bootstrap.AdvertisePortSet = true
-		case "--tailscale-url":
-			if i+1 >= len(args) {
-				return nil, startupconfig.BootstrapFlags{}, nil, errors.New("missing value for --tailscale-url")
-			}
-			i++
-			bootstrap.TailscaleURL = args[i]
-			bootstrap.TailscaleURLSet = true
-		default:
-			if value, ok := consumeInlineFlag(arg, "--swarm-name="); ok {
-				bootstrap.SwarmName = value
-				bootstrap.SwarmNameSet = true
-				continue
-			}
-			if value, ok := consumeInlineFlag(arg, "--child="); ok {
-				parsed, err := strconv.ParseBool(strings.TrimSpace(value))
-				if err != nil {
-					return nil, startupconfig.BootstrapFlags{}, nil, fmt.Errorf("invalid --child %q (expected true or false)", value)
-				}
-				bootstrap.Child = parsed
-				bootstrap.ChildSet = true
-				continue
-			}
-			if _, ok := consumeInlineFlag(arg, "--mode="); ok {
-				return nil, startupconfig.BootstrapFlags{}, nil, errors.New("--mode was removed; Swarm now runs as an installed always-on daemon")
-			}
-			if value, ok := consumeInlineFlag(arg, "--advertise-host="); ok {
-				bootstrap.AdvertiseHost = value
-				bootstrap.AdvertiseHostSet = true
-				continue
-			}
-			if value, ok := consumeInlineFlag(arg, "--advertise-port="); ok {
-				parsed, err := strconv.Atoi(strings.TrimSpace(value))
-				if err != nil {
-					return nil, startupconfig.BootstrapFlags{}, nil, fmt.Errorf("invalid --advertise-port %q (expected 1-65535)", value)
-				}
-				bootstrap.AdvertisePort = parsed
-				bootstrap.AdvertisePortSet = true
-				continue
-			}
-			if value, ok := consumeInlineFlag(arg, "--tailscale-url="); ok {
-				bootstrap.TailscaleURL = value
-				bootstrap.TailscaleURLSet = true
-				continue
-			}
-			out = append(out, arg)
-		}
+	defer l.Close()
+	look := core.Check
+	if dev.IsTrial(dir) {
+		look = core.Trial
 	}
-	return override, bootstrap, out, nil
-}
-
-func consumeInlineFlag(arg, prefix string) (string, bool) {
-	if !strings.HasPrefix(arg, prefix) {
-		return "", false
+	bad, err := look(dir)
+	if err != nil {
+		return err
 	}
-	return strings.TrimPrefix(arg, prefix), true
-}
-
-func usage() {
-	fmt.Print(`swarm launcher
-
-Usage:
-  swarm install [--yes] [--service|--no-service]
-  swarm uninstall [--purge] [--yes]
-  swarm start|stop|restart|status
-  swarm open
-  swarm session [tui|open|create|list|get|messages|send|run] [session-args...]
-  swarm mcp [--access full|write|read]   connect a local AI client over stdio (swarm mcp --help)
-                                         Claude Code: claude mcp add swarm -- swarm mcp
-  swarm [main|dev] [run] [--swarm-name NAME] [--child] [--advertise-host HOST] [--advertise-port PORT] [--tailscale-url URL] [tui-args...]
-  swarm [main|dev] --desktop [--port N]
-  swarm [main|dev] server <run|status>
-  swarm [main|dev] ctl <swarmctl-args...>
-  swarm [main|dev] auth <swarmctl-auth-args...>
-  swarm [main|dev] backend-up
-  swarm [main|dev] backend-down
-  swarm [main|dev] backend-restart
-  swarm [main|dev] backend-rebuild
-  swarm [main|dev] backend-build
-  swarm [main|dev] update apply
-  swarm [main|dev] update dev
-  swarm [main|dev] info
-  swarm help
-
-Alias:
-  swarmdev [run] [--swarm-name NAME] [--child] [--advertise-host HOST] [--advertise-port PORT] [--tailscale-url URL] [tui-args...]
-  swarmdev --desktop [--port N]
-  swarmdev server <run|status>
-  swarmdev status|open|session
-  swarmdev ctl <swarmctl-args...>
-  swarmdev auth <swarmctl-auth-args...>
-  swarmdev backend-up|down|restart|rebuild|build|info
-  swarmdev update dev
-`)
+	for _, b := range bad {
+		fmt.Println(b)
+	}
+	if len(bad) > 0 {
+		return fmt.Errorf("%d problems", len(bad))
+	}
+	fmt.Println("no problems")
+	return nil
 }

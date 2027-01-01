@@ -1,0 +1,10 @@
+name: Onyx
+color: #24262b
+light: #6cf0c2
+body: bot
+finish: metal
+eyes: visor
+headwear: horns
+hands: blocks
+energy: 1
+glow: 0.6
