@@ -139,8 +139,9 @@ Such a run ends with 0 if the chosen tests passed. It never says that a release 
 
 At the end somebody pastes both into the box of the companion, whose conversation is open since the first start, as after a copy in a file manager, and asks which number is in each. The number is new in every run and stands only in the file: not in its name, its path or the message.
 
-- It passes only if the answer has the numbers, and if the model used no tool before it but `finish_goal`. After any other tool it could have them from the file on the disk, so then the test fails and names the tool, also if the numbers are right.
-- `finish_goal` is the one exception, because a model can still close the goal of the step before, and nothing that this tool answers is from a file. If it was used, the test says so.
+- The model may use tools, such as to close the goal of the step before. The test judges what they showed, and not their names: it fails if, after the question, anything but that message showed the model one of the numbers or any picture. That can be the answer of a tool, also one that failed, or news. It also fails if a thread has one of the numbers, because Swarm tells the companion how its threads are.
+- All that the model says after the question counts, and not only its last message. The test fails if a number is missing, or if the model said a number with five digits that is in no file.
+- The test says which tools were used, and that they showed no number and no picture.
 - A kind that the chosen model does not take by the price list is not sent. The test says NOT SENT and not seen, and does not fail for it. Now that is only the PDF at Fireworks, and the one for ChatGPT, where nobody knows whether the plan takes it.
 - At OpenRouter the model does not get the PDF itself but its text, which a service reads. The test says that too.
 

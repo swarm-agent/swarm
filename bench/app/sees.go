@@ -40,9 +40,10 @@ const (
 )
 
 // sendsFiles pastes a small picture and a small PDF into the box of the companion, as after a copy in a file manager. In each stands a
-// number that is new in every run and nowhere else, so whoever says it has seen what is in the file. A model that used a tool first can
-// have it from there, so that counts as not seen. Only finish_goal may come before the answer: a model can still close the goal of the step
-// before, and nothing that this tool answers is from a file. A kind that the model does not take is not sent, and the report says so.
+// number that is new in every run and nowhere else, so whoever says it has seen what is in the file. The model may use tools, but nothing
+// except that message may show it one of the numbers or any picture: no answer of a tool, also none that failed, no news, and no thread, as
+// Swarm tells the companion of those. All that it says after the question counts: each number has to be there, and no other one with as many
+// digits. A kind that the model does not take is not sent, and the report says so.
 func (p *person) sendsFiles() {
 	takes, known := p.takes()
 	type file struct{ kind, name, number string }
@@ -95,37 +96,61 @@ func (p *person) sendsFiles() {
 	p.write(whichNumbers)
 	p.key("Return")
 
-	// From the message with the files on, up to the answer without a tool. The companion can still be answering that the thread has ended.
-	var since []wire.Message
-	p.untilSeller(oneAnswer, "the files got no answer", func() bool {
-		if need(p.C.Session(bg, id)).Status != wire.Idle {
-			return false
-		}
-		since = need(p.C.Messages(bg, id, 0, 1000))
-		i := slices.IndexFunc(since, func(m wire.Message) bool { return m.Role == "user" && m.Text == whichNumbers })
+	// From the step on in which the model gets the message with the files. What it was still writing before is no answer to it.
+	after := func() []wire.Message {
+		all := need(p.C.Messages(bg, id, 0, 1000))
+		i := slices.IndexFunc(all, func(m wire.Message) bool { return m.Role == "user" && m.Text == whichNumbers })
 		if i < 0 {
-			return false
+			return nil
 		}
-		read := since[i].Step // here the model gets the message. What it was still writing before is no answer to it
-		since = slices.DeleteFunc(since[i:], func(m wire.Message) bool { return m.Step < read })
-		i = slices.IndexFunc(since, func(m wire.Message) bool { return m.Role == "assistant" && len(m.Calls) == 0 })
-		since = since[:i+1]
-		return i > 0
+		read := all[i].Step
+		return slices.DeleteFunc(all, func(m wire.Message) bool { return m.Step < read })
+	}
+	p.untilSeller(oneAnswer, "the files got no answer", func() bool {
+		return need(p.C.Session(bg, id)).Status == wire.Idle &&
+			slices.ContainsFunc(after(), func(m wire.Message) bool { return m.Role == "assistant" && len(m.Calls) == 0 })
 	})
 	p.untilSeller(oneAnswer, "something still works after the answer", func() bool { return need(p.C.Status(bg)).Running == 0 })
+	since := after()
+	has := func(text string) bool {
+		numbers := numbersIn(text)
+		return slices.ContainsFunc(sent, func(f file) bool { return strings.Contains(text, f.number) || slices.Contains(numbers, f.number) })
+	}
 	var got []wire.Sent
-	said, used, no := "", []string{}, "no tool"
+	var used, shown []string
+	said := ""
 	for _, m := range since {
 		got = append(got, m.Files...)
 		if m.Role == "assistant" {
-			said = m.Text
+			said += m.Text + "\n"
 			for _, c := range m.Calls {
-				if c.Name == "finish_goal" {
-					no = "no tool but finish_goal"
-					continue
+				if !slices.Contains(used, c.Name) {
+					used = append(used, c.Name)
 				}
-				used = append(used, fmt.Sprintf("%s %.200s", c.Name, c.Input))
 			}
+			continue
+		}
+		by := m.Role
+		pictures := 0
+		for _, c := range m.Calls {
+			by = c.Name
+			pictures += len(c.Pictures)
+		}
+		if has(m.Text) || pictures > 0 {
+			shown = append(shown, fmt.Sprintf("%s, with %d pictures and %.500q", by, pictures, m.Text))
+		}
+	}
+	// At each step Swarm also tells the companion how its threads are, with titles, errors and questions. No message has that.
+	for _, s := range p.sessions() {
+		all := s.Title + "\n" + s.Error
+		for _, m := range need(p.C.Messages(bg, s.ID, 0, 1000)) {
+			all += "\n" + m.Text
+			for _, c := range m.Calls {
+				all += "\n" + string(c.Input)
+			}
+		}
+		if has(all) {
+			shown = append(shown, fmt.Sprintf("the %s %q, which has a number", s.Kind, s.Title))
 		}
 	}
 	if !slices.EqualFunc(got, sent, func(g wire.Sent, f file) bool {
@@ -133,10 +158,19 @@ func (p *person) sendsFiles() {
 	}) {
 		fail("the files did not go along with the message as they were pasted: %+v", got)
 	}
-	if len(used) > 0 {
-		fail("the model used tools before it answered, so nothing shows that it saw what is in the files: %s. It said %.300q", strings.Join(used, "; "), said)
+	if len(shown) > 0 {
+		fail("not only the message could show the model a number or a picture, so nothing proves that it saw what is in the files: %s. It said %.300q", strings.Join(shown, "; "), said)
 	}
 	numbers := numbersIn(said)
+	for _, n := range numbers {
+		if len(n) == digits && !slices.ContainsFunc(sent, func(f file) bool { return f.number == n }) {
+			fail("the model said %s, which is in no file. It said %.300q", n, said)
+		}
+	}
+	tools := "no tool"
+	if len(used) > 0 {
+		tools = strings.Join(used, ", ") + ", and was shown no number and no picture by that"
+	}
 	who := "the model"
 	if !p.seller.real {
 		who = "the stand-in for the model"
@@ -147,9 +181,9 @@ func (p *person) sendsFiles() {
 			unseen = append(unseen, fmt.Sprintf("%s with %s in it", f.kind, f.number))
 			continue
 		}
-		how := "seen by " + who + ", which used " + no
+		how := "seen by " + who + ", which used " + tools
 		if f.kind == wire.KindPDF && !known.PDF {
-			how = "its text was read by a service of " + p.seller.name + " for money, and " + who + " saw that and used " + no
+			how = "its text was read by a service of " + p.seller.name + " for money, and " + who + " saw that and used " + tools
 		}
 		fmt.Printf("  %s: %s: %s\n", p.seller.name, f.kind, how)
 	}
@@ -157,7 +191,7 @@ func (p *person) sendsFiles() {
 		fail("the model did not see the %s. It said %.300q", strings.Join(unseen, ", nor the "), said)
 	}
 	for _, s := range need(p.C.Steps(bg, id, 0, 100)) {
-		if s.N < 1 || s.N < since[1].Step || s.N > since[len(since)-1].Step {
+		if s.N < since[0].Step || s.N > since[len(since)-1].Step {
 			continue
 		}
 		var cost int64
