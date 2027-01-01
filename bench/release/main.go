@@ -3,7 +3,8 @@
 //	go run ./bench/release swarm-linux-x86_64.tar.gz [providers|chatgpt|claude|google|openai|openrouter|fireworks|elevenlabs|real-claude]...
 //
 // It takes the file that people will download, with its .sha256 beside it, builds neither of the programs in it, and runs
-// every test in the list once, all at the same time. The code is 0 only if each of them ran and passed. Only then there
+// every test in the list, all at the same time, and then those with a real model again: see again.go. The code is 0 only if
+// each of them ran and passed. Only then there
 // is also a file beside the archive, with .tested behind its name: the first line is that of sha256sum for the archive,
 // and then comes the name of each test. A new test is one more line in the list.
 // With words behind it only the tests with these providers run, and "providers" is all of them. That never says that a release is safe.
@@ -23,7 +24,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 )
@@ -112,44 +112,10 @@ func main() {
 		fmt.Printf("%s\nsha256 %s\n", file, r.sum)
 		err = here()
 	}
-	said := make([]string, len(tests))
-	passed := make([]bool, len(tests))
 	if err == nil {
 		fmt.Printf("\nTests: %d, all at the same time. What one of them says comes when it has ended. Folders that it names are gone by then.\n", len(tests))
 	}
-	var all sync.WaitGroup
-	var mu sync.Mutex // what one test says stays together
-	for i, t := range tests {
-		all.Go(func() {
-			began, why, out := time.Now(), err, ""
-			if why == nil {
-				out, why = r.try(ctx, t)
-				out = hidden(out)
-			}
-			if ctx.Err() != nil {
-				why = unknown("it was interrupted")
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			word := "PASSED"
-			switch {
-			case why == nil:
-				passed[i] = true
-			case errors.As(why, new(notRun)):
-				word = "NOT RUN"
-			default:
-				word = "FAILED"
-			}
-			said[i] = fmt.Sprintf("%-8s %s, %.0f s", word, t.name, time.Since(began).Seconds())
-			if err == nil {
-				fmt.Printf("\n%s:\n%s%s\n", t.name, out, said[i])
-			}
-			if why != nil {
-				said[i] += "\n         " + strings.ReplaceAll(hidden(why.Error()), "\n", "\n         ")
-			}
-		})
-	}
-	all.Wait()
+	said, passed := r.all(ctx, tests, err)
 	if r != nil {
 		clean(r.dir)
 	}

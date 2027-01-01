@@ -30,6 +30,7 @@ type result struct {
 	Pass    bool               `json:"pass"`
 	Numbers map[string]float64 `json:"numbers"`
 	Wrong   []string           `json:"wrong,omitempty"`
+	Slips   int                `json:"slips,omitempty"` // so many of Wrong are only wrong answers of a real model
 }
 
 var (
@@ -44,6 +45,14 @@ func Wrong(f string, a ...any) {
 	if len(res.Wrong) < 30 {
 		res.Wrong = append(res.Wrong, fmt.Sprintf(f, a...))
 	}
+}
+
+// Slip is Wrong for what only a real model did wrong, and not Swarm.
+func Slip(f string, a ...any) {
+	Wrong(f, a...)
+	resMu.Lock()
+	defer resMu.Unlock()
+	res.Slips++
 }
 
 // Number notes a result. In a part that is run by hand, being over the limit fails the benchmark.

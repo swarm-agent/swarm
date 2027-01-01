@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -60,6 +61,7 @@ func (t *try) app(ctx context.Context, args ...string) error {
 	var is struct {
 		Pass  bool
 		Wrong []string
+		Slips int
 	}
 	b, err := os.ReadFile(result)
 	if err == nil {
@@ -70,6 +72,8 @@ func (t *try) app(ctx context.Context, args ...string) error {
 		return unknown("it did not end in 10 minutes")
 	case err != nil: // it gave up before it could judge
 		return unknown("bench/app came to no result (%v): %s", ended, strings.TrimSpace(t.out.String()))
+	case is.Slips > 0 && is.Slips == len(is.Wrong) && use.ProcessState.ExitCode() == 1: // nothing else is wrong
+		return slip{errors.New(strings.Join(is.Wrong, "\n")), is.Slips}
 	case len(is.Wrong) > 0:
 		return fmt.Errorf("%s", strings.Join(is.Wrong, "\n"))
 	case !is.Pass || ended != nil:

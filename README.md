@@ -249,7 +249,8 @@ It ends with **GOOD**, **BAD** and why, or **NOT CHECKED** and why. Only GOOD ex
 
 Only for a release, on Ubuntu 24.04, from the source that the release was built from. It takes the file that people will
 download, builds neither `swarm` nor `swarm-app`, and prints the sha256 of what it tested. It ends with 0 only if every test
-ran and passed. Each other one is **FAILED** or **NOT RUN**, with the reason, and nothing is tried twice.
+ran and passed. Each other one is **FAILED** or **NOT RUN**, with the reason, and nothing that failed is tried again. Only the four tests with a real model
+run more than once, and one wrong answer of the model can be forgiven: see [When a model slips](docs/releasing.md#when-a-model-slips).
 
 - **Nothing private**: every file and the archive's own notes are searched with the list in `internal/keys`, also inside the
   programs. It names file and place, never the value. What only looks like a value is shown with the reason: the name of a

@@ -20,6 +20,7 @@ import (
 type try struct {
 	*release
 	test
+	nth int    // run of this test, from 1
 	own string // its folder, and the temporary one of all that it starts
 	out said
 	in  string // what bench/app reads, for what no list of processes may have
@@ -43,13 +44,13 @@ func (s *said) String() string {
 	return s.text.String()
 }
 
-// try runs one test in a folder of its own, and leaves nothing of it behind.
-func (r *release) try(ctx context.Context, one test) (out string, err error) {
+// try runs one test once, for the nth time, in a folder of its own, and leaves nothing of it behind.
+func (r *release) try(ctx context.Context, one test, nth int) (out string, err error) {
 	own, err := os.MkdirTemp(r.tmp, "r") // short, because the sockets of Swarm are deep in it, and have at most 107 letters
 	if err != nil {
 		return "", unknown("%w", err)
 	}
-	t := &try{release: r, test: one, own: own}
+	t := &try{release: r, test: one, nth: nth, own: own}
 	defer func() {
 		if e := recover(); e != nil {
 			err = unknown("the test itself broke: %v", e)

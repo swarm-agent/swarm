@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 )
 
-// pictures is what the folder with those of the tests below is called, behind the name of the archive. Each provider has one in it.
+// pictures is what the folder with those of the tests below is called, behind the name of the archive. Each provider has one in it, and one more for each further run: see again.go.
 const pictures = ".pictures"
 
 // newcomer goes through the whole first start with a real model of the provider, as in bench/app/newcomer.go, has an agent
@@ -41,6 +41,9 @@ func (t *try) shown(ctx context.Context, folder string, args ...string) error {
 	made, _ := filepath.Glob(filepath.Join(t.own, folder))
 	for _, dir := range made {
 		to := filepath.Join(t.file+pictures, t.provider)
+		if t.nth > 1 {
+			to += fmt.Sprint("-", t.nth)
+		}
 		if e := os.CopyFS(to, os.DirFS(dir)); e != nil {
 			fmt.Fprintf(&t.out, "  the pictures could not be kept: %v\n", e)
 		} else if fmt.Fprintf(&t.out, "  the pictures stay in %s\n", to); err != nil {

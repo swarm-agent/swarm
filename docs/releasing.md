@@ -121,6 +121,7 @@ Such a run ends with 0 if the chosen tests passed. It never says that a release 
 - 5 dollars a month for each is enough. Delete the keys when no more releases are made.
 - A test without its key is NOT RUN, and the others go on. The same if the provider cannot be reached, does not take the key, or its limit is used up. NOT RUN is never
   passed, so the release is not safe then.
+- Each of these tests runs twice, and up to six times [when a model slips](#when-a-model-slips). The costs above are for one run.
 - **What the cost rests on**: the prices in `internal/prices/list.json`, and the way with a stand-in, which takes 9 requests with 80,000 tokens in them together, at 4 bytes for one.
   The first number is for that and 2,500 tokens of answers. A real model takes more steps, so the second is for 230,000 and 12,000, which is a guess. Nothing is taken off for what is cached.
   At OpenRouter it can be some cents if somebody dearer than in the list answers. Each run prints its real tokens and what they cost by the list.
@@ -129,7 +130,7 @@ Such a run ends with 0 if the chosen tests passed. It never says that a release 
 - A key file has only the key, and only you can read it (`chmod 600`). Do not write a key into the command: it would stay in the history of the shell.
 - The program takes the keys out of its environment at once and gives each only to the test of its provider. Swarm keeps it in the test's own folder, which is removed
   afterwards, also after a failure. It is hidden on the screen, and taken out of what the tests print.
-- Pictures of every step stay in `swarm-linux-x86_64.tar.gz.pictures` beside the archive, in a folder for each provider. If a test failed, the last ones show where. They are not part of the draft,
+- Pictures of every step stay in `swarm-linux-x86_64.tar.gz.pictures` beside the archive, in a folder for each provider, such as `openai`, and `openai-2` for its second run. If a test failed, the last ones show where. They are not part of the draft,
   and the next run removes them.
 - **Not counted**: a release [counts](../README.md#what-swarm-counts) who gets through the first start. So all tests of a release start the app and Swarm with `SWARM_NOT_COUNTED=1`, also on the fresh
   Ubuntu of `bench/install/try.sh`. Whoever starts a release by hand to try it sets that too.
@@ -144,6 +145,21 @@ At the end somebody pastes both into the box of the companion, whose conversatio
 - The test says which tools were used, and that they showed no number and no picture.
 - A kind that the chosen model does not take by the price list is not sent. The test says NOT SENT and not seen, and does not fail for it. Now that is only the PDF at Fireworks, and the one for ChatGPT, where nobody knows whether the plan takes it.
 - At OpenRouter the model does not get the PDF itself but its text, which a service reads. The test says that too.
+
+#### When a model slips
+
+A real model can answer wrong although nothing is wrong with Swarm. So the four tests with Google, OpenAI, OpenRouter and Fireworks are judged by more than one run:
+
+1. All tests run once. If all is well so far, these four run a second time.
+2. Right both times: passed.
+3. One slip: that test runs four more times, one after the other, and each has to be right.
+4. Two slips of the same test: failed. If both the line and the numbers are wrong in one run, those are two.
+
+- **A slip** is only a wrong answer of the model: the line in `opening.txt` is not the exact one, and the agent itself wrote it so although it had been given the exact line and nobody had given it the wrong one, or the answer about the picture and the PDF has a wrong number or lacks one.
+  After a slip the run goes on to its end, and if anything else is wrong in it, it is no slip.
+- **All else fails at once**, also a file that is missing, a line that the agent wrote in another way than it arrived, an answer that is empty or was cut off, and an error of the provider. Then no further run of any test begins, and one that was not tried often enough is NOT RUN.
+- At the end, each of the four has one line more, with its name and how many slips there were: `SLIPS somebody new gets a change made with a real OpenAI model 1`.
+- The stand-ins and the real Claude Code run once, and nothing is forgiven there.
 
 ### The key for ElevenLabs
 
