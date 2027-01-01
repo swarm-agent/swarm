@@ -835,6 +835,8 @@ The companion has a body that moves. It is Pip until you choose another characte
 - Each picture puts the whole window on the screen again. In the real one, 1180 by 800 on software graphics, the small Pip took 47 % of one core while he
   only stood there with 12 pictures a second. So a small one now only moves to blink, and that is not to be told from one that sleeps, about 3 %.
   Without a graphics card a small one also gets only 4 pictures a second while something lasts, such as work.
+- The cubes of Pip are thinner than a dot of a small picture. With one ray for each dot, single dots lit up and went out, and his hands had a pale rim as thick as themselves. So below 96 dots each of his is made of 4 or 9 rays: `rays` in `src/avatar.rs`.
+  Up to 64 pixels he also waves with his left hand, because the "?" covers the right one, and no cubes go round him: they were white balls there.
 - A character is one text, see [docs/avatar.md](../docs/avatar.md); those of Swarm are in `src/looks`. `src/design.rs` reads it. `Avatar::wear(text, cx)` puts it on: a thread beside the one that draws checks it and makes the pipeline,
   until then the character before stays, and the answer says why if it does. `design::pictures(text, side, ground)` gives its nine states as a PNG.
   The companion tries a design with these: Swarm asks the app over the live stream, and `App::draw` in `src/companion.rs` answers, also while the window is behind others. What it puts on then is worn in every client, as if the person had chosen it.

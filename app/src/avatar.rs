@@ -29,6 +29,10 @@ const SMALL: f32 = 64.;
 /// seconds after that began.
 const SPARING: Duration = Duration::from_millis(250);
 const BEGUN: f32 = 0.7;
+/// The small cubes of Pip are thinner than a dot of a small picture, so that single dots light up and go out, and a hand gets
+/// a pale rim as thick as itself. So each dot is made of up to so many times so many, as if he had at least this many dots.
+const FINE: f32 = 96.;
+const FINEST: f32 = 3.;
 /// It begins so many seconds before the lids move.
 const BLINKS: f32 = 0.04;
 /// The graphics draw it at most this part of the time, so slow ones get fewer pictures.
@@ -132,8 +136,15 @@ impl Life {
     }
 
     /// Goes on by this many seconds. `loud` is the voice that counts in this state.
-    fn step(&mut self, dt: f32, state: State, loud: f32, agents: usize, design: &Design) -> AvatarPicture {
-        let to = pose(state);
+    fn step(&mut self, dt: f32, state: State, loud: f32, agents: usize, design: &Design, side: [f32; 2]) -> AvatarPicture {
+        let mut to = pose(state);
+        let small = design.is_swarm() && side[0] <= SMALL;
+        // The "?" of a small one is where the right hand would wave, and only its edge would look out from behind that.
+        let left = small && state == State::Needs;
+        if left {
+            to.hands = [to.hands[1], to.hands[0]].map(|[x, y, z]| [-x, y, z]);
+            to.manner.roll = -to.manner.roll;
+        }
         let energy = design.energy;
         let soon = |rate: f32| 1. - (-dt * rate).exp();
         self.since += dt;
@@ -186,7 +197,7 @@ impl Life {
                     to[0] += side * (t * 3.1 + n).sin() * 0.08;
                 }
                 State::Working => to[1] += (t * 13. + n * PI).sin().max(0.) * 0.17,
-                State::Needs if i == 1 => {
+                State::Needs if (i == 0) == left => {
                     to[0] += (t * 8.).sin() * 0.2;
                     to[1] += (t * 8.).cos() * 0.03;
                 }
@@ -209,7 +220,9 @@ impl Life {
             ring: v.ring,
             spin: self.spin,
             turn: self.turn,
-            cubes: if agents > 0 { v.cubes } else { 0. },
+            // In a small one each is a dot with a light around it: a white ball that comes and goes, and no cube.
+            cubes: if agents > 0 && !small { v.cubes } else { 0. },
+            rays: rays(design, side[1]),
             color: linear(design.color),
             light: linear(design.light),
             tint: self.tint,
@@ -244,16 +257,21 @@ impl Life {
     pub fn shows(design: &Design, reach: f32, state: State, side: u32, ground: Rgba) -> AvatarPicture {
         let mut life = Life { chance: 1, ..Life::new() };
         let mut picture = AvatarPicture::default();
+        let sides = [side as f32; 2];
         for n in 0..75 {
             life.blink = 1.; // the eyes are open
             life.glance = [0.; 2];
             let loud = if matches!(state, State::Listening | State::Speaking) { 0.45 + 0.35 * (n as f32 * 0.7).sin() } else { 0. };
-            picture = life.step(1. / 30., state, loud, 4, design);
+            picture = life.step(1. / 30., state, loud, 4, design, sides);
         }
-        let side = side as f32;
-        picture.zoom = life.zoom(design, reach, [side; 2], picture.cubes);
-        AvatarPicture { size: [side; 2], ground: linear_of(ground), ..picture }
+        picture.zoom = life.zoom(design, reach, sides, picture.cubes);
+        AvatarPicture { size: sides, ground: linear_of(ground), ..picture }
     }
+}
+
+/// Each dot of a picture with so many on its shorter side is made of so many times so many.
+fn rays(design: &Design, dots: f32) -> f32 {
+    if design.is_swarm() { (FINE / dots.max(1.)).ceil().clamp(1., FINEST) } else { 1. }
 }
 
 /// Hands beside a wide body are so much farther out.
@@ -364,7 +382,7 @@ impl Avatar {
 
     /// How long the graphics take for a picture of it here.
     fn took(&self) -> Duration {
-        self.worn.as_ref().map_or(Duration::ZERO, |w| w.look.took().mul_f32(self.side[1] * self.side[1] / 10_000.))
+        self.worn.as_ref().map_or(Duration::ZERO, |w| w.look.took().mul_f32((self.side[1] * rays(&w.design, self.side[1])).powi(2) / 10_000.))
     }
 
     /// And how much longer while it turns into another one, if it can.
@@ -454,7 +472,7 @@ impl Avatar {
         }
         // Who listens moves less than who speaks.
         let loud = if self.state == State::Listening { loud * 0.5 } else { loud };
-        let mut picture = self.life.step(dt, self.state, loud, self.agents, &worn.design);
+        let mut picture = self.life.step(dt, self.state, loud, self.agents, &worn.design, self.side);
         picture.zoom = self.life.zoom(&worn.design, worn.look.reach(), self.side, picture.cubes);
         picture.ground = self.ground;
         self.handle.set(picture);

@@ -144,6 +144,11 @@ impl Design {
     pub fn is_wide(&self) -> bool {
         matches!(self.shape.body, 1 | 4)
     }
+
+    /// It is made of many small cubes, as Pip is.
+    pub fn is_swarm(&self) -> bool {
+        self.shape.body == 3
+    }
 }
 
 fn short(text: &str) -> String {

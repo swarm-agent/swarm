@@ -31,7 +31,9 @@ pub struct AvatarPicture {
     pub spin: f32,
     pub turn: f32,
     pub cubes: f32,
-    pub pad: [f32; 3],
+    /// Each dot is made of so many times so many, so that in a small one nothing jumps from dot to dot.
+    pub rays: f32,
+    pub pad: [f32; 2],
     pub color: [f32; 4],
     pub light: [f32; 4],
     /// What is behind it. Its light falls on that, and ends before the edge of the place.
@@ -64,7 +66,8 @@ impl Default for AvatarPicture {
             spin: 0.,
             turn: 0.,
             cubes: 0.,
-            pad: [0.; 3],
+            rays: 1.,
+            pad: [0.; 2],
             color: [0.024, 0.212, 1., 1.],
             light: [0.398, 0.871, 1., 1.],
             ground: [0.02, 0.02, 0.02, 1.],
