@@ -419,7 +419,7 @@ func (p *person) takesAuto() {
 		fail("the first start needs no AI, and asked one: %+v", used)
 	}
 	p.stillBut(middle)
-	bar := p.composer()
+	bar := p.abovePlan(p.composer())
 	words, empty := image.Rect(bar.Min.X+10, bar.Min.Y+10, bar.Max.X-10, bar.Min.Y+46), p.look()
 	p.write("Hello")
 	p.until("after the first start, what is written does not go into the box", func() bool { return p.look().changed(empty, words) > 60 })
