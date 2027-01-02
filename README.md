@@ -20,7 +20,7 @@ runs as you and can read your files and keys, so use only projects you trust.
 
 ## New in 0.2.1
 
-- **A bar for the window again** on Ubuntu's normal desktop, GNOME with Wayland. In 0.2.0 nothing drew one there. This version has the app draw its own, with buttons to minimize, maximize and close, and you move the window with it. Not tried yet on a real desktop of this kind.
+- **A bar for the window again** on Ubuntu's normal desktop, GNOME with Wayland. In 0.2.0 nothing drew one there. This version has the app draw its own, with buttons to minimize, maximize and close, and you move the window with it. Tried on GNOME 46 with Wayland without a real screen: the buttons, moving and resizing. Not tried on a real PC or with two screens.
 - **Two models to choose:** one for the companion and all threads, and one for all agents. The update drops a model that you chose for a single thread: that thread then uses the same one as all others.
   - **If your companion had a model of its own,** it and all threads now share one. If the companion's was cheaper, all threads now use that one. If it was dearer, the companion now uses that of the threads.
   - **Checks of commands and learning use the model of the agents.** If you never chose one for agents, that can now be the one that you chose for threads, which can cost more. Choosing a model for all agents settles it.

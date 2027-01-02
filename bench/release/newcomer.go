@@ -37,10 +37,14 @@ func (t *try) signsIn(ctx context.Context) error {
 
 // shown is pictured without a key.
 func (t *try) shown(ctx context.Context, folder string, args ...string) error {
-	err := t.app(ctx, args...)
+	return t.keeps(folder, t.provider, t.app(ctx, args...))
+}
+
+// keeps has the pictures in a folder with such a name stay beside the archive, under this name, and says where, also in the err of a test that failed.
+func (t *try) keeps(folder, name string, err error) error {
 	made, _ := filepath.Glob(filepath.Join(t.own, folder))
 	for _, dir := range made {
-		to := filepath.Join(t.file+pictures, t.provider)
+		to := filepath.Join(t.file+pictures, name)
 		if t.nth > 1 {
 			to += fmt.Sprint("-", t.nth)
 		}

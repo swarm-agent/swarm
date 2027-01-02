@@ -176,7 +176,7 @@ Such a run ends with 0 if the chosen tests passed. It never says that a release 
 - A key file has only the key, and only you can read it (`chmod 600`). Do not write a key into the command: it would stay in the history of the shell.
 - The program takes the keys out of its environment at once and gives each only to the test of its provider. Swarm keeps it in the test's own folder, which is removed
   afterwards, also after a failure. It is hidden on the screen, and taken out of what the tests print.
-- Pictures of every step stay in `swarm-linux-x86_64.tar.gz.pictures` beside the archive, in a folder for each provider, such as `openai`, and `openai-2` for its second run. If a test failed, the last ones show where. They are not part of the release,
+- Pictures of every step stay in `swarm-linux-x86_64.tar.gz.pictures` beside the archive, in a folder for each provider, such as `openai`, and `openai-2` for its second run. If a test failed, the last ones show where. Of an update only those of a failure stay, with the logs, in `update-over`, `update-back` or `update-broken`. They are not part of the release,
   and the next run removes them.
 - **Not counted**: a release [counts](../README.md#what-swarm-counts) who gets through the first start. So all tests of a release start the app and Swarm with `SWARM_NOT_COUNTED=1`, also on the fresh
   Ubuntu of `bench/install/try.sh`. Whoever starts a release by hand to try it sets that too.
