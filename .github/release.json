@@ -1,8 +1,0 @@
-{
-  "version": "0.2.0",
-  "commit": "6b25bedf982a45fe7b3dd139d646e0e15cdf9ed1",
-  "files": {
-    "swarm-linux-x86_64.tar.gz": "a561488396fe6cbd9bd87e6d034379cd68086d18d48d1264e7b128b5e17aacd4",
-    "swarm-linux-x86_64.tar.gz.sha256": "7c17a55ccb244637f1a083718f9bc74f2d462cb38598ce91036ae2b810822260"
-  }
-}

@@ -1,24 +1,29 @@
-# Publishes the tested draft that .github/release.json names, after the owner approved it into main.
-# It builds nothing. All it does is in .github/release.sh.
+# Publishes the files that Google tested, after the owner approved their commit into main. It builds nothing.
+# All it does is in .github/release.sh. It has no start by hand: "Re-run failed jobs" goes on where it stopped.
 name: release
 on:
   push:
     branches: [main]
-  workflow_dispatch:
 permissions: {}
-concurrency: release
+concurrency:
+  group: release
+  queue: max
 env:
   GET: git init -q . && git fetch -q --depth 1 https://github.com/swarm-agent/swarm $GITHUB_SHA && git checkout -q FETCH_HEAD
 jobs:
   publish:
     if: github.repository == 'swarm-agent/swarm' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: write
       pull-requests: read
+      id-token: write
     outputs:
       new: ${{ steps.it.outputs.new }}
+      number: ${{ steps.it.outputs.number }}
+      commit: ${{ steps.it.outputs.commit }}
+      sum: ${{ steps.it.outputs.sum }}
       why: ${{ steps.it.outputs.why }}
     steps:
       - run: eval "$GET"
@@ -37,6 +42,9 @@ jobs:
     steps:
       - run: eval "$GET"
       - id: it
+        env:
+          COMMIT: ${{ needs.publish.outputs.commit }}
+          SUM: ${{ needs.publish.outputs.sum }}
         run: bash .github/release.sh outside
   tell:
     needs: [publish, outside]
@@ -50,5 +58,6 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           OUTSIDE: ${{ needs.outside.result }}
+          NUMBER: ${{ needs.publish.outputs.number }}
           WHY: ${{ needs.publish.outputs.why || needs.outside.outputs.why }}
         run: bash .github/release.sh tell

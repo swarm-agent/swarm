@@ -1,0 +1,65 @@
+# Has Google test a release once, when our own app opens its pull request into main. Nothing of a pull request is run here:
+# this file and the scripts are those of main. What is looked at is in .github/release-test.sh.
+name: release-test
+on:
+  pull_request_target: # no other event, and no start by hand. A later push gets no check, so it cannot be merged
+    types: [opened]
+    branches: [main]
+permissions: {}
+env:
+  GET: git init -q . && git fetch -q --depth 1 https://github.com/swarm-agent/swarm $GITHUB_SHA && git checkout -q FETCH_HEAD
+jobs:
+  look: # cannot sign in to Google. Whoever is no release of ours ends here
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: read
+    outputs:
+      ours: ${{ steps.it.outputs.ours }}
+      kind: ${{ steps.it.outputs.kind }}
+      version: ${{ steps.it.outputs.version }}
+      commit: ${{ steps.it.outputs.commit }}
+      why: ${{ steps.it.outputs.why }}
+    steps:
+      - run: eval "$GET"
+      - id: it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/release-test.sh look
+  google: # cannot write anything at GitHub
+    needs: look
+    if: needs.look.outputs.kind == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 190
+    permissions:
+      id-token: write
+    outputs:
+      passed: ${{ steps.it.outputs.passed }}
+      text: ${{ steps.it.outputs.text }}
+      why: ${{ steps.it.outputs.why }}
+    steps:
+      - run: eval "$GET"
+      - id: it
+        env:
+          VERSION: ${{ needs.look.outputs.version }}
+          COMMIT: ${{ needs.look.outputs.commit }}
+        run: bash .github/release-test.sh google
+  release-tests: # the required check. It always runs, because GitHub counts a job that was skipped as passed
+    needs: [look, google]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - run: eval "$GET"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          LOOK: ${{ needs.look.result }}
+          OURS: ${{ needs.look.outputs.ours }}
+          KIND: ${{ needs.look.outputs.kind }}
+          GOOGLE: ${{ needs.google.result }}
+          PASSED: ${{ needs.google.outputs.passed }}
+          TEXT: ${{ needs.google.outputs.text }}
+          WHY: ${{ needs.look.outputs.why || needs.google.outputs.why }}
+        run: bash .github/release-test.sh tell
