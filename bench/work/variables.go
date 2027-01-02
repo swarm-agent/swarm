@@ -25,7 +25,7 @@ func variables() {
 		"RUSTFLAGS": "-C target-cpu=native -Clink-arg=-fuse-ld=lld -D warnings", "RUSTC_WRAPPER": "sccache", "PYTHONPATH": "src", "PYTEST_ADDOPTS": "-q -p no:cacheprovider --tb=short", "GOWORK": "off", "CARGO_TARGET_DIR": "target/agent",
 		"BROWSER": "none", "NPM_CONFIG_REGISTRY": "http://localhost:4873", "LD_SDK_KEY": "none", "PORT": "3000", "COLOR": "a b'c"}
 	e := Must(w.C.CreateEnvironment(bg, wire.Environment{Name: "usual", Projects: []string{p.ID}, Variables: usual}))
-	for _, kv := range []string{"CDPATH=x", "cdpath=x", "BASH_ENV=x", "SHELLOPTS=xtrace", "PS4=x", "IFS=x", "LD_AUDIT=x", "MAKEFILES=x", "RIPGREP_CONFIG_PATH=x", "XDG_CONFIG_HOME=x", "GIT_DIR=x", "npm_config_script_shell=x", "YARN_YARN__PATH=x",
+	for _, kv := range []string{"CDPATH=x", "cdpath=x", "BASH_ENV=x", "SHELLOPTS=xtrace", "PS4=x", "IFS=x", "LD_AUDIT=x", "MAKEFILES=x", "MAKE_COMMAND=x", "GNUPGHOME=x", "RIPGREP_CONFIG_PATH=x", "XDG_CONFIG_HOME=x", "GIT_DIR=x", "npm_config_script_shell=x", "YARN_YARN__PATH=x",
 		"CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=x", "GOFLAGS=-trimpath -toolexec=x", "GOFLAGS=--o=x", "GOFLAGS=-tags=a\v-o=x", "GOFLAGS=-tags=a\u00a0-o=x", "GOFLAGS='-toolexec=x y'", "GOFLAGS=\"-o=x\"", "GOFLAGS=-ldflags=-extld=x", "LD_LIBRARY_PATH=lib", "LD_LIBRARY_PATH=/usr/lib:", "LD_LIBRARY_PATH=/usr/../tmp",
 		"CC=./cc", "CFLAGS=-O2 -fplugin=x", "RUSTC_WRAPPER=./x", "RUSTFLAGS=-Clinker=./x", "NODE_OPTIONS=--no-warnings -r ./x", "NODE_OPTIONS=\"--require\" x", "PYTEST_ADDOPTS=-p x", "MAKEFLAGS=-j8 --eval=x", "CARGO_TARGET_DIR=../x", "ENV=./x"} {
 		k, v, _ := strings.Cut(kv, "=")
