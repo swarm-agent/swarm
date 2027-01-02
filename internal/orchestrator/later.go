@@ -2,11 +2,14 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"swarm/internal/core"
+	"swarm/internal/permit"
 	"swarm/internal/tools"
 	"swarm/wire"
 )
@@ -31,7 +34,7 @@ var laterTools = []tools.Tool[*bench]{
 			"paused":{"type":"boolean"}},
 		"additionalProperties":false}`,
 		setAutomation),
-	tools.New("automations", "List all automations, with what starts them and how the last run went.", `{"type":"object","properties":{},"additionalProperties":false}`,
+	tools.New("automations", "List all automations, with what starts them and how the last run went, and what threads wait for with wait_for.", `{"type":"object","properties":{},"additionalProperties":false}`,
 		func(ctx context.Context, b *bench, _ struct{}) (string, error) {
 			all, err := b.core.Automations(ctx)
 			if err != nil {
@@ -68,13 +71,36 @@ var laterTools = []tools.Tool[*bench]{
 			}
 			return "Started " + a.Name + " in its chat.", nil
 		}),
-	tools.New("remove_automation", "Remove an automation. To stop it for a while, pause it with set_automation.", oneAutomation,
+	tools.New("remove_automation", "Remove an automation, or end a wait of wait_for. To stop an automation for a while, pause it with set_automation.", oneAutomation,
 		func(ctx context.Context, b *bench, in struct{ Automation string }) (string, error) {
-			a, err := b.core.DeleteAutomation(ctx, in.Automation)
+			a, err := b.core.DeleteAutomation(ctx, in.Automation, b.chat.ID)
 			if err != nil {
 				return "", err
 			}
 			return "Removed: " + a.Name, nil
+		}),
+	tools.New("wait_for", "Wait for something outside Swarm, such as an approval on a site, the result of a run or a page that changes. Swarm looks at the address by itself, with a plain GET and without any sign-in, and writes to you here once: when it says something else than now, or when the time is over. This answers with what is there now. Then end your turn: you go on when Swarm writes. Not for tasks, and not for what you can read right now.",
+		`{"type":"object","properties":{
+			"for":{"type":"string","description":"what you wait for, in a few words, as the person sees it"},
+			"url":{"type":"string","description":"http or https, with no key or password in it. It has to answer now, and by itself: no other address that it leads to is opened"},
+			"part":{"type":"string","description":"a regular expression in the syntax of Go: only its first match is compared, such as \"status\": *\"[a-z]+\". Give it if anything else there changes too, such as a time. It can also match nothing yet"},
+			"every_seconds":{"type":"integer","description":"between two looks; 60 if left out, 10 at least"},
+			"minutes":{"type":"integer","description":"how long at most; 1440, a day, if left out, and 10080 at most"}},
+		"required":["for","url"],"additionalProperties":false}`,
+		func(ctx context.Context, b *bench, _ waitInput) (string, error) {
+			w, err := b.wait, b.waitErr // as it was judged, which comes before each call
+			b.wait, b.waitErr = nil, nil
+			if err != nil {
+				return "", err
+			}
+			if w == nil {
+				return "", errors.New("nothing was looked at: this call was not checked")
+			}
+			a, err := b.core.WaitFor(ctx, b.chat.ID, *w)
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("Swarm looks there every %d seconds until %s, and writes to you here when it changes or that time is over. (ID %s, for remove_automation.)\n%s", a.Every/1000, time.UnixMilli(a.Until).Format("Monday "+clockForm), a.ID, core.Saw("It says now", a.Look.Saw)), nil
 		}),
 	tools.New("remember", "Keep something about the person for every chat, or forget it. Not for facts about one project: those are its notes.",
 		`{"type":"object","properties":{"add":`+list+`,"forget":{"type":"array","items":{"type":"string"},"description":"word for word"}},"additionalProperties":false}`,
@@ -88,6 +114,32 @@ var laterTools = []tools.Tool[*bench]{
 }
 
 const oneAutomation = `{"type":"object","properties":{"automation":{"type":"string","description":"its ID"}},"required":["automation"],"additionalProperties":false}`
+
+type waitInput struct {
+	For, URL, Part string
+	Every          *int64 `json:"every_seconds"`
+	Minutes        *int64
+}
+
+// aim reads what a call of wait_for wants, so that what was judged is what is looked at.
+func (b *bench) aim(input json.RawMessage) (cmd permit.Command, ok bool) {
+	var in waitInput
+	if b.waitErr = json.Unmarshal(input, &in); b.waitErr != nil {
+		return cmd, false
+	}
+	w := core.Wait{Name: in.For, URL: in.URL, Part: in.Part, Every: 60, Minutes: 24 * 60}
+	if in.Every != nil {
+		w.Every = *in.Every
+	}
+	if in.Minutes != nil {
+		w.Minutes = *in.Minutes
+	}
+	if b.waitErr = w.Check(); b.waitErr != nil {
+		return cmd, false
+	}
+	b.wait = &w
+	return w.Judged(), true
+}
 
 func setAutomation(ctx context.Context, b *bench, in struct {
 	Automation, Name, Note, Project, Folder, Environment, At, Until string
@@ -183,6 +235,19 @@ func clock(s string) (int64, error) {
 
 // automation is one line for the model.
 func (b *bench) automation(ctx context.Context, a wire.Automation) (string, error) {
+	if l := a.Look; l != nil {
+		s := fmt.Sprintf("%s: the chat %s waits for %q, until %s, at %s", a.ID, a.Chat, a.Name, time.UnixMilli(a.Until).Format(clockForm), l.URL)
+		if l.Part != "" {
+			s += fmt.Sprintf(" (only %q)", l.Part)
+		}
+		if s += ", last look " + ago(l.Seen); l.Error != "" {
+			s += ", which failed: " + l.Error
+		}
+		if a.Why != "" {
+			s += ". " + a.Why
+		}
+		return s, nil
+	}
 	all, err := b.core.Projects(ctx)
 	if err != nil {
 		return "", err

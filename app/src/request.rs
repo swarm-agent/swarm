@@ -391,7 +391,7 @@ impl App {
         }
         let s = on.read(cx);
         let x = s.world().session(&id);
-        if !s.is_up() || s.sending.is_some() && s.open == id || s.changing_model || x.is_none_or(|x| s.model_unavailable(&x.model)) {
+        if !s.is_up() || s.sending.is_some() && s.open == id || s.changing_model || x.is_none_or(|x| !s.can_work(x)) {
             return self.request_fails("What you said could not be sent now".into(), cx);
         }
         let had = x.map_or(0, |x| x.messages);

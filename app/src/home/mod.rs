@@ -86,7 +86,7 @@ impl App {
         self.input.update(cx, |i, _| i.set_placeholder(hint));
         let cx = &*cx;
         let s = self.swarm.read(cx);
-        let mut space = window.viewport_size();
+        let mut space = crate::bar::room(window);
         // What scrolls gets its width in numbers: with long text in it, GPUI takes "full" for less.
         space.width = (space.width - px(self.holds(Side::Threads) + self.holds(Side::Agents))).max(px(0.));
         // While voice mode comes or goes there is some of both.

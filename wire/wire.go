@@ -35,8 +35,10 @@ type Session struct {
 	Project     string `json:"project,omitempty"` // of a task, like the next one: an ID
 	Environment string `json:"environment,omitempty"`
 	Title       string `json:"title"`
-	Model       string `json:"model"`
+	Model       string `json:"model"` // of its last step. The next one takes that of its setting, "orchestrator" or "tasks", unless Own
 	Effort      string `json:"effort,omitempty"`
+	Own         bool   `json:"own"`                  // a program gave it this model, which holds until the person chooses one for all of its kind
+	Agents      *Agent `json:"agents,omitempty"`     // of a chat: the model that only its agents have, until the person chooses one for all agents
 	Repo        string `json:"repo,omitempty"`       // the repository it works in; without one it has no tools
 	Branch      string `json:"branch,omitempty"`     // where its work is while it is not merged, once it has saved some
 	Into        string `json:"into,omitempty"`       // of a task: the branch of the person that finished work goes into; empty if it stays on its own
@@ -125,7 +127,7 @@ type NewSession struct {
 	Key    string `json:"key,omitempty"`
 	Kind   string `json:"kind,omitempty"` // empty or "chat"; for tasks see NewTask
 	Title  string `json:"title"`
-	Model  string `json:"model"`            // provider and model, such as "claude/opus"; a chat can leave it to the setting "orchestrator"
+	Model  string `json:"model"`            // provider and model, such as "claude/opus"; empty: that of the setting, "orchestrator" for a chat or else "tasks"
 	Effort string `json:"effort,omitempty"` // how hard it thinks; empty leaves it to the provider
 	Repo   string `json:"repo,omitempty"`   // a folder in the repository to work in
 }

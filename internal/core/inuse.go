@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"strings"
 
@@ -84,6 +85,9 @@ func (c *Core) settle(ctx context.Context) {
 	if _, err := c.inUse(ctx); err != nil && ctx.Err() == nil {
 		log.Printf("find the provider in use: %v", err)
 	}
+	if err := c.unite(ctx); err != nil && ctx.Err() == nil {
+		log.Printf("give the companion and threads one model: %v", err)
+	}
 	for _, what := range []string{wire.Hear, wire.Speak} {
 		if _, err := c.voiceSetting(ctx, what); err != nil && ctx.Err() == nil {
 			log.Printf("find who can %s: %v", what, err)
@@ -140,7 +144,7 @@ func checkUse(p provider.Status) error {
 
 // use is the person's choice. The models that were chosen before were for another provider.
 func (t *Tx) use(s wire.Setting) error {
-	for _, key := range []string{"orchestrator", "tasks", "checks"} {
+	for _, key := range []string{"orchestrator", "tasks", "checks", companionModel} {
 		var there bool
 		if err := t.row("select exists(select 1 from settings where key=?)", key).Scan(&there); err != nil {
 			return err
@@ -151,5 +155,5 @@ func (t *Tx) use(s wire.Setting) error {
 			}
 		}
 	}
-	return t.setting(s)
+	return errors.Join(t.allTake("true"), t.noJobs(), t.setting(s))
 }

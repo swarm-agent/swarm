@@ -24,7 +24,7 @@ type Repair struct {
 
 // NoRepair says why nothing may begin by itself now, if that is so.
 func (c *Core) NoRepair(ctx context.Context) (why string, err error) {
-	model, _ := c.taskModel(ctx, "") // without one, StartRepair says why
+	model, _ := c.model(ctx, wire.Session{Kind: wire.Task}) // without one, StartRepair says why
 	err = c.write(ctx, nil, func(t *Tx) (err error) {
 		if why, err = t.paused(); err == nil && why == "" {
 			why, err = t.beyond(model.Model, "tasks")

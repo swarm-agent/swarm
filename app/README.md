@@ -19,6 +19,10 @@ head to put it on the other side. The settings have five themes to choose from, 
 Ctrl , opens the settings, Escape goes back. On a Mac it is Cmd instead of
 Ctrl. How the window looks is the same for all computers.
 
+**The bar of the window** is drawn by the desktop, as on X11. GNOME, the desktop of Ubuntu, draws none with Wayland, so there the app has its own, in the colors of the theme: pull it to move the window, click it twice to fill the screen and again to go back,
+and its buttons minimize, maximize and close. The edges and corners make the window larger or smaller. The buttons are always at the right, also if GNOME is set to have them at the left.
+With X11 the window has the logo as its icon. With Wayland the desktop takes the one of the program, which the installer puts there.
+
 **The app is for talking to your companion.** It opens on its conversation, and goes there whenever nothing else is open: after the first start, and when the computer of the open thread was removed. Nobody begins a thread by hand here: the companion does, for what you ask, and so do automations, the [API](../docs/api.md) and the command line.
 All threads stand [at the left](#the-left-side), also those from before, and can be opened, read and written in. If something is in the box when the app goes to the companion by itself, it stays there, a line says so, and Enter counts again after a second.
 
@@ -48,7 +52,7 @@ Closed in the middle, it opens on the same page again. Only who begins with an e
 
 **The companion** is the small picture above the threads, always, also while they are folded away. A **?** at it says that something waits for you, and a dot that it has news. Under the mouse are its name and one line that says how many of its threads work and how much waits for you, over all computers. That stands below the title of the page, and is gone after a click until the mouse comes back. A click
 opens its conversation, which never ends and is not in the list of threads. While the conversation is open already, a click shows or hides [the threads](#the-left-side). A thread that it
-began has a tag with its small face and its name at its top, and what it wrote there has its name too. Its model is chosen in its own box and changes nothing for threads.
+began has a tag with its small face and its name at its top, and what it wrote there has its name too. It has the same model as all threads.
 
 **A double click on its name**, above its conversation, makes that a field. Under the mouse the name lights up and says so, but not while it cannot be changed: its computer does not answer, its Swarm is too old, or it is the example. Enter keeps the new name, which can have 20 letters, and Escape or a click elsewhere leaves the old one. Nothing is no name: the field stays.
 Swarm keeps the name, so every client has it, and the companion knows it: "you are Max now" does the same. The tag has this name on every computer that it works for; on one whose own companion works it has the name of that one. Until it has a name it is called Companion, and so it stays on a Swarm that is too old for this.
@@ -158,6 +162,7 @@ It is over all computers. Without a click and without the mouse it shows, from t
   A thread or an automation that has a line further down has its name there, and the line here says what it wants. A goal is there also if something in one of its threads waits, so there can be more lines than the companion counts, and also while its computer does not answer.
 - **Automations**: one line each, with a clock, and when the next run comes, or **off** or **paused**. Those that need you come first, those that are off last. One that has ended is only on their page. If all are paused, that stands beside the word, with a button that lets them go on.
   A click opens the thread that it lives in, or their page while it has none yet. That thread is nowhere else at the left, also if the companion began it or you pinned it.
+- **Waiting for**: what threads wait for outside Swarm, each with until when, or **rests** while Swarm does not look, and a line if the last look failed. Under the mouse is the address and when Swarm last looked. A click opens the thread, which also stands in its usual place.
 - **Working now**: each thread in which something works, with how many of its agents do if it is more than one, and what it cost, and below it those agents: what each has to do, what it does now, and its cost once there is one. A click opens it. The agents of an automation are below that one.
   With more than 8 agents at work what they do is left out, and each thread shows its first 3, or 1 with more than 3 threads. At most 8 threads are there. **and 5 more** always says how many have no line, and leads to them.
 - **Done today**: the last 4 things that agents finished today, and threads that did it without one, with how many there were and how many agents failed. **and 12 more** shows up to 60. No model writes any of that: they are the titles that are there. While all threads are shown it is not there, because they stand under **Today**.
@@ -252,18 +257,17 @@ name of one belongs into its code.
 - The app asks again how the providers are when the settings open, every two seconds while none is ready, and for ten minutes after it sent
   somebody to a page or a program.
 - **In use** marks the provider that new work goes to. Swarm says which one it is, and only the person changes it: each other one that
-  is ready has **Use this one**, which stands out right after it was connected. It sets the recommended models of that provider for threads, the
-  agents and the checks of commands, in place of those that were chosen by hand. While the one in use is not ready, the app says so and offers the others.
+  is ready has **Use this one**, which stands out right after it was connected. It sets the recommended models of that provider for the companion and all threads, and for
+  all agents, in place of those that were chosen by hand. While the one in use is not ready, the app says so and offers the others.
 - What opens in the list of providers or models, and what goes wrong there, scrolls into view with its buttons.
-- **Models**: threads and agents each have a model and how hard it thinks, from all providers that are ready. Each thread that the companion begins on that computer uses the one for threads, and so does the companion there until you choose another one in its box. The list can be
+- **Models**: there are [two](../docs/orchestrator.md#two-models) on each computer, each with how hard it thinks: **Companion and all threads**, and **All agents**. Every list changes one of these, wherever it is opened, and it counts for all of them, also for what is open. What is at work takes it at its next step. The list can be
   searched, also by maker or provider; Enter takes the first one. The provider of the chosen model comes first, then the one in use. Of each provider six are shown until you ask for all, and the
   chosen model is always in sight when the list opens. Prices
   are only there for providers with a key. If the provider of a chosen model is not ready any more, the settings say so.
-- **The same list opens from the box to write in**, whose lower line shows one model and how hard it thinks: that of the open thread, on the computer that the words go to. Escape or a click
-  outside closes it, and what was typed is still there. At the top of the list stand both models of a thread, and a click on one shows the list for that one. **Thread** is the model of the open thread: another one counts from its next step
-  on, and for threads that begin later too. **Agents** is what agents get that start from now on; while nobody chose one, that follows the thread. In an open agent, **Agent**
-  changes only that one, also while it works or waits for a plan. If the model cannot work now, its button says **Not ready**. If only that for agents cannot, the lower line
-  also says **Agents not ready**, and a click there leads right to their list. If Swarm refuses a
+- **The same list opens from the box to write in**, whose lower line says for whom the model is and which one it is: **Companion and all threads** with the companion or a thread, and **All agents** with an agent, also in a narrow box. It is for the computer that the words go to. Escape or a click
+  outside closes the list, and what was typed is still there. At its top stand both models, the one that it changes is lit, and a line below says whose that is. A click on the other one shows the list for that.
+  If the model cannot work now, its button says **Not ready**. With the companion or a thread the lower line also has the one of the agents while only that cannot, and a click there leads right to their list.
+  If the person had the companion give the agents of one job [another model](../docs/companion.md#the-model-of-agents), the lower line has that one too, with the thread and with each of its agents, as **Only the agents of this job**. Its list still changes that of all agents, which ends the one of the job, and says so. If Swarm refuses a
   change, nothing is changed, and the reason stands above the box. In a narrow box the model has a line of its own.
 - **Auto or Bypass** is the button on the right of the model, in red while Bypass is on. A click shows what [both](../docs/agents.md#commands) mean, for which computer, and how much waits for
   your OK and would run at once with Bypass; a click on one takes it. It is the same setting as in the settings: one for all threads and agents of the computer that the open thread is on.
@@ -436,6 +440,9 @@ New ones are made by asking the companion, which has a thread make them, or by a
 **Made through** it for you, when, and from which words of yours. A click on the automation shows long ones in full. The thread has a line that says the same.
 It is so with the last change that was made through the companion, too.
 
+**What a thread waits for** outside Swarm, such as a page that changes, is on the same page and comes first. It says what that is, its address, until when, when Swarm last looked, and why that failed if it did. A click shows all of the address.
+**Stop waiting** ends it at once, and the thread is told but does not go on. While all automations are paused, or after you stopped the thread and until you write there, Swarm does not look, and the page and the left side say that it rests.
+
 ## Your Chrome
 
 A thread can ask to use the Chrome on your PC, with a plugin there. **The app allows nothing**: you do that in a window of the plugin, for that one thread and its agents.
@@ -443,12 +450,22 @@ In such a thread, and in its agents, one line stands above the box, with all of 
 
 - **Asks for your Chrome**, and why, with **Answer in Chrome**. **Don't allow** takes the request away here too. While no Chrome is connected to the computer of the thread, **No Chrome is connected · Set up** is there instead, and leads to the settings. The request stays, and comes up in Chrome as soon as one is connected.
 - **Uses your Chrome**, since when and what it does there, with the site at most. **End** ends it.
-- **A step in your Chrome waits for your OK**: that one step cannot be undone, costs money or goes to other people. You answer it in Chrome, or **End** all of it here.
+- **A step in your Chrome waits for your OK**: with [Auto](#your-chrome-auto-or-bypass) that one step pays, deletes for good, goes to other people, or gives or takes access or keys. You answer it in Chrome, or **End** all of it here.
 
 In the list, one that asks or waits has the sign of a command that waits for you, and one that uses it a small window. Swarm counts the first two as waiting, so the line of the companion does too. While a computer does not answer, nothing of this is shown for it.
 
 **Your Chrome** in the settings is about this PC, whatever computer is chosen below. It says for each computer that answers which Chromes are connected to it, asked every 3 seconds while the settings are open.
 That can also be the Chrome of another PC that uses the same server.
+
+<a id="your-chrome-auto-or-bypass"></a>
+Beside each connected Chrome stands whether **Auto** or **Bypass** is on for the steps there, Bypass in red, and below what that means:
+
+- **Auto**: everything just happens, and only paying, deleting for good, publishing or sending to others, and giving or taking access or keys ask.
+- **Bypass**: no step asks.
+
+With both, each thread still asks once before it may use your Chrome, and passwords, cards and codes stay yours. It is not the setting for [commands](../docs/agents.md#commands): each of the two can be on Bypass without the other.
+The app only shows it, as a command of an agent could do whatever the app can. You change it in the window of the plugin, which opens from the Swarm icon beside Chrome's address bar. From an older plugin or Swarm the app does not know it, and says nothing about it.
+
 **Add to Chrome** runs the program `swarm` beside the app with `chrome --json` and the folder of the Swarm on this PC that the app was started for, copies the address `chrome://extensions` and opens Chrome with an empty tab. Then it shows the three steps that are left to you, each with a small picture of what to look for:
 paste the address, turn on "Developer mode", and drag the folder onto the page. **Show the folder** opens the file manager with it chosen. Once a Chrome connects, the steps go and it says so. [Installing](../docs/chrome-plugin.md#installing) has more.
 A `swarm` that is too old, or what went wrong, is said there. With `--try` nothing can be added.
@@ -831,6 +848,8 @@ The companion has a body that moves. It is Pip until you choose another characte
 - Each picture puts the whole window on the screen again. In the real one, 1180 by 800 on software graphics, the small Pip took 47 % of one core while he
   only stood there with 12 pictures a second. So a small one now only moves to blink, and that is not to be told from one that sleeps, about 3 %.
   Without a graphics card a small one also gets only 4 pictures a second while something lasts, such as work.
+- The cubes of Pip are thinner than a dot of a small picture. With one ray for each dot, single dots lit up and went out, and his hands had a pale rim as thick as themselves. So below 96 dots each of his is made of 4 or 9 rays: `rays` in `src/avatar.rs`.
+  Up to 64 pixels he also waves with his left hand, because the "?" covers the right one, and no cubes go round him: they were white balls there.
 - A character is one text, see [docs/avatar.md](../docs/avatar.md); those of Swarm are in `src/looks`. `src/design.rs` reads it. `Avatar::wear(text, cx)` puts it on: a thread beside the one that draws checks it and makes the pipeline,
   until then the character before stays, and the answer says why if it does. `design::pictures(text, side, ground)` gives its nine states as a PNG.
   The companion tries a design with these: Swarm asks the app over the live stream, and `App::draw` in `src/companion.rs` answers, also while the window is behind others. What it puts on then is worn in every client, as if the person had chosen it.
@@ -1057,6 +1076,7 @@ environment for agents that work on Swarm has
 | `src/home/does.rs` | the menu of a line: stop, archive, pin, and removing a server |
 | `src/home/today.rs` | what works now, what today cost and what was done, at the left |
 | `src/home/list.rs` | which threads there are and which of them work, the open list of them, and the archive |
+| `src/bar.rs` | the bar, the edges and the icon of the window, where the desktop leaves them to the app |
 | `src/icons.rs` | the small pictures on buttons |
 | `src/look.rs` | theme, font and own themes as Swarm keeps them: following what is changed there, and sending what the person changes here |
 | `src/logo.rs` | the logo in the colors of a theme: they follow from its areas and its accent, so any theme has a fitting one |
@@ -1087,4 +1107,4 @@ environment for agents that work on Swarm has
 | `examples/designs.rs` | tries bad designs, measures the characters and makes pictures of them; not part of the app |
 | `examples/avatar.rs` | shows `src/avatar.rs` in all states, and measures it; not part of the app |
 | `examples/echo.rs`, `examples/own.rs` | measure `src/echo.rs` and `src/own.rs`; not part of the app |
-| `patches` | GPUI 0.2.2 and two libraries of it, with a small fix each, and in GPUI the drawing of the avatar and no blurred windows on Wayland; see `Cargo.toml` |
+| `patches` | GPUI 0.2.2 and two libraries of it, with a small fix each, and in GPUI the drawing of the avatar, and on Wayland no blurred windows and that GNOME draws no bar; see `Cargo.toml` |

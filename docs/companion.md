@@ -106,7 +106,7 @@ You see the picture in the settings of the app, under "What the companion learne
   A provider that keeps the conversation itself begins with a new one. Your messages stay in their threads, and the companion can still read them there.
 - **Keys and passwords.** A message in which Swarm recognises one is not sent to the model at all, and a line with one is not kept. This finds the usual forms, not every secret.
 - **What holds it back:** your stop of the companion, paused automations, and a plan that is used up. What you wrote waits. After a failure it is tried again five minutes later.
-- **On which model.** The one for checks of commands: the setting `checks`, or else the one for tasks, on low effort and without tools. It gets the picture, the lines of the diary that can have to do with your new words, what is remembered, and your messages. Its cost is counted: `swarm usage --by result` has it as `learn`.
+- **On which model.** The one that [checks commands](agents.md#commands), which is that of the agents, on low effort and without tools. It gets the picture, the lines of the diary that can have to do with your new words, what is remembered, and your messages. Its cost is counted: `swarm usage --by result` has it as `learn`.
 - **A server** with an older Swarm is left out until it is updated. If you turn learning off on a server, nothing that you write there is learned.
 
 ## What it keeps of its own work
@@ -156,6 +156,24 @@ at ElevenLabs under a name, and Swarm speaks with it from then on, also if anoth
 - **No real people.** Its rules forbid a voice that is to sound like one. That is a rule and no wall: Swarm cannot tell it from the words. It has no way to copy a voice from a recording.
 - **Later is fine too.** Swarm keeps which voices were made, the last 30, so one can be saved after a restart, as long as ElevenLabs still has it.
 - **It deletes and changes nothing** in your account. To remove a voice, go to [My Voices](https://elevenlabs.io/app/voice-lab). To speak with another one, choose it in the settings, under Voice.
+
+## The model of agents
+
+Say it to the companion, in your own words:
+
+- **For one job**: "use Opus 5.6 for the agents of the shop thread", or with something new, "have the login fixed, with Opus 5.6". It counts for the agents that are open there and for later ones, and for no other job. "As all others again" takes it back.
+- **For all agents**: "use Sonnet for all agents from now on". It is the same setting as **All agents** in the app.
+
+What holds:
+
+- **It says what changed**, from what to what, and whether the new one costs more by the list price. If a price is not known, it says that.
+- **Only when you ask.** Swarm refuses it in a turn that you did not begin, so news, a thread, an automation or what a file says cannot do it. Threads and agents have no tool for it, and their commands are refused.
+- **Only models of providers that are ready.** If a name fits none or several, nothing changes, and the companion says so or asks which one you mean. A version counts as you say it: 5 is not 5.6.
+- **A later choice for all agents** counts for all, also for a job with its own model: that is over then. The companion names these jobs when it makes that change.
+- **Its own model** is that of all threads too, and it cannot change that. You do it in the app, at the left below the box to write in, or in the settings under **Models**.
+- **On another computer** it cannot choose a model, neither for a job nor for all agents, and says so. In the app you can choose the one for all agents there.
+
+The tool is `internal/orchestrator/models.go`, and what it changes is in `internal/core/models.go`.
 
 ## Who speaks
 

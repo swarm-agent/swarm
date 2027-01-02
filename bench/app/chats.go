@@ -469,7 +469,8 @@ func (p *picture) rightAccent() (at image.Point, ok bool) {
 }
 
 // inList is a line of the open list at the left, by the sign before it, counted from the last one. The old thread here has the last one, and
-// that of the server the one above it.
+// that of the server the one above it. The list ends below the first word that stands above a part, such as Today: what is higher is not
+// taken for a line that the window does not show yet.
 func (p *person) inList(i int) (at image.Point) {
 	p.threads(true)
 	list := image.Rect(16, toThreads.Y+35, 30, height-100)
@@ -484,6 +485,9 @@ func (p *person) inList(i int) (at image.Point) {
 				continue
 			}
 			if free > 8 { // a sign can have two parts
+				if s.ink(image.Rect(list.Max.X+1, y-8, list.Max.X+7, y+1)) > 0 { // a word goes on where a line has room behind its sign
+					break
+				}
 				lines = append(lines, y-2)
 			}
 			free = 0

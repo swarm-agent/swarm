@@ -208,6 +208,9 @@ func (c *Core) resumeBrowsers() error {
 func (c *Core) BrowserSaid(ctx context.Context, in wire.FromBrowser) error {
 	c.chromes.mu.Lock()
 	ch := c.chromes.on[in.Browser]
+	if ch != nil && (in.Mode == wire.BrowserAuto || in.Mode == wire.BrowserBypass) {
+		ch.Mode = in.Mode
+	}
 	var st *browserStep
 	if in.Waits != nil {
 		st = c.chromes.steps[in.Waits.ID]
@@ -236,7 +239,7 @@ func (c *Core) BrowserSaid(ctx context.Context, in wire.FromBrowser) error {
 		return c.noBrowser(ctx, nil, cmp.Or(why, endedClosed), "id=? and browser->>'browser'=? and browser->>'state' in ('on','waits')", in.Ended.Thread, in.Browser)
 	case in.Has != nil:
 		return c.hasBrowser(ctx, ch, *in.Has)
-	case in.Waits == nil && in.Did == nil:
+	case in.Waits == nil && in.Did == nil && in.Mode == "":
 		return refuse("this says nothing that Swarm knows")
 	}
 	return nil // nobody may wait for that step any more, which is no fault

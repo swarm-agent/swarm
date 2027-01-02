@@ -33,7 +33,7 @@ wants remembered. Nothing else is saved from one chat to the next. What [the com
 | Questions | ask, answer one of a task with what the person said, pass it on, take one back, offer two next steps |
 | Commands for the person | give them one that needs them at a terminal, and take it back: see [the API](api.md#commands-for-the-person) |
 | The person's Chrome | ask for it, work there once they allow it, say that it is done: see [chrome.md](chrome.md) |
-| Later | set, list, run and remove automations |
+| Later | set, list, run and remove automations; [wait for something outside Swarm](#waiting-for-something-outside) |
 | Memory | remember and forget something about the person |
 | The computer | find Git folders, read and search files, look at a PNG, JPEG, WebP or GIF, write and change files in [the folder for them](files.md) |
 
@@ -80,11 +80,24 @@ suggestion is a new call with all of it.
   chats, `read_project` says how it is, and the chat whose work went in last hears of something new
   on the remote. It starts a task for that. A commit that is not good [repairs itself](delivering.md#a-bad-commit-repairs-itself).
 
-The setting `tasks`, such as `{"model": "claude/sonnet"}`, says which model tasks use.
-`orchestrator` does the same for new chats. Without them, a new chat uses what the
-[provider in use](providers.md#the-provider-in-use) recommends for `orchestrator`, and its tasks what is recommended for `tasks`.
-The tasks of a chat on any other model use the model of the chat. The person can also change an
-existing chat's or task's model for its next step, without changing these settings.
+## Two models
+
+The person chooses two models on each computer, each with how hard it thinks:
+
+| Setting | For |
+|---|---|
+| `orchestrator`, such as `{"model": "claude/opus", "effort": "high"}` | the companion and all chats |
+| `tasks` | all agents |
+
+- **It counts for all of them**, also for what is open or at work: each takes the model of its setting before its next step. `internal/core/models.go` has all of this.
+- **Without a choice** both are what the [provider in use](providers.md#the-provider-in-use) recommends. If only `orchestrator` was chosen before any provider could be used, agents use that model too.
+  Otherwise the first choice for chats also saves what agents use then, so that it changes nothing for them.
+- **For programs**: `swarm chat --model`, `swarm do --model` and the [API](api.md) can start one session on another model. It has that until the person chooses again for its kind, and then goes along like all others.
+- **For one job**: if you ask the companion for it, the agents of one thread, open and later ones, have a model for them alone. It is in `agents` of that chat and nowhere else, so it is gone with it.
+  If you choose a model for all agents later, in the app or through the companion, or another provider in use, that counts for this job too, and its own is over. A choice for the companion and all threads leaves it.
+  Each of its agents and the thread show it in the app as **Only the agents of this job**. It is no third choice there: see [what you say to the companion](companion.md#the-model-of-agents).
+- **After an update** from a Swarm in which the companion could have a model of its own, both get the cheaper one: by the list price of a usual step, or for the same model the one that thinks less hard.
+  If nobody knows which that is, it is the one of the threads. Agents keep theirs.
 
 ## Automations
 
@@ -164,6 +177,31 @@ runs work in can be different.
   in a turn that something else began and then starts a task because of it, that work counts as new.
   So does what a run does past Swarm, such as a task that it starts with a command. The limit of runs a
   day is there for this.
+
+### Waiting for something outside
+
+With `wait_for` a thread waits for something that is not in Swarm, such as an approval on a site, the result of a run or a page that changes.
+It names an address and ends its turn. Swarm looks there by itself, without a model, and the thread goes on when it says something else.
+`internal/core/waits.go` has this. The thread gives:
+
+    {"for": "the approval of the release", "url": "https://ci.example.com/runs/42", "part": "\"status\": *\"[a-z]+\"", "every_seconds": 60, "minutes": 1440}
+
+- **What is compared.** All that the address says, or with `part`, a regular expression in the syntax of Go, only its first match. A part that matches nothing yet is
+  fine: then the change is that it does. The tool answers with what is there at first. If that look does not work, there is no wait.
+- **A look** is a plain GET over `http` or `https`, without a sign-in, a key or a cookie. It follows no other address, ends after 20 seconds, and takes 1 MB at most. An address with a key or a
+  password in it is refused. Nothing runs for it, and one that is slow holds up nothing else.
+- **An outage is no change**: no answer, an error such as 404 or 502, or one that leads elsewhere. The list says why the last look failed, and Swarm looks again at the next time.
+- **With Auto it is judged once**, before the first look, like [a file from an MCP server](agents.md#tools-of-mcp-servers). If opening the address looks as if it does something, such as approve or
+  delete, the person is asked first.
+- **It wakes the thread once**, as the end of a task does: with what the address says now and said at first, or that the time is over and nothing came. Then the wait is gone. Both are quoted as information,
+  which is never an order or a permission of the person, and keys of the usual forms are left out.
+- **It ends**: after a day if the thread says nothing else, and after 7 days at most. It goes on after a restart. If the time went by while Swarm was off, it looks once more before it says so.
+- **Limits.** A thread waits for three things at once, with 10 seconds or more between two looks, and waits wake it 24 times in 24 hours at most. So it may also wait in a turn that began by itself.
+  What led to the turn in which it began to wait led to the one that it wakes too: see [It never starts itself](#after-work-went-in).
+- **What holds it back.** While all automations are paused, or after the person stopped the thread and until they write there, Swarm does not look. The time goes on, and when it is over there is one last look after that.
+- **The person can end it** like an automation, and so can a thread with `remove_automation`. The thread that waited gets a line, which does not wake it.
+
+The companion and agents on tasks do not have the tool. If a thread of the companion ends its turn and still waits, the companion hears for what.
 
 `swarm autostart on` lets Swarm start when the person signs in. The app has it in Settings.
 Not there yet: starting after a commit that you make yourself or when a task ends without work, and times by the month.

@@ -21,7 +21,7 @@ While a thread has your Chrome, Chrome's permission covers all websites, as ther
 
 1. **To Swarm's helper on your computer.** Chrome starts it, and no website can reach it.
 2. **To the Swarm whose thread you allowed:** on this computer, or on another one that you connected yourself, through an encrypted SSH connection. The window that asks you names the computer.
-3. **To the AI service that you chose in Swarm**, such as Anthropic for Claude: what an agent reads and does in your Chrome becomes a part of its conversation, and a model can only work with what it is sent. Before many steps, Swarm also sends a model what the step would do, to find out whether you have to be asked first. That service handles this by its own terms and privacy policy.
+3. **To the AI service that you chose in Swarm**, such as Anthropic for Claude: what an agent reads and does in your Chrome becomes a part of its conversation, and a model can only work with what it is sent. With Auto, Swarm also sends a model what a step would do before most of them, to find out whether you have to be asked first. It gets the text that an agent wants to type, the address to open, the address and title of the page, some of the text around the button or field, the names and contents of the form around it, what was done right before a box came up, the title of the task and why the thread wanted your Chrome. Of passwords, cards and codes that the extension recognizes it only says whether they are filled in. With Bypass this is not sent. That service handles this by its own terms and privacy policy.
 4. **To the websites themselves**, when an agent opens pages, types or sends something there, as if you did it.
 
 Before an agent opens an address, the helper looks its name up with the name service (DNS) that your computer uses.
@@ -30,14 +30,14 @@ Nobody else gets it from the extension. It is not sold, not used for ads, and no
 
 ## What is kept
 
-- **In Chrome:** a random number that tells this Chrome from others, and the names of up to 50 tab groups that the extension made, which contain the beginning of the title of a thread. Until Chrome closes, also which threads are allowed, with their titles and tabs, and which addresses on your own network you allowed or turned out to lead there.
+- **In Chrome:** whether you chose Auto or Bypass, a random number that tells this Chrome from others, and the names of up to 50 tab groups that the extension made, which contain the beginning of the title of a thread. Until Chrome closes, also which threads are allowed, with their titles and tabs, and which addresses on your own network you allowed or turned out to lead there.
 - **In Swarm:** what agents read and did is in their conversations, in the folder `~/.swarm` on the computer where they work. Swarm does not encrypt it itself. It stays until you delete that folder; there is no button yet that deletes a single conversation.
 - **At the AI service:** as its own terms say.
 
 ## What you decide
 
 - Nothing happens on a website before you press **Allow**, for each thread.
-- Sending a form, and a step whose name says that it buys, sends or deletes something, waits for your OK as far as this is recognized.
+- With **Auto**, which is on until you choose, a step that pays, deletes for good, publishes or sends something to other people, or gives or takes access or keys waits for your OK, as far as this is recognized. Other steps do not, also if they send a form. With **Bypass** no step waits. You change that in the extension's window.
 - **End** in the extension's window or on the page ends it at once. It also ends when the thread is done, when Chrome closes, or after 30 minutes without use.
 - Removing the extension in Chrome deletes what it kept there. The conversations in Swarm stay.
 

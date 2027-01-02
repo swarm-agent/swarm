@@ -54,6 +54,7 @@ func main() {
 		Part{Name: "environment", Run: environment},
 		Part{Name: "automations", Run: automations},
 		Part{Name: "late", Run: late, ByHand: true},
+		Part{Name: "waits", Run: waits},
 		Part{Name: "after", Run: after},
 		Part{Name: "through", Run: through},
 		Part{Name: "whole", Run: whole},

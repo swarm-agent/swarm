@@ -23,28 +23,12 @@ var (
 	variable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	header   = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
 
-	// given is a key that a command says by its name, and random what looks like one. The number of a commit or of an
-	// image, behind # @ or :, is none.
-	given  = regexp.MustCompile(`(?i)(-[\w-]*(key|token|secret|password|passwd|credentials?)["']?[ =]\s*|\b\w*(key|token|secret|password|passwd)["']?\s*[=:]\s*|\bbearer\s+)["']?[^\s"'$/.~-][^\s"']{5,}|authorization["']?\s*[=:]\s*["']?\w+\s+[^\s"'$][^\s"']{5,}`)
-	random = regexp.MustCompile(`(?:^|[^A-Za-z0-9#@:])([A-Za-z0-9]{20,})`)
-	// named is what an address calls a key.
-	named = regexp.MustCompile(`(?i)(key|token|secret|passw|auth|credential|signature|^sig$|^code$|^pat$)`)
+	// given is a key that a command says by its name.
+	given = regexp.MustCompile(`(?i)(-[\w-]*(key|token|secret|password|passwd|credentials?)["']?[ =]\s*|\b\w*(key|token|secret|password|passwd)["']?\s*[=:]\s*|\bbearer\s+)["']?[^\s"'$/.~-][^\s"']{5,}|authorization["']?\s*[=:]\s*["']?\w+\s+[^\s"'$][^\s"']{5,}`)
 )
 
 // ours are headers that Swarm sets itself.
 var ours = []string{"host", "accept", "content-type", "content-length", "connection", "transfer-encoding", "mcp-session-id", "mcp-protocol-version"}
-
-func looksRandom(text string) bool {
-	return slices.ContainsFunc(random.FindAllStringSubmatch(text, -1), func(m []string) bool {
-		digits := 0
-		for _, r := range m[1] {
-			if unicode.IsDigit(r) {
-				digits++
-			}
-		}
-		return digits >= 3 && digits < len(m[1])
-	})
-}
 
 // check tidies a server and says what is wrong with it. An error never repeats what may be a key. s.mu is held.
 func (s *Servers) check(c saved, values map[string]string) (saved, map[string]string, error) {
@@ -76,7 +60,7 @@ func (s *Servers) check(c saved, values map[string]string) (saved, map[string]st
 	const inAddress = "the address holds a key. Take it out and add it as a header, such as Authorization with the value Bearer and the key: Swarm keeps those apart. A service that takes its key only in the address cannot be used"
 	hidden := inCommand
 	if c.Command != "" {
-		if keys.Hide(c.Command) != c.Command || given.MatchString(c.Command) || looksRandom(c.Command) {
+		if keys.Hide(c.Command) != c.Command || given.MatchString(c.Command) || keys.Random(c.Command) {
 			return no(inCommand)
 		}
 	} else {
@@ -89,12 +73,7 @@ func (s *Servers) check(c saved, values map[string]string) (saved, map[string]st
 		if err != nil {
 			return no("what stands behind the ? in the address cannot be read")
 		}
-		for k := range q {
-			if named.MatchString(k) {
-				return no(inAddress)
-			}
-		}
-		if plain := u.Path + " " + u.RawQuery + " " + u.Fragment; u.User != nil || keys.Hide(plain) != plain || looksRandom(plain) {
+		if keys.InAddress(u, q) {
 			return no(inAddress)
 		}
 		u.Fragment = ""
@@ -111,7 +90,7 @@ func (s *Servers) check(c saved, values map[string]string) (saved, map[string]st
 			return no("the name of a header can have no spaces and no :, such as Authorization")
 		case c.Address != "" && slices.Contains(ours, strings.ToLower(k)):
 			return no("Swarm sets the header %s itself", strings.ToLower(k))
-		case looksRandom(k) || keys.Hide(k) != k:
+		case keys.Random(k) || keys.Hide(k) != k:
 			return no("one of the names is a key: the name comes first, and then the key as its value")
 		case v == "":
 			return no("%s has no value: remove it if it is not needed", k)

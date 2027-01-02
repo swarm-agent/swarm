@@ -55,13 +55,13 @@ With Auto, `internal/permit` decides in this order:
    goes for a file that they or `cargo tree` write by themselves, `Cargo.lock`, `go.mod`, `go.sum` or `go.work.sum`, if it is such a link. Programs
    that build, test or check count only with their everyday options, listed in `internal/permit/options.go`. Only what is
    understood completely counts; everything else goes on to the next step.
-2. **A model**: the one for tasks, or else the one that the [provider in use](providers.md#the-provider-in-use) recommends, on its lowest thinking level. It gets the command, the task's title and
+2. **A model**: [the one of the agents](orchestrator.md#two-models), on its lowest thinking level. It gets the command, the task's title and
    the folders, and answers `low`, or `high` with the reason. This takes one to two seconds and is
    counted in the usage of the agent, with the result `check`. If words of the command lead out of the agent's own folders through a link,
    or a folder that it may go through has such a link, the model is told the real path, and also if Swarm cannot tell where a word leads. What changes something there
    counts as if the real path stood in the command. A command that was found harmless is not asked about again in the same copy while its words, and
    the links that it may go through, lead to the same places outside. If there was too much to look at, it is asked about each time.
-   The setting `checks`, a `{model, effort}`, names another model.
+   The app has no choice for it. A program, such as a benchmark, can name another model with the setting `checks`.
    Right before the command begins, after the setup and when it is its turn, Swarm looks once more where its words and those links lead. If that is not
    the same as when it was judged, it does not begin and is judged again. For what the rules let run, the rules look once more. One that already went on by itself does not begin either: the agent hears so, and it is judged when it runs it again.
 3. **The person**, if it is risky: something outside the copy and the folder for files is deleted or changed, something leaves
@@ -92,7 +92,7 @@ the words of the command lead where they did when it was judged. If they do not,
 only for the question that it was given to. While a command waits, all other agents go on, and so does Swarm: it also waits after a restart. A
 refused agent is told, and goes on without it or says what it needs. If the check
 does not work, the person decides. Choosing Bypass lets everything run that waits.
-Steps in the person's [Chrome](chrome.md) are judged with Bypass too.
+This is for commands. For steps in the person's [Chrome](chrome.md) they choose Auto or Bypass [in the plugin there](chrome-plugin.md#auto-or-bypass), and nowhere else.
 
 - Commands leave a quarter of the processors to the person.
 - A command gets a quarter of the memory, at least 2 GB, and lower priority than the
@@ -137,6 +137,8 @@ different for the companion is in [companion.md](companion.md#tools-of-mcp-serve
 - **With Auto, each call is judged before it runs**, in threads too, by the same model as commands but with rules of its own: `internal/permit/call.go`. What only looks or computes
   runs. What sends, changes, deletes, buys or runs something waits for the person, who sees the server, the tool and the input. Signs that nobody would see are written out there. The rules for harmless
   lines of shell do not count for a call, and no call is remembered as harmless. `find_tools` only looks and is not judged. With Bypass every call runs.
+- **What a thread waits for** with [`wait_for`](orchestrator.md#waiting-for-something-outside) is judged by the same rules, once, before Swarm looks at the address for the first time. The person sees the address, which part of
+  it counts, how often and for how long.
 - **What was judged is what is sent**: the same server, tool and input.
 - **What a server says is information**, also its names and descriptions. Each line is marked so for the agent. The judge hears it too, and that it can make a call look riskier but never
   less risky: that a server calls its tool harmless proves nothing.

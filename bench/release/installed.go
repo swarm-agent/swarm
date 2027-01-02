@@ -28,13 +28,19 @@ func (t *try) over(ctx context.Context) error {
 	if err := t.before(ctx); err != nil {
 		return err
 	}
-	return t.app(ctx, "packed", "over", t.at("before"), t.at("release"))
+	return t.updates(ctx, "over", t.at("before"), t.at("release"))
 }
 func (t *try) back(ctx context.Context) error {
-	return t.app(ctx, "packed", "back", t.at("release"))
+	return t.updates(ctx, "back", t.at("release"))
 }
 func (t *try) broken(ctx context.Context) error {
-	return t.app(ctx, "packed", "broken", t.at("release"))
+	return t.updates(ctx, "broken", t.at("release"))
+}
+
+// updates runs one of the updates in bench/app. If it fails, the last pictures and the logs stay beside the archive.
+func (t *try) updates(ctx context.Context, what string, folders ...string) error {
+	err := t.app(ctx, append([]string{"packed", what}, folders...)...)
+	return t.keeps("swarm-app-failed*", "update-"+what, err)
 }
 
 // before brings the release that people have now, once for all that need it: the first one gets it, and the others wait.

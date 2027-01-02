@@ -11,7 +11,7 @@ use crate::computers::key;
 use crate::kit::*;
 use crate::permit::sentence;
 use crate::providers::{Way, open_page};
-use crate::state::{Role, Swarm};
+use crate::state::Swarm;
 use crate::swarm::{Provider, Use};
 use crate::text_input::TextInput;
 
@@ -244,7 +244,7 @@ impl App {
         if s.example.is_some() {
             return None;
         }
-        let model = s.world().session(&s.open).map_or_else(|| s.agent(Role::Orchestrator).0.model, |x| x.model.clone());
+        let model = s.chosen_model(s.composer_model()).model;
         let u = s.provider_of(&model).filter(|p| p.ready)?.in_use.as_ref()?;
         Some(self.use_line(0, u).justify_center())
     }

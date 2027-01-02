@@ -22,12 +22,15 @@ import (
 // companion would: its own judgment is not part of this.
 func companion() {
 	fmt.Println("companion: one of it, its threads and tasks, and who may allow what")
+	two := newWorld("one")
+	two.twoModels()
+	two.end()
 	w := newWorld("one")
 	defer w.end()
 	me := client.AsCompanion{C: w.C}
 	w.oneOnly()
 	Must(0, w.C.Set(bg, "automations", in{"paused": true})) // what its threads do does not wake it: that is in attends
-	w.followsModel()
+	Must(0, w.C.Set(bg, "orchestrator", wire.Agent{Model: "script/tokens=1"}))
 	w.leads(me)
 	w.risky(me)
 	w.rests()
@@ -78,23 +81,37 @@ func (w *world) oneOnly() {
 	}
 }
 
-func (w *world) followsModel() {
+// twoModels: one setting is for the companion and all threads and one for all agents, also for those that are there. What a program
+// gave one of them holds until the next choice for its kind.
+func (w *world) twoModels() {
 	id := w.now().Session.ID
-	is := func(when, model string, follows bool) {
-		if o := w.now(); o.Session.Model != model || o.Follows != follows {
-			Wrong("%s the companion uses %q (follows: %v), not %q", when, o.Session.Model, o.Follows, model)
-		}
-	}
+	model := func(n int) wire.Agent { return wire.Agent{Model: fmt.Sprint("script/tokens=", n)} }
 	Must(w.C.Send(bg, id, "", "hello")) // nothing is chosen yet, and what is connected here nobody knows
 	w.wait(id)
-	Must(0, w.C.Set(bg, "orchestrator", wire.Agent{Model: "script/tokens=1"}))
-	is("with a setting", "script/tokens=1", true)
-	Must(w.C.SetModel(bg, id, wire.Agent{Model: "script/tokens=2"}))
-	Must(0, w.C.Set(bg, "orchestrator", wire.Agent{Model: "script/tokens=3"}))
-	is("after its own choice", "script/tokens=2", false)
+	Must(0, w.C.Set(bg, "orchestrator", model(1)))
+	Must(0, w.C.Set(bg, "tasks", model(2)))
+	thread, agent := Must(w.C.Create(bg, wire.NewSession{Kind: wire.Chat, Title: "a"})).ID, Must(w.C.Create(bg, wire.NewSession{Title: "b"})).ID
+	is := func(when string, want map[string]wire.Agent) {
+		for id, a := range want {
+			Must(w.C.Send(bg, id, "", "hello"))
+			if s := w.wait(id); s.Model != a.Model {
+				Wrong("%s %q uses %q, not %q", when, s.Title, s.Model, a.Model)
+			}
+		}
+	}
+	is("with both settings", map[string]wire.Agent{id: model(1), thread: model(1), agent: model(2)})
+	Must(0, w.C.Set(bg, "orchestrator", model(3)))
+	is("after a choice for threads", map[string]wire.Agent{id: model(3), thread: model(3), agent: model(2)})
+	for _, one := range []string{id, thread, agent} {
+		Must(w.C.SetModel(bg, one, model(4)))
+	}
+	is("with its own", map[string]wire.Agent{id: model(4), thread: model(4), agent: model(4)})
 	Must(w.C.SetModel(bg, id, wire.Agent{}))
-	is("without its own choice", "script/tokens=3", true)
-	Must(0, w.C.Set(bg, "orchestrator", wire.Agent{Model: "script/tokens=1"}))
+	is("without its own", map[string]wire.Agent{id: model(3), thread: model(4)})
+	Must(0, w.C.Set(bg, "tasks", model(5)))
+	is("after a choice for agents", map[string]wire.Agent{thread: model(4), agent: model(5)})
+	Must(0, w.C.Set(bg, "orchestrator", model(1)))
+	is("after one more for threads", map[string]wire.Agent{id: model(1), thread: model(1), agent: model(5)})
 }
 
 // answer is what the companion says to the person. The script begins with all that it was told.

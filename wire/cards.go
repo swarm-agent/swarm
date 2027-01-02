@@ -81,14 +81,14 @@ type NewTask struct {
 	Environment string `json:"environment,omitempty"` // ID or name
 	Title       string `json:"title"`
 	Brief       string `json:"brief"`
-	Model       string `json:"model,omitempty"` // empty: the setting "tasks", or else the model of the chat
+	Model       string `json:"model,omitempty"` // empty: the setting "tasks"
 	Effort      string `json:"effort,omitempty"`
 	Minutes     int    `json:"minutes,omitempty"` // the chat is told when it works for longer; 0: 30
 	// Asked says that the brief has what the person said in this turn of Chat, so the task gets their files too. Only Swarm sets it.
 	Asked bool `json:"-"`
 }
 
-// Agent is the value of the settings "orchestrator" and "tasks".
+// Agent is the value of the settings "orchestrator", for the companion and all chats, and "tasks", for all agents.
 type Agent struct {
 	Model  string `json:"model"`
 	Effort string `json:"effort,omitempty"`
@@ -125,9 +125,23 @@ type Automation struct {
 	State       string   `json:"state,omitempty"`   // of the last run: running, failed, stopped, quiet, news or question
 	Said        string   `json:"said,omitempty"`    // what the last run ended with
 	Created     int64    `json:"created,omitempty"`
+	// Look is there if this is no work but a wait of Chat for something outside Swarm. At is then the next look, Until the end,
+	// and Every the time between two looks. Once it changed or ended, and Chat was told, the wait is gone.
+	Look *Awaited `json:"look,omitempty"`
 	// Made is there if a thread made it because the companion wrote there for the person, and Changed if one changed it so last.
 	Made    *Through `json:"made,omitempty"`
 	Changed *Through `json:"changed,omitempty"`
+}
+
+// Awaited is what a thread waits for: that an address says something else than at first.
+type Awaited struct {
+	URL   string   `json:"url"`
+	Part  string   `json:"part,omitempty"`  // a regular expression: only its first match counts
+	Saw   string   `json:"saw"`             // what was there first, without keys and cut; empty if nothing was
+	Seen  int64    `json:"seen"`            // when Swarm looked last
+	Error string   `json:"error,omitempty"` // why the last look failed
+	Mark  string   `json:"mark"`            // of all that was there first, to compare
+	Led   []string `json:"led,omitempty"`   // the automations that led to the turn which began to wait
 }
 
 // Through is how the person had something done through the companion. Swarm notes it itself: nobody can send it.

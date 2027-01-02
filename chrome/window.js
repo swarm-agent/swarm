@@ -1,5 +1,5 @@
 // The window in which the person answers one question.
-import { make, send } from './make.js';
+import { critical, make, send } from './make.js';
 
 const id = location.search.slice(1), main = document.getElementById('main');
 const w = await send({ get: id });
@@ -9,14 +9,21 @@ const facts = make('dl', {}, [['Computer', w.on], ['Thread', w.title], w.agent &
 const problem = make('p', { className: 'warn', hidden: true });
 const no = make('button', { disabled: true }, 'Don’t allow'), yes = make('button', { className: 'main', disabled: true }, 'Allow');
 
+// The person can change the setting while this is open.
+const mode = make('li');
+const tell = now => mode.replaceChildren(make('b', {}, now === 'bypass' ? 'Bypass is on: ' : 'Auto is on: '),
+  now === 'bypass' ? `no step asks you, not even ${critical}.` : `only this asks you again: ${critical}, and a step that Swarm could not check.`, ' To change that, click the icon of Swarm beside the address bar.');
+tell(w.mode);
+chrome.runtime.onMessage.addListener(m => { if (m.changed) send({ now: true }).then(now => now && tell(now.mode)); });
+
 if (w.kind === 'thread') {
   main.append(...[make('h1', {}, 'May this thread use your Chrome?'), facts,
     make('h2', {}, 'Why, in its words'), make('div', { className: 'said' }, w.why || 'It gave no reason.'),
     make('h2', {}, 'What it could do'),
     make('ul', {},
       make('li', {}, 'Open pages in tabs of its own, read them, click and type there. You are signed in there as always.'),
-      make('li', {}, 'You are asked again before it sends a form or does something that looks final, costs money or reaches others.'),
-      make('li', {}, w.pc ? 'You are asked before it opens an address on this computer or in your network.' : 'It cannot open addresses on this computer or in your network.')),
+      mode,
+      make('li', {}, w.pc ? 'You are also asked before it opens an address on this computer or in your network.' : 'It cannot open addresses on this computer or in your network.')),
     make('h2', {}, 'What it cannot do'),
     make('ul', {}, make('li', {}, 'See your other tabs, or read or type into fields for passwords, cards and codes.')),
     make('p', { className: 'small' }, 'It ends when you end it, when the thread is done, when Chrome closes, or after 30 minutes without use. Chrome may ask once more whether Swarm may read pages.'), problem].filter(Boolean));

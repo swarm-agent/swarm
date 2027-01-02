@@ -86,7 +86,8 @@ const usage = `swarm runs AI agents in parallel.
                  it is one agent, or a chat with all of its agents. Their work so far stays
   swarm check    look for damage in the database, with Swarm stopped
 
-Both use the model that is recommended for them. --model and --effort choose another.
+Chats use the model of the companion and all threads, and do that of all agents, as chosen in the app or recommended.
+--model and --effort give this one another, until you choose in the app again.
 Everything is in ~/.swarm. Use --dir for another folder.
 Options stand right after the command, before a word or a message: swarm autostart --dir FOLDER on.
 Only swarm deliver takes them after its word too. After -- all is the message: swarm do -- "--dir is ignored"

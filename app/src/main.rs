@@ -5,6 +5,7 @@ mod app;
 mod asked;
 mod attached;
 mod avatar;
+mod bar;
 mod beside;
 mod bidi;
 mod block;
@@ -240,7 +241,8 @@ fn main() {
         cx.open_window(options, |window, cx| {
             let app = cx.new(|cx| app(window, cx));
             let spoken = app.read(cx).spoken.clone();
-            cx.new(|_| spoken::Front { app, spoken })
+            bar::give_icon(window);
+            cx.new(|_| spoken::Front { app, spoken, theme: |a| a.theme, held: Default::default() })
         }).expect("open the window");
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {

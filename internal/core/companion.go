@@ -69,10 +69,7 @@ func (t *Tx) makeCompanion() (id string, err error) {
 	if err := t.newSession(wire.Session{ID: id, Kind: wire.Companion, Title: unnamed}, "", ""); err != nil {
 		return "", err
 	}
-	if _, err := t.exec("update sessions set follows=1 where id=?", id); err != nil {
-		return "", err
-	}
-	return id, t.follow()
+	return id, nil
 }
 
 // plainName is a name for the companion as it is kept, or says what is wrong with it.
@@ -140,76 +137,6 @@ func (t *Tx) companion() (id string, err error) {
 	return
 }
 
-// follow gives the companion the model of the setting for chats, unless the person chose one for
-// it. It is empty if the setting is: then keepUp finds out what is recommended.
-func (t *Tx) follow() error {
-	id, err := t.companion()
-	if err != nil || id == "" {
-		return err
-	}
-	s, err := scanSession(t.row(sessionCols+" where id=?", id))
-	if err != nil || !s.follows {
-		return err
-	}
-	var value string
-	if err := t.row("select coalesce((select value from settings where key='orchestrator'),'{}')").Scan(&value); err != nil {
-		return err
-	}
-	var a wire.Agent
-	json.Unmarshal([]byte(value), &a) // checkSetting took it
-	return t.uses(id, a)
-}
-
-func (t *Tx) uses(id string, a wire.Agent) error {
-	s, err := scanSession(t.row(sessionCols+" where id=?", id))
-	if err != nil || !s.follows || s.Model == a.Model && s.Effort == a.Effort {
-		return err
-	}
-	_, err = t.change(id, func(s *sessionRow) error {
-		if s.Model != a.Model && s.Rests > 0 { // it waited for the old one
-			s.Rests, s.Error = 0, ""
-		}
-		s.Model, s.Effort = a.Model, a.Effort
-		return nil
-	})
-	return err
-}
-
-// keepUp makes sure before a step that the companion has the model that a new chat would get.
-func (c *Core) keepUp(ctx context.Context) error {
-	ctx = context.WithoutCancel(ctx) // a stop is dealt with by the step
-	s, err := c.session(ctx, c.companion)
-	if err != nil || !s.follows {
-		return err
-	}
-	a, err := c.chatModel(ctx)
-	if err != nil {
-		if s.Model != "" {
-			return nil // its provider says what is wrong
-		}
-		return err
-	}
-	if s.Model == a.Model && s.Effort == a.Effort {
-		return nil
-	}
-	return c.write(ctx, nil, func(t *Tx) error { return t.uses(c.companion, a) })
-}
-
-// followAgain takes back the person's choice of a model for it.
-func (c *Core) followAgain(ctx context.Context) (wire.Session, error) {
-	err := c.write(ctx, nil, func(t *Tx) error {
-		if _, err := t.exec("update sessions set follows=1 where id=?", c.companion); err != nil {
-			return err
-		}
-		return t.follow()
-	})
-	if err != nil {
-		return wire.Session{}, err
-	}
-	c.nudge(c.companion)
-	return c.Session(ctx, c.companion)
-}
-
 // rests makes a stop of the companion last, also if it did nothing just then.
 func (c *Core) rests(ctx context.Context) error {
 	return c.write(ctx, nil, func(t *Tx) error {
@@ -258,12 +185,17 @@ func (c *Core) startThread(ctx context.Context, in wire.NewThread, lead *wire.Le
 	if err := noSecret(in.Title, in.Text); err != nil {
 		return wire.Session{}, err
 	}
+	if in.Agents != nil {
+		if err := c.checkModel(ctx, *in.Agents); err != nil {
+			return wire.Session{}, err
+		}
+	}
 	title := titled(in.Title)
 	s, err := c.create(ctx, wire.NewSession{Key: in.Key, Kind: wire.Chat, Title: title, Model: in.Model, Effort: in.Effort}, func(t *Tx, id string) error {
 		if _, err := t.exec("update sessions set minutes=? where id=?", cmp.Or(in.Minutes, mostTogether), id); err != nil {
 			return err
 		}
-		if _, err := t.change(id, func(s *sessionRow) error { s.Lead = lead; return nil }); err != nil {
+		if _, err := t.change(id, func(s *sessionRow) error { s.Lead, s.Agents = lead, in.Agents; return nil }); err != nil {
 			return err
 		}
 		if in.Goal != "" {
@@ -586,7 +518,7 @@ func (c *Core) Now(ctx context.Context) (o wire.Now, err error) {
 			return err
 		}
 		s.spend(t.now)
-		o.Session, o.Name, o.Follows = s.Session, s.Title, s.follows
+		o.Session, o.Name = s.Session, s.Title
 		if o.Counts, err = t.counts(); err == nil {
 			o.Held, err = t.held(s)
 		}

@@ -14,7 +14,7 @@ struct AvatarPicture {
     spin: f32,
     turn: f32,
     cubes: f32,
-    pad_a: f32,
+    rays: f32, // each dot is made of so many times so many
     pad_b: vec2<f32>,
     color: vec4<f32>,
     light: vec4<f32>,
@@ -510,14 +510,28 @@ fn vs_avatar(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 @fragment
 fn fs_avatar(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     begin();
+    let n = i32(avatar.rays);
+    if (n < 2) {
+        return look(position.xy, 1.0);
+    }
+    var all = vec4<f32>(0.0);
+    for (var i = 0; i < n * n; i++) {
+        let c = look(position.xy + (vec2<f32>(f32(i % n), f32(i / n)) + 0.5) / avatar.rays - 0.5, 1.0 / avatar.rays);
+        all += vec4<f32>(c.rgb * c.a, c.a);
+    }
+    return vec4<f32>(all.rgb / max(all.a, 0.0001), all.a / f32(n * n));
+}
+
+// What is seen at this place of the picture, by a ray that is this part of a dot wide.
+fn look(at: vec2<f32>, part: f32) -> vec4<f32> {
     let least = min(avatar.size.x, avatar.size.y);
-    var s = (position.xy - 0.5 * avatar.size) / least * 2.0 / avatar.zoom;
+    var s = (at - 0.5 * avatar.size) / least * 2.0 / avatar.zoom;
     s.y = -s.y;
     let ro = vec3<f32>(0.0, 0.12, 6.2);
     var rd = normalize(vec3<f32>(s * 0.38, -1.0));
     rd.y -= 0.012;
     rd = normalize(rd);
-    let dot_size = 2.0 / least / avatar.zoom * 0.38;
+    let dot_size = 2.0 / least / avatar.zoom * 0.38 * part;
 
     // Its light, on what is behind it. The light ends round, before the nearest edge, and there nothing is drawn.
     let rr = length(s);

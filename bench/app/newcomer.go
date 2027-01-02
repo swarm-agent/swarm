@@ -419,7 +419,7 @@ func (p *person) takesAuto() {
 		fail("the first start needs no AI, and asked one: %+v", used)
 	}
 	p.stillBut(middle)
-	bar := p.composer()
+	bar := p.abovePlan(p.composer())
 	words, empty := image.Rect(bar.Min.X+10, bar.Min.Y+10, bar.Max.X-10, bar.Min.Y+46), p.look()
 	p.write("Hello")
 	p.until("after the first start, what is written does not go into the box", func() bool { return p.look().changed(empty, words) > 60 })
@@ -429,7 +429,7 @@ func (p *person) takesAuto() {
 	p.until("the box does not get empty", func() bool { return p.look().changed(empty, words) < 30 })
 }
 
-// choosesCheap takes the same model for the threads, which the companion follows, and for the agents, in the settings: the first start asks for none.
+// choosesCheap takes the same model for the companion and all threads, and for all agents, in the settings: the first start asks for none.
 func (p *person) choosesCheap() {
 	p.goTo("settings", toSettings)
 	for n, of := range []string{"orchestrator", "tasks"} {
@@ -504,13 +504,86 @@ func (p *person) getsChange() {
 	}
 	if got != openingLine {
 		p.printsMessages()
-		fail("%s in the branch main has %q", openingFile, p.nothingPrivate(got))
+		if got == "" || !wrote(need(p.C.Messages(bg, did.ID, 0, 1000)), got) {
+			fail("%s in the branch main has %q", openingFile, p.nothingPrivate(got))
+		}
+		p.slips("%s in the branch main has %q, as the model wrote it", openingFile, p.nothingPrivate(got))
 	}
 	if got := p.git("show", "main:README.md"); got != "A shop for tea." || p.git("status", "--porcelain") != "" {
 		fail("more than the asked-for file is different: README.md has %q, and git status says %q", got, p.git("status", "--porcelain"))
 	}
 	p.shows("the answer of the companion", middle, p.before)
 	p.spent()
+}
+
+// slips notes that a real model answered wrong, and goes on, so that whatever else is wrong still shows. Only after that does bench/release
+// try the same again. A stand-in says what it is told to, so there it is a fault like any other.
+func (p *person) slips(f string, a ...any) {
+	why := fmt.Sprintf(f, a...)
+	if !p.seller.real {
+		fail("%s", why)
+	}
+	Slip("%s: %s", p.step, why)
+	p.keepFailed()
+}
+
+var (
+	// writes is a command that puts something into openingFile, and does not only read it.
+	writes = regexp.MustCompile(`(?:>|\btee(?: -a)?)\s*["']?[^\s"'|;&<>]*` + regexp.QuoteMeta(openingFile))
+	// changes is one that could make something else of what is there, or of what it writes.
+	changes = regexp.MustCompile(`\b(?:sed|perl|python3?|ruby|node|awk|ed|ex|truncate|mv|cp|rm|install|dd|patch|apply|checkout|restore|reset|stash|revert)\b`)
+	marks   = regexp.MustCompile("[`\"'*“”„‘’]")
+)
+
+// wrote says whether the agent itself put this into openingFile last. If it was told that wrong line, as when it changed on its way from
+// the person, if its tools were given something else, or if nobody can tell, the model is not to blame.
+func wrote(messages []wire.Message, got string) bool {
+	has := func(text, line string) bool {
+		if line != openingLine && strings.Contains(openingLine, line) { // a part of the right line is not the wrong one
+			text = strings.ReplaceAll(text, openingLine, "")
+		}
+		return strings.Contains(text, line)
+	}
+	now, exact := "", false // exact: the right line reached it
+	for _, m := range messages {
+		if m.Role == "tools" {
+			continue
+		}
+		if m.Role != "assistant" {
+			// Also with marks around the line, as in: "Open every day from 9 to 5".
+			exact = exact || strings.Contains(m.Text, openingLine)
+			if has(m.Text, got) || has(marks.ReplaceAllString(m.Text, ""), marks.ReplaceAllString(got, "")) {
+				return false
+			}
+			continue
+		}
+		for _, c := range m.Calls {
+			var input struct{ Path, Text, Old, New, Command string }
+			if json.Unmarshal(c.Input, &input) != nil {
+				continue
+			}
+			its := filepath.Base(input.Path) == openingFile
+			switch {
+			case c.Name == "write" && its:
+				now = input.Text
+			case c.Name == "edit" && its && input.Old != "":
+				now = strings.ReplaceAll(now, input.Old, input.New)
+			case c.Name == "bash" && strings.Contains(input.Command, openingFile):
+				wrong := has(input.Command, got)
+				right := strings.Contains(input.Command, openingLine)
+				if strings.Contains(got, openingLine) { // the right line is in the wrong one
+					right = strings.Contains(strings.ReplaceAll(input.Command, got, ""), openingLine)
+				}
+				switch into := writes.MatchString(input.Command); {
+				case into && wrong && !right && !changes.MatchString(input.Command):
+					now = got
+				case into || wrong || right || changes.MatchString(input.Command):
+					now = "" // nobody can tell
+				}
+			}
+		}
+	}
+	return exact && strings.TrimSpace(now) == got
 }
 
 // printsMessages shows on which way the line was changed: what each session was told, said and gave its tools. What the tools answered is

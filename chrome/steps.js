@@ -3,6 +3,7 @@ import { barred, clean, guard, lan, leads, site, store, wrong } from './addresse
 import { ask } from './asking.js';
 import { say } from './helper.js';
 import { forget, missing } from './loads.js';
+import { bypass } from './mode.js';
 import { add, drop, mark, save, state } from './threads.js';
 
 class No extends Error {} // its text is for the thread
@@ -215,30 +216,37 @@ async function tabs(job) {
   return { text: lines.join('\n') || 'No tab is open.' };
 }
 
-// more is why Swarm wants the person's OK, without what the plugin itself said at the try.
-function more(s, needs) {
-  if (!s.ask) return [];
-  const rest = line(needs.reduce((all, n) => all.replace(n, () => ' '), line(s.ask, 1e5)), 500);
-  return rest || !needs.length ? [rest] : [];
+// With Bypass a try says that the step is free, so nobody judges it, and its mark says so too: if the person goes back to
+// Auto before the step is done, it is tried again.
+const free = seen => bypass() ? { seen: `free ${seen}`, free: true } : { seen };
+const same = (s, seen) => s.seen === seen || bypass() && s.seen === `free ${seen}`;
+
+// why says why the person has to allow a step: what the plugin itself said at the try, or else what Swarm says. With Bypass nothing does.
+function why(s, needs) {
+  if (bypass()) return [];
+  return needs.length ? needs : s.ask ? [line(s.ask, 500)] : [];
 }
+
+// about tells the judge what is around a step: the text there, what was done before a box came up, and the form.
+const about = l => [l.what, l.near && `Around it stands: "${l.near}"`, l.prior && `The step before this box: "${l.prior}"`,
+  l.fields.length && `The form has: ${l.fields.slice(0, 15).map(f => `${line(f.name, 40)}: ${line(f.value, 60)}`).join('; ')}`].filter(Boolean).join('. ');
 
 async function travel(job) {
   const { t, s } = job, opens = s.do === 'open', back = !opens && s.text === 'back' && !s.url;
   const tab = opens ? null : await place(job, s.tab);
   let url = '';
   if (!back) {
-    const why = wrong(s.url);
-    if (why) throw new No(why);
+    const bad = wrong(s.url);
+    if (bad) throw new No(bad);
     url = new URL(s.url).href;
   }
   const at = back ? '' : barred(t, url);
   if (at && !t.pc) throw new No(away(at));
   const to = back ? 'the page before' : clean(url), what = opens ? `open ${to} in a new tab` : `go ${back ? 'back ' : ''}to ${to} in the tab that shows ${site(tab.url) || 'an empty page'}`;
-  const needs = url.length > 1000 ? ['The address is very long, so it can carry a lot to that site.'] : [];
   const seen = await digest(s.do, url, tab?.id, tab?.url);
-  if (s.try) return { what, needs: needs.join(' '), seen, ...(tab ? where(tab) : {}) };
-  if (s.seen !== seen) throw new No('It is not the same any more, so nothing was done. Look again.');
-  needs.push(...more(s, needs));
+  if (s.try) return { what, ...free(seen), ...(tab ? where(tab) : {}) };
+  if (!same(s, seen)) throw new No('It is not the same any more, so nothing was done. Look again.');
+  const needs = why(s, []);
   const item = { site: back ? site(tab.url) : new URL(url).host, what, text: back ? '' : url, needs, tab: tab?.id };
   if (at) await reach(job, at, needs.length ? item : { text: url, tab: tab?.id }); // one answer for both
   else if (needs.length) await person(job, { kind: 'step', ...item });
@@ -319,11 +327,11 @@ async function look(job, tab) {
     let what = `${r.what} on ${here}`;
     for (const url of r.leads) {
       if (/^(about|javascript|blob):/i.test(url)) continue;
-      const why = wrong(url), at = barred(t, url);
-      if (why) throw new No(why);
+      const bad = wrong(url), at = barred(t, url);
+      if (bad) throw new No(bad);
       if (at && !t.pc) throw new No(away(at));
       if (at) r.at = at;
-      what += `, which ${r.sends ? 'sends the form to' : 'leads to'} ${clean(url)}`;
+      what += `, which ${r.sends ? 'sends the form to' : 'leads to'} ${clean(url).slice(0, 300)}`;
     }
     return { ...r, what, here, asked, documentId: f.documentId, seen: await digest(f.documentId, s.ref, r.mark, asked) };
   }
@@ -333,24 +341,24 @@ async function look(job, tab) {
 async function act(job) {
   const { t, s } = job, tab = await place(job, s.tab);
   let l = await look(job, tab);
-  if (s.try) return { ...where(tab), what: l.what, needs: l.needs.join(' '), seen: l.seen };
+  if (s.try) return { ...where(tab), what: about(l), needs: bypass() ? '' : l.needs.join(' '), after: l.after, ...free(l.seen) };
   const changed = 'It is not the same any more, so nothing was done. Read the page and look again.';
-  if (s.seen !== l.seen) throw new No(changed);
-  const needs = [...l.needs, ...more(s, l.needs)];
+  if (!same(s, l.seen)) throw new No(changed);
+  const needs = why(s, l.needs);
   const item = { site: l.here, what: l.what, text: s.do === 'click' ? '' : l.asked.text, fields: l.fields, needs, tab: tab.id };
   if (l.at) await reach(job, l.at, needs.length ? item : { tab: tab.id });
   else if (needs.length) await person(job, { kind: 'step', ...item });
   if (needs.length || l.at) {
     await place(job, tab.id);
     l = await look(job, tab);
-    if (s.seen !== l.seen) throw new No(changed);
+    if (!same(s, l.seen)) throw new No(changed);
   }
   still(job);
   last[t.key] = `${{ click: 'clicks', type: 'types', choose: 'chooses' }[s.do]} on ${l.here}`;
   mark(t, tab.id).catch(() => {});
   job.begun = true;
   // The page can go away while it is clicked, and then says nothing more.
-  const r = await run(tab.id, l.documentId, 'act', s.ref, l.asked, l.mark).catch(() => ({}));
+  const r = await run(tab.id, l.documentId, 'act', s.ref, l.asked, l.mark, needs.length > 0).catch(() => ({}));
   if (r?.changed) throw new No(changed);
   if (r?.error) throw new No(r.error);
   return arrive(job, tab.id);

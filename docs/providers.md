@@ -19,8 +19,8 @@ Look first at [what is there](#a-service-with-a-plain-api) for a service with a 
 
 ## The provider in use
 
-One provider is in use on each computer. New chats and tasks, and the checks of commands, take the models that it
-recommends, unless the person chose others. Its name is the setting `provider`. Swarm finds it once: the one of the
+One provider is in use on each computer. The companion with all chats, and all agents with the checks of commands, use the
+[two models](orchestrator.md#two-models) that it recommends, unless the person chose others. Its name is the setting `provider`. Swarm finds it once: the one of the
 newest thread, or without any work the first one that is ready. If several are ready then, there is none until the
 person says which.
 
@@ -276,6 +276,20 @@ long conversations.
 **This is no proof for the real services.** It does what their documentation says, as we read it. Whether they do that, only
 `go run ./bench/provider NAME/MODEL` shows, with a key that is in Swarm and real calls that cost money.
 
+### What real keys have shown
+
+The release test of 0.2.0 passed on 2027-01-01 with a real key for each of these, in one run on the files that were published:
+
+| Provider | Model | What was done |
+| --- | --- | --- |
+| Google | `gemini-3.5-flash-lite` | the key is connected, the companion gets a small change made by an agent, and the model reads the number in a small picture and in a small PDF |
+| OpenAI with a key | `gpt-6-luna` | the same |
+| OpenRouter | `deepseek/deepseek-v4.1-flash-1214` | the same, but a service of OpenRouter read the PDF for money and the model got its text |
+| Fireworks | `deepseek-v4p1-flash-1214` | the same without the PDF, which is not sent there |
+| ElevenLabs | `eleven_v4_turbo`, `scribe_v3_live` | the key is connected, one answer is read aloud, and that sound is heard again with all its words |
+
+That says nothing about other models, and the faults, limits and long conversations were not part of it. **Hearing and speaking with Google and OpenAI are still untried** with the real services. ChatGPT and Claude Code had [a stand-in](releasing.md#the-sign-ins-only-a-stand-in) in that test.
+
 For a new protocol:
 
 1. Write its place like `completions.go` or `interactions.go`: read the request into a `Request`, let `Next` say which `Turn` comes, and write it as the service would.
@@ -345,8 +359,8 @@ A message of the person can have [files](api.md#files-in-messages). `internal/co
 | Google | `image` in the `user_input` |
 | OpenRouter, Fireworks | `image_url` in the content of the `user` message |
 
-**Only stand-ins showed this**: `go run ./bench/services sent` with each service, also after a kill, with files that changed, for a task, and in a conversation that got shorter; and `go run ./bench/claudecode` with the real Claude Code and a made-up Anthropic.
-No real model has seen a picture this way. Of Claude Code it is known that it makes larger ones smaller by itself, often as a JPEG: one of 0.48 MB stayed as it was and one of 0.75 MB did not. It also adds a line `[Image: source: ...]` with
+**Stand-ins showed all of this**: `go run ./bench/services sent` with each service, also after a kill, with files that changed, for a task, and in a conversation that got shorter; and `go run ./bench/claudecode` with the real Claude Code and a made-up Anthropic.
+With real keys one small picture was seen by [a model of Google, OpenAI, OpenRouter and Fireworks each](#what-real-keys-have-shown), and no more than that. Of Claude Code it is known that it makes larger ones smaller by itself, often as a JPEG: one of 0.48 MB stayed as it was and one of 0.75 MB did not. It also adds a line `[Image: source: ...]` with
 the path of its own copy, so the words of Swarm say that this one does not count.
 
 ### PDFs of the person
@@ -385,7 +399,7 @@ A PDF goes the same way as a picture of the person, in `provider.Message.Picture
 - **What it cost**: for a request in which something was read, Swarm shows `usage.cost` of the answer in place of the list price. OpenRouter calls that the total that it charged, but does not say whether the reading is in it. If it is not, it is missing in Swarm too.
   It is always missing for a request that failed after the reading, because an error says no cost.
 
-**Only stand-ins showed this**: `go run ./bench/services pdfs` with each service, and `go run ./bench/claudecode pdfs` with the real Claude Code and a made-up Anthropic. No real model has seen a PDF this way, and nothing was paid. What is not clear:
+**Stand-ins showed all of this**: `go run ./bench/services pdfs` with each service, and `go run ./bench/claudecode pdfs` with the real Claude Code and a made-up Anthropic. With real keys one small PDF was read by [a model of Google and of OpenAI, and by the service of OpenRouter](#what-real-keys-have-shown), which took money for it. What is not clear:
 
 - Whether OpenRouter gives the annotation in a stream. Its page shows it only in a whole answer, and its description of the API does not have it. Its own [SDK](https://github.com/OpenRouterTeam/ai-sdk-provider) reads it from the stream, and Swarm does the same.
 - Whether it takes the annotation with the short answer that Swarm makes. The page only says to hand it back when trying again.
@@ -437,7 +451,7 @@ Swarm shows `usage.cost` of the answer. If an answer has none, the list price co
 
 ## OpenRouter and Fireworks
 
-- Only tried against the stand-in so far.
+- Both were tried with a real key, with one model each: [what that showed](#what-real-keys-have-shown). All else only against the stand-in.
 - OpenRouter says itself which models can use tools and which efforts they know. Swarm shows those that are also in the price list. Fireworks does not
   document such a list, so all of the price list are shown, with the efforts from its documentation.
 - The cost is the list price. What OpenRouter really takes can be a little different, because it chooses who runs the model.
@@ -445,7 +459,7 @@ Swarm shows `usage.cost` of the answer. If an answer has none, the list price co
 
 ## Google Gemini
 
-- Only tried against the stand-in so far. **That is no proof for the real service**: nobody has used it with a real key yet.
+- Agents were tried with a real key, with one model: [what that showed](#what-real-keys-have-shown). All else only against the stand-in, which is no proof for the real service.
 - It speaks the Interactions API, `v1`. Google recommends it for everything new and calls the older `generateContent` legacy.
 - Swarm sends the whole conversation each time, with `store: false`. Otherwise Google would keep each one for up to 55 days.
 - `State` has the steps of an answer as they came, with the signed thoughts. They all go back, also to another model of Google. An answer
@@ -490,8 +504,8 @@ What Google does not document, and what Swarm does:
 ## OpenAI, with a key and with a ChatGPT plan
 
 `openai` takes a key and is paid for each use. `chatgpt` uses the plan of the person, through OpenAI's
-[Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source). Both ask `POST https://api.openai.com/v1/responses`. Only
-tried against the stand-in so far.
+[Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source). Both ask `POST https://api.openai.com/v1/responses`.
+`openai` was tried with a real key, with one model: [what that showed](#what-real-keys-have-shown). All else, and `chatgpt` in the release test, had only the stand-in.
 
 - Nothing is stored at OpenAI (`store: false`), so each request has the whole conversation. `State` has all items of a step as they came,
   with the encrypted thinking. If it cannot be read, such as after a change of the account, the step is made without it.
@@ -550,8 +564,8 @@ may not match the text word for word. Read on 2026-12-26.
 
 ## ElevenLabs
 
-Only voice, with a key. **Nothing has been tried with the real service yet, only with the stand-in.** That is no proof: nobody has used it with a real
-key. It follows the documentation as it was on 2026-12-26.
+Only voice, with a key. Speaking with `eleven_v4_turbo` and hearing with `scribe_v3_live` were tried with a real key: [what that showed](#what-real-keys-have-shown). The other models and the faults had only the stand-in,
+which is no proof. It follows the documentation as it was on 2026-12-26.
 
 - **Hearing** is `/v1/speech-to-text/realtime`, with `scribe_v3_live` or `scribe_v2_realtime`. `scribe_v3` only takes whole recordings, so it is not shown. A piece becomes final
   after a pause of 1.5 seconds (`commit_strategy=vad`), or when the person ends it. The service begins after the first two seconds of sound.
@@ -580,7 +594,7 @@ Not documented, so it can be different:
 
 ### A new voice
 
-`provider.VoiceMaker` makes voices from words; ElevenLabs is the only one that has it. [companion.md](companion.md#its-voice) has what a person sees, `internal/provider/elevenlabs/make.go` the requests, and `internal/core/voices.go` the rest. It follows the documentation as it was on 2026-12-31.
+`provider.VoiceMaker` makes voices from words; ElevenLabs is the only one that has it. [companion.md](companion.md#its-voice) has what a person sees, `internal/provider/elevenlabs/make.go` the requests, and `internal/core/voices.go` the rest. It follows the documentation as it was on 2026-12-31. One round of three voices was made with the real service, on 2027-01-01. Saving one was tried only with the stand-in.
 
 - **Making** is one [`POST /v1/text-to-voice/design`](https://elevenlabs.io/docs/api-reference/text-to-voice/design) with `eleven_ttv_v4`, a description of 20 to 1000 letters and a text of 100 to 1000, as PCM with 24 kHz. Three voices come back. Swarm writes them as WAV with 16 bit and one channel.
   If they come as MP3, `github.com/hajimehoshi/go-mp3` turns them into that. It is small and needs nothing else, but it is no longer worked on, and at 22.05 kHz it gives a wrong tone. So it is only used at 44.1 and 24 kHz. What it cannot turn stays an `.mp3`, and the companion says that it opens in another program.

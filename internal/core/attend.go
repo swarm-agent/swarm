@@ -246,7 +246,7 @@ func (t *Tx) held(companion sessionRow) (string, error) {
 	if why, err := t.paused(); err != nil || why != "" {
 		return why, err
 	}
-	return t.beyond(companion.Model, "orchestrator")
+	return t.beyond(companion.ownModel(), "orchestrator")
 }
 
 // What stands around news to the companion.
@@ -465,6 +465,11 @@ func (t *Tx) noted(companion string, th sessionRow, what string, onGoal bool, ro
 		if th.browse.waits() {
 			text += fmt.Sprintf(" It asked the person for their Chrome, and waits for their answer there: %q", th.browse.Why)
 		}
+	}
+	if waits, err := t.waitsFor(th.ID); err != nil {
+		return "", nil, err
+	} else if waits != "" {
+		text += " It waits for something outside Swarm, and goes on by itself when that changes or its time is over: " + waits + "."
 	}
 	said := " It said last:\n" + Quote(middle(last, mostLast))
 	if theirs != "" {

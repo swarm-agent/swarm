@@ -1,7 +1,7 @@
 # Installing and releasing
 
-`install.sh` puts the ready-built Swarm on a PC, and `release.sh` makes the files that it takes. They are made
-and tested on one large computer that anybody can bring, and one click of the person publishes them: [see below](#a-release).
+`install.sh` puts the ready-built Swarm on a PC, and `release.sh` makes the files that it takes. For a
+release they are made and tested at Google, and the approval of the owner publishes them: [see below](#a-release).
 
 ## What the installer does
 
@@ -34,7 +34,7 @@ That is every version up to v0.1.59.
 - **On a server**, in `/opt/swarm`: both can be there at once. It has no command `swarm`, other names for its services, and nothing in `~/.swarm`.
 - **Its updates** do not take a new release, because they look for `swarm-v0.2.0-linux-amd64.tar.gz`, which must never be in one. The one with a window
   will offer the update and then say that this file is missing. The one on a server says that it cannot read which release is
-  newest, and goes on. For that, the release has to be made for a branch and not for the number of a commit: `.github/draft.sh` does so.
+  newest, and goes on. For that, the release has to be made for a branch and not for the number of a commit: `.github/release.sh` does so.
 - **Its command** `curl -fsSL https://swarmagent.dev/install | sudo bash` leads to `containers/headless/app/install.sh` on `main`.
   There is now a text that says how the new one is installed.
 
@@ -70,20 +70,69 @@ The installer says so, with the line that goes over. It is for a service from `s
 
 ## A release
 
-It takes one computer with Ubuntu 24.04 and x86-64, the larger the faster. It can be a new one that is deleted afterwards. Nothing is built or tested by GitHub.
+A pull request into `main` has the release tested at Google, and the approval of the owner, the account `swarm-agent`, publishes it. What GitHub does for that is in `.github`, and it builds nothing. The job at Google and the program that opens the pull request are not in this repository.
 
-### Make, test, draft
+> [!NOTE]
+> 0.2.0 was the last release made and published by hand. When this was written, none had gone the way below yet: it says what the files in `.github` do.
 
-The number in `internal/api/version.txt` on `dev` has to be the new one. Get the repository, go to the commit of `dev` that is to
-be released, and stay there: work on `dev` can go on. On a fresh computer, this puts there once what the build and the tests need. It uses `sudo`:
+### Before the pull request
+
+1. The number in `internal/api/version.txt` on `dev` has to be the new one. Nothing else picks it.
+2. What is new for users belongs into [README.md](../README.md), in "New in" with that number. The text of the release is made by itself: it leads to the README, and has the commit, the SHA-256, the time and the list of tests, but not what is new.
+3. `dev` has all of `main`, and the same `.github`. A change in `.github` goes into `main` before, with a pull request that changes nothing else.
+4. Our own app makes the branch `release-1.2.3` at exactly the commit of `dev` that is to be released, and opens the pull request from it. Work on `dev` can go on. One from anybody else is not tested.
+
+### The test
+
+Opening the pull request starts it, in `.github/workflows/release-test.yml`. A later push does not.
+
+1. **Look.** The pull request is from our app and this repository, the commit is on `dev`, its version is that of the branch and has no tag yet, `.github` is as on `main`, and after the merge `main` would have exactly the files of this commit.
+2. **Google** builds the files from the commit and runs [all tests](../README.md#is-a-release-safe-to-publish) on them, also those with real models. That should take 15 to 25 minutes, and up to 15 more if there is no room at first. It is not measured yet.
+3. **The result** is written into the pull request, with each test. The check `release-tests` is green only if all of them passed.
+
+- **A commit is tested once.** If a test failed, a repair is a new commit and a new pull request. The number can stay.
+- **Limits:** one test at a time, 3 a day and 10 in 30 days.
+- If the tests never began, such as when Google had no room, the comment says so. Then **Re-run** tries the same commit again, and no new pull request is needed.
+- Closing the pull request prevents publishing. It does not stop a test that already runs at Google.
+
+### Approve, for the owner
+
+1. Open the pull request and read the result.
+2. Approve it. **That publishes the release**, and there is no other question. You can also approve before the test has ended: it is published only if all tests pass.
+3. Wait for the last comment. It says that the version is published, or what to do.
+
+To say no, do not approve. Close the pull request and delete its branch.
+
+Once it is approved and green, GitHub merges it, and `.github/workflows/release.yml` does the rest:
+
+1. **Publish** looks again at the approval and at Google's result, puts the tested files into a draft, makes the tag, publishes, and downloads the files to compare them once more.
+2. **Outside** has no sign-in. It waits until everybody gets the new release, and runs the command of README.md in an empty home.
+3. **Tell** writes into the pull request how it went.
+
+| What the last comment says | What to do |
+| --- | --- |
+| NOT published | Take away the cause, then **Re-run failed jobs**. What is done is not done twice |
+| The number is used up | Take the next number |
+| Published, but not everything was checked | Look at it before you tell people, then **Re-run failed jobs** |
+| DANGER | Delete that release at once. Its number is used up |
+
+### What is made sure
+
+- **The files are the tested ones.** Their SHA-256 is compared with that of Google's result when they are loaded from there, in the draft, and after publishing as everybody gets them. If they are others after publishing, the release is deleted, or the comment says DANGER.
+- **The approval** has to be the last word of the owner on the pull request, and for exactly the commit that was merged. That of anybody else does not count.
+- **The tag** is on the tested commit, by its number. An app that is only for that makes it. The draft names `main` and not the number of a commit, as [the old Swarm](#the-old-swarm) needs it.
+- **Public before the approval** are the branch, whose commit is on `dev` anyway, and the pull request with the result. The files are not.
+- **Nothing is released by itself**: no push to `dev`, no tag and no time does it. A merge that changes only `.github` publishes nothing.
+- **Not signed.** Who can change a release can change its checksum too: see [updates.md](updates.md#how-a-download-is-known-to-be-genuine).
+
+### Making and testing by hand
+
+To try a release without publishing it, take one computer with Ubuntu 24.04 and x86-64, the larger the faster. It can be a new one that is deleted afterwards. Get the repository and go to the commit.
+On a fresh computer, this puts there once what the build and the tests need. It uses `sudo`:
 
     bash bench/release/ready.sh
 
-Whether the commit can become a release is better known before anything is built. `COMMIT` is its full number, as `git rev-parse HEAD` says it:
-
-    bash .github/draft.sh check COMMIT
-
-Then the three steps, each only if the one before ended with 0. What is exported must be gone before the third. The second needs [a key for each provider](#the-keys-for-the-providers), each in a file `KEYS/name`:
+Then the two steps, the second only if the first ended with 0. It needs [a key for each provider](#the-keys-for-the-providers), each in a file `KEYS/name`:
 
     bash release.sh
     export SWARM_RELEASE_GOOGLE_KEY="$(cat KEYS/google)" SWARM_RELEASE_OPENAI_KEY="$(cat KEYS/openai)"
@@ -91,19 +140,16 @@ Then the three steps, each only if the one before ended with 0. What is exported
     export SWARM_RELEASE_ELEVENLABS_KEY="$(cat KEYS/elevenlabs)"
     go run ./bench/release release/swarm-linux-x86_64.tar.gz
     unset SWARM_RELEASE_GOOGLE_KEY SWARM_RELEASE_OPENAI_KEY SWARM_RELEASE_OPENROUTER_KEY SWARM_RELEASE_FIREWORKS_KEY SWARM_RELEASE_ELEVENLABS_KEY
-    bash .github/draft.sh make COMMIT release
 
 1. **Make** puts the two files into the folder `release`: [see above](#making-the-files).
 2. **Test** runs all tests at the same time. Only if every one ran and passed, it writes `swarm-linux-x86_64.tar.gz.tested` beside the archive.
-3. **Draft** puts exactly the tested files into a draft on GitHub and says where it is. It needs `curl`, `jq` and a token that can write to the
-   repository, in `GH_TOKEN`. Give it only to `draft.sh`, and never to the build or the tests.
 
-If one of them fails, it says why, and there is nothing to publish.
+If one of them fails, it says why. `.github/draft.sh` put the files of 0.2.0 into a draft after that, which the owner published with a click. The way above does not use it.
 
 ### The keys for the providers
 
 For each provider that takes a key and has models, one test goes through every page of the first start like somebody new: it gives the key, keeps the companion that is there, adds the project that the app
-found, and goes on with Auto. No model is asked until then. In the settings it chooses the cheap model below for threads and agents, and then it asks the companion for a small change, until an agent's
+found, and goes on with Auto. No model is asked until then. In the settings it chooses the cheap model below for both, the companion with all threads and all agents, and then it asks the companion for a small change, until an agent's
 change is in the project. Then that model gets [a small picture and a small PDF](#a-picture-and-a-pdf). ElevenLabs has only voice, and [a test of its own](#the-key-for-elevenlabs). All of them, or only some, also run without the rest of the tests:
 
     go run ./bench/release release/swarm-linux-x86_64.tar.gz providers
@@ -121,6 +167,7 @@ Such a run ends with 0 if the chosen tests passed. It never says that a release 
 - 5 dollars a month for each is enough. Delete the keys when no more releases are made.
 - A test without its key is NOT RUN, and the others go on. The same if the provider cannot be reached, does not take the key, or its limit is used up. NOT RUN is never
   passed, so the release is not safe then.
+- Each of these tests runs twice, and up to six times [when a model slips](#when-a-model-slips). The costs above are for one run.
 - **What the cost rests on**: the prices in `internal/prices/list.json`, and the way with a stand-in, which takes 9 requests with 80,000 tokens in them together, at 4 bytes for one.
   The first number is for that and 2,500 tokens of answers. A real model takes more steps, so the second is for 230,000 and 12,000, which is a guess. Nothing is taken off for what is cached.
   At OpenRouter it can be some cents if somebody dearer than in the list answers. Each run prints its real tokens and what they cost by the list.
@@ -129,7 +176,7 @@ Such a run ends with 0 if the chosen tests passed. It never says that a release 
 - A key file has only the key, and only you can read it (`chmod 600`). Do not write a key into the command: it would stay in the history of the shell.
 - The program takes the keys out of its environment at once and gives each only to the test of its provider. Swarm keeps it in the test's own folder, which is removed
   afterwards, also after a failure. It is hidden on the screen, and taken out of what the tests print.
-- Pictures of every step stay in `swarm-linux-x86_64.tar.gz.pictures` beside the archive, in a folder for each provider. If a test failed, the last ones show where. They are not part of the draft,
+- Pictures of every step stay in `swarm-linux-x86_64.tar.gz.pictures` beside the archive, in a folder for each provider, such as `openai`, and `openai-2` for its second run. If a test failed, the last ones show where. Of an update only those of a failure stay, with the logs, in `update-over`, `update-back` or `update-broken`. They are not part of the release,
   and the next run removes them.
 - **Not counted**: a release [counts](../README.md#what-swarm-counts) who gets through the first start. So all tests of a release start the app and Swarm with `SWARM_NOT_COUNTED=1`, also on the fresh
   Ubuntu of `bench/install/try.sh`. Whoever starts a release by hand to try it sets that too.
@@ -144,6 +191,21 @@ At the end somebody pastes both into the box of the companion, whose conversatio
 - The test says which tools were used, and that they showed no number and no picture.
 - A kind that the chosen model does not take by the price list is not sent. The test says NOT SENT and not seen, and does not fail for it. Now that is only the PDF at Fireworks, and the one for ChatGPT, where nobody knows whether the plan takes it.
 - At OpenRouter the model does not get the PDF itself but its text, which a service reads. The test says that too.
+
+#### When a model slips
+
+A real model can answer wrong although nothing is wrong with Swarm. So the four tests with Google, OpenAI, OpenRouter and Fireworks are judged by more than one run:
+
+1. All tests run once. If all is well so far, these four run a second time.
+2. Right both times: passed.
+3. One slip: that test runs four more times, one after the other, and each has to be right.
+4. Two slips of the same test: failed. If both the line and the numbers are wrong in one run, those are two.
+
+- **A slip** is only a wrong answer of the model: the line in `opening.txt` is not the exact one, and the agent itself wrote it so although it had been given the exact line and nobody had given it the wrong one, or the answer about the picture and the PDF has a wrong number or lacks one.
+  After a slip the run goes on to its end, and if anything else is wrong in it, it is no slip.
+- **All else fails at once**, also a file that is missing, a line that the agent wrote in another way than it arrived, an answer that is empty or was cut off, and an error of the provider. Then no further run of any test begins, and one that was not tried often enough is NOT RUN.
+- At the end, each of the four has one line more, with its name and how many slips there were: `SLIPS somebody new gets a change made with a real OpenAI model 1`.
+- The stand-ins and the real Claude Code run once, and nothing is forgiven there.
 
 ### The key for ElevenLabs
 
@@ -182,8 +244,8 @@ only if its word is there. The usual run and the word `providers` leave it out a
 
     go run ./bench/release release/swarm-linux-x86_64.tar.gz real-claude
 
-It is for a computer of that person, before publishing, on exactly the files of the release: copy the archive and its `.sha256` there, and compare the SHA-256 that the test prints with the first line of
-`.tested`. Do that in a folder without `.tested`, because a run of only some tests removes it. The sign-in is never copied to another computer.
+It is for a computer of that person, before publishing, on exactly the files of the release. Until it is published, they lie in a closed store at Google, so this needs somebody who may load them from there. Copy the archive and its `.sha256` to that computer, and compare the SHA-256 that the test prints with the one in
+the pull request. Do that in a folder without `.tested`, because a run of only some tests removes it. The sign-in is never copied to another computer.
 
 **Signing in**, once, by the person, also on a server without a screen. The command shows an address for the browser of any computer, and then takes the code from that page:
 
@@ -204,31 +266,3 @@ It is for a computer of that person, before publishing, on exactly the files of 
   says that a person may sign in to the unchanged Claude Code with their own plan. Whether a release test is ordinary use is not said there, so the person whose plan it is decides that.
 
 To end it, run the same command with `auth logout` in place of `auth login`, and remove the folder.
-
-### Publish, for the person
-
-1. Open the draft. Change the text if you like, but leave the tag, the target and **Set as
-   the latest release** as they are. Then click **Publish release**. Only now GitHub makes the tag and everybody can see the files. Nobody can move
-   or remove the tag after that.
-2. Bring what was released into `main`, because the command in README.md takes `install.sh` from there. Take the branch of the
-   release and not `dev`, which may have gone on:
-
-       gh pr create --base main --head release-0.2.0 --title "Swarm 0.2.0" --body "What was released."
-       gh pr merge release-0.2.0 --merge
-
-   GitHub can show the old file for up to five minutes. After that the branch `release-0.2.0` can be deleted, but never before the click in step 1.
-3. Run the command in README.md on a PC, for 0.2.0 on one that never had Swarm, and open the app.
-4. Only for 0.2.0: on the site, let `/install` and `/install.sh` lead to `https://raw.githubusercontent.com/swarm-agent/swarm/main/install.sh`, and
-   change `curl ... | sudo bash` in its texts to `wget -qO- https://swarmagent.dev/install | sh`.
-
-If you do not want a draft, delete it and then its branch. Until then no other one is made for this version.
-
-### What is made sure
-
-- **The files are the tested ones.** `draft.sh` compares them with the SHA-256 that was tested, and afterwards with the one that GitHub
-  has for each file in the draft. If something is wrong there, it takes the draft away again.
-- **The tag** is on the tested commit, also if `dev` goes on: the draft is for a branch `release-0.2.0` that `draft.sh` puts at that
-  commit, and GitHub makes the tag from it at the click. That is also a branch and not the number of a commit, as [the old Swarm](#the-old-swarm)
-  needs it. Whoever can write to the repository could move that branch before the click.
-- **Public before the click** is only that branch, whose commit is on `dev` anyway. The draft and its files are shown only to who can write to the repository.
-- **Nothing starts by itself**: no push, tag or time makes a release.

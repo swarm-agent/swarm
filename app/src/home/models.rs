@@ -1,10 +1,10 @@
-//! Who thinks with what: the model and its effort for the Orchestrator and for agents, from all
-//! providers that are ready. A list can have hundreds, so it is searched and only drawn in part.
+//! Who thinks with what: one model with its effort for the companion and all threads, and one for all agents, from all
+//! providers that are ready. Every list changes one of these two, wherever it is opened, and says which. A list can have hundreds, so it is searched and only drawn in part.
 
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Corner, Div, ElementId, Entity, Focusable, FontWeight, MouseButton, MouseDownEvent, Pixels, SharedString, Stateful, UniformListScrollHandle, Window, anchored, deferred, div, point, px, uniform_list};
+use gpui::{AnyElement, Context, Corner, Div, Entity, Focusable, FontWeight, MouseButton, MouseDownEvent, Pixels, SharedString, Stateful, UniformListScrollHandle, Window, anchored, deferred, div, point, px, uniform_list};
 
 use super::Menu;
 use super::parts::Tip;
@@ -20,6 +20,9 @@ const FEW: usize = 6;
 const LINE: f32 = 32.;
 /// What the list in the bar leaves free of the window: the bar with a line below it, and the edges.
 pub const BELOW: f32 = 170.;
+
+/// In a list narrower than this both models are one below the other, and of each model there is only the name.
+const COMPACT: f32 = 430.;
 
 /// In a box narrower than this the model has a line of its own, with Auto or Bypass, above the microphone and Send.
 pub const NARROW: f32 = 360.;
@@ -59,7 +62,7 @@ fn dollars(d: f64) -> String {
 
 impl Swarm {
     /// The providers to choose from: first that of the chosen model, then the one in use.
-    fn choices(&self, target: &ModelFor) -> Vec<(&String, &Provider)> {
+    fn choices(&self, target: ModelFor) -> Vec<(&String, &Provider)> {
         let (now, used) = (self.chosen_model(target).model, self.in_use());
         let of = now.split('/').next().unwrap_or("");
         let mut ready: Vec<_> = self.providers.iter().filter(|(_, p)| p.ready && !p.voice_only && !self.signed_out).collect();
@@ -68,7 +71,7 @@ impl Swarm {
     }
 
     /// The model with how hard it thinks, and whether it cannot work now.
-    fn model_label(&self, target: &ModelFor) -> (String, bool) {
+    fn model_label(&self, target: ModelFor) -> (String, bool) {
         let now = self.chosen_model(target);
         let lost = self.model_unavailable(&now.model);
         let mut label = if now.model.is_empty() { "Choose a model".into() } else { self.model_name(&now.model) };
@@ -79,9 +82,9 @@ impl Swarm {
     }
 
     /// What a search in the models finds; `only` is one provider.
-    fn lines(&self, target: &ModelFor, search: &str, only: Option<&str>) -> Vec<Line> {
+    fn lines(&self, target: ModelFor, search: &str, only: Option<&str>) -> Vec<Line> {
         let words: Vec<String> = search.to_lowercase().split_whitespace().map(str::to_string).collect();
-        let (now, best) = (self.chosen_model(target).model, self.recommended(target.role()).model);
+        let (now, best) = (self.chosen_model(target).model, self.recommended(target.role).model);
         // Both by the name they have in the list.
         let [now, best] = [now, best].map(|id| self.model(&id).map_or(id, |m| m.id.clone()));
         let ready: Vec<_> = self.choices(target).into_iter().filter(|(key, _)| only.is_none_or(|o| o == *key)).collect();
@@ -124,12 +127,12 @@ impl App {
         let t = self.theme;
         let s = on.read(cx);
         let (now, about) = s.agent(role);
-        let (name, what, n) = match role {
-            Role::Orchestrator => ("Threads", "Plan the work and hand it out to agents", 0),
-            Role::Agents => ("Agents", "Do the work", 1),
+        let (what, n) = match role {
+            Role::Orchestrator => ("They talk with you, plan the work and hand it out", 0),
+            Role::Agents => ("They do the work", 1),
         };
-        let target = ModelFor::Setting(role);
-        let picker = self.picker(on, &target);
+        let target = ModelFor { role, at_box: false };
+        let picker = self.picking.as_ref().filter(|p| p.on == *on && p.target == target);
         let many = s.providers.values().filter(|p| p.ready && !p.voice_only).count() > 1;
         let of = s.provider_of(&now.model);
         let lost = s.model_unavailable(&now.model).then(|| {
@@ -141,7 +144,7 @@ impl App {
             Some(p) if many => format!("{} · {}", s.model_name(&now.model), p.name),
             _ => s.model_name(&now.model),
         };
-        let (open, to, choose) = (picker.is_some(), on.clone(), target.clone());
+        let (open, to) = (picker.is_some(), on.clone());
         panel(&t)
             .relative()
             .child(self.shown.keep(key(on, &format!("models/{}", role.key())), open, &self.scroll))
@@ -150,82 +153,67 @@ impl App {
             .child(
                 row()
                     .gap(px(12.))
-                    .child(col().flex_1().min_w_0().child(div().text_size(px(15.)).font_weight(FontWeight::BOLD).child(name)).child(small(&t, what)))
+                    .child(col().flex_1().min_w_0().child(div().text_size(px(15.)).font_weight(FontWeight::BOLD).child(role.whom())).child(small(&t, what)))
                     .when(!now.model.is_empty(), |d| d.child(small(&t, about).flex_none()))
                     .child(
                         self.choice(("model", n), "", false)
                             .text_color(t.text)
                             .flex()
                             .max_w(px(300.))
-                            .child(row().gap(px(8.)).child(div().min_w_0().truncate().child(label)).child(div().flex_none().child(if open { "▴" } else { "▾" })))
-                            .on_click(cx.listener(move |a, _, window, cx| if open { a.close_models(window, cx) } else { a.ask_model(&to, choose.clone(), window, cx) })),
+                            .child(row().min_w_0().gap(px(8.)).child(div().min_w_0().truncate().child(label)).child(div().flex_none().child(if open { "▴" } else { "▾" })))
+                            .on_click(cx.listener(move |a, _, window, cx| if open { a.close_models(window, cx) } else { a.ask_model(&to, target, window, cx) })),
                     ),
             )
             .children(lost)
             .children(picker.map(|p| self.models(p, false, cx)))
-            .children(self.efforts(on, &target, n, cx))
+            .children(self.efforts(on, target, n, cx))
     }
 
-    fn picker(&self, on: &Entity<Swarm>, target: &ModelFor) -> Option<&Picker> {
-        self.picking.as_ref().filter(|p| p.on == *on && p.target == *target)
-    }
-
-    /// The model of the thread or the agent that is open. That of the agents is in its list, and
-    /// only stands here too, below or beside, when it keeps them from working. Auto or Bypass is right of the model.
+    /// The model of what is open, with who else has it. That of the agents is in its list, and
+    /// only stands here too, below or beside, when it keeps them from working or is for this job alone. Auto or Bypass is right of the model.
     pub fn model_buttons(&self, width: Pixels, cx: &Context<Self>) -> Div {
         let s = self.swarm.read(cx);
-        let (target, next) = (s.composer_model(), ModelFor::NextAgents(s.open.clone()));
-        let narrow = width < px(NARROW);
-        let bar = if narrow { col().w_full() } else { row().flex_1() }.min_w_0().gap(px(2.));
+        let role = s.composer_model().role;
+        let lost = |role| s.model_label(ModelFor { role, at_box: true }).1;
+        let agents = (role == Role::Orchestrator && (lost(Role::Agents) && !lost(role) || s.for_job(ModelFor { role: Role::Agents, at_box: true }))).then(|| self.model_button(Role::Agents, cx));
+        let (one, bypass) = (self.model_button(role, cx), self.bypass_button(cx));
         // In a line of its own a button is as wide as its words.
-        let one = |b: Stateful<Div>| if narrow { row().w_full().min_w_0().child(b).into_any_element() } else { b.into_any_element() };
-        let first = |b: Stateful<Div>| {
-            let bypass = self.bypass_button(cx);
-            if narrow { bar.child(row().w_full().min_w_0().gap(px(2.)).child(b).children(bypass)) } else { bar.child(b).children(bypass) }
-        };
-        if matches!(target, ModelFor::Companion(_)) {
-            return first(self.model_button(s.world().companion_name(), target, false, cx));
+        let line = || row().w_full().min_w_0().gap(px(2.));
+        match width < px(NARROW) {
+            true => col().w_full().min_w_0().gap(px(2.)).child(line().child(one).children(bypass)).children(agents.map(|b| line().child(b))),
+            false => row().flex_1().min_w_0().gap(px(2.)).child(one).children(bypass).children(agents),
         }
-        if matches!(target, ModelFor::Agent(_)) {
-            return first(self.model_button("Agent", target, width >= px(500.), cx));
-        }
-        let lost = |target| s.model_label(target).1;
-        let warn = lost(&next) && !lost(&target);
-        first(self.model_button("Thread", target, false, cx)).when(warn, |d| d.child(one(self.model_button("Agents", next, false, cx))))
     }
 
-    fn model_button(&self, role: impl Into<SharedString>, target: ModelFor, show_role: bool, cx: &Context<Self>) -> Stateful<Div> {
+    fn model_button(&self, role: Role, cx: &Context<Self>) -> Stateful<Div> {
         let t = self.theme;
-        let role: SharedString = role.into();
         let on = self.swarm.clone();
         let s = on.read(cx);
-        let (mut label, lost) = s.model_label(&target);
-        // The button of a thread opened the list for agents too.
-        let open = self.picking.as_ref().is_some_and(|p| p.on == on && (p.target == target || matches!(target, ModelFor::Lead(_)) && p.target == ModelFor::NextAgents(s.open.clone())));
-        let tip = vec![role.clone(), label.clone().into()];
-        if matches!(target, ModelFor::NextAgents(_)) {
-            label = "Agents not ready".into();
-        }
+        let target = ModelFor { role, at_box: true };
+        let (whom, (label, lost)) = (s.whom(target), s.model_label(target));
+        // The button of what is open opened the list for the other one too.
+        let open = self.picking.as_ref().is_some_and(|p| p.on == on && p.target.at_box && (p.target == target || role == s.composer_model().role));
+        let tip: Vec<SharedString> = vec![format!("{whom} on {}", self.all.there(&on, cx)).into(), label.clone().into()];
         let arrow = if open { "▴" } else { "▾" };
-        let [a, b, c] = [&label, arrow, &role].map(|text| wide(&t, 13., text, cx));
-        let all = a + b + px(5. + 2. * 6.) + if show_role { c + px(5.) } else { px(0.) };
-        let (to, choose) = (on.clone(), target.clone());
-        row()
-            .id(ElementId::Name(role.clone()))
+        let [a, b] = [&label, arrow].map(|text| wide(&t, 13., text, cx));
+        let all = (a + b + px(5.)).max(wide(&t, 11., whom, cx)) + px(2. * 6. + 1.);
+        let to = on.clone();
+        col()
+            .id(role.key())
             // Both get the same room, and what one does not need goes to the other.
             .flex_1()
             .min_w_0()
             .max_w(all)
             .px(px(6.))
             .h(px(32.))
-            .gap(px(5.))
+            .pb(px(2.))
+            .justify_center()
             .rounded(t.round(6.))
             .text_size(px(13.))
             .text_color(if lost { t.err } else { t.text })
             .when(open, |d| d.bg(t.pick))
-            .when(show_role, |d| d.child(div().flex_none().text_color(t.faint).child(role)))
-            .child(cut(13., label))
-            .child(div().flex_none().text_color(t.faint).child(arrow))
+            .child(row().w_full().text_size(px(11.)).text_color(t.faint).child(cut(11., whom).h(px(14.))))
+            .child(row().w_full().gap(px(5.)).child(cut(13., label).h(px(16.))).child(div().flex_none().line_height(px(16.)).text_color(t.faint).child(arrow)))
             .tooltip(move |_, cx| cx.new(|_| Tip(t, tip.clone())).into())
             .cursor_pointer()
             .hover(move |s| s.bg(t.hover))
@@ -233,23 +221,19 @@ impl App {
             .when(self.picking.is_some() && !open, |d| {
                 d.capture_any_mouse_down(cx.listener(move |a, e: &MouseDownEvent, window, cx| {
                     if e.button == MouseButton::Left {
-                        a.ask_model(&to, choose.clone(), window, cx);
+                        a.ask_model(&to, target, window, cx);
                         cx.stop_propagation();
                     }
                 }))
             })
             .on_click(cx.listener(move |a, _, window, cx| {
-                if open { a.close_models(window, cx) } else { a.ask_model(&on, target.clone(), window, cx) }
+                if open { a.close_models(window, cx) } else { a.ask_model(&on, target, window, cx) }
             }))
     }
 
     /// The list floats from the top edge of the composer, not in the conversation's layout.
     pub fn model_popup(&self, width: Pixels, height: Pixels, cx: &Context<Self>) -> Option<Div> {
-        let p = self.picking.as_ref()?;
-        let s = self.swarm.read(cx);
-        if p.on != self.swarm || !(p.target == s.composer_model() || p.target == ModelFor::NextAgents(s.open.clone())) {
-            return None;
-        }
+        let p = self.picking.as_ref().filter(|p| p.on == self.swarm && p.target.at_box)?;
         let t = self.theme;
         let popup = panel(&t)
             .id("model-popup")
@@ -267,54 +251,60 @@ impl App {
                 a.close_models(window, cx);
                 cx.stop_propagation();
             }))
-            .children(self.whose(p, width, cx))
-            .child(self.models(p, width < px(430.), cx).min_h_0())
-            .children(self.efforts(&p.on, &p.target, 0, cx));
+            .child(self.whose(p, width, cx))
+            .child(self.models(p, width < px(COMPACT), cx).min_h_0())
+            .children(self.efforts(&p.on, p.target, 0, cx));
         Some(div().absolute().top_0().left_0().w_full().child(deferred(
             anchored().anchor(Corner::BottomLeft).snap_to_window().offset(point(px(0.), px(-6.))).child(popup),
         )))
     }
 
-    /// Above the list of a thread: its model and that of its agents. A click on one changes that one.
-    fn whose(&self, picker: &Picker, width: Pixels, cx: &Context<Self>) -> Option<Div> {
+    /// Above the list at the box: both models, and for whom the lit one is. A click on the other shows its list.
+    fn whose(&self, picker: &Picker, width: Pixels, cx: &Context<Self>) -> Div {
         let t = self.theme;
         let s = picker.on.read(cx);
-        let lead = s.composer_model();
-        if matches!(lead, ModelFor::Agent(_) | ModelFor::Companion(_)) {
-            return None;
-        }
-        let one = |role: &'static str, target: ModelFor| {
-            let ((label, lost), on, now) = (s.model_label(&target), picker.on.clone(), picker.target == target);
+        let one = |role: Role| {
+            let target = ModelFor { role, at_box: true };
+            let ((label, lost), on, now) = (s.model_label(target), picker.on.clone(), picker.target == target);
             col()
-                .id(("whose", target.role() as usize))
+                .id(("whose", role as usize))
                 .min_w_0()
                 .px(px(10.))
                 .py(px(5.))
                 .rounded(t.round(8.))
                 .border_1()
                 .border_color(if now { t.strong } else { t.line })
-                .child(small(&t, role))
+                .child(small(&t, s.whom(target)))
                 .child(cut(14., label).w_full().when(lost, |d| d.text_color(t.err)))
                 .map(|d| match now {
                     true => d.bg(t.pick),
-                    false => d.cursor_pointer().hover(move |s| s.bg(t.hover)).on_click(cx.listener(move |a, _, window, cx| a.ask_model(&on, target.clone(), window, cx))),
+                    false => d.cursor_pointer().hover(move |s| s.bg(t.hover)).on_click(cx.listener(move |a, _, window, cx| a.ask_model(&on, target, window, cx))),
                 })
         };
-        let both = [one("Thread", lead), one("Agents", ModelFor::NextAgents(s.open.clone()))];
-        Some(if width < px(NARROW) { col().gap(px(6.)).children(both) } else { row().gap(px(8.)).children(both.map(|d| d.flex_1())) }.flex_none())
+        let both = [Role::Orchestrator, Role::Agents].map(one);
+        let whom = match picker.target.role {
+            Role::Orchestrator => "your companion and all threads",
+            Role::Agents => "all agents",
+        };
+        let job = if s.for_job(picker.target) { " This job has one for its agents alone, which ends with that." } else { "" };
+        let about = format!("You change the model of {whom} on {}. What is at work takes it at its next step.{job}", self.all.there(&picker.on, cx));
+        col()
+            .flex_none()
+            .gap(px(8.))
+            .child(if width < px(COMPACT) { col().gap(px(6.)).children(both) } else { row().gap(px(8.)).children(both.map(|d| d.flex_1())) })
+            .child(small(&t, about))
     }
 
-    fn efforts(&self, on: &Entity<Swarm>, target: &ModelFor, n: usize, cx: &Context<Self>) -> Option<Div> {
+    fn efforts(&self, on: &Entity<Swarm>, target: ModelFor, n: usize, cx: &Context<Self>) -> Option<Div> {
         let t = self.theme;
         let s = on.read(cx);
         let now = s.chosen_model(target);
         let model = s.model(&now.model).filter(|m| !m.efforts.is_empty())?;
-        let in_bar = !matches!(target, ModelFor::Setting(_));
-        let levels = in_bar.then(String::new).into_iter().chain(model.efforts.iter().cloned());
+        let levels = target.at_box.then(String::new).into_iter().chain(model.efforts.iter().cloned());
         Some(row().flex_none().flex_wrap().gap(px(6.)).child(small(&t, "Thinking").pr(px(6.))).children(levels.enumerate().map(|(i, e)| {
-            let (on, target) = (on.clone(), target.clone());
+            let on = on.clone();
             let label = if e.is_empty() { "Default".into() } else { e.clone() };
-            self.choice(("effort", n * 100 + i), label, e == now.effort).on_click(cx.listener(move |_, _, _, cx| on.update(cx, |s, cx| s.choose_effort(&target, &e, cx))))
+            self.choice(("effort", n * 100 + i), label, e == now.effort).on_click(cx.listener(move |_, _, _, cx| on.update(cx, |s, cx| s.choose_effort(target, &e, cx))))
         })))
     }
 
@@ -323,9 +313,9 @@ impl App {
         let on = &picker.on;
         let t = self.theme;
         let s = on.read(cx);
-        let ready = s.choices(&picker.target);
+        let ready = s.choices(picker.target);
         let search = picker.field.read(cx).text();
-        let lines = Rc::new(s.lines(&picker.target, &search, picker.only.as_deref()));
+        let lines = Rc::new(s.lines(picker.target, &search, picker.only.as_deref()));
         let paid = !compact && lines.iter().any(|l| matches!(l, Line::Model { about, .. } if about.contains('$')));
         let of = |i: usize, name: String, to: Option<String>| {
             self.choice(("of", i), name, picker.only == to).on_click(cx.listener(move |a, _, _, cx| {
@@ -337,8 +327,8 @@ impl App {
             }))
         };
         let chips = (ready.len() > 1).then(|| div().id("model-providers").flex().flex_none().flex_wrap().gap(px(6.)).max_h(px(78.)).overflow_y_scroll().child(of(0, "All".into(), None)).children(ready.iter().enumerate().map(|(i, (key, p))| of(i + 1, p.name.clone(), Some(key.to_string())))));
-        let (n, first, to, target) = (lines.len(), !search.trim().is_empty(), on.clone(), picker.target.clone());
-        let list = uniform_list("models", n, cx.processor(move |a, range: std::ops::Range<usize>, _, cx| range.map(|i| a.model_line(&to, &target, i, &lines[i], first && i == 1, compact, cx)).collect::<Vec<_>>()));
+        let (n, first, to, target) = (lines.len(), !search.trim().is_empty(), on.clone(), picker.target);
+        let list = uniform_list("models", n, cx.processor(move |a, range: std::ops::Range<usize>, _, cx| range.map(|i| a.model_line(&to, target, i, &lines[i], first && i == 1, compact, cx)).collect::<Vec<_>>()));
         col()
             .gap(px(10.))
             .key_context("Composer")
@@ -356,13 +346,13 @@ impl App {
             .when(paid, |d| d.child(small(&t, "How much text it holds, and dollars for a million tokens, read and written.")))
     }
 
-    fn model_line(&self, on: &Entity<Swarm>, target: &ModelFor, i: usize, line: &Line, first: bool, compact: bool, cx: &Context<Self>) -> AnyElement {
+    fn model_line(&self, on: &Entity<Swarm>, target: ModelFor, i: usize, line: &Line, first: bool, compact: bool, cx: &Context<Self>) -> AnyElement {
         let t = self.theme;
         let base = row().w_full().h(px(LINE)).px(px(10.)).gap(px(10.)).rounded(t.round(7.));
         match line {
             Line::Provider(name) => base.child(small(&t, name.clone()).font_weight(FontWeight::BOLD)).into_any_element(),
             Line::Model { id, name, about, now, best } => {
-                let (on, target, id) = (on.clone(), target.clone(), id.clone());
+                let (on, id) = (on.clone(), id.clone());
                 base.id(("pick", i))
                     .cursor_pointer()
                     .when(first, |d| d.bg(t.fill))
@@ -373,7 +363,7 @@ impl App {
                     .when(!compact, |d| d.child(small(&t, about.clone()).flex_none()))
                     .child(div().flex_none().w(px(12.)).text_size(px(13.)).text_color(t.accent).when(*now, |d| d.child("✓")))
                     .on_click(cx.listener(move |a, _, window, cx| {
-                        on.update(cx, |s, cx| s.choose_model(&target, &id, cx));
+                        on.update(cx, |s, cx| s.choose_model(target, &id, cx));
                         a.close_models(window, cx);
                     }))
                     .into_any_element()
@@ -404,7 +394,7 @@ impl App {
         self.menu = Menu::Closed;
         on.update(cx, |s, cx| s.look_at_providers(cx)).detach();
         let scroll = UniformListScrollHandle::new();
-        if let Some(i) = on.read(cx).lines(&target, "", None).iter().position(|l| matches!(l, Line::Model { now: true, .. })) {
+        if let Some(i) = on.read(cx).lines(target, "", None).iter().position(|l| matches!(l, Line::Model { now: true, .. })) {
             scroll.scroll_to_item(i, gpui::ScrollStrategy::Center);
         }
         self.picking = Some(Picker { on: on.clone(), target, field, only: None, scroll });
@@ -419,13 +409,13 @@ impl App {
     /// Enter takes the first one that was found.
     fn take_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = &self.picking else { return };
-        let (on, target, search) = (p.on.clone(), p.target.clone(), p.field.read(cx).text());
+        let (on, target, search) = (p.on.clone(), p.target, p.field.read(cx).text());
         if search.trim().is_empty() {
             return;
         }
-        let first = on.read(cx).lines(&target, &search, p.only.as_deref()).into_iter().find_map(|l| if let Line::Model { id, .. } = l { Some(id) } else { None });
+        let first = on.read(cx).lines(target, &search, p.only.as_deref()).into_iter().find_map(|l| if let Line::Model { id, .. } = l { Some(id) } else { None });
         if let Some(id) = first {
-            on.update(cx, |s, cx| s.choose_model(&target, &id, cx));
+            on.update(cx, |s, cx| s.choose_model(target, &id, cx));
             self.close_models(window, cx);
         }
     }

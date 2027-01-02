@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use futures::channel::oneshot;
 use gpui::prelude::*;
-use gpui::{AnyElement, ClipboardItem, Context, Div, Entity, SharedString, Stateful, Window, div, px};
+use gpui::{AnyElement, ClipboardItem, Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, px};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -51,6 +51,9 @@ impl Browser {
 pub struct Connected {
     pub name: String,
     pub since: i64,
+    /// Whether steps there ask: auto or bypass, and nothing from a plugin or a Swarm that is too old. The app only shows
+    /// it: what the app can change, a command of an agent could change too.
+    pub mode: String,
 }
 
 /// The Chromes of one Swarm.
@@ -177,6 +180,16 @@ fn chrome(t: &Theme, page: Div, address: bool) -> Div {
     col().flex_none().w(px(230.)).h(px(92.)).rounded(t.round(8.)).border_1().border_color(t.frame).bg(t.bg).child(bar).child(div().flex_1().child(page))
 }
 
+/// Auto or Bypass for the steps in a Chrome: its name and what it means. None if that is not known.
+fn steps_ask(t: &Theme, mode: &str) -> Option<(Div, &'static str)> {
+    let name = div().flex_none().text_size(px(13.)).line_height(px(19.));
+    match mode {
+        "auto" => Some((name.text_color(t.text).child("Auto"), "Everything just happens there. Only paying, deleting for good, publishing or sending to others, and giving or taking access or keys ask you.")),
+        "bypass" => Some((name.text_color(t.err).font_weight(FontWeight::BOLD).child("Bypass"), "No step there asks you.")),
+        _ => None,
+    }
+}
+
 /// As it looks in Chrome, turned on.
 fn developer_mode(t: &Theme) -> Div {
     row().gap(px(8.)).px(px(8.)).py(px(4.)).rounded(t.round(6.)).border_1().border_color(t.accent).child(small(t, "Developer mode").text_color(t.text)).child(knob(t, true))
@@ -265,16 +278,31 @@ impl App {
         let c = &self.chrome;
         let known: Vec<_> = self.all.iter().filter(|on| on.read(cx).is_up()).filter_map(|on| Some((on, on.read(cx).chromes.connected.as_ref()?))).collect();
         let line = |(i, (on, list)): (usize, &(&Entity<Swarm>, &Vec<Connected>))| {
-            let names: Vec<_> = list.iter().map(|b| format!("{}, connected since {}", if b.name.is_empty() { "Chrome" } else { &b.name }, since(b.since))).collect();
-            let about = if names.is_empty() { "Not connected".into() } else { names.join("   ") };
+            let one = |b: &Connected| {
+                let about = format!("{}, connected since {}", if b.name.is_empty() { "Chrome" } else { &b.name }, since(b.since));
+                let mode = steps_ask(&t, &b.mode).map(|(name, _)| name.px(px(7.)).py(px(2.)).rounded(t.round(6.)).bg(if b.mode == "bypass" { t.err.opacity(0.13) } else { t.fill }));
+                row().justify_end().gap(px(10.)).child(small(&t, about).min_w_0().text_color(t.ok)).children(mode)
+            };
             row()
                 .px(px(16.))
                 .py(px(9.))
                 .gap(px(12.))
                 .when(i > 0, |d| d.border_t_1().border_color(t.line))
                 .child(cut(14.5, self.all.name(on, cx)))
-                .child(small(&t, about).when(!list.is_empty(), |d| d.text_color(t.ok)))
+                .child(match list.is_empty() {
+                    true => small(&t, "Not connected"),
+                    false => col().min_w_0().gap(px(6.)).children(list.iter().map(one)),
+                })
         };
+        // What those that are on mean, each once.
+        let modes: Vec<_> = ["auto", "bypass"].into_iter().filter(|m| known.iter().any(|(_, list)| list.iter().any(|b| b.mode == *m))).filter_map(|m| steps_ask(&t, m)).collect();
+        let asks = (!modes.is_empty()).then(|| {
+            col()
+                .gap(px(4.))
+                .children(modes.into_iter().map(|(name, about)| row().items_start().gap(px(8.)).child(name).child(small(&t, about).flex_1().min_w_0())))
+                .child(small(&t, "Each thread still asks once before it may use your Chrome, and passwords, cards and codes stay yours."))
+                .child(small(&t, "To change it, click the Swarm icon beside Chrome's address bar. Only you can, and only there.").text_color(t.muted))
+        });
         let here = self.all.here().read(cx).chromes.connected.iter().flatten().map(|b| b.since).max();
         let added = here.is_some_and(|since| since >= c.begun);
         let (label, about) = match here {
@@ -297,6 +325,7 @@ impl App {
                 true => small(&t, "No computer that answers has a Swarm that can use it yet."),
                 false => panel(&t).children(known.iter().enumerate().map(line)),
             })
+            .children(asks)
             .child(match self.trial {
                 // It would stay when the Swarm that it is for is gone.
                 true => small(&t, "It cannot be added while trying things out."),

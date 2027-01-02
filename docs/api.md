@@ -27,9 +27,9 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `PUT`, `DELETE /v1/providers/{name}/key` `{key}` | keeps a key that the service takes, or removes it; see [Connecting a provider](#connecting-a-provider) |
 | `POST`, `PUT`, `DELETE /v1/providers/{name}/signin` | begins a sign-in on a page `{port}`, takes its answer `{address}`, or signs out |
 | `GET /v1/voice`, `POST /v1/hear`, `POST /v1/speak` | who hears and speaks, and the two streams for it; see [Hearing and speaking](#hearing-and-speaking) |
-| `POST /v1/sessions` `{key, title, model, effort, repo}` | makes a session. With `repo`, a folder in a Git repository on this computer, the agent has tools and works in its own copy of it; see [agents.md](agents.md). `model` is an `id` from the list above, such as `claude/opus`; without `effort` the provider decides. A `chat` without a `title` is called after its first message |
+| `POST /v1/sessions` `{key, title, model, effort, repo}` | makes a session. With `repo`, a folder in a Git repository on this computer, the agent has tools and works in its own copy of it; see [agents.md](agents.md). `model` is an `id` from the list above, such as `claude/opus`; without `effort` the provider decides. Without `model` it uses that of its setting, and always the one that is chosen there then. A `chat` without a `title` is called after its first message |
 | `GET /v1/sessions/{id}` | one session |
-| `PUT /v1/sessions/{id}/model` `{model, effort}` | chooses the model for a chat or task, idle or running, and returns the session. The step that runs now ends with the old model, and the next one uses the new one, also after tool calls or a restart. A session that waits for a limit goes on at once. The conversation stays whole, and clients get a `session` event. Only the person can do it, not a command of an agent |
+| `PUT /v1/sessions/{id}/model` `{model, effort}` | for programs: gives one session another model from its next step on, until the person chooses again for its kind. With `{"model": ""}` it goes back to its setting. An app changes the settings instead. Returns the session. Only the person can do it, not a command of an agent |
 | `GET /v1/sessions/{id}/messages?after=0&limit=200` | messages with a number above `after`. Those of the companion are refused for commands of agents, and the live stream leaves them out for these |
 | `GET /v1/pictures/{id}` | a picture that a tool answered with, or how one was that [the person sent](#files-in-messages), as `image/png` and not as JSON; see [Tools](#tools). It never changes, so a client can keep it. 404 if it is not there any more |
 | `POST /v1/sessions/{id}/messages` `{key, text, files, spoken, goes_on, cut_at}` | sends a message and starts the agent. `files` go with it: see [Files in messages](#files-in-messages). A busy agent sees it at its next step. If it had ended, it gets its copy back with all its work. The last three are for a chat; see [Messages that are spoken](#messages-that-are-spoken) |
@@ -52,7 +52,7 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 | `POST /v1/chats/{id}/take` `{tasks}` | gives tasks to this chat |
 | `GET /v1/automations`, `POST /v1/automations` `{name, note, chat, project, folder, environment, after, wait, at, every, days, until, most}`, `PATCH /v1/automations/{id}`, `DELETE /v1/automations/{id}` | work that starts by itself; `every` is in milliseconds, 0 means once, and `days` are such as `mon`. With `after` it starts after work went into a project; see [Automations](#automations) and `wire.Automation` |
 | `POST /v1/automations/{id}/run`, `GET /v1/automations/{id}/runs` | start a run now, or once its chat is idle: then `soon` is true; the newest 50 agents that its runs started, as sessions, and chats that were runs before all went on in one |
-| `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value. `orchestrator` and `tasks` are `{model, effort}` for new chats and new tasks, `{}` leaves the choice to Swarm; `provider` is the name of the [provider in use](providers.md#the-provider-in-use): a `PUT` empties `orchestrator`, `tasks` and `checks`, and says no if that one is not ready or a command of an agent asks; `remembered` is the list of what every chat knows; `permissions` is `"auto"` or `"bypass"`, and `checks` is the model that looks at commands, see [agents.md](agents.md); `dev` is [dev mode](#dev-mode); `hear` and `speak` are for [voice](#hearing-and-speaking); `companion_name` is [what the companion is called](#the-companion); `pinned:` with the ID of a chat behind it is `true` while the person has that chat pinned, and `false` or missing if not. `archived:` with the ID behind it is `true` if the chat is in the archive, and `false` if it was taken out, so that a client lists it even if it is old. Swarm only keeps these two, so an older one does too. `unlearned:` with the ID behind it is `true` for a session that [says nothing about the person](#what-it-learned). A client may keep its own under its name |
+| `GET /v1/settings`, `PUT /v1/settings/{key}` | settings; the body is the value. `orchestrator` is `{model, effort}` for the companion and all chats, and `tasks` for all agents: see [Two models](orchestrator.md#two-models). `{}` leaves the choice to Swarm; `provider` is the name of the [provider in use](providers.md#the-provider-in-use): a `PUT` empties `orchestrator`, `tasks` and `checks`, and says no if that one is not ready or a command of an agent asks; `remembered` is the list of what every chat knows; `permissions` is `"auto"` or `"bypass"`, and `checks` is the model that looks at commands, see [agents.md](agents.md); `dev` is [dev mode](#dev-mode); `hear` and `speak` are for [voice](#hearing-and-speaking); `companion_name` is [what the companion is called](#the-companion); `pinned:` with the ID of a chat behind it is `true` while the person has that chat pinned, and `false` or missing if not. `archived:` with the ID behind it is `true` if the chat is in the archive, and `false` if it was taken out, so that a client lists it even if it is old. Swarm only keeps these two, so an older one does too. `unlearned:` with the ID behind it is `true` for a session that [says nothing about the person](#what-it-learned). A client may keep its own under its name |
 | `GET /v1/sessions/{id}/shortened` | where the model got the conversation in short, as `shortened`, oldest first; see [How full the model is](#how-full-the-model-is) |
 | `GET /v1/sessions/{id}/steps?after=0&limit=200` | the finished steps of a session with a number above `after`: model, time, tokens, cost |
 | `GET /v1/usage?since=0&by=day,served` | totals of finished steps, and `seq`, the number to follow from; see [Usage and cost](#usage-and-cost). With `session`, `project` or `chat` only those; a chat comes with its tasks |
@@ -62,11 +62,12 @@ there is no key. A command of an agent is only answered with `GET`, and not for 
 **Errors** are `{"error": "why"}`: 400 for a bad request, 404 if it does not
 exist, 5xx if Swarm could not do it.
 
-**Choosing a model.** For a session's `model` or the settings `orchestrator` and `tasks`, use a model
-name with its provider in front, such as `claude/opus`. The provider must be known, and for a
-session also ready. An `effort` that the provider does not list for that model is refused; without
-one the provider decides. Changing a session does not change the settings or what was counted for
-earlier steps.
+**Choosing a model.** There are [two](orchestrator.md#two-models): the settings `orchestrator` and `tasks`. Use a model
+name with its provider in front, such as `claude/opus`. The provider must be known and ready. An `effort` that the
+provider does not list for that model is refused; without one the provider decides. What is at work ends its step with the
+old model, and the next one uses the new one, also after tool calls or a restart. What waits for a limit goes on at once. The
+conversation stays whole. The `model` of a session is that of its last step, and `own` says that a program gave it that one, which its next step uses too.
+`agents`, `{model, effort}`, is only in a chat whose agents have [a model for them alone](companion.md#the-model-of-agents). Only the companion's tool `agents_model` and its `start_thread` set it; the next choice for `tasks` or `provider` ends it.
 
 **Keys.** If a request got no answer, nobody knows whether it was done. Send it
 again with the same `key`: Swarm does it once and answers with the session or message that is already
@@ -470,13 +471,12 @@ them, writes to its own, and is woken when something happens there. A thread in 
 
     GET /v1/companion
     {"seq": 812, "session": {"id": "s…", "kind": "companion", "title": "Companion", "status": "idle", …},
-     "name": "Companion", "follows": true, "working": 2, "waits": 1}
+     "name": "Companion", "working": 2, "waits": 1}
 
 **Its session** is like that of a chat: use its `id` for messages, also [spoken ones](#messages-that-are-spoken), the live text, steps, cost, `stop` and `model`.
 It is not in `GET /v1/sessions`, but its `session` events come like all others, so keep it apart by its `kind`. The ID never changes.
 
-- **Model.** While `follows` is true it uses the setting `orchestrator`, also after that changes. An empty `model` means that the setting is empty and it did
-  not answer since: then it takes what is recommended for `orchestrator`. `PUT /v1/sessions/{id}/model` chooses one for it, and with `{"model": ""}` it follows the setting again.
+- **Model.** It uses the setting `orchestrator`, like all chats. An empty `model` means that it did not answer yet.
   If there is no model to use, it ends as `failed` and `error` says why.
 - **Stop.** `POST /v1/sessions/{id}/stop` makes it `stopped`, also if it did nothing just then, and so does `POST /v1/stop` without `chat`. From then on only a
   message of the person lets it go on; what Swarm writes to it waits until then. `POST /v1/stop` with its ID as `chat` stops its tasks too.
@@ -546,7 +546,7 @@ the thread, and sees how it is, but nothing in it wakes it, unless it is on an o
 
 | Request | What it does |
 | --- | --- |
-| `POST /v1/companion/threads` `{key, title, text, goal, minutes, model, effort}` | begins a thread with a first message, and returns its session. With `goal`, the ID of an open goal, it is on that from the start. `minutes` is 60 if left out. Without a `title` it is called after the text, and without a `model` it gets that of a new chat |
+| `POST /v1/companion/threads` `{key, title, text, goal, minutes, model, effort}` | begins a thread with a first message, and returns its session. With `goal`, the ID of an open goal, it is on that from the start. `minutes` is 60 if left out. Without a `title` it is called after the text, and without a `model` it uses that of all chats |
 | `POST /v1/companion/threads/{id}/lead` `{words}` | takes back a thread that the person took over. `words` are what they said to it for that, word for word |
 | `POST /v1/companion/threads/{id}/messages` `{key, text}` | writes to a thread that it began and that is not the person's now, or to one of the person's own in a turn in which they spoke to the companion after they last wrote there, or while it is `own` on an open [goal](#goals). After a stop by the person only what they say to it later counts, in any thread |
 | `POST /v1/companion/threads/{id}/stop` | stops a thread with its tasks: one that it began and that is not the person's now, or one of the person's own in a turn in which they spoke to it after they last wrote there. After a stop by the person as above |
@@ -854,14 +854,14 @@ A thread can ask for the person's own Chrome: [chrome.md](chrome.md) says how th
 - `state` is `asked` until the person has answered, `on` when they allowed it, and `waits` while a step waits for their OK. They answer both in Chrome, never here. `asked` and `waits` count in `waits` of the [counts](#the-companion), also if nothing in the thread works.
 - `since` is since when it is in that state. `browser` is the name of the Chrome, once there is one. `doing` is the last thing done there, with at most the site.
 - It is missing if there is nothing. Each change is an event `session`.
-- `GET /v1/browser` gives `{"connected": [{"browser", "name", "since"}]}`. If that is empty, nobody sees a request that is `asked`: say that Chrome has to be opened, or the plugin added. The request comes up as soon as one is connected.
+- `GET /v1/browser` gives `{"connected": [{"browser", "name", "since", "mode"}]}`. `mode` is what the person chose there for the steps of all threads, `"auto"` or `"bypass"`: see [Auto or Bypass](chrome-plugin.md#auto-or-bypass). It is always the one of now, only informs, and cannot be changed here. It is missing if the plugin is older. There is no event for it. If `connected` is empty, nobody sees a request that is `asked`: say that Chrome has to be opened, or the plugin added. The request comes up as soon as one is connected.
 
 The other two are for the plugin's helper:
 
 | Request | What it does |
 | --- | --- |
 | `POST /v1/browser/work` `{browser, name, version}` | connects a Chrome. The answer stays open, one JSON a line: `ask`, `over`, `step`, `cancel`, or `{}` every 10 seconds. The open requests come first. A second connection with the same `browser` ends the first |
-| `POST /v1/browser/said` `{browser, …}` | with one of `answer`, `ended`, `has`, `waits` and `did`. Refused with 400 if that Chrome is not connected, or if nobody asks any more. No step goes to a Chrome before it said `has` |
+| `POST /v1/browser/said` `{browser, …}` | with one of `answer`, `ended`, `has`, `waits` and `did`. `mode` stands beside `has`, and alone after each change. Refused with 400 if that Chrome is not connected, or if nobody asks any more. No step goes to a Chrome before it said `has` |
 
 `wire/browser.go` has all their fields. All of this is refused for commands of agents and for the companion of another computer, also `GET`.
 
@@ -886,6 +886,14 @@ of these: a request with both is refused. Then these are different:
 
 `made` is there if the person had it made through the companion, and `changed` if they had it changed so last: `name` is what they call that
 companion, `words` what they had said to it, and `at` when. Swarm sets them, and leaves out what a request says there.
+
+One with `look` is no work but [something outside Swarm that the thread `chat` waits for](orchestrator.md#waiting-for-something-outside). Only a thread can make it. Its `name` says for what, `at` is the next look,
+`until` the end and `every` the time between two looks. `why` says why it rests, if it does. It is in the list and the events like the others, and `gone` once it is over. `DELETE` ends it. `PATCH`, `POST` and a run of it are refused. In `look` are:
+
+- `url`, and `part` if only the first match of this regular expression counts.
+- `saw`: what was there first, cut after 1,500 bytes and without keys. It is empty if nothing was.
+- `seen`: when Swarm looked last, in milliseconds, and `error`: why that look failed, if it did.
+- `mark` and `led`: for Swarm itself, to compare, and which automations led to it.
 
 `PATCH` with `after` ends the times, and with `at` ends `after`. Work that waits is forgotten when `after`
 becomes another project or the clock. [orchestrator.md](orchestrator.md#after-work-went-in) says what counts

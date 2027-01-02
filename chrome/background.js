@@ -2,6 +2,7 @@
 import * as addresses from './addresses.js';
 import * as asking from './asking.js';
 import * as helper from './helper.js';
+import * as mode from './mode.js';
 import * as steps from './steps.js';
 import * as threads from './threads.js';
 
@@ -11,6 +12,7 @@ const asks = new Map(); // of threads: what takes each away
 let newer = false;
 
 const ready = (async () => {
+  await mode.load();
   await threads.load();
   let { browser } = await chrome.storage.local.get('browser');
   if (!browser) await chrome.storage.local.set({ browser: browser = crypto.randomUUID() });
@@ -19,7 +21,7 @@ const ready = (async () => {
 const connect = () => ready.then(hello => helper.connect(hello, heard, changed));
 
 function heard(m) {
-  if (m.up) return helper.say(m.up, { has: threads.threads().filter(t => t.computer === m.up).map(t => t.thread) });
+  if (m.up) return helper.say(m.up, { has: threads.threads().filter(t => t.computer === m.up).map(t => t.thread), mode: mode.now() });
   if (m.down) {
     steps.leave(m.down);
     for (const [k, a] of asks) if (a.computer === m.down) a.abort();
@@ -72,7 +74,7 @@ const own = page => chrome.runtime.getURL(page);
 chrome.runtime.onMessage.addListener((m, from, answer) => {
   if (from.id !== chrome.runtime.id) return;
   if (from.url?.startsWith(own('window.html')) || from.url?.startsWith(own('popup.html'))) {
-    ready.then(() => person(m)).then(answer, () => answer(null));
+    ready.then(() => person(m, from.url.startsWith(own('popup.html')))).then(answer, () => answer(null));
     return true;
   }
   if (m.end) ready.then(() => { // the bar on a page: it can end, and nothing else
@@ -81,8 +83,9 @@ chrome.runtime.onMessage.addListener((m, from, answer) => {
   });
 });
 
-async function person(m) {
-  if (m.get) return (({ done, ...w }) => w)(asking.waiting.find(w => w.id === m.get) || {});
+async function person(m, popup) {
+  if (m.mode) return popup && choose(m.mode);
+  if (m.get) return (({ done, ...w }) => ({ ...w, mode: mode.now() }))(asking.waiting.find(w => w.id === m.get) || {});
   if (m.answer) {
     const w = asking.waiting.find(w => w.id === m.answer);
     if (w && m.allow && w.kind === 'thread' && !await threads.allow({ ...w, id: w.of })) return { access: false };
@@ -96,10 +99,18 @@ async function person(m) {
   }
   if (m.end) return threads.end(m.end, 'person');
   return {
-    problem: helper.link.problem, computers: helper.link.computers,
+    mode: mode.now(), problem: helper.link.problem, computers: helper.link.computers,
     waiting: asking.waiting.map(({ id, kind, title, on, what, address }) => ({ id, kind, title, on, what, address })),
     threads: threads.threads().map(t => ({ key: t.key, title: t.title, on: t.on, since: t.since, doing: steps.doing(t.key) })),
   };
+}
+
+// choose is for a click of the person. Steps that wait for their OK go on with Bypass. An address here still waits.
+async function choose(to) {
+  await mode.choose(to);
+  for (const c of helper.link.computers) helper.say(c.id, { mode: mode.now() });
+  if (mode.bypass()) for (const w of asking.waiting.filter(w => w.kind === 'step')) w.done(true);
+  changed();
 }
 
 chrome.tabs.onUpdated.addListener((id, change, tab) => ready.then(() => {

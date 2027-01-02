@@ -167,7 +167,7 @@ func (t *Tx) up(s sessionRow) (wire.Hand, error) {
 	if why, err := t.paused(); err != nil || why != "" {
 		return person, err
 	}
-	if why, err := t.beyond(c.Model, "orchestrator"); err != nil || why != "" {
+	if why, err := t.beyond(c.ownModel(), "orchestrator"); err != nil || why != "" {
 		return person, err
 	}
 	return wire.Hand{Who: wire.Companion, Session: id, Title: c.Title, At: t.now}, nil

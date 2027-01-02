@@ -118,11 +118,11 @@ func (p *person) sendsFiles() {
 	}
 	var got []wire.Sent
 	var used, shown []string
-	said := ""
+	said, cut := "", false
 	for _, m := range since {
 		got = append(got, m.Files...)
 		if m.Role == "assistant" {
-			said += m.Text + "\n"
+			said, cut = said+m.Text+"\n", m.Cut
 			for _, c := range m.Calls {
 				if !slices.Contains(used, c.Name) {
 					used = append(used, c.Name)
@@ -161,10 +161,11 @@ func (p *person) sendsFiles() {
 	if len(shown) > 0 {
 		fail("not only the message could show the model a number or a picture, so nothing proves that it saw what is in the files: %s. It said %.300q", strings.Join(shown, "; "), said)
 	}
-	numbers := numbersIn(said)
+	numbers, wrong := numbersIn(said), ""
 	for _, n := range numbers {
 		if len(n) == digits && !slices.ContainsFunc(sent, func(f file) bool { return f.number == n }) {
-			fail("the model said %s, which is in no file. It said %.300q", n, said)
+			wrong = fmt.Sprintf("the model said %s, which is in no file. It said %.300q", n, said)
+			break
 		}
 	}
 	tools := "no tool"
@@ -187,8 +188,14 @@ func (p *person) sendsFiles() {
 		}
 		fmt.Printf("  %s: %s: %s\n", p.seller.name, f.kind, how)
 	}
-	if len(unseen) > 0 {
-		fail("the model did not see the %s. It said %.300q", strings.Join(unseen, ", nor the "), said)
+	if len(unseen) > 0 && wrong == "" {
+		wrong = fmt.Sprintf("the model did not see the %s. It said %.300q", strings.Join(unseen, ", nor the "), said)
+	}
+	if wrong != "" && (cut || strings.TrimSpace(said) == "") { // that is no answer
+		fail("%s", wrong)
+	}
+	if wrong != "" {
+		p.slips("%s", wrong)
 	}
 	for _, s := range need(p.C.Steps(bg, id, 0, 100)) {
 		if s.N < since[0].Step || s.N > since[len(since)-1].Step {

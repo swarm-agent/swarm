@@ -15,13 +15,15 @@ import (
 //   - A thread and its agents share one permission, which is saved with the thread. A task without a thread has its own.
 //   - What Chromes have to hear of a change is sent once that change is saved.
 //   - A step is sent once. If its answer is lost, nobody knows whether it was done, and the agent hears just that.
-//   - What changes something is judged first, with Bypass too: nobody can take back what the person's accounts did.
+//   - What changes something is judged first, unless the person chose Bypass in the plugin. The Bypass for commands does not count there:
+//     nobody can take back what the person's accounts did.
 
 const (
 	mostWhy    = 300              // bytes
 	mostType   = 20_000           // bytes of a text to type
 	mostURL    = 4_000            // bytes
 	mostPage   = 42_000           // bytes of a page in one answer; the plugin sends 40,000
+	mostStep   = 20_000           // bytes of what a step is about
 	mostBehalf = 2_000            // bytes of anything else that it says
 	stepTime   = 35 * time.Second // the plugin gives up after 30 and can say why
 

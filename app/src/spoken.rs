@@ -423,13 +423,17 @@ impl Render for Spoken {
 pub struct Front<T> {
     pub app: Entity<T>,
     pub spoken: Entity<Spoken>,
+    /// For the bar of the window, see bar.rs: what the app looks like, and that the mouse went down on the bar.
+    pub theme: fn(&T) -> Theme,
+    pub held: Rc<Cell<bool>>,
 }
 
 impl<T: Render> Render for Front<T> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AnyView::from(self.app.clone());
         let app = if self.spoken.read(cx).seen() > 0. { app.cached(StyleRefinement::default().size_full()) } else { app };
-        div().size_full().relative().child(app).child(self.spoken.clone())
+        let screen = div().relative().child(app).child(self.spoken.clone());
+        crate::bar::under(&(self.theme)(self.app.read(cx)), screen, &self.held, window)
     }
 }
 
