@@ -227,8 +227,8 @@ function why(s, needs) {
   return needs.length ? needs : s.ask ? [line(s.ask, 500)] : [];
 }
 
-// about tells the judge what is around a step: the text there, and the form.
-const about = l => [l.what, l.near && `Around it stands: "${l.near}"`,
+// about tells the judge what is around a step: the text there, what was done before a box came up, and the form.
+const about = l => [l.what, l.near && `Around it stands: "${l.near}"`, l.prior && `The step before this box: "${l.prior}"`,
   l.fields.length && `The form has: ${l.fields.slice(0, 15).map(f => `${line(f.name, 40)}: ${line(f.value, 60)}`).join('; ')}`].filter(Boolean).join('. ');
 
 async function travel(job) {

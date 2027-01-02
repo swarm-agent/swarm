@@ -183,7 +183,7 @@
   }
 
   const boxes = 'dialog,[role=dialog],[role=alertdialog],[aria-modal=true]';
-  let allowed = null; // the last step here, if the person allowed it
+  let last = null; // the last step here, the box it was in, whether the person allowed it, and which one came before that box
 
   // around gives the text that a person sees around a thing, which is [here] in it, with its own text if its name is another. What is
   // nearest is whole, and of a long box or form its beginning is there too. What the fields hold is told apart.
@@ -208,7 +208,7 @@
       for (const c of children(node)) walk(c, inside);
     };
     walk(box || document.body, true);
-    const from = before.length - 600;
+    const from = before.length - 2000;
     if (from > 0) before = `${first >= 0 && first < from ? before.slice(first, Math.min(first + 300, from)) : ''}… ${before.slice(from)}`;
     const own = field(at) ? '' : clean(at.innerText, 300);
     return `${before}[here${own && own !== clean(title) ? `: ${own}` : ''}] ${clean(after, 300)}`.trim();
@@ -261,9 +261,11 @@
     const near = around(at, title, box, form);
     // A box that comes up right after a step that the person allowed often only asks whether they are sure: the judge sees both, and
     // says whether it is the same. The names of final buttons ask there too.
-    const after = allowed && box && box !== allowed.box ? allowed.what : '';
-    const mark = JSON.stringify([location.origin + location.pathname, el.localName, el.type, what, needs, after, box ? near.replace(/\d+/g, '#') : '', leads, field(el) ? value(el, 1e5) : title, form ? parts(form).map(e => [e.name, value(e, 1e5), checked(e)]) : 0]);
-    return { what, needs, near, after, leads, sends: !!goes, fields, mark };
+    const fresh = last && box && box !== last.box, after = fresh && last.yes ? last.what : '';
+    // One that went through without a question is told too, as the box may not say what it is about.
+    const prior = fresh ? last.yes ? '' : last.what : last && box ? last.prior : '';
+    const mark = JSON.stringify([location.origin + location.pathname, el.localName, el.type, what, needs, after, prior, box ? near.replace(/\d+/g, '#') : '', leads, field(el) ? value(el, 1e5) : title, form ? parts(form).map(e => [e.name, value(e, 1e5), checked(e)]) : 0]);
+    return { what, needs, near, after, prior, leads, sends: !!goes, fields, mark };
   }
 
   const option = (el, text) => {
@@ -304,7 +306,8 @@
     if (!now || now.error) return now || { changed: true };
     if (now.mark !== mark) return { changed: true };
     const el = find(n);
-    allowed = yes ? { what: now.what, box: el.closest(boxes) } : null;
+    const own = el.closest(boxes);
+    last = { what: now.what, box: own, yes, prior: !own || !last ? '' : own === last.box ? last.prior : last.what };
     el.scrollIntoView({ block: 'center', behavior: 'instant' });
     if (step.do === 'choose') {
       option(el, step.text).selected = true;

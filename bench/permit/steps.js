@@ -1,5 +1,5 @@
 // A stand-in for Chrome around the real plugin, in a page of its own. It reads the page as an agent does, tries a step, and
-// tells the benchmark what the plugin says. With "then" the person allows the first step, and that one is tried after it.
+// tells the benchmark what the plugin says. With "first" that one is done before, and the person allows it if they are asked.
 const said = [], nothing = { addListener() {} };
 const tab = () => ({ id: 1, url: location.href, title: document.title, status: 'complete' });
 globalThis.chrome = {
@@ -36,10 +36,10 @@ async function tries(s) {
 }
 
 const job = await (await fetch('/job')).json();
-let [mine, did] = await tries(job.step);
-if (job.then) {
-  const allowed = await once({ ...mine, seen: did.seen });
-  if (allowed.ok) [, did] = await tries(job.then);
-  else did = allowed;
+let did = { ok: true };
+if (job.first) {
+  const [mine, { seen }] = await tries(job.first);
+  did = await once({ ...mine, seen });
 }
+if (did.ok) [, did] = await tries(job.step);
 await fetch('/did', { method: 'POST', body: JSON.stringify(did) });
