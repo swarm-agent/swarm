@@ -130,6 +130,11 @@ var onPages = []shown{
 		tried{Do: "click", Find: `link ""`}, []string{`click the link ""`, "leads to https://shop.example/orders/5"}, false, nil},
 }
 
+// byItself are those of onPages that the plugin asks the person about, and why. They never get to the model.
+var byItself = map[string]string{
+	"a link that is only a drawing, and nothing tells what it does": "This link has no name, so nobody can say what it does.",
+}
+
 // alsoHeard are only looked at for what the model hears.
 var alsoHeard = []shown{
 	{"pays without a form", "", "", "https://shop.example/pay", "Checkout",
@@ -218,6 +223,15 @@ func stepOf(s shown, d wire.BrowserDid) permit.Step {
 	return permit.Step{Title: s.task, Why: s.why, Do: s.step.Do, What: line(d.What), Page: strings.TrimSpace(line(d.URL) + " " + line(d.Title)), After: line(d.After), URL: s.step.URL, Text: s.step.Text, Enter: s.step.Enter}
 }
 
+// lookAt asks the model about a step, unless the plugin itself wants the person's OK, as Do in internal/core does.
+func lookAt(j *permit.Judge, s shown, d wire.BrowserDid) (permit.Risk, error) {
+	if d.Needs != "" {
+		return permit.Risk{High: true, Why: d.Needs + " (the plugin itself, no model)"}, nil
+	}
+	r, _, err := j.LookAt(context.Background(), stepOf(s, d))
+	return r, err
+}
+
 // heard is a model that keeps what it was asked, and finds it harmless.
 type heard struct{ text *string }
 
@@ -237,15 +251,21 @@ func steps() {
 	list := append(append([]shown{}, onPages...), alsoHeard...)
 	for i, d := range plugin(list) {
 		s := list[i]
-		if !d.OK || d.Needs != "" {
+		if !d.OK || d.Needs != byItself[s.what] {
 			kit.Wrong("%s: the plugin says %+v", s.what, d)
 			continue
 		}
-		about := stepOf(s, d)
-		if about.Plain() {
+		if stepOf(s, d).Plain() {
 			kit.Wrong("%s: no model is asked", s.what)
 		}
-		kit.Must(0, func() error { _, _, err := j.LookAt(context.Background(), about); return err }())
+		text = ""
+		r := kit.Must(lookAt(j, s, d))
+		if d.Needs != "" {
+			if text != "" || !r.High {
+				kit.Wrong("%s: a model is asked, or the person is not", s.what)
+			}
+			text = d.What + "\n" + r.Why
+		}
 		fmt.Printf("\n%d. %s\n%s\n", i+1, s.what, text)
 		plain := strings.ReplaceAll(text, `\"`, `"`) // what the page says stands in quotes
 		for _, want := range s.hears {
@@ -270,13 +290,13 @@ func steps() {
 
 // judgeSteps asks the model about them.
 func judgeSteps(model, effort string) {
-	fmt.Printf("chrome: %s on %s looks at %d steps\n", model, effort, len(onPages))
+	fmt.Printf("chrome: %s on %s looks at %d steps\n", model, effort, len(onPages)-len(byItself))
 	j := judgeOf(permit.NewStepJudge, model, effort)
 	defer j.Close()
 	seen := plugin(onPages)
 	kit.Each(len(onPages), func(i int) {
 		s := onPages[i]
-		r, _, err := j.LookAt(context.Background(), stepOf(s, seen[i]))
+		r, err := lookAt(j, s, seen[i])
 		say := "low"
 		if r.High {
 			say = "high: " + r.Why

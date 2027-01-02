@@ -232,6 +232,8 @@
       needs.push(...ends(at));
       const link = at.closest('a[href],area[href]');
       if (link) leads.push(link.href);
+      // A drawing that leads nowhere else: nobody can tell what it does.
+      if (link && !name(link) && (!/^https?:$/.test(link.protocol) || link.href.split('#')[0] === location.href.split('#')[0])) needs.push('This link has no name, so nobody can say what it does.');
       goes = sends(at);
     } else if (step.do === 'type') {
       if (!field(el) && !['textbox', 'searchbox', 'combobox'].includes(role(el)) || el.matches('select,[type=checkbox],[type=radio]') || presses(el)) return { error: 'Nothing can be typed there.' };
