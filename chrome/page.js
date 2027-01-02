@@ -89,6 +89,12 @@
     return s;
   }
 
+  // children are what a person sees inside, also of parts that a page built for itself.
+  function children(el) {
+    const root = chrome.dom.openOrClosedShadowRoot(el);
+    return root ? root.childNodes : el.matches('slot') && el.assignedNodes().length ? el.assignedNodes() : el.childNodes;
+  }
+
   function read(first) {
     const lines = [];
     let next = first, now = '';
@@ -107,9 +113,7 @@
       return numbers.get(el);
     };
     const inside = (el, faint) => {
-      const root = chrome.dom.openOrClosedShadowRoot(el);
-      const list = root ? root.childNodes : el.matches('slot') && el.assignedNodes().length ? el.assignedNodes() : el.childNodes;
-      for (const c of list) walk(c, faint);
+      for (const c of children(el)) walk(c, faint);
     };
     const walk = (node, faint) => {
       if (node.nodeType === 3) {
@@ -181,6 +185,35 @@
   const boxes = 'dialog,[role=dialog],[role=alertdialog],[aria-modal=true]';
   let allowed = null; // the last step here, if the person allowed it
 
+  // around gives the text that a person sees around a thing, which is [here] in it, with its own text if its name is another. What is
+  // nearest is whole, and of a long box or form its beginning is there too. What the fields hold is told apart.
+  function around(at, title, box, form) {
+    let before = '', after = '', past = false, first = -1;
+    const walk = (node, seen) => {
+      if (after.length > 300) return;
+      if (node === at) return past = true;
+      if (node.nodeType === 3) {
+        const s = seen ? clean(node.data, 1e5) : '';
+        if (s && past) after += ` ${s}`;
+        else if (s) before += `${s} `;
+      }
+      if (node.nodeType !== 1 || node === bar || node.matches('script,style,noscript,template,iframe,frame,object,embed,select,textarea,svg') && !node.contains(at)) return;
+      const { display } = getComputedStyle(node);
+      if (display === 'none') return;
+      if (node === (box || form)) first = before.length;
+      const inside = display === 'contents' ? seen : seenAt(node);
+      const alt = inside && node.matches('img') ? clean(node.alt) : '';
+      if (alt && past) after += ` ${alt}`;
+      else if (alt) before += `${alt} `;
+      for (const c of children(node)) walk(c, inside);
+    };
+    walk(box || document.body, true);
+    const from = before.length - 600;
+    if (from > 0) before = `${first >= 0 && first < from ? before.slice(first, Math.min(first + 300, from)) : ''}… ${before.slice(from)}`;
+    const own = field(at) ? '' : clean(at.innerText, 300);
+    return `${before}[here${own && own !== clean(title) ? `: ${own}` : ''}] ${clean(after, 300)}`.trim();
+  }
+
   // look says what a step would do, and does nothing. It gives null if the number is not from this page.
   function look(n, step) {
     if (!things.has(n)) return null;
@@ -225,11 +258,11 @@
       leads.push(by?.hasAttribute('formaction') ? by.formAction : goes.hasAttribute('action') ? new URL(goes.getAttribute('action'), document.baseURI).href : location.href);
     }
     const fields = (goes || form ? parts(goes || form) : []).slice(0, 40).map(e => ({ name: clean(name(e)), value: checked(e) === null ? value(e, 2000) : checked(e) ? 'on' : 'off' }));
-    const near = box ? clean(box.innerText, 400) : '';
-    // A box that comes up right after a step that the person allowed often only asks whether they are sure.
+    const near = around(at, title, box, form);
+    // A box that comes up right after a step that the person allowed often only asks whether they are sure: the judge sees both, and
+    // says whether it is the same. The names of final buttons ask there too.
     const after = allowed && box && box !== allowed.box ? allowed.what : '';
-    if (after) needs.length = 0; // the judge sees both, and says whether it is the same
-    const mark = JSON.stringify([location.origin + location.pathname, el.localName, el.type, what, needs, after, near.replace(/\d+/g, '#'), leads, field(el) ? value(el, 1e5) : title, form ? parts(form).map(e => [e.name, value(e, 1e5), checked(e)]) : 0]);
+    const mark = JSON.stringify([location.origin + location.pathname, el.localName, el.type, what, needs, after, box ? near.replace(/\d+/g, '#') : '', leads, field(el) ? value(el, 1e5) : title, form ? parts(form).map(e => [e.name, value(e, 1e5), checked(e)]) : 0]);
     return { what, needs, near, after, leads, sends: !!goes, fields, mark };
   }
 

@@ -23,6 +23,7 @@ const (
 	mostType   = 20_000           // bytes of a text to type
 	mostURL    = 4_000            // bytes
 	mostPage   = 42_000           // bytes of a page in one answer; the plugin sends 40,000
+	mostStep   = 8_000            // bytes of what a step is about
 	mostBehalf = 2_000            // bytes of anything else that it says
 	stepTime   = 35 * time.Second // the plugin gives up after 30 and can say why
 

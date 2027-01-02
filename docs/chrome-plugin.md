@@ -51,7 +51,7 @@ Click the icon of Swarm beside the address bar to see which one is on, and to ch
   - giving or taking access or keys.
 - **Bypass:** no step asks you and none is judged, not even those. A step that waits for your OK when you choose it goes on at once.
 
-With Auto the plugin itself knows only a few names of buttons that are surely final, such as "Pay €49.00", "Place order" or "Delete forever". A model of Swarm judges the rest. So it can miss something, or ask once too often. If it cannot be reached, you are asked.
+With Auto the plugin itself knows only a few names of buttons that are surely final, such as "Pay €49.00", "Place order" or "Delete forever". A model of Swarm judges nearly all the rest. So it can miss something, or ask once too often. If it cannot be reached, or can make no sense of a button, you are asked.
 
 **What stays the same with both:** each thread asks once before it may use this Chrome, passwords, cards and codes are yours, and addresses on this computer or in your network follow [their own rules](#addresses-on-this-computer-and-in-your-network).
 

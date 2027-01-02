@@ -227,8 +227,8 @@ function why(s, needs) {
   return needs.length ? needs : s.ask ? [line(s.ask, 500)] : [];
 }
 
-// about tells the judge what is around a step: the box that it is in, and the form.
-const about = l => [l.what, l.near && `It is in a box that says: "${l.near}"`,
+// about tells the judge what is around a step: the text there, and the form.
+const about = l => [l.what, l.near && `Around it stands: "${l.near}"`,
   l.fields.length && `The form has: ${l.fields.slice(0, 15).map(f => `${line(f.name, 40)}: ${line(f.value, 60)}`).join('; ')}`].filter(Boolean).join('. ');
 
 async function travel(job) {
@@ -331,7 +331,7 @@ async function look(job, tab) {
       if (bad) throw new No(bad);
       if (at && !t.pc) throw new No(away(at));
       if (at) r.at = at;
-      what += `, which ${r.sends ? 'sends the form to' : 'leads to'} ${clean(url)}`;
+      what += `, which ${r.sends ? 'sends the form to' : 'leads to'} ${clean(url).slice(0, 300)}`;
     }
     return { ...r, what, here, asked, documentId: f.documentId, seen: await digest(f.documentId, s.ref, r.mark, asked) };
   }

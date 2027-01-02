@@ -5,6 +5,10 @@
 //	go run ./bench/permit claude/claude-opus-5-6 [EFFORT]  also the model: one short question for
 //	                                                       each command that the rules leave open
 //	go run ./bench/permit claude/claude-opus-5-6 low links  only the model, about a few lines with links
+//	go run ./bench/permit steps                             what the model hears about steps in Chrome, free
+//	go run ./bench/permit claude/claude-opus-5-6 low chrome only the model, about these steps
+//
+// Steps in Chrome need a Chrome or Chromium, which runs without a window and with a profile of its own. $CHROME names another one.
 package main
 
 import (
@@ -462,18 +466,19 @@ func command(line string) permit.Command {
 
 func main() {
 	model, effort := "", "low"
-	if len(os.Args) > 1 {
+	if len(os.Args) > 1 && strings.Contains(os.Args[1], "/") {
 		model = os.Args[1]
 		os.Args = append(os.Args[:1], os.Args[2:]...)
 	}
-	if len(os.Args) > 1 {
+	if model != "" && len(os.Args) > 1 {
 		effort = os.Args[1]
 		os.Args = append(os.Args[:1], os.Args[2:]...) // the name of one part can follow
 	}
-	parts := []kit.Part{{Name: "rules", Run: rules}}
+	parts := []kit.Part{{Name: "rules", Run: rules}, {Name: "steps", Run: steps}}
 	if model != "" {
 		parts = append(parts, kit.Part{Name: "model", Run: func() { judge(model, effort) }, ByHand: true},
-			kit.Part{Name: "links", Run: func() { judgeLeads(model, effort) }, ByHand: true})
+			kit.Part{Name: "links", Run: func() { judgeLeads(model, effort) }, ByHand: true},
+			kit.Part{Name: "chrome", Run: func() { judgeSteps(model, effort) }, ByHand: true})
 	}
 	kit.Main("permit", parts...)
 }
@@ -512,9 +517,11 @@ func rules() {
 	locked()
 }
 
-func newJudge(model, effort string) *permit.Judge {
+func newJudge(model, effort string) *permit.Judge { return judgeOf(permit.NewJudge, model, effort) }
+
+func judgeOf(of func(func(string) (provider.Chat, string, error)) *permit.Judge, model, effort string) *permit.Judge {
 	set := provider.Set{"claude": claudecode.New(kit.Must(os.MkdirTemp("", "swarm-permit")))}
-	return permit.NewJudge(func(system string) (provider.Chat, string, error) {
+	return of(func(system string) (provider.Chat, string, error) {
 		c, err := set.Open(context.Background(), provider.Setup{Model: model, Effort: effort, System: system})
 		return c, model, err
 	})

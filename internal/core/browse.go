@@ -143,10 +143,12 @@ func site(address string) string {
 }
 
 // oneLine makes one short line of what the plugin says.
-func oneLine(s string) string {
+func oneLine(s string) string { return shortened(s, mostBehalf) }
+
+func shortened(s string, most int) string {
 	s = withoutSecrets(strings.Join(strings.Fields(s), " "))
-	if len(s) > mostBehalf {
-		s = strings.ToValidUTF8(s[:mostBehalf], "") + "…"
+	if len(s) > most {
+		s = strings.ToValidUTF8(s[:most], "") + "…"
 	}
 	return s
 }
@@ -245,7 +247,7 @@ func (c *Core) chrome(ctx context.Context, id string) (*Chrome, error) {
 
 // riskOf says why the person has to allow a step, or nothing. What the question costs is saved before the step begins.
 func (c *Core) riskOf(ctx context.Context, s, th sessionRow, step wire.BrowserStep, saw wire.BrowserDid) (string, error) {
-	about := permit.Step{Title: s.Title, Why: th.browse.Why, Do: step.Do, What: oneLine(saw.What), Page: strings.TrimSpace(cmp.Or(oneLine(saw.URL), c.chromes.site(th.ID, step.Tab)) + " " + oneLine(saw.Title)), After: oneLine(saw.After), URL: step.URL, Text: step.Text, Enter: step.Enter}
+	about := permit.Step{Title: s.Title, Why: th.browse.Why, Do: step.Do, What: shortened(saw.What, mostStep), Page: strings.TrimSpace(cmp.Or(oneLine(saw.URL), c.chromes.site(th.ID, step.Tab)) + " " + oneLine(saw.Title)), After: oneLine(saw.After), URL: step.URL, Text: step.Text, Enter: step.Enter}
 	if about.Plain() {
 		return "", nil
 	}
