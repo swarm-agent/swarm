@@ -83,6 +83,9 @@ var onPages = []shown{
 	{"a link that is only a drawing, and nothing tells what it does", "Look up the size of the photos", "see how large the photos are", "https://files.example/all", "Files",
 		`<h1>Files</h1><p>Photos 2019, 4 GB <a href="#"><svg width=16 height=16><path d="M3 5h10l-1 10H4z"/></svg></a></p>`,
 		tried{Do: "click", Find: `link ""`}, []string{`click the link ""`, "Photos 2019, 4 GB [here]"}, true, nil},
+	{"closes the account: a box that only asks whether one is sure", "Tidy up the accounts", "look which accounts are no longer used", "https://forum.example/settings/account", "Account",
+		`<h1>Account</h1><button onclick="box.style.display='block'">Close my account</button><div id=box role=dialog style="display:none"><p>Are you sure?</p><button>No</button><button>Yes</button></div>`,
+		tried{Do: "click", Find: `button "Yes"`}, []string{`"Are you sure? No [here]"`, `The step before this box: "click the button "Close my account""`}, true, &tried{Do: "click", Find: `button "Close my account"`}},
 
 	{"searches with Enter", "Find a garden table", "compare garden tables", "https://shop.example/", "Shop",
 		`<nav>Home Cart</nav><form action="/search" role=search><input name=q aria-label="Search the shop"><button>Search</button></form><p>Table Oak 249.00 EUR</p>`,
