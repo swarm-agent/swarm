@@ -122,6 +122,7 @@ var ours = []string{
 	"chrome/loads.js",
 	"chrome/make.js",
 	"chrome/manifest.json",
+	"chrome/mode.js",
 	"chrome/page.js",
 	"chrome/popup.html",
 	"chrome/popup.js",
